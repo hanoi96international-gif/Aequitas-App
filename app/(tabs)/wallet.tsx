@@ -15,6 +15,7 @@ import { betragText, fehlerArt, freierRest, gebuehrFuer, hoechstbetrag, imGleich
 import { leseZahlungsziel } from '@/lib/zahlungslink';
 import { leseQr as leseBuergschaftsQr } from '@/lib/altersbuergschaft';
 import { QrScanner } from '@/components/QrScanner';
+import { Kasse } from '@/components/Kasse';
 import { Verlauf } from '@/components/Verlauf';
 import { withTimeout } from '@/lib/signer';
 import { theme, redTintBorder, goldTint, goldTintBorder, purpleTint, purpleTintBorder } from '@/constants/aequitas-theme';
@@ -30,6 +31,7 @@ export default function Wallet() {
   const { address, mode, balance, signer, refreshBalance, disconnectWallet } = useWallet();
   const { t } = useLanguage();
   const [showReceive, setShowReceive] = useState(false);
+  const [kasseFehler, setKasseFehler] = useState('');
   const [sendTo, setSendTo] = useState('');
   const [sendAmount, setSendAmount] = useState('');
   const [sendBusy, setSendBusy] = useState(false);
@@ -277,6 +279,9 @@ export default function Wallet() {
             <Text style={S.fullAddress}>{address}</Text>
           </View>
         )}
+        {/* Betrag anfordern (Kasse) auch auf dem eigenen Konto -- fuer den Pilotladen ohne Unternehmenskonto. */}
+        {showReceive && address && <Kasse adresse={address} setFehler={setKasseFehler} />}
+        {showReceive && kasseFehler ? <Text style={S.statusText}>{'✗ ' + kasseFehler}</Text> : null}
 
         {konto?.aktiv && konto.art === 'mensch' && (
           <View style={S.card}>

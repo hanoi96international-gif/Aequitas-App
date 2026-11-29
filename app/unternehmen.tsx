@@ -1,19 +1,17 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, ScrollView, Share, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
+import React, { useCallback, useEffect, useState } from 'react';
+import { ActivityIndicator, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import QRCode from 'react-native-qrcode-svg';
 import { router } from 'expo-router';
 import { ethers } from 'ethers';
 import { useLanguage } from '@/contexts/LanguageContext';
 import { useWallet } from '@/contexts/WalletContext';
 import { theme } from '@/constants/aequitas-theme';
-import { getVerlauf, getWirtschaftKonto, postUnternehmen } from '@/lib/api';
-import { signierChainId } from '@/lib/ketteLive';
+import { getWirtschaftKonto, postUnternehmen } from '@/lib/api';
 import { withTimeout } from '@/lib/signer';
+import { Kasse } from '@/components/Kasse';
 import {
   ausPhrase,
   auszahlen,
-  csv,
   eroeffnenNachricht,
   KATEGORIEN,
   liste,
@@ -22,12 +20,8 @@ import {
   normText,
   normWebseite,
   speichern,
-  tagesliste,
   verzeichnisNachricht,
-  zahlungEingegangen,
-  zahlungslink,
   type GespeichertesUnternehmen,
-  type KassenEintrag,
 } from '@/lib/unternehmen';
 
 // Mein Unternehmen: anmelden, kassieren, auszahlen, ins Verzeichnis eintragen
@@ -36,20 +30,9 @@ import {
 // Wallet, dass er verantwortlich ist.
 
 const SIGN_TIMEOUT_MS = 60_000;
-const WARTEN_MS = 5 * 60_000;
 
 function jetzt(): number {
   return Math.floor(Date.now() / 1000);
-}
-
-function alsKasse(e: { zeit: number; betrag: number; gegenpartei?: string; tx_hash?: string; richtung: string }): KassenEintrag {
-  return {
-    zeit: e.zeit,
-    betrag: e.betrag,
-    gegenkonto: e.gegenpartei ?? '',
-    tx: e.tx_hash ?? '',
-    richtung: e.richtung === 'ein' || e.richtung === 'aus' ? e.richtung : 'neutral',
-  };
 }
 
 export default function Unternehmen() {
@@ -84,7 +67,7 @@ export default function Unternehmen() {
         ) : (
           <>
             <Kopf firma={firma} />
-            <Kasse firma={firma} setFehler={setFehler} />
+            <Kasse adresse={firma.adresse} setFehler={setFehler} />
             <Auszahlen firma={firma} setFehler={setFehler} />
             <VerzeichnisEintragen firma={firma} mensch={address} signer={signer} setFehler={setFehler} />
           </>
@@ -124,128 +107,6 @@ function Kopf({ firma }: { firma: GespeichertesUnternehmen }) {
           ) : null}
         </>
       ) : null}
-    </View>
-  );
-}
-
-function Kasse({ firma, setFehler }: { firma: GespeichertesUnternehmen; setFehler: (s: string) => void }) {
-  const { t } = useLanguage();
-  const [betrag, setBetrag] = useState('');
-  const [link, setLink] = useState<string | null>(null);
-  const [bezahlt, setBezahlt] = useState<{ betrag: number; art: string } | null>(null);
-  const [heute, setHeute] = useState<KassenEintrag[]>([]);
-  const timer = useRef<ReturnType<typeof setInterval> | null>(null);
-
-  const tag = new Date().toISOString().slice(0, 10);
-  const ladeHeute = useCallback(async () => {
-    try {
-      const v = await getVerlauf(firma.adresse, 0, 200);
-      const l = (v?.eintraege ?? []).map(alsKasse);
-      setHeute(tagesliste(l, tag));
-      return l;
-    } catch {
-      return [];
-    }
-  }, [firma.adresse, tag]);
-
-  useEffect(() => {
-    ladeHeute();
-    return () => {
-      if (timer.current) clearInterval(timer.current);
-    };
-  }, [ladeHeute]);
-
-  async function anzeigen() {
-    setFehler('');
-    setBezahlt(null);
-    // Chain-ID live vom Knoten (Wechsel 1926 -> 19260930): ohne bestaetigte
-    // ID kein Zahlungslink.
-    let chainId: number;
-    try {
-      chainId = await signierChainId();
-    } catch (e: any) {
-      setFehler(t('firma.fehler').replace('{meldung}', String(e?.message ?? e).slice(0, 200)));
-      return;
-    }
-    let l: string;
-    try {
-      l = zahlungslink(firma.adresse, betrag.replace(',', '.'), chainId);
-    } catch {
-      setFehler(t('firma.betragUngueltig'));
-      return;
-    }
-    setLink(l);
-    const soll = Number(betrag.replace(',', '.'));
-    const seit = jetzt() - 5;
-    const start = Date.now();
-    if (timer.current) clearInterval(timer.current);
-    timer.current = setInterval(async () => {
-      if (Date.now() - start > WARTEN_MS) {
-        if (timer.current) clearInterval(timer.current);
-        return;
-      }
-      const e = zahlungEingegangen(await ladeHeute(), soll, seit);
-      if (e) {
-        if (timer.current) clearInterval(timer.current);
-        let art = 'frei';
-        try {
-          art = (await getWirtschaftKonto(e.gegenkonto)).art ?? 'frei';
-        } catch {
-          /* unbekannt bleibt frei */
-        }
-        setBezahlt({ betrag: e.betrag, art });
-        setLink(null);
-      }
-    }, 3000);
-  }
-
-  return (
-    <View style={S.card}>
-      <Text style={S.title}>{t('firma.kasse')}</Text>
-      <TextInput
-        style={S.input}
-        value={betrag}
-        onChangeText={(v) => setBetrag(v.replace(/[^0-9.,]/g, ''))}
-        placeholder={t('firma.betrag')}
-        placeholderTextColor={theme.muted}
-        keyboardType="decimal-pad"
-      />
-      <TouchableOpacity style={S.btn} onPress={anzeigen} activeOpacity={0.85}>
-        <Text style={S.btnText}>{t('firma.zahlungAnzeigen')}</Text>
-      </TouchableOpacity>
-      {link ? (
-        <View style={S.qr}>
-          <QRCode value={link} size={200} backgroundColor={theme.card} color={theme.text} />
-          <Text style={S.klein}>{t('firma.wartet')}</Text>
-        </View>
-      ) : null}
-      {bezahlt ? (
-        <Text style={S.ok}>
-          {t('firma.bezahlt')
-            .replace('{betrag}', bezahlt.betrag.toFixed(2))
-            .replace('{art}', t(bezahlt.art === 'mensch' ? 'firma.artMensch' : bezahlt.art === 'unternehmen' ? 'firma.artUnternehmen' : 'firma.artFrei'))}
-        </Text>
-      ) : null}
-      <Text style={S.sub}>{t('firma.heute')}</Text>
-      {heute.filter((e) => e.richtung !== 'neutral').length === 0 ? (
-        <Text style={S.klein}>{t('firma.keineEingaenge')}</Text>
-      ) : (
-        heute
-          .filter((e) => e.richtung !== 'neutral')
-          .slice(0, 50)
-          .map((e) => (
-            <View key={e.tx + e.richtung} style={S.zeile}>
-              <Text style={S.klein}>{new Date(e.zeit * 1000).toLocaleTimeString()}</Text>
-              <Text style={e.richtung === 'ein' ? S.ein : S.aus}>
-                {e.richtung === 'ein' ? '+' : '−'}
-                {e.betrag.toFixed(2)}
-              </Text>
-            </View>
-          ))
-      )}
-      <TouchableOpacity style={S.btnGhost} onPress={() => Share.share({ message: csv(heute), title: 'aequitas-' + tag + '.csv' })}>
-        <Text style={S.btnGhostText}>{t('firma.csvTeilen')}</Text>
-      </TouchableOpacity>
     </View>
   );
 }
