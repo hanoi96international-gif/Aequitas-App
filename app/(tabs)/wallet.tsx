@@ -14,6 +14,7 @@ import { anteilProzent, leseRegeln, nettoMonat, zweiStellen, type WirtschaftRege
 import { betragText, fehlerArt, freierRest, gebuehrFuer, hoechstbetrag, imGleichgewicht, type WirtschaftKonto } from '@/lib/ueberweisung';
 import { leseZahlungsziel } from '@/lib/zahlungslink';
 import { leseQr as leseBuergschaftsQr } from '@/lib/altersbuergschaft';
+import { aufgabeAusLink } from '@/lib/anmelden';
 import { QrScanner } from '@/components/QrScanner';
 import { Kasse } from '@/components/Kasse';
 import { Verlauf } from '@/components/Verlauf';
@@ -91,6 +92,16 @@ export default function Wallet() {
     const buergschaft = leseBuergschaftsQr(data);
     if (buergschaft) {
       router.push({ pathname: '/alter-buergen', params: buergschaft });
+      return;
+    }
+    // Mit Aequitas anmelden (lib/anmelden.ts): erst pruefen, dann die Seite.
+    if (typeof data === 'string' && data.startsWith('aequitasapp://anmelden?')) {
+      const a = aufgabeAusLink(data, Math.floor(Date.now() / 1000));
+      if (!a) {
+        setSendStatus('✗ ' + t('anmelden.ungueltig'));
+        return;
+      }
+      router.push({ pathname: '/anmelden', params: { ursprung: a.ursprung, nonce: a.nonce, bis: String(a.bis), rueckweg: a.rueckweg } });
       return;
     }
     const ziel = leseZahlungsziel(data);
