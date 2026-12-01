@@ -1048,6 +1048,48 @@ export interface Translations {
     buergenOk: string;
     buergenHinweis: string;
   };
+  // Mitbestimmung Stufe 1 (app/mitbestimmung.tsx, lib/mitbestimmung.ts).
+  mitbestimmung: {
+    einstieg: string;
+    titel: string;
+    intro: string;
+    nichtAktiv: string;
+    leer: string;
+    fehlerLaden: string;
+    mehr: string;
+    statusVorgeschlagen: string;
+    statusLaufend: string;
+    statusBeendet: string;
+    unterstuetzer: string;
+    unterstuetzenBtn: string;
+    unterstuetztOk: string;
+    oeffentlich: string;
+    ja: string;
+    nein: string;
+    enthaltung: string;
+    zahlEingabe: string;
+    abstimmenBtn: string;
+    abgestimmt: string;
+    ergebnis: string;
+    median: string;
+    endeAm: string;
+    endeteAm: string;
+    neuTitel: string;
+    feldTitel: string;
+    feldText: string;
+    artJaNein: string;
+    artZahl: string;
+    feldMin: string;
+    feldMax: string;
+    feldTage: string;
+    stellenBtn: string;
+    stellenOk: string;
+    stellenHinweis: string;
+    keineWallet: string;
+    fehler: string;
+    formFehler: string;
+    unterschriftFehler: string;
+  };
   buergen: {
     titel: string;
     text: string;
