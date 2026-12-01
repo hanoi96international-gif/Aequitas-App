@@ -1048,6 +1048,24 @@ export interface Translations {
     buergenOk: string;
     buergenHinweis: string;
   };
+  // Mit Aequitas anmelden v1 (app/anmelden.tsx, lib/anmelden.ts).
+  anmelden: {
+    titel: string;
+    bei: string;
+    sieht: string;
+    nurSelbst: string;
+    gueltigBis: string;
+    knopf: string;
+    ok: string;
+    abgelaufen: string;
+    unterschriftFehler: string;
+    fehler: string;
+    ungueltig: string;
+    keineWallet: string;
+    keinMensch: string;
+    hinweisV1: string;
+    fertig: string;
+  };
   // Mitbestimmung Stufe 1 (app/mitbestimmung.tsx, lib/mitbestimmung.ts).
   mitbestimmung: {
     einstieg: string;
