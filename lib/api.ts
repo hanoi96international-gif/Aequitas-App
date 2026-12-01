@@ -561,6 +561,21 @@ export function getUnternehmen() {
   return apiGet<unknown>('/unternehmen');
 }
 
+// Mitbestimmung Stufe 1 (lib/mitbestimmung.ts, mitbestimmung.go): Stand
+// seitenweise, eine Frage mit ihren oeffentlichen Stimmen, und die drei
+// unterschriebenen Auftraege. Die Kette antwortet {ok, art, id} oder {error}.
+export function getMitbestimmung(seite = 0) {
+  return apiGet<unknown>('/mitbestimmung?seite=' + Math.max(0, Math.floor(seite)));
+}
+
+export function getMitbestimmungFrage(id: string, seite = 0) {
+  return apiGet<unknown>('/mitbestimmung?id=' + encodeURIComponent(id) + '&seite=' + Math.max(0, Math.floor(seite)));
+}
+
+export function postMitbestimmung(pfad: string, body: Record<string, unknown>) {
+  return apiPost<{ ok?: boolean; id?: string; error?: string }>(pfad, body);
+}
+
 export type UnternehmenAuftrag = 'eroeffnen' | 'verzeichnis' | 'buergschaft' | 'austreten' | 'schliessen';
 
 /** Ein unterschriebener Unternehmensauftrag an die Kette. Die Kette antwortet

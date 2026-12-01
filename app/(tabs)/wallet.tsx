@@ -365,6 +365,10 @@ export default function Wallet() {
           <TouchableOpacity style={S.einstieg} onPress={() => router.push('/unternehmen')} activeOpacity={0.85}>
             <Text style={S.einstiegText}>{t('firma.einstieg')}</Text>
           </TouchableOpacity>
+          {/* Mitbestimmung Stufe 1 (app/mitbestimmung.tsx): Meinungsbild, eine Stimme je Mensch. */}
+          <TouchableOpacity style={S.einstieg} onPress={() => router.push('/mitbestimmung')} activeOpacity={0.85} testID="einstieg-mitbestimmung">
+            <Text style={S.einstiegText}>{t('mitbestimmung.einstieg')}</Text>
+          </TouchableOpacity>
           {/* Quantensicherer Tresor (app/tresor.tsx): nur mit eigener Wallet in der App (Seed-Phrase). */}
           {mode === 'local' ? (
             <TouchableOpacity style={S.einstieg} onPress={() => router.push('/tresor')} activeOpacity={0.85} testID="einstieg-tresor">
