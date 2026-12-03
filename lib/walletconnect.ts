@@ -4,6 +4,7 @@ import { CHAIN_ID_ALT, CHAIN_ID_NEU, NATIVE_CURRENCY, RPC_URL, WALLETCONNECT_PRO
 import { AEQUITAS_CAIPS, chainCaip, chainIdHex, istAequitasCaip, kettenAngabenFuer } from './kette';
 import { signierChainId } from './ketteLive';
 import { walletConnectAufbauBeginnt } from './globalErrorHandler';
+import { istEigenerSchluessel } from './eigeneAblage';
 import {
   WALLET_ANTWORTET_NICHT,
   adresseDerSitzung,
@@ -171,10 +172,14 @@ function getAppKitModules() {
 }
 
 /**
- * Wipes every AsyncStorage key this app has — safe because AsyncStorage in
- * this app is used exclusively by createAppKit()'s `storage` adapter above
- * (grep confirms nothing else in the codebase touches AsyncStorage; the
- * local wallet lives in expo-secure-store, untouched by this).
+ * Loescht den Speicher von WalletConnect und AppKit: jeden Schluessel in
+ * AsyncStorage, der nicht mit EIGENER_PRAEFIX ("aequitas.") beginnt
+ * (istEigenerSchluessel). Die App legt dort auch eigene Daten ab, vor allem
+ * das Quantengeld (der verschluesselte Zustand der Inhaberin, die Ablage der
+ * Praeparatorin); die bleiben. Sie schreibt sie nur ueber eigeneAblage()
+ * (lib/eigeneAblage.ts), und die nimmt nur Schluessel mit diesem Praefix an.
+ * Die lokale Wallet liegt in expo-secure-store und ist davon nicht beruehrt.
+ * Scheitert das Lesen der Schluessel, bricht es ab, statt etwas zu loeschen.
  *
  * Why this exists: a WalletConnect session that accumulates unresolved
  * requests (e.g. a `personal_sign` whose response the SDK failed to route
@@ -184,13 +189,16 @@ function getAppKitModules() {
  * requests for that same session with `-32002 "already pending... please
  * wait"`. The SDK's own disconnect() doesn't reliably clear that — the
  * persisted `wc@2:*` keys keep replaying the stuck request on every app
- * boot. A full storage wipe + fresh pairing is the only reliable way back to
- * a working state once a session gets into this wedged condition.
+ * boot. Removing all WalletConnect and AppKit keys + fresh pairing is the
+ * only reliable way back to a working state once a session gets into this
+ * wedged condition.
  */
 export async function resetWalletConnectStorage(): Promise<void> {
   // eslint-disable-next-line @typescript-eslint/no-require-imports -- bewusst spaet geladen (siehe Kommentar ueber appKit)
   const AsyncStorage = require('@react-native-async-storage/async-storage').default;
-  await AsyncStorage.clear();
+  const schluessel: readonly string[] = await AsyncStorage.getAllKeys();
+  const fremd = schluessel.filter((k) => !istEigenerSchluessel(k));
+  if (fremd.length > 0) await AsyncStorage.multiRemove(fremd);
 }
 
 // Anfragen, bei denen der Mensch in der Wallet etwas bestaetigen muss.

@@ -248,14 +248,15 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
 
   const disconnectWallet = useCallback(async () => {
     if (mode === 'walletconnect') {
-      // Best-effort tell the wallet/relay first, then unconditionally wipe
-      // local WalletConnect storage — see resetWalletConnectStorage's own
+      // Best-effort tell the wallet/relay first, then always remove the
+      // WalletConnect and AppKit keys from AsyncStorage (the app's own
+      // "aequitas." keys stay) — see resetWalletConnectStorage's own
       // comment for why the SDK's disconnect() alone isn't reliable enough
       // to guarantee a clean slate for the next connection.
       try {
         await wcState?.disconnect();
       } catch {
-        // storage wipe below still runs even if the SDK-side disconnect itself failed
+        // the key removal below still runs even if the SDK-side disconnect itself failed
       }
       await resetWalletConnectStorage();
       // FIX (Monster Audit follow-up, 2026-07-12, P1): this used to
@@ -287,8 +288,9 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
     // unresolved request in the persisted wc@2:* keys that the SDK's own
     // disconnect() doesn't reliably clear). This button is only ever
     // reachable from onboarding, i.e. only when there's no active
-    // connection to protect -- so wiping storage unconditionally right
-    // before opening removes any chance of stale state from an earlier
+    // connection to protect -- so removing the WalletConnect and AppKit
+    // keys every time right before opening (the app's own "aequitas."
+    // keys stay) removes any chance of stale state from an earlier
     // attempt blocking this one, instead of leaving the user to
     // rediscover "just retry a few times" on their own each time.
     await resetWalletConnectStorage();

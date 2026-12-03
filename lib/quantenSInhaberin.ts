@@ -25,6 +25,7 @@ import { getRandomBytes } from 'expo-crypto';
 import { gcm } from '@noble/ciphers/aes.js';
 import { ethers } from 'ethers';
 import { API_BASE } from './config';
+import { eigeneAblage } from './eigeneAblage';
 import {
   abschnitt,
   adresseVon,
@@ -137,11 +138,6 @@ export interface Umgebung {
   jetzt: () => number;
 }
 
-function asyncStorage(): { getItem(k: string): Promise<string | null>; setItem(k: string, v: string): Promise<void>; removeItem(k: string): Promise<void> } {
-  // eslint-disable-next-line @typescript-eslint/no-require-imports
-  return require('@react-native-async-storage/async-storage').default;
-}
-
 /** expo-crypto liefert hoechstens 1024 Byte je Aufruf (getRandomBytes wirft sonst). */
 export const ZUFALL_STUECK = 1024;
 
@@ -181,12 +177,8 @@ export function standardUmgebung(): Umgebung {
       },
       loeschen: (key) => SecureStore.deleteItemAsync(key),
     },
-    ablage: {
-      // Erst beim Gebrauch geladen: Tests und Seiten ohne R8 brauchen das native Modul nicht.
-      lesen: (key) => asyncStorage().getItem(key),
-      schreiben: (key, wert) => asyncStorage().setItem(key, wert),
-      loeschen: (key) => asyncStorage().removeItem(key),
-    },
+    // AsyncStorage, nur mit Schluesseln, die mit "aequitas." beginnen (lib/eigeneAblage.ts).
+    ablage: eigeneAblage(),
     zufall: (n) => zufallInStuecken(n, getRandomBytes),
     apiBasis: API_BASE,
     warten: (ms) => new Promise((r) => setTimeout(r, ms)),

@@ -218,9 +218,10 @@ export default function Wallet() {
             const wasWalletConnect = mode === 'walletconnect';
             await disconnectWallet();
             // A wedged WalletConnect session can leave stale listeners alive
-            // in the current JS process even after storage is cleared (see
-            // resetWalletConnectStorage's comment) — only a fresh process
-            // guarantees a clean SignClient instance for the next connection.
+            // in the current JS process even after its keys are removed from
+            // storage (see resetWalletConnectStorage's comment) — only a fresh
+            // process guarantees a clean SignClient instance for the next
+            // connection.
             if (wasWalletConnect) {
               Alert.alert(t('wallet.resetTitle'), t('wallet.resetDesc'));
             }
