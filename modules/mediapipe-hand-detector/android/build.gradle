@@ -56,7 +56,8 @@ if (useManagedAndroidSdkVersions) {
 // gelangen; ebenso ein abgeschnittener Download oder eine gespeicherte
 // Fehlerseite. Das gilt auch fuer eine schon vorhandene Datei: Passt ihre
 // Summe nicht, wird sie geloescht und neu geladen. Der Download hat feste
-// Grenzen: 30 s fuer die Verbindung, 60 s je Lesen, hoechstens 64 MiB.
+// Grenzen: 30 s fuer die Verbindung, 60 s je Lesen, 5 Minuten insgesamt,
+// hoechstens 64 MiB, keine Weiterleitung, nur die Antwort 200.
 // build-apk.yml prueft die Summe im fertigen Paket (APK oder AAB) noch
 // einmal (scripts/handmodell_pruefen.sh).
 def handModel = file("src/main/assets/hand_landmarker.task")
@@ -103,9 +104,22 @@ tasks.register("downloadHandLandmarker") {
     def teil = new File(handModel.path + ".part")
     try {
       logger.lifecycle("Lade Handmodell: ${url}")
-      def verbindung = new java.net.URL(url).openConnection()
+      // Gesamtfrist ab hier. readTimeout gilt je Lesen: Ein Server, der knapp
+      // darunter tropfenweise sendet, hielte den Task sonst bis zur
+      // Groessengrenze offen. Die Frist wird nach jedem Lesen geprueft; der
+      // Download dauert damit hoechstens die Frist plus ein Lesen (60 s).
+      long fristMillis = 5L * 60 * 1000
+      long ende = System.nanoTime() + fristMillis * 1_000_000L
+      def verbindung = (java.net.HttpURLConnection) new java.net.URL(url).openConnection()
       verbindung.connectTimeout = 30_000
       verbindung.readTimeout = 60_000
+      // Google liefert das Modell unter dieser Adresse direkt aus. Eine
+      // Weiterleitung oder jede andere Antwort als 200 bricht ab, statt einer
+      // anderen Adresse mit neuen Fristen je Sprung zu folgen.
+      verbindung.instanceFollowRedirects = false
+      if (verbindung.responseCode != 200) {
+        throw new GradleException("Handmodell: Antwort ${verbindung.responseCode} statt 200 von ${url}.")
+      }
       long grenze = 64L * 1024 * 1024
       long gelesen = 0
       verbindung.inputStream.withStream { input ->
@@ -113,6 +127,9 @@ tasks.register("downloadHandLandmarker") {
           byte[] puffer = new byte[65536]
           int n
           while ((n = input.read(puffer)) != -1) {
+            if (System.nanoTime() - ende > 0) {
+              throw new GradleException("Handmodell nicht innerhalb der Frist von ${fristMillis.intdiv(1000)} s geladen -- Download abgebrochen.")
+            }
             gelesen += n
             if (gelesen > grenze) {
               throw new GradleException("Handmodell groesser als 64 MiB -- Download abgebrochen.")
