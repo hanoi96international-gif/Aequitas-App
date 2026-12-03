@@ -48,27 +48,87 @@ if (useManagedAndroidSdkVersions) {
 // beide Seiten muessen dasselbe Modell verwenden, sonst stimmen die
 // Landmarken nicht ueberein. Nach src/main/assets/, damit Gradle es in das
 // AAR packt und der App-Build es in seine Assets uebernimmt.
+//
+// Die URL zeigt auf "latest". Deshalb prueft der Task die SHA-256 gegen
+// hand_landmarker.task.sha256 neben dieser Datei; dort steht dieselbe Summe
+// wie im Dockerfile des Vergleichsdienstes. Ein geaendertes oder
+// untergeschobenes Modell bricht den Bau ab, statt still in die App zu
+// gelangen; ebenso ein abgeschnittener Download oder eine gespeicherte
+// Fehlerseite. Das gilt auch fuer eine schon vorhandene Datei: Passt ihre
+// Summe nicht, wird sie geloescht und neu geladen. Der Download hat feste
+// Grenzen: 30 s fuer die Verbindung, 60 s je Lesen, hoechstens 64 MiB.
+// build-apk.yml prueft die Summe in der fertigen APK noch einmal
+// (scripts/handmodell_pruefen.sh).
 def handModel = file("src/main/assets/hand_landmarker.task")
+def handModelSumme = file("hand_landmarker.task.sha256")
 
 tasks.register("downloadHandLandmarker") {
-  description = "Laedt hand_landmarker.task, falls es fehlt."
+  description = "Laedt hand_landmarker.task und prueft die SHA-256."
+  inputs.file(handModelSumme)
   outputs.file(handModel)
-  onlyIf { !handModel.exists() }
   doLast {
+    def zeilen = handModelSumme.readLines()
+    if (zeilen.size() != 1 || !(zeilen[0] ==~ /[0-9a-f]{64}  hand_landmarker\.task/)) {
+      throw new GradleException("${handModelSumme.name} muss genau eine Zeile '<SHA-256>  hand_landmarker.task' enthalten.")
+    }
+    def soll = zeilen[0].substring(0, 64)
+    def sha256Von = { File f ->
+      def md = java.security.MessageDigest.getInstance("SHA-256")
+      f.withInputStream { input ->
+        byte[] puffer = new byte[65536]
+        int n
+        while ((n = input.read(puffer)) != -1) {
+          md.update(puffer, 0, n)
+        }
+      }
+      md.digest().encodeHex().toString()
+    }
+
+    if (handModel.exists()) {
+      if (sha256Von(handModel) == soll) {
+        logger.lifecycle("Handmodell vorhanden und geprueft: SHA-256 ${soll}")
+        return
+      }
+      logger.lifecycle("Vorhandenes Handmodell hat nicht die erwartete SHA-256 -- es wird neu geladen.")
+      if (!handModel.delete()) {
+        throw new GradleException("Vorhandenes Handmodell ${handModel} laesst sich nicht loeschen.")
+      }
+    }
+
     handModel.parentFile.mkdirs()
     def url = "https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/latest/hand_landmarker.task"
-    logger.lifecycle("Lade Handmodell: ${url}")
-    new java.net.URL(url).withInputStream { input ->
-      handModel.withOutputStream { it << input }
+    def teil = new File(handModel.path + ".part")
+    try {
+      logger.lifecycle("Lade Handmodell: ${url}")
+      def verbindung = new java.net.URL(url).openConnection()
+      verbindung.connectTimeout = 30_000
+      verbindung.readTimeout = 60_000
+      long grenze = 64L * 1024 * 1024
+      long gelesen = 0
+      verbindung.inputStream.withStream { input ->
+        teil.withOutputStream { out ->
+          byte[] puffer = new byte[65536]
+          int n
+          while ((n = input.read(puffer)) != -1) {
+            gelesen += n
+            if (gelesen > grenze) {
+              throw new GradleException("Handmodell groesser als 64 MiB -- Download abgebrochen.")
+            }
+            out.write(puffer, 0, n)
+          }
+        }
+      }
+      def ist = sha256Von(teil)
+      if (ist != soll) {
+        throw new GradleException("Handmodell hat SHA-256 ${ist}, erwartet ${soll} (${handModelSumme.name}). Hat Google das Modell unter \"latest\" geaendert: bewusst pruefen und die Summe hier und im Vergleichsdienst gemeinsam ersetzen.")
+      }
+      if (!teil.renameTo(handModel)) {
+        throw new GradleException("Handmodell liess sich nicht nach ${handModel} verschieben.")
+      }
+    } finally {
+      teil.delete()
     }
-    // Ein abgeschnittener oder als Fehlerseite gespeicherter Download waere
-    // sonst erst zur Laufzeit aufgefallen, wieder mit einer Meldung, die auf
-    // etwas anderes zeigt.
-    if (handModel.length() < 1_000_000) {
-      handModel.delete()
-      throw new GradleException("Handmodell unplausibel klein -- Download fehlgeschlagen.")
-    }
-    logger.lifecycle("Handmodell abgelegt: ${handModel.length()} Bytes")
+    logger.lifecycle("Handmodell abgelegt und geprueft: ${handModel.length()} Bytes, SHA-256 ${soll}")
   }
 }
 
@@ -90,8 +150,17 @@ android {
 }
 
 dependencies {
-  // Same MediaPipe Tasks Vision HandLandmarker the matching-service already
-  // uses via its Python bindings -- this is the Android SDK build of the
-  // exact same official inference pipeline, not a reimplementation of it.
-  implementation 'com.google.mediapipe:tasks-vision:latest.release'
+  // MediaPipe Tasks Vision mit dem HandLandmarker: dieselbe offizielle
+  // Pipeline, die der Vergleichsdienst ueber die Python-Bindungen nutzt, als
+  // Android-Bibliothek, keine Nachbildung. Die Versionen beider Seiten sind
+  // getrennt festgelegt; gleich ist das Modell (hand_landmarker.task.sha256).
+  //
+  // Feste Version, nie "latest.release", "+" oder ein Bereich: Sonst haengt
+  // der Bau an fremden Veroeffentlichungen, und eine neue Fassung kaeme
+  // ungeprueft in die App. Am 03.12.2026 brach der Release-Bau genau so ab:
+  // Google veroeffentlichte tasks-vision 1.3.0 mit minSdk 28, die App hat
+  // minSdk 24. 1.2.3 (minSdk 24) ist die Fassung, mit der die App bis dahin
+  // gebaut wurde. Ein Wechsel ist eine eigene, bewusste Aenderung.
+  // lib/__tests__/androidBau.test.ts weist wandernde Versionen ab.
+  implementation 'com.google.mediapipe:tasks-vision:1.2.3'
 }
