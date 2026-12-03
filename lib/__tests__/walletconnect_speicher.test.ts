@@ -3,6 +3,7 @@
  * aber nie die eigenen Daten der App (Praefix `aequitas.`). Dort liegt unter
  * anderem der verschluesselte Zustand des Quantengelds; der Anker dazu steht im
  * SecureStore. Ginge das Chiffrat verloren, waere der Token auf dem Geraet weg.
+ * Alles, was die eigene Ablage (lib/eigeneAblage.ts) annimmt, bleibt stehen.
  */
 const mockSpeicher = new Map<string, string>();
 let mockSchluesselFehler: Error | null = null;
@@ -34,7 +35,8 @@ jest.mock('@reown/appkit-react-native', () => ({}));
 jest.mock('@reown/appkit-ethers-react-native', () => ({ EthersAdapter: class {} }));
 
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { EIGENER_PRAEFIX, resetWalletConnectStorage } from '../walletconnect';
+import { EIGENER_PRAEFIX, eigeneAblage } from '../eigeneAblage';
+import { resetWalletConnectStorage } from '../walletconnect';
 
 // Echte Schluessel des Quantengelds (lib/quantenSInhaberin.ts,
 // lib/quantenSPraepTresor.ts, lib/quantenSStelle.ts).
@@ -78,6 +80,25 @@ describe('resetWalletConnectStorage', () => {
     mockSpeicher.clear();
     await expect(resetWalletConnectStorage()).resolves.toBeUndefined();
     expect(AsyncStorage.multiRemove).not.toHaveBeenCalled();
+  });
+
+  it('laesst alles stehen, was die eigene Ablage annimmt, und nur das', async () => {
+    mockSpeicher.clear();
+    const ablage = eigeneAblage();
+    const angenommen: string[] = [];
+    // Jeder Kandidat geht erst durch die eigene Ablage. Was sie ablehnt, legt
+    // hier WalletConnect selbst ab (am Adapter vorbei, wie AppKit).
+    for (const k of [...EIGENE, 'aequitas.einstellung', ...FREMDE]) {
+      try {
+        await ablage.schreiben(k, 'x');
+        angenommen.push(k);
+      } catch {
+        await AsyncStorage.setItem(k, 'x');
+      }
+    }
+    expect(angenommen.sort()).toEqual([...EIGENE, 'aequitas.einstellung'].sort());
+    await resetWalletConnectStorage();
+    expect([...mockSpeicher.keys()].sort()).toEqual(angenommen);
   });
 
   it('bricht ab, wenn die Schluessel nicht lesbar sind, und loescht dann nichts', async () => {

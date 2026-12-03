@@ -4,7 +4,8 @@
 //   geheim   SecureStore, nur dieses Gerät, nur entsperrt (Schlüssel des
 //            Tresors, IBM-Zugang). Ohne eigene Biometrie-Abfrage: die Runde
 //            entsperrt ohnehin die Wallet (Biometrie oder Gerätesperre).
-//   ablage   AsyncStorage (Chiffrate des Tresors, Zähler, erledigte Hüllen).
+//   ablage   AsyncStorage (Chiffrate des Tresors, Zähler, erledigte Hüllen),
+//            nur mit Schlüsseln, die mit "aequitas." beginnen (lib/eigeneAblage.ts).
 //   dateien  Ablage in Dateien (große Antworten, falls die App auch Ausgeber ist).
 //   knoten   der eigene Knoten und die eingebauten Ausweich-Knoten (höchstens 8):
 //            die Öffnung geht erst heraus, wenn ALLE befragten Knoten einig sind.
@@ -13,16 +14,12 @@ import * as SecureStore from 'expo-secure-store';
 import { getRandomBytes } from 'expo-crypto';
 import { API_BASE, API_FALLBACKS } from './config';
 import { dateiAblage } from './dateiAblage';
+import { eigeneAblage } from './eigeneAblage';
 import type { IbmZugang } from './ibmQuantum';
 import { QuantenSFehler } from './quantenS';
 import { zufallInStuecken, type Speicher } from './quantenSInhaberin';
 import { runde, type PraepUmgebung, type RundenBericht, type WalletSchluessel } from './quantenSPraepAblauf';
 import { IBM_ZUGANG, ibmMesser, ibmZugangLesen, ibmZugangSpeichern, ibmZugangTesten } from './quantenSPraepIbm';
-
-function asyncStorage(): { getItem(k: string): Promise<string | null>; setItem(k: string, v: string): Promise<void>; removeItem(k: string): Promise<void> } {
-  // eslint-disable-next-line @typescript-eslint/no-require-imports
-  return require('@react-native-async-storage/async-storage').default;
-}
 
 const OPT = { keychainAccessible: SecureStore.WHEN_UNLOCKED_THIS_DEVICE_ONLY };
 
@@ -46,11 +43,7 @@ export function praepUmgebung(): PraepUmgebung {
     fetchFn: fetch,
     apiBasis: API_BASE,
     geheim: geheimSpeicher(),
-    ablage: {
-      lesen: (k) => asyncStorage().getItem(k),
-      schreiben: (k, w) => asyncStorage().setItem(k, w),
-      loeschen: (k) => asyncStorage().removeItem(k),
-    },
+    ablage: eigeneAblage(),
     dateien: dateiAblage(),
     zufall: (n) => zufallInStuecken(n, getRandomBytes),
     jetzt: () => Date.now(),
