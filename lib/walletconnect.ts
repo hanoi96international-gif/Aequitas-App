@@ -170,11 +170,16 @@ function getAppKitModules() {
   return { ...appkit, EthersAdapter: ethersAdapter.EthersAdapter };
 }
 
+/** Eigene Daten der App in AsyncStorage beginnen hiermit (Quantengeld: aequitas.quantenS.*). */
+export const EIGENER_PRAEFIX = 'aequitas.';
+
 /**
- * Wipes every AsyncStorage key this app has — safe because AsyncStorage in
- * this app is used exclusively by createAppKit()'s `storage` adapter above
- * (grep confirms nothing else in the codebase touches AsyncStorage; the
- * local wallet lives in expo-secure-store, untouched by this).
+ * Loescht den Speicher von WalletConnect und AppKit: jeden Schluessel in
+ * AsyncStorage, der nicht mit EIGENER_PRAEFIX beginnt. Die App legt dort auch
+ * eigene Daten ab, vor allem das Quantengeld (der verschluesselte Zustand der
+ * Inhaberin, die Ablage der Praeparatorin); die bleiben. Die lokale Wallet
+ * liegt in expo-secure-store und ist davon nicht beruehrt. Scheitert das
+ * Lesen der Schluessel, bricht es ab, statt etwas zu loeschen.
  *
  * Why this exists: a WalletConnect session that accumulates unresolved
  * requests (e.g. a `personal_sign` whose response the SDK failed to route
@@ -190,7 +195,9 @@ function getAppKitModules() {
 export async function resetWalletConnectStorage(): Promise<void> {
   // eslint-disable-next-line @typescript-eslint/no-require-imports -- bewusst spaet geladen (siehe Kommentar ueber appKit)
   const AsyncStorage = require('@react-native-async-storage/async-storage').default;
-  await AsyncStorage.clear();
+  const schluessel: readonly string[] = await AsyncStorage.getAllKeys();
+  const fremd = schluessel.filter((k) => !k.startsWith(EIGENER_PRAEFIX));
+  if (fremd.length > 0) await AsyncStorage.multiRemove(fremd);
 }
 
 // Anfragen, bei denen der Mensch in der Wallet etwas bestaetigen muss.
