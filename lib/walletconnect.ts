@@ -189,8 +189,9 @@ export const EIGENER_PRAEFIX = 'aequitas.';
  * requests for that same session with `-32002 "already pending... please
  * wait"`. The SDK's own disconnect() doesn't reliably clear that — the
  * persisted `wc@2:*` keys keep replaying the stuck request on every app
- * boot. A full storage wipe + fresh pairing is the only reliable way back to
- * a working state once a session gets into this wedged condition.
+ * boot. Removing all WalletConnect and AppKit keys + fresh pairing is the
+ * only reliable way back to a working state once a session gets into this
+ * wedged condition.
  */
 export async function resetWalletConnectStorage(): Promise<void> {
   // eslint-disable-next-line @typescript-eslint/no-require-imports -- bewusst spaet geladen (siehe Kommentar ueber appKit)
