@@ -23,6 +23,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
       - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
         with:
           node-version: 22
@@ -36,12 +38,18 @@ jobs:
       - run: npm ci
       # Keine kritische Schwachstelle in den Abhaengigkeiten (Audit
       # 2026-10-21, M8). Die Build-Kette laeuft auf demselben Rechner, der die
-      # APK baut. "high" bleibt vorerst ein Bericht: die verbleibenden Funde
-      # sitzen in Expo-Werkzeugen und brauchen ein Expo-Major-Update.
+      # APK baut.
       - run: npm audit --omit=dev --audit-level=critical
-      - run: npm audit --omit=dev || true
+      # Auch eine hohe Meldung bricht ab, ausser sie steht als befristete
+      # Ausnahme mit Grund in audit-ausnahmen.json (nur hoch, nie kritisch,
+      # hoechstens 183 Tage). Ist npm audit nicht erreichbar, ist der Bericht
+      # kein gueltiger Bericht und die Pruefung bricht ab.
+      - run: npm audit --omit=dev --json > "$RUNNER_TEMP/audit.json" || true
+      - run: bash scripts/audit_pruefen.sh "$RUNNER_TEMP/audit.json" audit-ausnahmen.json
       - run: npx tsc --noEmit
       - run: npx expo lint
       - run: npx jest
       # Pruefung vor dem Veroeffentlichen (release-apk.yml) mit Missbrauchsfaellen.
       - run: bash scripts/test_release_lauf_pruefen.sh
+      # Tor fuer npm audit mit Missbrauchsfaellen.
+      - run: bash scripts/test_audit_pruefen.sh

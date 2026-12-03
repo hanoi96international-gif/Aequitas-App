@@ -55,7 +55,7 @@
     "expo-system-ui": "~6.0.9",
     "expo-video-thumbnails": "~10.0.8",
     "expo-web-browser": "~15.0.11",
-    "fflate": "0.8.2",
+    "fflate": "0.8.3",
     "mediapipe-hand-detector": "file:./modules/mediapipe-hand-detector",
     "react": "19.1.0",
     "react-dom": "19.1.0",
@@ -91,11 +91,14 @@
     "@walletconnect/core": "2.21.10",
     "expo-asset": "12.0.13",
     "decode-uri-component": "$decode-uri-component",
-    "node-forge": "1.4.3",
+    "node-forge": "1.4.4",
     "postcss": "8.5.32",
     "brace-expansion@1": "1.1.22",
-    "glob@>=9 <14.0.2": "14.0.5",
-    "minimatch@>=7 <11.0.1": "11.0.8"
+    "glob@>=9 <14.0.6": "14.0.6",
+    "minimatch@>=7 <11.0.1": "11.0.8",
+    "ws@>=6.0.0 <6.2.7": "6.2.7",
+    "ws@>=7.0.0 <7.5.14": "7.5.14",
+    "ws@>=8.0.0 <8.23.0": "8.23.0"
   },
   "private": true,
   "expo": {
