@@ -8,8 +8,11 @@
 #     bis einschliesslich ihres Datums. Das Datum liegt hoechstens 183 Tage
 #     nach heute.
 #   - Ein Bericht, der nicht wie ein Bericht von `npm audit --json` aussieht
-#     (Fehler, leer, kein JSON, Felder fehlen, unbekannte Stufe), bricht ab.
-#   - Eine abgelaufene oder falsch geformte Ausnahme bricht ab.
+#     (Fehler, leer, kein JSON, Felder fehlen, unbekannte Stufe, Meldung ohne
+#     gueltigen Paketnamen), bricht ab. Die Zahl hoher und kritischer Pakete
+#     in metadata muss genau zur Paketliste passen; so zaehlt npm sie.
+#   - Eine abgelaufene oder falsch geformte Ausnahme bricht ab. Ihr Schluessel
+#     muss ein gueltiger npm-Paketname sein.
 #
 # Eine Ausnahme, die keine Meldung mehr trifft, nennt das Skript als Hinweis.
 # Sie gehoert dann aus der Datei.
@@ -40,27 +43,42 @@ for f in "$bericht" "$ausnahmen"; do
   [ "$(jq -s length "$f" 2>/dev/null)" = 1 ] || fehler "$f ist nicht genau ein JSON-Wert"
 done
 
-jq -e '
+# Paketname wie bei npm: optional @scope/, dann Buchstaben, Ziffern und
+# . _ ~ -, nicht mit . oder _ am Anfang, hoechstens 214 Zeichen.
+NAME='^(@[A-Za-z0-9~-][A-Za-z0-9._~-]*/)?[A-Za-z0-9~-][A-Za-z0-9._~-]*$'
+PAKETNAME='def paketname: type == "string" and length <= 214 and test($name);'
+
+# Jedes Paket hat eine bekannte Stufe und eine Liste "via". Darin steht ein
+# anderes Paket (Zeichenkette) oder eine Meldung (Objekt) mit gueltigem
+# Paketnamen. npm zaehlt je Paket seine Stufe; die Zahlen fuer hoch und
+# kritisch muessen also genau stimmen.
+jq -e --arg name "$NAME" "$PAKETNAME"'
+  def gezaehlt($s): [.vulnerabilities[] | select(.severity == $s)] | length;
   type == "object"
   and (has("error") | not)
   and .auditReportVersion == 2
   and (.vulnerabilities | type == "object")
-  and all(.vulnerabilities[]; type == "object" and (.via | type == "array"))
+  and all(.vulnerabilities[];
+    type == "object"
+    and (.severity | IN("info", "low", "moderate", "high", "critical"))
+    and (.via | type == "array")
+    and all(.via[]; type == "string" or (type == "object" and (.name | paketname))))
   and (.metadata.vulnerabilities | type == "object")
-  and ((.metadata.vulnerabilities.high // 0) | type == "number")
-  and ((.metadata.vulnerabilities.critical // 0) | type == "number")
+  and .metadata.vulnerabilities.high == gezaehlt("high")
+  and .metadata.vulnerabilities.critical == gezaehlt("critical")
 ' "$bericht" >/dev/null || fehler "$bericht ist kein Bericht von npm audit --json (Version 2)"
 
 GHSA='^GHSA(-[0-9a-z]{4}){3}$'
-jq -e --arg re "$GHSA" '
+jq -e --arg re "$GHSA" --arg name "$NAME" "$PAKETNAME"'
   type == "object"
+  and all(keys[]; paketname)
   and all(.[];
     type == "object"
     and (keys == ["bis", "ghsa", "grund"])
     and (.bis | type == "string")
     and (.grund | type == "string" and length >= 20)
     and (.ghsa | type == "array" and length > 0 and all(.[]; type == "string" and test($re))))
-' "$ausnahmen" >/dev/null || fehler "$ausnahmen ist falsch geformt (je Paket genau bis, ghsa, grund)"
+' "$ausnahmen" >/dev/null || fehler "$ausnahmen ist falsch geformt (je npm-Paketname genau bis, ghsa, grund)"
 
 while IFS=$'\t' read -r paket bis; do
   if ! datum_ok "$bis"; then fehler "Ausnahme $paket: $bis ist kein gueltiges JJJJ-MM-TT"; fi
@@ -69,16 +87,17 @@ while IFS=$'\t' read -r paket bis; do
 done < <(jq -r 'to_entries[] | [.key, .value.bis] | @tsv' "$ausnahmen")
 
 # Jede Meldung einmal: Paket, GHSA-Kennung ("?" ohne GHSA-Adresse), Stufe.
+# Ein "?" trifft nie eine Ausnahme: Kennungen dort muessen GHSA-Form haben.
 funde="$(jq -r --arg re "$GHSA" '
   [.vulnerabilities[].via[] | select(type == "object")
-   | [ (.name // "?" | tostring),
+   | [ .name,
        ((.url // "" | tostring | ltrimstr("https://github.com/advisories/") | select(test($re))) // "?"),
        (.severity // "?" | tostring) ]]
   | unique[] | @tsv' "$bericht")"
 
 # Zaehlt npm ein Paket als hoch oder kritisch, muss auch eine Meldung so
 # eingestuft sein. Sonst ist der Bericht anders gebaut als erwartet.
-hoch_gezaehlt="$(jq '(.metadata.vulnerabilities.high // 0) + (.metadata.vulnerabilities.critical // 0)' "$bericht")"
+hoch_gezaehlt="$(jq '.metadata.vulnerabilities.high + .metadata.vulnerabilities.critical' "$bericht")"
 if [ "$hoch_gezaehlt" != 0 ] && ! grep -qE $'\t(high|critical)$' <<< "$funde"; then
   fehler "Bericht zaehlt $hoch_gezaehlt hohe oder kritische Pakete, nennt aber keine solche Meldung"
 fi

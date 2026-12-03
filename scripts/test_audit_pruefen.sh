@@ -14,17 +14,23 @@ GRUND="Nur beim Bauen, nicht in der App. Abhilfe: Expo SDK heben."
 # Eine Meldung, wie npm audit --json sie unter "via" fuehrt.
 m() { printf '{"name":"%s","url":"https://github.com/advisories/%s","severity":"%s"}' "$1" "$2" "$3"; }
 
-# Bericht aus einer JSON-Liste von Meldungen, mit passender Zaehlung.
+# Bericht aus einer JSON-Liste von Meldungen, gebaut wie von npm: je Paket
+# die hoechste bekannte Stufe seiner Meldungen (sonst info), und metadata
+# zaehlt die Pakete je Stufe.
 bericht() {
-  jq -n --argjson m "$1" '{
-    auditReportVersion: 2,
-    vulnerabilities: (reduce $m[] as $x ({};
-      .[$x.name] = {name: $x.name, severity: $x.severity, via: ((.[$x.name].via // []) + [$x])})),
-    metadata: {vulnerabilities: {info: 0, low: 0, moderate: 0,
-      high: ([$m[] | select(.severity == "high") | .name] | unique | length),
-      critical: ([$m[] | select(.severity == "critical") | .name] | unique | length)}}
-  }' > "$t/bericht.json"
+  jq -n --argjson m "$1" '
+    def rang: {info: 0, low: 1, moderate: 2, high: 3, critical: 4}[.] // -1;
+    ($m | group_by(.name) | map({key: .[0].name, value: {name: .[0].name,
+       severity: (map(.severity) | max_by(rang) | if rang < 0 then "info" else . end),
+       via: .}}) | from_entries) as $v
+    | {auditReportVersion: 2, vulnerabilities: $v,
+       metadata: {vulnerabilities: ({info: 0, low: 0, moderate: 0, high: 0, critical: 0}
+         + ([$v[] | .severity] | group_by(.) | map({key: .[0], value: length}) | from_entries)
+         + {total: ($v | length)})}}
+  ' > "$t/bericht.json"
 }
+# Aendert den zuletzt gebauten Bericht mit einem jq-Ausdruck.
+aendere() { jq "$1" "$t/bericht.json" > "$t/b2"; mv "$t/b2" "$t/bericht.json"; }
 ausnahmen() { printf '%s' "$1" > "$t/ausnahmen.json"; }
 aus() { # paket bis kennung...
   local p="$1" b="$2"; shift 2
@@ -44,6 +50,8 @@ bericht "[$(m tar $TAR1 high),$(m tar $TAR2 high)]"; aus tar 2027-03-01 "$TAR1" 
 bericht "[$(m tar $TAR1 high)]"; aus tar "$HEUTE" "$TAR1"; soll an "Ausnahme am letzten Tag"
 bericht "[$(m tar $TAR1 high)]"; aus tar 2027-06-04 "$TAR1"; soll an "Ausnahme genau 183 Tage"
 bericht '[]'; aus tar 2027-03-01 "$TAR1"; soll an "Ausnahme ohne Meldung (nur Hinweis)"
+bericht "[$(m @expo/cli $TAR1 high)]"; aus @expo/cli 2027-03-01 "$TAR1"; soll an "Paket mit Scope und Ausnahme"
+bericht "[$(m tar $TAR1 high),$(m tar $TAR2 moderate)]"; aus tar 2027-03-01 "$TAR1"; soll an "mittlere Meldung im selben Paket braucht keine Ausnahme"
 
 # Hohe und kritische Meldungen
 bericht "[$(m ws $WS high)]"; ausnahmen '{}'; soll ab "hoch ohne Ausnahme"
@@ -56,6 +64,14 @@ bericht "[$(m tar $TAR1 severe)]"; aus tar 2027-03-01 "$TAR1"; soll ab "unbekann
 bericht '[{"name":"tar","url":"https://example.org/x","severity":"high"}]'; aus tar 2027-03-01 "$TAR1"; soll ab "hoch ohne GHSA-Adresse"
 bericht "[{\"name\":\"tar\",\"url\":\"https://evil.example/$TAR1\",\"severity\":\"high\"}]"; aus tar 2027-03-01 "$TAR1"; soll ab "Kennung hinter fremder Adresse"
 bericht "[{\"name\":\"evil\\ntar\",\"url\":\"https://github.com/advisories/$TAR1\",\"severity\":\"high\"}]"; aus tar 2027-03-01 "$TAR1"; soll ab "Paketname mit Zeilenumbruch"
+bericht "[$(m tar $TAR1 high)]"; aendere '.vulnerabilities.tar.via[0] |= del(.name)'
+aus tar 2027-03-01 "$TAR1"; soll ab "Meldung ohne Paketname"
+ausnahmen "{\"?\":{\"bis\":\"2027-03-01\",\"grund\":\"$GRUND\",\"ghsa\":[\"$TAR1\"]}}"; soll ab "Meldung ohne Paketname, Ausnahme fuer ?"
+ausnahmen '{}'
+bericht "[$(m tar $TAR1 moderate)]"; aendere '.vulnerabilities.tar.via[0] |= del(.name)'; soll ab "Meldung ohne Paketname (mittel)"
+bericht "[$(m tar $TAR1 moderate)]"; aendere '.vulnerabilities.tar.via[0].name = "../tar"'; soll ab "Meldung mit ungueltigem Paketnamen (mittel)"
+bericht "[$(m tar $TAR1 high)]"; aendere '.vulnerabilities.tar.severity = "severe" | .metadata.vulnerabilities.high = 0'
+aus tar 2027-03-01 "$TAR1"; soll ab "Paket mit unbekannter Stufe"
 
 # Ausnahmedatei
 bericht "[$(m tar $TAR1 high)]"
@@ -69,6 +85,14 @@ ausnahmen "{\"tar\":{\"bis\":\"2027-03-01\",\"grund\":\"$GRUND\",\"ghsa\":[]}}";
 ausnahmen "{\"tar\":{\"bis\":\"2027-03-01\",\"grund\":\"$GRUND\",\"ghsa\":[\"*\"]}}"; soll ab "Platzhalter statt Kennung"
 ausnahmen '[]'; soll ab "Ausnahmen keine Tabelle"
 ausnahmen ''; soll ab "Ausnahmen leer"
+# Schluessel, die kein npm-Paketname sind (ohne Meldung, damit nur der
+# Schluessel abbricht)
+bericht '[]'
+ausnahmen "{\"?\":{\"bis\":\"2027-03-01\",\"grund\":\"$GRUND\",\"ghsa\":[\"$TAR1\"]}}"; soll ab "Platzhalter ? statt Paketname"
+ausnahmen "{\"*\":{\"bis\":\"2027-03-01\",\"grund\":\"$GRUND\",\"ghsa\":[\"$TAR1\"]}}"; soll ab "Platzhalter * statt Paketname"
+ausnahmen "{\".tar\":{\"bis\":\"2027-03-01\",\"grund\":\"$GRUND\",\"ghsa\":[\"$TAR1\"]}}"; soll ab "Paketname mit Punkt am Anfang"
+aus "$(printf 'a%.0s' $(seq 214))" 2027-03-01 "$TAR1"; soll an "Paketname mit 214 Zeichen"
+aus "$(printf 'a%.0s' $(seq 215))" 2027-03-01 "$TAR1"; soll ab "Paketname mit 215 Zeichen"
 
 # Kaputter Bericht
 ausnahmen '{}'
@@ -80,11 +104,17 @@ echo '{"auditReportVersion":1,"advisories":{}}' > "$t/bericht.json"; soll ab "al
 bericht '[]'; cat "$t/bericht.json" "$t/bericht.json" > "$t/b2"; mv "$t/b2" "$t/bericht.json"; soll ab "zwei JSON-Werte"
 jq -n '{auditReportVersion: 2, vulnerabilities: {ethers: {name: "ethers", severity: "high", via: ["ws"]}}, metadata: {vulnerabilities: {high: 1, critical: 0}}}' > "$t/bericht.json"
 soll ab "Zaehlung hoch ohne Meldung"
-jq -n '{auditReportVersion: 2, vulnerabilities: {x: {via: "ws"}}, metadata: {vulnerabilities: {high: 0, critical: 0}}}' > "$t/bericht.json"
+aus tar 2027-03-01 "$TAR1"
+bericht "[$(m tar $TAR1 high)]"; aendere '.metadata.vulnerabilities.high = 2'; soll ab "Zaehlung hoeher als die Paketliste"
+bericht "[$(m tar $TAR1 high)]"; aendere '.vulnerabilities.ws = {name: "ws", severity: "high", via: ["tar"]}'; soll ab "Zaehlung niedriger als die Paketliste"
+bericht "[$(m tar $TAR1 high)]"; aendere '.metadata.vulnerabilities |= del(.critical)'; soll ab "Zaehlung kritisch fehlt"
+bericht "[$(m tar $TAR1 high)]"; aendere '.metadata.vulnerabilities.critical = 1'; soll ab "Zaehlung kritisch hoeher als die Paketliste"
+ausnahmen '{}'
+jq -n '{auditReportVersion: 2, vulnerabilities: {x: {name: "x", severity: "moderate", via: "ws"}}, metadata: {vulnerabilities: {high: 0, critical: 0}}}' > "$t/bericht.json"
 soll ab "via keine Liste"
 jq -n '{auditReportVersion: 2, vulnerabilities: {}, metadata: {vulnerabilities: {high: "1", critical: 0}}}' > "$t/bericht.json"
 soll ab "Zaehlung kein Zahlwert"
-{ printf '{"auditReportVersion":2,"vulnerabilities":{},"metadata":{"vulnerabilities":{}},"x":"'
+{ printf '{"auditReportVersion":2,"vulnerabilities":{},"metadata":{"vulnerabilities":{"high":0,"critical":0}},"x":"'
   head -c 20000000 /dev/zero | tr '\0' a; printf '"}'; } > "$t/bericht.json"
 soll ab "gueltiger Bericht groesser als 20 MB"
 rm -f "$t/bericht.json"; soll ab "Bericht fehlt"

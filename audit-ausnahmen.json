@@ -1,7 +1,7 @@
 {
   "image-size": {
     "bis": "2027-03-01",
-    "grund": "Nur im Bundler metro 0.83 (Expo SDK 54): liest beim Bauen die Bildmasse der eigenen Bilder aus assets/, nicht in der App. Behoben erst in image-size 2.0.3; metro 0.83 braucht image-size 1.x mit anderer Schnittstelle. Abhilfe: Expo SDK heben (OFFEN.md im Haupt-Repo).",
+    "grund": "Nur im Bundler metro 0.83 (Expo SDK 54): liest beim Bauen die Bildmasse der eigenen Bilder aus assets/, nicht in der App. Behoben erst in image-size 2.0.3; metro 0.83 braucht image-size 1.x mit anderer Schnittstelle. Abhilfe: Expo SDK heben (docs/OFFEN.md im Haupt-Repo hanoi96international-gif/aequitas).",
     "ghsa": [
       "GHSA-5p2g-fcmc-qvqq",
       "GHSA-w3rx-r6r6-pgpr"
@@ -9,7 +9,7 @@
   },
   "tar": {
     "bis": "2027-03-01",
-    "grund": "Nur im Werkzeug @expo/cli 54: entpackt beim Bauen (expo prebuild) die Vorlage aus der npm-Registry, nicht in der App. Wer diese Vorlage faelschen kann, braucht die tar-Luecke nicht. Behoben erst in tar 8; @expo/cli 54 verlangt tar ^7.5.2. Abhilfe: Expo SDK heben (OFFEN.md im Haupt-Repo).",
+    "grund": "Nur im Werkzeug @expo/cli 54: entpackt beim Bauen (expo prebuild) die Vorlage aus der npm-Registry, nicht in der App. Wer diese Vorlage faelschen kann, braucht die tar-Luecke nicht. Behoben erst in tar 8; @expo/cli 54 verlangt tar ^7.5.2. Abhilfe: Expo SDK heben (docs/OFFEN.md im Haupt-Repo hanoi96international-gif/aequitas).",
     "ghsa": [
       "GHSA-25mm-r35j-6hgm",
       "GHSA-3wwj-8j6r-q339",
