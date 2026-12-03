@@ -53,3 +53,5 @@ jobs:
       - run: bash scripts/test_release_lauf_pruefen.sh
       # Tor fuer npm audit mit Missbrauchsfaellen.
       - run: bash scripts/test_audit_pruefen.sh
+      # Handmodell in APK und AAB (build-apk.yml) mit Missbrauchsfaellen.
+      - run: bash scripts/test_handmodell_pruefen.sh
