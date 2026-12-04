@@ -5,12 +5,22 @@
 // tasks-vision als "latest.release", und Google veroeffentlichte am selben
 // Abend 1.3.0 mit minSdk 28; die App hat minSdk 24. Dieser Test haelt fest,
 // dass die eigenen Gradle-Dateien jede Abhaengigkeit nur in einer Form nennen,
-// "gruppe:name:version" mit fester Version, und alles andere abweisen (Map-
-// und Kotlin-Schreibweise, Versionskataloge, Regeln, die Versionen setzen),
-// dass tasks-vision auf 1.2.3 steht und dass das Handmodell gegen seine
-// SHA-256 geprueft wird: im Gradle-Task vor dem Packen und in der fertigen
-// APK oder im AAB (build-apk.yml, scripts/handmodell_pruefen.sh). Gradle-
-// Dateien unter node_modules und im erzeugten android/ liest er nicht.
+// "gruppe:name:version" mit fester Version oder project(':modul'), dass
+// tasks-vision auf 1.2.3 steht und dass das Handmodell gegen seine SHA-256
+// geprueft wird: im Gradle-Task vor dem Packen und in der fertigen APK oder im
+// AAB (build-apk.yml, scripts/handmodell_pruefen.sh).
+//
+// Der Waechter (wanderndeVersionen) liest Text, er fuehrt Gradle nicht aus.
+// Er verlangt die eine Form bei jedem Konfigurationswort (implementation,
+// api, classpath, ...) an jeder Stelle der Datei, auch in Kommentaren und
+// Zeichenketten, weil er Groovy nicht sicher zerlegen kann. Daneben weist er
+// ab: Abhaengigkeiten ueber dependencies.add/create oder add(...),
+// Versionskataloge und Regeln, die Versionen setzen, die Woerter strictly,
+// require, prefer, reject und changing, und jedes apply ausser einem Plugin
+// nach ID und dem Plugin aus expo-modules-core. Was Groovy erst zur Laufzeit
+// zusammensetzt, etwa einen Methodennamen aus einer Zeichenkette, sieht er
+// nicht; das bleibt Sache der Pruefung jedes PRs. Gradle-Dateien unter
+// node_modules und im erzeugten android/ liest er nicht.
 import * as fs from 'fs';
 import * as path from 'path';
 
@@ -40,17 +50,34 @@ const KONFIGURATION =
   '(?:[a-z][A-Za-z]*)?(?:[Ii]mplementation|[Aa]pi|[Cc]ompileOnly|[Rr]untimeOnly|[Cc]lasspath|[Kk]apt|[Kk]sp|' +
   '[Aa]nnotationProcessor|[Cc]ompile|[Rr]untime|[Dd]esugaring|[Ll]intChecks)';
 
-// Eine Zeile, die mit einer Konfiguration beginnt, nennt eine Abhaengigkeit.
-const DEKLARATION = new RegExp(`^\\s*${KONFIGURATION}\\b(?!\\s*[=.{])`);
+// Ein Konfigurationswort als ganzes Wort, ohne folgendes "=", "." oder "{"
+// (Zuweisung, Eigenschaft oder Block der Konfiguration selbst).
+const KONFIGURATIONSWORT = new RegExp(`\\b${KONFIGURATION}\\b(?!\\s*[=.{])`, 'g');
 
-// Die einzige erlaubte Form einer Abhaengigkeit: "gruppe:name:version" in
-// Anfuehrungszeichen, mit oder ohne Klammern, oder project(':modul');
-// danach hoechstens ein Zeilenkommentar.
-const ERLAUBTE_DEKLARATION = new RegExp(
-  `^\\s*${KONFIGURATION}\\s*(?:\\(\\s*)?` +
+// Die einzige erlaubte Form ab einem Konfigurationswort: "gruppe:name:version"
+// in Anfuehrungszeichen, mit oder ohne Klammern, oder project(':modul').
+// Danach folgt in der Zeile nur noch ein Zeilenkommentar, ";" oder "}": kein
+// Block, kein weiteres Argument, kein "+".
+const ERLAUBTE_FORM = new RegExp(
+  `${KONFIGURATION}\\s*(?:\\(\\s*)?` +
     `(?:(['"])[A-Za-z0-9_.-]+:[A-Za-z0-9_.-]+:([^'"\\s]+)\\1|project\\s*\\(\\s*(['"]):[A-Za-z0-9_.:-]+\\3\\s*\\))` +
-    `\\s*\\)?\\s*(?://.*)?$`,
+    `\\s*\\)?[ \\t]*(?=$|//|;|\\})`,
+  'my',
 );
+
+// apply fuehrt fremde Skripte mit allen Rechten des Baus aus, die dieser
+// Waechter nicht liest. Erlaubt sind ein Plugin nach seiner ID und das Plugin
+// aus expo-modules-core, genau so, wie die Expo-Vorlage es einbindet.
+const ERLAUBTES_APPLY = /^apply (?:plugin: '[A-Za-z0-9_.-]+'|from: expoModulesCorePlugin)[ \t]*$/;
+const EXPO_PLUGIN =
+  'def expoModulesCorePlugin = new File(project(":expo-modules-core").projectDir.absolutePath, "ExpoModulesCorePlugin.gradle")';
+
+/** Die Zeile um eine Stelle, ohne Einrueckung: so steht ein Fund im Testbericht. */
+function zeileBei(text: string, stelle: number): string {
+  const anfang = text.lastIndexOf('\n', stelle - 1) + 1;
+  const ende = text.indexOf('\n', stelle);
+  return text.slice(anfang, ende < 0 ? text.length : ende).trim();
+}
 
 /**
  * Entfernt Kommentare aus Groovy- oder Kotlin-Gradle-Text. Zeichenketten
@@ -105,40 +132,49 @@ function wanderndeVersionen(gradle: string): string[] {
     return [(e as Error).message];
   }
   const funde: string[] = [];
-  // Jede Zeile, die eine Abhaengigkeit nennt, steht in der erlaubten Form.
-  // Geprueft am Rohtext: Auch was ein falsch erkannter Kommentar verdeckt,
-  // faellt so auf.
-  for (const zeile of gradle.split('\n')) {
-    if (!DEKLARATION.test(zeile)) continue;
-    const m = zeile.match(ERLAUBTE_DEKLARATION);
-    if (!m || (m[2] !== undefined && !istFest(m[2]))) funde.push(zeile.trim());
+  // Jedes Konfigurationswort steht in der erlaubten Form. Geprueft am Rohtext:
+  // Auch was ein falsch erkannter Kommentar verdeckt (Slashy-String mit "/*"),
+  // faellt so auf, ebenso ein Konfigurationswort in einem Kommentar oder einer
+  // Zeichenkette.
+  for (const m of gradle.matchAll(KONFIGURATIONSWORT)) {
+    ERLAUBTE_FORM.lastIndex = m.index;
+    const f = ERLAUBTE_FORM.exec(gradle);
+    if (!f || (f[2] !== undefined && !istFest(f[2]))) funde.push(zeileBei(gradle, m.index));
   }
-  // Koordinate "gruppe:name[:version]" in Anfuehrungszeichen, auch mitten in
-  // einer Zeile.
+  // Koordinate "gruppe:name[:version]" in Anfuehrungszeichen, auch ohne
+  // Konfigurationswort (force, module(...)).
   for (const m of text.matchAll(/(['"])([A-Za-z0-9_.-]+):([A-Za-z0-9_.-]+)(?::([^'"\n]*))?\1/g)) {
     if (m[4] === undefined || !istFest(m[4])) funde.push(m[0]);
   }
-  // Version in einem version { }-Block.
-  for (const m of text.matchAll(/\b(?:strictly|require|prefer)\s*\(?\s*(['"])([^'"\n]*)\1/g)) {
-    if (!istFest(m[2])) funde.push(m[0]);
-  }
-  // Woerter, die immer eine wandernde Aufloesung bedeuten.
-  for (const m of text.matchAll(/latest\.(?:release|integration|milestone)|\bchanging\s*=\s*true/gi)) {
+  // Versionen, die immer wandern, auch in einer Variablen.
+  for (const m of text.matchAll(/latest\.(?:release|integration|milestone)/gi)) {
     funde.push(m[0]);
   }
-  // Ausserhalb von Zeichenketten: Map- und Kotlin-Schreibweise (group:,
-  // name =, version = ...), Kotlin mit getrennten Argumenten, Versionen aus
-  // einem Katalog (libs.) und Versionen, die eine Regel nachtraeglich setzt.
-  for (const m of ohneText.matchAll(/\b(?:group|name|version)\s*:(?!:)|[(,]\s*(?:group|name|version)\s*=/g)) {
+  // Ausserhalb von Zeichenketten: Abhaengigkeiten ueber die API statt ueber
+  // ein Konfigurationswort (dependencies.add/create, add(...) und add x).
+  for (const m of ohneText.matchAll(/\bdependencies\s*\.\s*(?:add|create)\w*|(?<![\w.$])add(?:\s*[('"]|\s+[A-Za-z_$])/g)) {
     funde.push(m[0]);
   }
-  for (const m of ohneText.matchAll(new RegExp(`\\b${KONFIGURATION}\\s*\\(\\s*(['"])\\1\\s*,`, 'g'))) {
-    funde.push(m[0]);
-  }
+  // Ausserhalb von Zeichenketten: Versionen aus einem Katalog (libs.) und
+  // Regeln, die Versionen nachtraeglich setzen.
   for (const m of ohneText.matchAll(
     /\blibs\.|\b(?:versionCatalogs|resolutionStrategy|eachDependency|useVersion|useTarget|dependencySubstitution)\b/g,
   )) {
     funde.push(m[0]);
+  }
+  // Ausserhalb von Zeichenketten: Versionsangaben in einem Block und wandernde
+  // Module, auch mit einer Variablen (strictly(v)) und in Kotlin (isChanging).
+  for (const m of ohneText.matchAll(/\b(?:strictly|require|prefer|reject|changing|isChanging)\b/g)) {
+    funde.push(m[0]);
+  }
+  // Jedes apply in der erlaubten Form, am Rohtext wie die Konfigurationswoerter,
+  // und expoModulesCorePlugin genau wie in der Expo-Vorlage.
+  for (const m of gradle.matchAll(/\bapply\b[^\n]*/g)) {
+    if (!ERLAUBTES_APPLY.test(m[0])) funde.push(m[0].trim());
+  }
+  if (/\bexpoModulesCorePlugin\b/.test(gradle)) {
+    const zuweisungen = gradle.match(/\bexpoModulesCorePlugin\s*=/g) ?? [];
+    if (zuweisungen.length !== 1 || !gradle.includes(EXPO_PLUGIN)) funde.push('expoModulesCorePlugin');
   }
   return funde;
 }
@@ -185,7 +221,7 @@ describe('Android-Bau: nur feste Versionen', () => {
   });
 });
 
-describe('wanderndeVersionen: abgewiesen wird, was nicht fest in der einen Form steht', () => {
+describe('wanderndeVersionen: diese Schreibweisen weist der Waechter ab, diese laesst er stehen', () => {
   it.each([
     // Wandernde Versionen in der erlaubten Form.
     ["implementation 'com.google.mediapipe:tasks-vision:latest.release'"],
@@ -233,8 +269,7 @@ describe('wanderndeVersionen: abgewiesen wird, was nicht fest in der einen Form 
     ['implementation libs.tasks.vision'],
     ["implementation files('libs/a.aar')"],
     ["implementation fileTree(dir: 'libs', include: ['*.aar'])"],
-    // Mitten in einer Zeile, wo die Zeilenregel nicht greift: Hier faellt
-    // jede Form an ihrer eigenen Regel auf.
+    // Mitten in einer Zeile.
     ["dependencies { implementation('g:a:1.2.3') { version { strictly '[1.2,1.3)' } } }"],
     ["dependencies { implementation('g:a:1.2.3') { changing = true } }"],
     ["dependencies { implementation group: 'g', name: 'a', version: v }"],
@@ -247,6 +282,35 @@ describe('wanderndeVersionen: abgewiesen wird, was nicht fest in der einen Form 
     ["def r = /a\\/*/\ndependencies { implementation 'g:a:+' }"],
     ["def s = '''\nimplementation 'g:a:+'"],
     ["def s = '''\ndependencies { implementation libs.tasks.vision }"],
+    // Auch auskommentiert: Konfigurationswoerter liest der Waechter im Rohtext.
+    ["// implementation 'g:a:latest.release'"],
+    ["/* implementation 'g:a:+' */"],
+    // Aus der Pruefung von #162: Abhaengigkeit ueber eine Variable, ueber
+    // dependencies.add, Version als Variable in strictly, Kotlin-Name
+    // isChanging, Slashy-String vor einem spaeter geschlossenen Kommentar,
+    // fremdes Skript.
+    ["def dep = 'com.google.mediapipe' + ':tasks-vision:1.+'\ndependencies { implementation dep }"],
+    ["dependencies.add('implementation', 'g' + ':a:1.+')"],
+    ['dependencies { implementation("g:a:1.2.3") { version { strictly(v) } } }'],
+    ['dependencies { implementation("g:a:1.2.3") { isChanging = true } }'],
+    ["def r = /a\\/*/\ndependencies { implementation 'g:a:+' }\n/* x */"],
+    ["apply from: 'https://example.org/x.gradle'"],
+    // Je Regel ein Fall, den nur sie findet.
+    ['dependencies { implementation dep }'],
+    ['dependencies.add(c, d)'],
+    ['dependencies { add(c, d) }'],
+    ['dependencies { add c, d }'],
+    ['configurations.all { dependencies.all { version { strictly(v) } } }'],
+    ['configurations.all { dependencies.all { isChanging = true } }'],
+    ["def v = 'latest.release'"],
+    ['apply from: expoModulesCorePlugin'],
+    ["def expoModulesCorePlugin = 'https://example.org/x.gradle'\napply from: expoModulesCorePlugin"],
+    [EXPO_PLUGIN + "\nexpoModulesCorePlugin = 'https://example.org/x.gradle'\napply from: expoModulesCorePlugin"],
+    ["/* offen\nconfigurations.all { resolutionStrategy.force 'g:a:1.2.3' }"],
+    ["def s = '''\nconfigurations.all { resolutionStrategy.force 'g:a:1.2.3' }"],
+    // Bewusst streng: platform() und ein Blockkommentar hinter der Abhaengigkeit.
+    ["implementation platform('g:bom:1.0.0')"],
+    ["implementation 'g:a:1.2.3' /* Grund */"],
   ])('%s', (zeile) => {
     expect(wanderndeVersionen(zeile).length).toBeGreaterThan(0);
   });
@@ -261,8 +325,17 @@ describe('wanderndeVersionen: abgewiesen wird, was nicht fest in der einen Form 
     ['implementation("g:a:1.2.3")'],
     ["implementation 'g:a:1.2.3' // Grund"],
     ["implementation project(':expo-modules-core')"],
-    ["// implementation 'g:a:latest.release'"],
-    ["/* implementation 'g:a:+' */"],
+    ["kapt { correctErrorTypes = true }"],
+    ['configurations.implementation.canBeResolved = false'],
+    ["dependencies { implementation 'g:a:1.2.3' }"],
+    ["implementation 'g:a:1.2.3'; implementation 'g:b:1.0.0'"],
+    ["apply plugin: 'com.android.library'"],
+    [EXPO_PLUGIN + '\napply from: expoModulesCorePlugin'],
+    ['applyKotlinExpoModulesCorePlugin()'],
+    ["def x = flag ? name : 'y'"],
+    ["tasks.register(name: 'x')"],
+    ['sockets.add(s)'],
+    ['logger.lifecycle("nicht changing, kein strictly, kein add(x)")'],
     ['def url = "https://storage.googleapis.com/m/float16/latest/hand_landmarker.task"'],
     ["version = ''"],
     ["group = 'expo.modules.mediapipehanddetector'"],
@@ -295,10 +368,33 @@ describe('Handmodell: geprueft, nicht geglaubt', () => {
     expect(gradle).toMatch(/connectTimeout = 30_000/);
     expect(gradle).toMatch(/readTimeout = 60_000/);
     expect(gradle).toMatch(/long grenze = 64L \* 1024 \* 1024/);
-    // Gesamtfrist, nach jedem Lesen geprueft: readTimeout allein begrenzt
-    // einen Server nicht, der knapp darunter tropfenweise sendet.
     expect(gradle).toMatch(/long fristMillis = 5L \* 60 \* 1000/);
-    expect(gradle).toMatch(/while \(\(n = input\.read\(puffer\)\) != -1\) \{\s*if \(System\.nanoTime\(\) - ende > 0\) \{/);
+  });
+
+  it('zur Frist schliesst ein Waechter die Sockets und trennt die Verbindung, in jeder Phase', () => {
+    // readTimeout allein begrenzt einen Server nicht, der knapp darunter
+    // tropfenweise sendet; disconnect() allein wartet im Koerper der Antwort
+    // auf das laufende Lesen. Hier steht, dass die Teile im Code sind. Wie sie
+    // wirken (TLS-Handschlag, Kopfzeilen, Chunk-Kopf, Koerper), zeigt der
+    // Pruefstand in der Beschreibung des PRs.
+    expect(gradle).toContain('(javax.net.ssl.HttpsURLConnection) new java.net.URL(url).openConnection()');
+    expect(gradle).toMatch(/verbindung\.setSSLSocketFactory\(new javax\.net\.ssl\.SSLSocketFactory\(\) \{/);
+    expect(gradle.match(/merke\(basis\.createSocket\(/g)).toHaveLength(6);
+    expect(gradle).toMatch(
+      /waechter\.scheduleAtFixedRate\(\{\s*abgelaufen\.set\(true\)\s*for \(s in sockets\.toArray\(\)\) \{\s*try \{\s*\(\(Socket\) s\)\.close\(\)/,
+    );
+    expect(gradle).toMatch(/try \{\s*verbindung\.disconnect\(\)/);
+    expect(gradle).toMatch(/\} as Runnable, fristMillis, 1000L, java\.util\.concurrent\.TimeUnit\.MILLISECONDS\)/);
+    expect(gradle).toMatch(/finally \{\s*waechter\.shutdownNow\(\)/);
+  });
+
+  it('nach der Frist gilt jedes Lesen und jeder Fehler als Fristfehler', () => {
+    expect(gradle).toMatch(
+      /while \(\(n = input\.read\(puffer\)\) != -1\) \{\s*if \(abgelaufen\.get\(\)\) \{\s*throw new GradleException\(fristMeldung\)/,
+    );
+    expect(gradle).toMatch(
+      /\}\s*if \(abgelaufen\.get\(\)\) \{\s*throw new GradleException\(fristMeldung\)\s*\}\s*\} catch \(Exception e\) \{\s*if \(abgelaufen\.get\(\)\) \{\s*throw new GradleException\(fristMeldung, e\)/,
+    );
   });
 
   it('der Download folgt keiner Weiterleitung und nimmt nur die Antwort 200', () => {

@@ -56,8 +56,9 @@ if (useManagedAndroidSdkVersions) {
 // gelangen; ebenso ein abgeschnittener Download oder eine gespeicherte
 // Fehlerseite. Das gilt auch fuer eine schon vorhandene Datei: Passt ihre
 // Summe nicht, wird sie geloescht und neu geladen. Der Download hat feste
-// Grenzen: 30 s fuer die Verbindung, 60 s je Lesen, 5 Minuten insgesamt,
-// hoechstens 64 MiB, keine Weiterleitung, nur die Antwort 200.
+// Grenzen: nur HTTPS, 30 s fuer die Verbindung, 60 s je Lesen, 5 Minuten
+// insgesamt (danach schliesst ein Waechter die Verbindung), hoechstens
+// 64 MiB, keine Weiterleitung, nur die Antwort 200.
 // build-apk.yml prueft die Summe im fertigen Paket (APK oder AAB) noch
 // einmal (scripts/handmodell_pruefen.sh).
 def handModel = file("src/main/assets/hand_landmarker.task")
@@ -104,39 +105,104 @@ tasks.register("downloadHandLandmarker") {
     def teil = new File(handModel.path + ".part")
     try {
       logger.lifecycle("Lade Handmodell: ${url}")
-      // Gesamtfrist ab hier. readTimeout gilt je Lesen: Ein Server, der knapp
-      // darunter tropfenweise sendet, hielte den Task sonst bis zur
-      // Groessengrenze offen. Die Frist wird nach jedem Lesen geprueft; der
-      // Download dauert damit hoechstens die Frist plus ein Lesen (60 s).
       long fristMillis = 5L * 60 * 1000
-      long ende = System.nanoTime() + fristMillis * 1_000_000L
-      def verbindung = (java.net.HttpURLConnection) new java.net.URL(url).openConnection()
+      def fristMeldung = "Handmodell nicht innerhalb der Frist von ${fristMillis.intdiv(1000)} s geladen -- Download abgebrochen."
+      def verbindung = (javax.net.ssl.HttpsURLConnection) new java.net.URL(url).openConnection()
       verbindung.connectTimeout = 30_000
       verbindung.readTimeout = 60_000
       // Google liefert das Modell unter dieser Adresse direkt aus. Eine
       // Weiterleitung oder jede andere Antwort als 200 bricht ab, statt einer
       // anderen Adresse mit neuen Fristen je Sprung zu folgen.
       verbindung.instanceFollowRedirects = false
-      if (verbindung.responseCode != 200) {
-        throw new GradleException("Handmodell: Antwort ${verbindung.responseCode} statt 200 von ${url}.")
-      }
-      long grenze = 64L * 1024 * 1024
-      long gelesen = 0
-      verbindung.inputStream.withStream { input ->
-        teil.withOutputStream { out ->
-          byte[] puffer = new byte[65536]
-          int n
-          while ((n = input.read(puffer)) != -1) {
-            if (System.nanoTime() - ende > 0) {
-              throw new GradleException("Handmodell nicht innerhalb der Frist von ${fristMillis.intdiv(1000)} s geladen -- Download abgebrochen.")
-            }
-            gelesen += n
-            if (gelesen > grenze) {
-              throw new GradleException("Handmodell groesser als 64 MiB -- Download abgebrochen.")
-            }
-            out.write(puffer, 0, n)
+      // Gesamtfrist. readTimeout gilt nur je Lesen: Ein Server, der knapp
+      // darunter tropfenweise sendet, hielte den Task sonst offen, im
+      // TLS-Handschlag, in den Kopfzeilen, in den Chunk-Koepfen oder im
+      // Koerper, ebenso ein Proxy in seiner Antwort auf CONNECT. Ab der Frist
+      // schliesst deshalb ein Waechter jede Sekunde die Sockets dieser
+      // Verbindung und trennt sie, bis der Download vorbei ist. Das beendet ein
+      // blockiertes Lesen in jeder dieser Phasen. disconnect() allein reicht
+      // nicht: Es wartet im Koerper der Antwort auf das laufende Lesen. Den
+      // Socket zu einem Proxy legt die Verbindung selbst an, nicht die Fabrik
+      // unten; ihn schliesst disconnect(). Nur was zur Frist noch keinen
+      // Socket hat (Namensaufloesung, Aufbau zu einem Proxy), trifft erst der
+      // naechste Schlag danach, ebenso eine Verbindung, die HttpURLConnection
+      // nach dem Schliessen still neu aufbaut. Nach der Frist gilt jedes Lesen
+      // und jeder Fehler als Fristfehler, auch ein Strom, der wie ein normales
+      // Ende aussieht.
+      //
+      // Die Sockets kommen unveraendert aus der Fabrik der Verbindung; die
+      // Huelle merkt sie sich nur. Zertifikats- und Namenspruefung bleiben
+      // dieselben. Deshalb ist die Verbindung ausdruecklich HTTPS (der Cast
+      // oben wirft sonst).
+      def sockets = java.util.Collections.synchronizedList(new ArrayList<Socket>())
+      def basis = verbindung.getSSLSocketFactory()
+      verbindung.setSSLSocketFactory(new javax.net.ssl.SSLSocketFactory() {
+        private Socket merke(Socket s) {
+          sockets.add(s)
+          return s
+        }
+        String[] getDefaultCipherSuites() { basis.getDefaultCipherSuites() }
+        String[] getSupportedCipherSuites() { basis.getSupportedCipherSuites() }
+        Socket createSocket() { merke(basis.createSocket()) }
+        Socket createSocket(Socket s, String host, int port, boolean autoClose) { merke(basis.createSocket(s, host, port, autoClose)) }
+        Socket createSocket(String host, int port) { merke(basis.createSocket(host, port)) }
+        Socket createSocket(String host, int port, InetAddress lokal, int lokalPort) { merke(basis.createSocket(host, port, lokal, lokalPort)) }
+        Socket createSocket(InetAddress host, int port) { merke(basis.createSocket(host, port)) }
+        Socket createSocket(InetAddress host, int port, InetAddress lokal, int lokalPort) { merke(basis.createSocket(host, port, lokal, lokalPort)) }
+      })
+      def abgelaufen = new java.util.concurrent.atomic.AtomicBoolean(false)
+      def waechter = java.util.concurrent.Executors.newSingleThreadScheduledExecutor({ Runnable r ->
+        def faden = new Thread(r, "Handmodell-Frist")
+        faden.daemon = true
+        faden
+      } as java.util.concurrent.ThreadFactory)
+      waechter.scheduleAtFixedRate({
+        abgelaufen.set(true)
+        for (s in sockets.toArray()) {
+          try {
+            ((Socket) s).close()
+          } catch (Exception ignoriert) {
+            // Der naechste Schlag versucht es wieder.
           }
         }
+        try {
+          verbindung.disconnect()
+        } catch (Exception ignoriert) {
+          // Der naechste Schlag versucht es wieder.
+        }
+      } as Runnable, fristMillis, 1000L, java.util.concurrent.TimeUnit.MILLISECONDS)
+      try {
+        if (verbindung.responseCode != 200) {
+          throw new GradleException("Handmodell: Antwort ${verbindung.responseCode} statt 200 von ${url}.")
+        }
+        long grenze = 64L * 1024 * 1024
+        long gelesen = 0
+        verbindung.inputStream.withStream { input ->
+          teil.withOutputStream { out ->
+            byte[] puffer = new byte[65536]
+            int n
+            while ((n = input.read(puffer)) != -1) {
+              if (abgelaufen.get()) {
+                throw new GradleException(fristMeldung)
+              }
+              gelesen += n
+              if (gelesen > grenze) {
+                throw new GradleException("Handmodell groesser als 64 MiB -- Download abgebrochen.")
+              }
+              out.write(puffer, 0, n)
+            }
+          }
+        }
+        if (abgelaufen.get()) {
+          throw new GradleException(fristMeldung)
+        }
+      } catch (Exception e) {
+        if (abgelaufen.get()) {
+          throw new GradleException(fristMeldung, e)
+        }
+        throw e
+      } finally {
+        waechter.shutdownNow()
       }
       def ist = sha256Von(teil)
       if (ist != soll) {
