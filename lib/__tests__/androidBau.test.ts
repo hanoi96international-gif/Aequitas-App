@@ -669,6 +669,15 @@ describe('wanderndeVersionen: diese Schreibweisen weist der Waechter ab, diese l
     // Viele erlaubte Slashy-Strings und viel Leerraum vor einem Schraegstrich.
     expect(wanderndeVersionen('x ==~ /a/\n'.repeat(50_000))).toEqual([]);
     expect(wanderndeVersionen('x ==~' + leer + '/a').length).toBeGreaterThan(0);
+    // Viele "$"-Stellen in GStrings: Namen mit Punkt, Namen in """...""",
+    // "$a$a..." ohne Trenner, ein langer Name mit Punkten und "${" ohne "}"
+    // (mit und ohne Punkte im Namen).
+    expect(wanderndeVersionen('def s = "' + '$a.b '.repeat(50_000) + '"')).toEqual([]);
+    expect(wanderndeVersionen('def s = """' + '$a\n'.repeat(50_000) + '"""')).toEqual([]);
+    expect(wanderndeVersionen('def s = "' + '$a'.repeat(100_000) + '"')).toEqual([]);
+    expect(wanderndeVersionen('def s = "$' + 'a.'.repeat(100_000) + 'a"')).toEqual([]);
+    expect(wanderndeVersionen('def s = "${' + 'a'.repeat(100_000) + '"').length).toBeGreaterThan(0);
+    expect(wanderndeVersionen('def s = "${' + 'a.'.repeat(100_000) + '"').length).toBeGreaterThan(0);
     expect(Date.now() - start).toBeLessThan(2_000);
   });
 });
