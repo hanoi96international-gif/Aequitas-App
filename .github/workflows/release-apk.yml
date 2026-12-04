@@ -110,9 +110,10 @@ jobs:
             exit 1
           fi
           SIZE=$(stat -c %s "$APK")
-          # Eine APK dieser App liegt bei ~85 MB. Alles unter 10 MB ist kein
-          # vollstaendiger Build, sondern ein abgebrochener -- und den will
-          # niemand als Release herunterladen.
+          # Eine APK dieser App liegt bei ~265 MB (v1.35.1: 265.177.066
+          # Bytes). Alles unter 10 MB ist kein vollstaendiger Build, sondern
+          # ein abgebrochener -- und den will niemand als Release
+          # herunterladen.
           if [ "$SIZE" -lt 10000000 ]; then
             echo "APK ist nur $SIZE Bytes gross -- das ist kein vollstaendiger Build."
             exit 1
