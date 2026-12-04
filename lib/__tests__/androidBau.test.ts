@@ -31,10 +31,11 @@
 // ordnete der Waechter sonst falsch zu. Erlaubt ist nur ein Slashy-String
 // direkt nach "==~" auf einer Zeile, ohne Anfuehrungszeichen, "$" und "\/"
 // (so prueft der Waechter des Downloads die Summendatei). Ebenso weist er ab,
-// was Groovy anders zerlegt als er: jedes "\r" und ein "\" in einer
-// dreifachen Zeichenkette. Code in "${...}" einer Zeichenkette prueft er wie
-// deren Text, also ohne die Regeln, die nur ausserhalb von Zeichenketten
-// gelten (etwa ependenc und add). Nicht sieht er eine Koordinate, die Groovy
+// was Groovy anders zerlegt als er: jedes "\r", ein "\" in einer dreifachen
+// Zeichenkette und sechs oder mehr Anfuehrungszeichen in Folge an ihrem Ende.
+// Code in "${...}" einer Zeichenkette prueft er wie deren Text, also ohne die
+// Regeln, die nur ausserhalb von Zeichenketten gelten (etwa ependenc und
+// add). Nicht sieht er eine Koordinate, die Groovy
 // anders aus Teilen zusammensetzt (join, GString), wenn sie ohne
 // Konfigurationswort und ohne diese Woerter in den Bau kommt, etwa ueber
 // einen Namen in einer Zeichenkette (project['dependencies'], invokeMethod,
@@ -150,7 +151,11 @@ const SLASHY = /\/(?:[^'"\n/\\$]|\\(?!\/))*\//y;
  * - bei jedem "\r": Groovy beendet einen Zeilenkommentar auch an einem
  *   einzelnen "\r" und setzt eine Zeichenkette nach "\" und "\r\n" fort;
  * - bei einem "\" in einer dreifachen Zeichenkette: Groovy liest "\'''" als
- *   Escape und schliesst dort nicht, Kotlin in """...""" schon.
+ *   Escape und schliesst dort nicht, Kotlin in """...""" schon;
+ * - bei sechs oder mehr Anfuehrungszeichen in Folge am Ende einer dreifachen
+ *   Zeichenkette: Groovy schliesst sie dann mit den ersten drei, und die
+ *   naechsten drei oeffnen eine neue. Drei bis fuenf in Folge schliesst Groovy
+ *   mit den letzten drei, und so liest sie auch der Waechter.
  * Ebenso wirft ein nicht geschlossener Blockkommentar oder eine nicht
  * geschlossene dreifache Zeichenkette: Der Rest der Datei bliebe sonst
  * ungeprueft.
@@ -181,11 +186,18 @@ function ohneKommentare(text: string, leeren = false): string {
       letzte = '/';
       i += s[0].length;
     } else if (drei === "'''" || drei === '"""') {
-      // Groovy schliesst mit den letzten drei Anfuehrungszeichen einer Folge:
-      // '''a'''' ist "a'".
+      // Die erste Folge von drei oder mehr Anfuehrungszeichen beendet die
+      // Zeichenkette. Bei drei bis fuenf in Folge schliesst Groovy mit den
+      // letzten drei ('''a'''' ist "a'"), bei sechs und mehr mit den ersten
+      // drei. Folgen ab sechs weist der Waechter ab.
       let ende = text.indexOf(drei, i + 3);
       if (ende < 0) throw new Error('Zeichenkette nicht geschlossen');
-      while (text[ende + 3] === drei[0]) ende++;
+      let folge = 3;
+      while (folge < 6 && text[ende + folge] === drei[0]) folge++;
+      if (folge === 6) {
+        throw new Error('Sechs oder mehr Anfuehrungszeichen am Ende einer dreifachen Zeichenkette: ' + zeileBei(text, ende));
+      }
+      ende += folge - 3;
       if (text.slice(i + 3, ende).includes('\\')) {
         throw new Error('"\\" in einer dreifachen Zeichenkette: ' + zeileBei(text, i));
       }
@@ -468,10 +480,15 @@ describe('wanderndeVersionen: diese Schreibweisen weist der Waechter ab, diese l
     // Zeichenkette in der naechsten Zeile fort ...
     ['// k\r delegate.add(x)'],
     ["def t = 'a\\\r\nb'; delegate.add(x); def q = ''"],
-    // ... eine dreifache Zeichenkette endet mit den letzten drei
-    // Anfuehrungszeichen einer Folge, und "\'''" schliesst sie nicht.
+    // ... eine dreifache Zeichenkette endet bei vier oder fuenf
+    // Anfuehrungszeichen in Folge mit den letzten drei, bei sechs und mehr mit
+    // den ersten drei (Pruefung von #169, auch direkt nach den oeffnenden
+    // drei), und "\'''" schliesst sie nicht.
     ["def t = '''a''''; delegate.add(x); def q = ''"],
     ['def t = """a""""; delegate.add(x); def q = ""'],
+    ["'''println'''''' ; ''' ; delegate.add(x) ; def q = ''''''"],
+    ['"""println"""""" ; """ ; delegate.add(x) ; def q = """"""'],
+    ["delegate[''] = { it } ; ''''''''' ; ''' ; delegate.add(x) ; def q = ''''''"],
     ["def t = '''a\\''' ; ''' ; delegate.add(x) ; ''' ; \\''' ; '''"],
     ['def u = """a\\""" ; """ ; delegate.add(x) ; """ ; \\""" ; """'],
     // Je Regel ein Fall, den nur sie findet.
@@ -529,6 +546,8 @@ describe('wanderndeVersionen: diese Schreibweisen weist der Waechter ab, diese l
     ['ok = inhalt ==~ /[0-9a-f]{64}  x\\.task\\n?/'],
     ['ok = inhalt ==~ /* Kommentar */ /a/ /* Kommentar */'],
     ["def t = '''a'''' + ' add '"],
+    ["def t = '''a''''' + ' add '"],
+    ["def t = '''''''' + ' add '"],
     ['logger.lifecycle("nicht changing, kein strictly, kein add(x)")'],
     ['def url = "https://storage.googleapis.com/m/float16/latest/hand_landmarker.task"'],
     ["version = ''"],
