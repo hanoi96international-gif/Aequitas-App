@@ -7,7 +7,8 @@
 # Plugin oder eine Bibliothek kann dieselben Attribute setzen, und ein Bau,
 # der das Plugin uebergeht, faellt nur hier auf.
 #
-# Fail-closed: Das Manifest muss genau ein <application>-Element haben, und
+# Fail-closed: Das Manifest muss genau ein <application>-Element haben (auch
+# ein leeres <application/> zaehlt mit, ebenso eines in einem Kommentar), und
 # dieses genau einmal android:allowBackup="false",
 # android:dataExtractionRules="@xml/aequitas_keine_uebertragung" und
 # android:fullBackupContent="@xml/aequitas_keine_sicherung". Beide
@@ -31,7 +32,7 @@ manifest="$1"; ordner="$2"; plugin="$3"
 
 # Zeilen zusammenziehen: Das Manifest schreibt Attribute auf eigene Zeilen.
 flach="$(tr '\n\r\t' '   ' < "$manifest")"
-anzahl="$(printf '%s' "$flach" | grep -oE '<application([[:space:]]|>)' | wc -l | tr -d ' ')"
+anzahl="$(printf '%s' "$flach" | grep -oE '<application([[:space:]/>]|$)' | wc -l | tr -d ' ')"
 [ "$anzahl" = 1 ] || fehler "$manifest hat $anzahl <application>-Elemente, erwartet genau eines"
 anwendung="$(printf '%s' "$flach" | grep -oE '<application([[:space:]][^>]*)?>')"
 

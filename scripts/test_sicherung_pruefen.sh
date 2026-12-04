@@ -62,6 +62,11 @@ manifest "$t/m" "$(kopf "$A" "$D" 'android:fullBackupContent="false"')"; soll ab
 manifest "$t/m" "$(kopf 'android:icon="@mipmap/ic_launcher"')" "    <activity $A $D $F />"; soll ab "Attribute nur an einer Activity" "$t/m"
 manifest "$t/m" "$(kopf "$A" "$D" "$F")" "    <application android:allowBackup=\"true\"></application>"; soll ab "zweites <application>" "$t/m"
 manifest "$t/m" "$(kopf "$A" "$D" "$F")" "    <!-- <application $A $D $F> -->"; soll ab "zweites <application> in einem Kommentar" "$t/m"
+# Ein zweites <application> ohne die drei Attribute: Die Pruefung der
+# Attribute sieht hier nichts Falsches, nur die Zaehlung der Elemente.
+manifest "$t/m" "$(kopf "$A" "$D" "$F")" '    <application android:name=".Zweite" />'; soll ab "zweites <application> ohne die drei Attribute" "$t/m"
+manifest "$t/m" "$(kopf "$A" "$D" "$F")" "    <application/>"; soll ab "zweites, leeres <application/>" "$t/m"
+manifest "$t/m" "$(kopf "$A" "$D" "$F")" "    <application />"; soll ab "zweites, leeres <application />" "$t/m"
 printf '<manifest>\n</manifest>\n' > "$t/m"; soll ab "kein <application>" "$t/m"
 : > "$t/m"; soll ab "leeres Manifest" "$t/m"
 soll ab "Manifest fehlt" "$t/gibt-es-nicht"
