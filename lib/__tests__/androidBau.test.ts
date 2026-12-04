@@ -32,16 +32,23 @@
 // direkt nach "==~" auf einer Zeile, ohne Anfuehrungszeichen, "$" und "\/"
 // (so prueft der Waechter des Downloads die Summendatei). Ebenso weist er ab,
 // was Groovy anders zerlegt als er: jedes "\r", ein "\" in einer dreifachen
-// Zeichenkette und sechs oder mehr Anfuehrungszeichen in Folge an ihrem Ende.
-// Code in "${...}" einer Zeichenkette prueft er wie deren Text, also ohne die
-// Regeln, die nur ausserhalb von Zeichenketten gelten (etwa ependenc und
-// add). Nicht sieht er eine Koordinate, die Groovy
+// Zeichenkette, sechs oder mehr Anfuehrungszeichen in Folge an ihrem Ende
+// und ausserhalb von Kommentaren und Zeichenketten "$/" (Beginn eines
+// Dollar-Slashy-Strings, auch vor "//" und "/*") und "#" ("#!" am Anfang des
+// Texts ist fuer Groovy ein Kommentar bis zum Zeilenende). Code in "${...}"
+// und "$name" einer Zeichenkette mit doppelten Anfuehrungszeichen prueft er
+// wie Code ausserhalb von Zeichenketten, aber ohne die Ausnahmen fuer den
+// Block "dependencies {" und fuer sockets.add(s). In "${...}" laesst er nur
+// Namen, Ziffern, Punkte, Kommas, Klammern und Leerzeichen zu, in "$name" nur
+// einen Namen aus ASCII, auch mit Punkten. Jedes andere "$" darin weist er ab,
+// ebenso einen Namen, dem ein Zeichen ausserhalb von ASCII folgt (Groovy
+// zaehlt etwa Umlaute zum Namen). Nicht sieht er eine Koordinate, die Groovy
 // anders aus Teilen zusammensetzt (join, GString), wenn sie ohne
 // Konfigurationswort und ohne diese Woerter in den Bau kommt, etwa ueber
-// einen Namen in einer Zeichenkette (project['dependencies'], invokeMethod,
-// evaluate) oder ueber eine eigene Konfiguration; das bleibt Sache der
-// Pruefung jedes PRs. Gradle-Dateien unter node_modules und im erzeugten
-// android/ liest er nicht.
+// einen Namen in einer Zeichenkette (project['dependencies'],
+// delegate.'add'(x), 'add' x, invokeMethod, evaluate) oder ueber eine eigene
+// Konfiguration; das bleibt Sache der Pruefung jedes PRs. Gradle-Dateien
+// unter node_modules und im erzeugten android/ liest er nicht.
 import * as fs from 'fs';
 import * as path from 'path';
 
@@ -139,15 +146,63 @@ function folgt(text: string, stelle: number, klebrig: RegExp): boolean {
 const SLASHY = /\/(?:[^'"\n/\\$]|\\(?!\/))*\//y;
 
 /**
+ * Was nach einem "$" in einer Zeichenkette mit doppelten Anfuehrungszeichen
+ * stehen darf: "{...}" mit Namen, Ziffern, ".", ",", Klammern und Leerzeichen
+ * darin, also ohne Zeichenkette, Block, Closure und weiteres "$", oder ein
+ * Name aus ASCII mit Punkten ("$a.b"). Beides liest Groovy als Code.
+ */
+const GSTRING_CODE = /\{([\w.(), ]*)\}|[A-Za-z_]\w*(?:\.[A-Za-z_]\w*)*/y;
+
+/**
+ * Der Code der "$"-Stellen einer Zeichenkette mit doppelten Anfuehrungszeichen
+ * zwischen von und bis (ohne die Anfuehrungszeichen). "\" nimmt das naechste
+ * Zeichen mit. Ein "$" ohne die Form von GSTRING_CODE wirft: In "${...}"
+ * koennte eine Zeichenkette oder ein Closure stehen, das der Waechter anders
+ * zerlegt als Groovy, und ein "$" ohne "{" und ohne Namen danach uebersetzt
+ * Groovy nicht. Ebenso wirft ein Zeichen ausserhalb von ASCII direkt nach dem
+ * Namen oder nach einem "." dahinter: Groovy zaehlt Buchstaben und andere
+ * Zeichen ausserhalb von ASCII zum Namen (nach "$a", einem Umlaut und ".add"
+ * liest Groovy die Eigenschaft add), der Waechter nur ASCII.
+ */
+function gstringCode(text: string, von: number, bis: number): string[] {
+  const code: string[] = [];
+  for (let k = von; k < bis; k++) {
+    if (text[k] === '\\') {
+      k++;
+    } else if (text[k] === '$') {
+      GSTRING_CODE.lastIndex = k + 1;
+      const m = GSTRING_CODE.exec(text);
+      if (!m) throw new Error('"$" in einer Zeichenkette ohne erlaubte Form danach: ' + zeileBei(text, k));
+      const ende = GSTRING_CODE.lastIndex;
+      if (m[1] === undefined && text.charCodeAt(text[ende] === '.' ? ende + 1 : ende) > 0x7f) {
+        throw new Error('Name nach "$" mit einem Zeichen ausserhalb von ASCII danach: ' + zeileBei(text, k));
+      }
+      code.push(m[1] ?? m[0]);
+      k = ende - 1;
+    }
+  }
+  return code;
+}
+
+/**
  * Entfernt Kommentare aus Groovy- oder Kotlin-Gradle-Text. Zeichenketten
  * bleiben stehen, auch mit "//" darin (Adressen); mit leeren = true bleiben
- * nur ihre Anfuehrungszeichen. Ein Slashy-String in der Form von SLASHY direkt
+ * nur ihre Anfuehrungszeichen, bei doppelten gefolgt vom Code ihrer
+ * "$"-Stellen (gstringCode), jeder in Klammern: So trifft diesen Code weder
+ * die Ausnahme fuer den Block "dependencies {" noch die fuer sockets.add(s)
+ * als eigene Anweisung. Ein Slashy-String in der Form von SLASHY direkt
  * nach "==~" (ueber Leerraum und Kommentare hinweg) bleibt ganz stehen: Dort
  * liest Groovy sicher einen Slashy-String. Es wirft, wo Groovy anders zerlegen
  * koennte als der Waechter:
  * - bei jedem anderen Schraegstrich ausserhalb von Kommentaren und
  *   Zeichenketten: Groovy koennte dort einen Slashy-String lesen, dessen
  *   Anfuehrungszeichen der Waechter als Beginn einer Zeichenkette naehme;
+ * - bei "$/" ausserhalb von Kommentaren und Zeichenketten: Groovy beginnt
+ *   dort einen Dollar-Slashy-String bis "/$", auch vor "//" und "/*", die
+ *   der Waechter als Beginn eines Kommentars laese;
+ * - bei "#" ausserhalb von Kommentaren und Zeichenketten: "#!" am Anfang des
+ *   Texts ist fuer Groovy ein Kommentar bis zum Zeilenende, auch ueber
+ *   Anfuehrungszeichen und "/*" darin; anderswo uebersetzt Groovy "#" nicht;
  * - bei jedem "\r": Groovy beendet einen Zeilenkommentar auch an einem
  *   einzelnen "\r" und setzt eine Zeichenkette nach "\" und "\r\n" fort;
  * - bei einem "\" in einer dreifachen Zeichenkette: Groovy liest "\'''" als
@@ -185,6 +240,10 @@ function ohneKommentare(text: string, leeren = false): string {
       aus += s[0];
       letzte = '/';
       i += s[0].length;
+    } else if (zwei === '$/') {
+      throw new Error('"$/" (Groovy beginnt dort einen Dollar-Slashy-String): ' + zeileBei(text, i));
+    } else if (text[i] === '#') {
+      throw new Error('"#" ausserhalb von Kommentar und Zeichenkette: ' + zeileBei(text, i));
     } else if (drei === "'''" || drei === '"""') {
       // Die erste Folge von drei oder mehr Anfuehrungszeichen beendet die
       // Zeichenkette. Bei drei bis fuenf in Folge schliesst Groovy mit den
@@ -201,14 +260,16 @@ function ohneKommentare(text: string, leeren = false): string {
       if (text.slice(i + 3, ende).includes('\\')) {
         throw new Error('"\\" in einer dreifachen Zeichenkette: ' + zeileBei(text, i));
       }
-      aus += leeren ? drei + drei : text.slice(i, ende + 3);
+      const code = drei === '"""' ? gstringCode(text, i + 3, ende) : [];
+      aus += leeren ? drei + drei + code.map((c) => ` (${c}) `).join('') : text.slice(i, ende + 3);
       letzte = drei[0];
       i = ende + 3;
     } else if (text[i] === "'" || text[i] === '"') {
       const q = text[i];
       let j = i + 1;
       while (j < text.length && text[j] !== q && text[j] !== '\n') j += text[j] === '\\' ? 2 : 1;
-      aus += leeren ? q + q : text.slice(i, j + 1);
+      const code = q === '"' ? gstringCode(text, i + 1, j) : [];
+      aus += leeren ? q + q + code.map((c) => ` (${c}) `).join('') : text.slice(i, j + 1);
       letzte = q;
       i = j + 1;
     } else {
@@ -491,6 +552,31 @@ describe('wanderndeVersionen: diese Schreibweisen weist der Waechter ab, diese l
     ["delegate[''] = { it } ; ''''''''' ; ''' ; delegate.add(x) ; def q = ''''''"],
     ["def t = '''a\\''' ; ''' ; delegate.add(x) ; ''' ; \\''' ; '''"],
     ['def u = """a\\""" ; """ ; delegate.add(x) ; """ ; \\""" ; """'],
+    // Code in "${...}" und "$name" einer Zeichenkette mit doppelten
+    // Anfuehrungszeichen sehen die Regeln ausserhalb von Zeichenketten, ohne
+    // die Ausnahmen fuer den Block dependencies und fuer sockets.add(s).
+    ['def s = "${dependencies.add(c, d)}"'],
+    ['def s = """${dependencies.add(c, d)}"""'],
+    ['def s = "$delegate.add"'],
+    ['"${dependencies}" { implementation \'g:a:1.2.3\' }'],
+    ['def s = "${sockets.add(s)}"'],
+    // Anfuehrungszeichen und Closures in "${...}" zerlegt der Waechter anders
+    // als Groovy, ebenso ein "$" ohne erlaubte Form danach und einen Namen,
+    // dem ein Zeichen ausserhalb von ASCII folgt (Groovy liest es als Teil
+    // des Namens, auch nach einem Punkt).
+    ['def s = "a ${ "b" + delegate.add(x) } c"'],
+    ["def s = \"${ '}' + delegate.add(x) }\""],
+    ['def s = "${ { delegate.add(x) }() }"'],
+    ['def s = "a $ b"'],
+    ['def s = "$a\xe4.add"'],
+    ['def s = "$a.\xa2b.add"'],
+    // Differenzpruefung gegen Groovy 3.0.24: "$/" beginnt einen
+    // Dollar-Slashy-String, auch vor "//" und "/*", und "#!" am Anfang des
+    // Texts einen Kommentar bis zum Zeilenende.
+    ['def s = $//x/$; delegate.add(x)'],
+    ['def s = $/*x/$; delegate.add(x); /* */'],
+    ["#!'''\ndelegate.add(x)\ndef q = '''a''' + \"'''\""],
+    ['#! /*\ndelegate.add(x)\n/* */'],
     // Je Regel ein Fall, den nur sie findet.
     ['dependencies { implementation dep }'],
     ['dependencies.add(c, d)'],
@@ -548,6 +634,12 @@ describe('wanderndeVersionen: diese Schreibweisen weist der Waechter ab, diese l
     ["def t = '''a'''' + ' add '"],
     ["def t = '''a''''' + ' add '"],
     ["def t = '''''''' + ' add '"],
+    ['def t = """a"""" + " add "'],
+    ['def t = """a""""" + " add "'],
+    ['def t = """""""" + " add "'],
+    ['logger.lifecycle("Lade: ${url}, Frist ${fristMillis.intdiv(1000)} s, $handModel.name")'],
+    ['logger.lifecycle("Gr\xf6\xdfe ${handModel.length()} Bytes, SHA-256 $soll.")'],
+    ['def s = "\\${dependencies}"'],
     ['logger.lifecycle("nicht changing, kein strictly, kein add(x)")'],
     ['def url = "https://storage.googleapis.com/m/float16/latest/hand_landmarker.task"'],
     ["version = ''"],
