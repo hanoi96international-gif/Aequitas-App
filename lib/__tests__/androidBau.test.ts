@@ -24,9 +24,18 @@
 // extendsFrom, Versionskataloge und Regeln, die Versionen setzen, die Woerter
 // strictly, require, prefer, reject und changing, version mit einem Wert
 // (Plugin-Version, Map-Schreibweise), eine Koordinate, die mit "+" an einem
-// ":" zusammengesetzt wird, und jedes apply ausser einem Plugin nach ID und
-// dem Plugin aus expo-modules-core. Nicht sieht er eine Koordinate, die
-// Groovy anders aus Teilen zusammensetzt (join, GString), wenn sie ohne
+// ":" zusammengesetzt wird, jedes apply ausser einem Plugin nach ID und dem
+// Plugin aus expo-modules-core und jeden Schraegstrich ausserhalb von
+// Kommentaren und Zeichenketten: Groovy liest ihn je nach Zusammenhang als
+// Teilen oder als Beginn eines Slashy-Strings, und dessen Anfuehrungszeichen
+// ordnete der Waechter sonst falsch zu. Erlaubt ist nur ein Slashy-String
+// direkt nach "==~" auf einer Zeile, ohne Anfuehrungszeichen, "$" und "\/"
+// (so prueft der Waechter des Downloads die Summendatei). Ebenso weist er ab,
+// was Groovy anders zerlegt als er: jedes "\r" und ein "\" in einer
+// dreifachen Zeichenkette. Code in "${...}" einer Zeichenkette prueft er wie
+// deren Text, also ohne die Regeln, die nur ausserhalb von Zeichenketten
+// gelten (etwa ependenc und add). Nicht sieht er eine Koordinate, die Groovy
+// anders aus Teilen zusammensetzt (join, GString), wenn sie ohne
 // Konfigurationswort und ohne diese Woerter in den Bau kommt, etwa ueber
 // einen Namen in einer Zeichenkette (project['dependencies'], invokeMethod,
 // evaluate) oder ueber eine eigene Konfiguration; das bleibt Sache der
@@ -121,14 +130,38 @@ function folgt(text: string, stelle: number, klebrig: RegExp): boolean {
 }
 
 /**
+ * Der einzige Slashy-String, den der Waechter durchlaesst: eine Zeile, ohne
+ * Anfuehrungszeichen und "$", und kein "\" vor einem "/". Ohne "\/" endet er
+ * fuer Groovy wie fuer den Waechter am naechsten "/", und ohne "$" enthaelt
+ * er keinen Code.
+ */
+const SLASHY = /\/(?:[^'"\n/\\$]|\\(?!\/))*\//y;
+
+/**
  * Entfernt Kommentare aus Groovy- oder Kotlin-Gradle-Text. Zeichenketten
  * bleiben stehen, auch mit "//" darin (Adressen); mit leeren = true bleiben
- * nur ihre Anfuehrungszeichen. Ein nicht geschlossener Blockkommentar oder
- * eine nicht geschlossene dreifache Zeichenkette wirft: Der Rest der Datei
- * bliebe sonst ungeprueft.
+ * nur ihre Anfuehrungszeichen. Ein Slashy-String in der Form von SLASHY direkt
+ * nach "==~" (ueber Leerraum und Kommentare hinweg) bleibt ganz stehen: Dort
+ * liest Groovy sicher einen Slashy-String. Es wirft, wo Groovy anders zerlegen
+ * koennte als der Waechter:
+ * - bei jedem anderen Schraegstrich ausserhalb von Kommentaren und
+ *   Zeichenketten: Groovy koennte dort einen Slashy-String lesen, dessen
+ *   Anfuehrungszeichen der Waechter als Beginn einer Zeichenkette naehme;
+ * - bei jedem "\r": Groovy beendet einen Zeilenkommentar auch an einem
+ *   einzelnen "\r" und setzt eine Zeichenkette nach "\" und "\r\n" fort;
+ * - bei einem "\" in einer dreifachen Zeichenkette: Groovy liest "\'''" als
+ *   Escape und schliesst dort nicht, Kotlin in """...""" schon.
+ * Ebenso wirft ein nicht geschlossener Blockkommentar oder eine nicht
+ * geschlossene dreifache Zeichenkette: Der Rest der Datei bliebe sonst
+ * ungeprueft.
  */
 function ohneKommentare(text: string, leeren = false): string {
+  const cr = text.indexOf('\r');
+  if (cr >= 0) throw new Error('"\\r" (Groovy zerlegt dort anders als der Waechter): ' + zeileBei(text, cr));
   let aus = '';
+  // Die letzten drei Zeichen ausserhalb von Leerraum und Kommentaren; nach
+  // einer Zeichenkette oder einem Slashy-String deren letztes Zeichen.
+  let letzte = '';
   let i = 0;
   while (i < text.length) {
     const zwei = text.slice(i, i + 2);
@@ -140,19 +173,35 @@ function ohneKommentare(text: string, leeren = false): string {
       if (ende < 0) throw new Error('Blockkommentar nicht geschlossen');
       i = ende + 2;
       aus += ' ';
+    } else if (text[i] === '/') {
+      SLASHY.lastIndex = i;
+      const s = letzte === '==~' ? SLASHY.exec(text) : null;
+      if (!s) throw new Error('Schraegstrich ausserhalb von Kommentar und Zeichenkette: ' + zeileBei(text, i));
+      aus += s[0];
+      letzte = '/';
+      i += s[0].length;
     } else if (drei === "'''" || drei === '"""') {
-      const ende = text.indexOf(drei, i + 3);
+      // Groovy schliesst mit den letzten drei Anfuehrungszeichen einer Folge:
+      // '''a'''' ist "a'".
+      let ende = text.indexOf(drei, i + 3);
       if (ende < 0) throw new Error('Zeichenkette nicht geschlossen');
+      while (text[ende + 3] === drei[0]) ende++;
+      if (text.slice(i + 3, ende).includes('\\')) {
+        throw new Error('"\\" in einer dreifachen Zeichenkette: ' + zeileBei(text, i));
+      }
       aus += leeren ? drei + drei : text.slice(i, ende + 3);
+      letzte = drei[0];
       i = ende + 3;
     } else if (text[i] === "'" || text[i] === '"') {
       const q = text[i];
       let j = i + 1;
       while (j < text.length && text[j] !== q && text[j] !== '\n') j += text[j] === '\\' ? 2 : 1;
       aus += leeren ? q + q : text.slice(i, j + 1);
+      letzte = q;
       i = j + 1;
     } else {
       aus += text[i];
+      if (!/\s/.test(text[i])) letzte = (letzte + text[i]).slice(-3);
       i++;
     }
   }
@@ -395,6 +444,36 @@ describe('wanderndeVersionen: diese Schreibweisen weist der Waechter ab, diese l
     ['delegate.@sockets.add(s)'],
     // Aus der Pruefung von #167: Befehlskette nach "}" auf derselben Zeile.
     ['foo {} sockets.add(s)'],
+    // Aus der Pruefung von #168: Ein Anfuehrungszeichen in einem Slashy-String
+    // verdeckte dem Waechter den Rest der Zeile, auch in der Form "$/.../$".
+    ["def a = /'/; foo {} sockets.add(s)"],
+    ["def a = /'/; delegate.add(x)"],
+    ["def a = /'/; configurations.x.extendsFrom(y)"],
+    ["def a = $/'/$; delegate.add(x)"],
+    // Teilen, das als Slashy-String gelesen den Rest der Zeile verdeckte: nur
+    // nach "==~" liest der Waechter einen Slashy-String. Teilen ist ein Fund.
+    ["def c = { a / + /'/ }; foo {} sockets.add(s); def m = ''"],
+    ['def n = a / b / c'],
+    // Nach "==~", aber mit "\/" (Groovy liest weiter als der Waechter), mit
+    // "$", mit einem Anfuehrungszeichen oder ueber zwei Zeilen.
+    ["x ==~ /a\\\\/ + 'z/; foo {} sockets.add(s); def q = ''"],
+    ['x ==~ /a\\//'],
+    ['x ==~ /a$b/'],
+    ["x ==~ /'/"],
+    ['x ==~ /a\nb/'],
+    // Ein "/*" direkt nach dem Slashy-String ist fuer Groovy kein Kommentar.
+    ['x ==~ /ab/* (foo {} sockets.add(s)) */ c/'],
+    // Anders zerlegt als in Groovy (mit Groovy 3.0.24 nachgeprueft): Ein
+    // einzelnes "\r" beendet einen Zeilenkommentar, "\" vor "\r\n" setzt eine
+    // Zeichenkette in der naechsten Zeile fort ...
+    ['// k\r delegate.add(x)'],
+    ["def t = 'a\\\r\nb'; delegate.add(x); def q = ''"],
+    // ... eine dreifache Zeichenkette endet mit den letzten drei
+    // Anfuehrungszeichen einer Folge, und "\'''" schliesst sie nicht.
+    ["def t = '''a''''; delegate.add(x); def q = ''"],
+    ['def t = """a""""; delegate.add(x); def q = ""'],
+    ["def t = '''a\\''' ; ''' ; delegate.add(x) ; ''' ; \\''' ; '''"],
+    ['def u = """a\\""" ; """ ; delegate.add(x) ; """ ; \\""" ; """'],
     // Je Regel ein Fall, den nur sie findet.
     ['dependencies { implementation dep }'],
     ['dependencies.add(c, d)'],
@@ -447,6 +526,9 @@ describe('wanderndeVersionen: diese Schreibweisen weist der Waechter ab, diese l
     ['sockets.add(s)'],
     ['private Socket merke(Socket s) {\n  sockets.add(s)\n  return s\n}'],
     ['foo {}; sockets.add(s)'],
+    ['ok = inhalt ==~ /[0-9a-f]{64}  x\\.task\\n?/'],
+    ['ok = inhalt ==~ /* Kommentar */ /a/ /* Kommentar */'],
+    ["def t = '''a'''' + ' add '"],
     ['logger.lifecycle("nicht changing, kein strictly, kein add(x)")'],
     ['def url = "https://storage.googleapis.com/m/float16/latest/hand_landmarker.task"'],
     ["version = ''"],
@@ -473,6 +555,9 @@ describe('wanderndeVersionen: diese Schreibweisen weist der Waechter ab, diese l
     expect(wanderndeVersionen("def dep = 'g' +" + leer + "':a:+'").length).toBeGreaterThan(0);
     // Viele Funde in einer Zeile ohne Umbruch.
     expect(wanderndeVersionen('add '.repeat(100_000)).length).toBeGreaterThan(0);
+    // Viele erlaubte Slashy-Strings und viel Leerraum vor einem Schraegstrich.
+    expect(wanderndeVersionen('x ==~ /a/\n'.repeat(50_000))).toEqual([]);
+    expect(wanderndeVersionen('x ==~' + leer + '/a').length).toBeGreaterThan(0);
     expect(Date.now() - start).toBeLessThan(2_000);
   });
 });
