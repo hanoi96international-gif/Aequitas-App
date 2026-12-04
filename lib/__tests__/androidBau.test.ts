@@ -16,13 +16,15 @@
 // Zeichenketten, weil er Groovy nicht sicher zerlegen kann. Daneben weist er
 // ab: jedes Wort mit "ependenc" ausser dem Block "dependencies {" und
 // useCoreDependencies() (also dependencies.add, getDependencies(),
-// withDependencies, dependencyFactory und so fort), add ohne Empfaenger,
-// extendsFrom, Versionskataloge und Regeln, die Versionen setzen, die Woerter
-// strictly, require, prefer, reject und changing, version mit einem Wert
-// (Plugin-Version, Map-Schreibweise), eine Koordinate, die mit "+" an einem
-// ":" zusammengesetzt wird, und jedes apply ausser einem Plugin nach ID und
-// dem Plugin aus expo-modules-core. Nicht sieht er eine Koordinate, die
-// Groovy anders aus Teilen zusammensetzt (join, GString), wenn sie ohne
+// withDependencies, dependencyFactory und so fort), jedes Wort add, addAll,
+// addProvider und so fort, auch auf einem Empfaenger (delegate.add, h.add mit
+// einem Closure-Parameter), ausser dem Aufruf sockets.add(s) im Waechter des
+// Downloads, extendsFrom, Versionskataloge und Regeln, die Versionen setzen,
+// die Woerter strictly, require, prefer, reject und changing, version mit
+// einem Wert (Plugin-Version, Map-Schreibweise), eine Koordinate, die mit "+"
+// an einem ":" zusammengesetzt wird, und jedes apply ausser einem Plugin nach
+// ID und dem Plugin aus expo-modules-core. Nicht sieht er eine Koordinate,
+// die Groovy anders aus Teilen zusammensetzt (join, GString), wenn sie ohne
 // Konfigurationswort und ohne diese Woerter in den Bau kommt, etwa ueber
 // einen Namen in einer Zeichenkette (project['dependencies'], invokeMethod,
 // evaluate) oder ueber eine eigene Konfiguration; das bleibt Sache der
@@ -79,11 +81,19 @@ const ERLAUBTES_APPLY = /^apply (?:plugin: '[A-Za-z0-9_.-]+'|from: expoModulesCo
 const EXPO_PLUGIN =
   'def expoModulesCorePlugin = new File(project(":expo-modules-core").projectDir.absolutePath, "ExpoModulesCorePlugin.gradle")';
 
-/** Die Zeile um eine Stelle, ohne Einrueckung: so steht ein Fund im Testbericht. */
+/**
+ * Die Zeile um eine Stelle, ohne Einrueckung: so steht ein Fund im
+ * Testbericht. Gesucht wird nur bis zu 200 Zeichen davor und danach; eine
+ * laengere Zeile steht gekuerzt im Bericht. So kostet jeder Fund hoechstens
+ * 400 Zeichen, auch in einer Datei ohne Zeilenumbruch.
+ */
 function zeileBei(text: string, stelle: number): string {
-  const anfang = text.lastIndexOf('\n', stelle - 1) + 1;
-  const ende = text.indexOf('\n', stelle);
-  return text.slice(anfang, ende < 0 ? text.length : ende).trim();
+  const von = Math.max(0, stelle - 200);
+  const davor = text.slice(von, stelle).lastIndexOf('\n');
+  const danach = text.slice(stelle, stelle + 200).indexOf('\n');
+  const anfang = davor < 0 ? von : von + davor + 1;
+  const ende = danach < 0 ? Math.min(text.length, stelle + 200) : stelle + danach;
+  return text.slice(anfang, ende).trim();
 }
 
 /** Ob der klebrige Ausdruck genau an dieser Stelle des Texts passt. */
@@ -184,16 +194,25 @@ function wanderndeVersionen(gradle: string): string[] {
       funde.push(zeileBei(ohneText, m.index));
     }
   }
-  // Ausserhalb von Zeichenketten: add ohne Empfaenger (add(...) und add x im
-  // Block dependencies).
-  for (const m of ohneText.matchAll(/(?<![\w.$])add(?:\s*[('"]|\s+[A-Za-z_$])/g)) {
-    funde.push(m[0]);
+  // Ausserhalb von Zeichenketten: jedes Wort add, addAll, addProvider und so
+  // fort, ohne Empfaenger (add(...) und add x im Block dependencies) und mit
+  // einem (delegate.add, h.add mit einem Closure-Parameter). Erlaubt ist nur
+  // genau der Aufruf sockets.add(s), mit dem der Waechter des Downloads seine
+  // Sockets sammelt, und nur ohne Empfaenger vor sockets.
+  for (const m of ohneText.matchAll(/(?<![\w$])add(?:[A-Z][\w$]*)?(?![\w$])/g)) {
+    const vorher = m.index - 'sockets.'.length;
+    const sockets =
+      vorher >= 0 && ohneText.startsWith('sockets.add(s)', vorher) && !/[\w$.]/.test(ohneText.charAt(vorher - 1));
+    if (!sockets) funde.push(zeileBei(ohneText, m.index));
   }
   // Eine Koordinate aus Teilen: eine Zeichenkette aus Zeichen einer
   // Koordinate, die mit ":" beginnt oder endet und mit "+" an eine andere
-  // grenzt ('g' + ':a:+', 'g:' + 'a:+').
+  // grenzt ('g' + ':a:+', 'g:' + 'a:+'). Der Rueckblick auf das "+" laeuft
+  // nur dort, wo ein Anfuehrungszeichen steht (Vorausblick davor), nicht an
+  // jeder Stelle einer Leerraum-Folge. Sonst wuchse die Zeit mit dem Quadrat
+  // ihrer Laenge.
   for (const m of text.matchAll(
-    /(?<=\+\s*)(['"])(?::[\w.:+[\](),-]*|[\w.:+[\](),-]*:)\1|(['"])(?::[\w.:+[\](),-]*|[\w.:+[\](),-]*:)\2(?=\s*\+)/g,
+    /(?=['"])(?<=\+\s*)(['"])(?::[\w.:+[\](),-]*|[\w.:+[\](),-]*:)\1|(['"])(?::[\w.:+[\](),-]*|[\w.:+[\](),-]*:)\2(?=\s*\+)/g,
   )) {
     funde.push(m[0]);
   }
@@ -348,11 +367,19 @@ describe('wanderndeVersionen: diese Schreibweisen weist der Waechter ab, diese l
         'configurations.implementation.withDependencies { d -> d.add(dependencyFactory.create(dep)) }',
     ],
     ["def dep = 'g' + ':a:+'\nproject.getDependencies().add(configurations.implementation.name, dep)"],
+    // Aus der Pruefung von #165: add auf dem Delegaten und auf einem
+    // Closure-Parameter im Block dependencies, Koordinate aus join.
+    ["dependencies { delegate.add(configurations.implementation.name, ['g', 'a', '+'].join(':')) }"],
+    ["dependencies { h -> h.add(configurations.implementation.name, ['g', 'a', '+'].join(':')) }"],
     // Je Regel ein Fall, den nur sie findet.
     ['dependencies { implementation dep }'],
     ['dependencies.add(c, d)'],
     ['project.getDependencies().add(configurations.implementation.name, dep)'],
     ['configurations.implementation.withDependencies { d -> d.add(dependencyFactory.create(dep)) }'],
+    ['def handler = project.getDependencies()'],
+    ['dependencies { delegate.addProvider(c, p) }'],
+    ['h.sockets.add(s)'],
+    ['sockets.add(t)'],
     ['configurations.implementation.extendsFrom(configurations.eigene)'],
     ["plugins { id 'g.plugin' version '1.+' }"],
     ["def dep = 'g' + ':a:+'"],
@@ -407,8 +434,20 @@ describe('wanderndeVersionen: diese Schreibweisen weist der Waechter ab, diese l
     ['logger.lifecycle("Version: " + project.version)'],
     ["def teil = new File(handModel.path + '.part')"],
     ['if (inhalt ==~ /[0-9a-f]{64}  hand_landmarker\\.task\\n?/) {}'],
+    ["def address = 'x'"],
   ])('%s', (zeile) => {
     expect(wanderndeVersionen(zeile)).toEqual([]);
+  });
+
+  it('bleibt bei langen Eingaben schnell (Zeit nicht im Quadrat der Laenge)', () => {
+    const leer = ' \t\n'.repeat(50_000);
+    const start = Date.now();
+    // Lange Leerraum-Folgen, auch vor einer Teil-Koordinate.
+    expect(wanderndeVersionen(leer)).toEqual([]);
+    expect(wanderndeVersionen("def dep = 'g' +" + leer + "':a:+'").length).toBeGreaterThan(0);
+    // Viele Funde in einer Zeile ohne Umbruch.
+    expect(wanderndeVersionen('add '.repeat(100_000)).length).toBeGreaterThan(0);
+    expect(Date.now() - start).toBeLessThan(2_000);
   });
 });
 
