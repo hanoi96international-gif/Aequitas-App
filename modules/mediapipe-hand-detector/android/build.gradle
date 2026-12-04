@@ -121,14 +121,19 @@ tasks.register("downloadHandLandmarker") {
       // schliesst deshalb ein Waechter jede Sekunde die Sockets dieser
       // Verbindung und trennt sie, bis der Download vorbei ist. Das beendet ein
       // blockiertes Lesen in jeder dieser Phasen. disconnect() allein reicht
-      // nicht: Es wartet im Koerper der Antwort auf das laufende Lesen. Den
-      // Socket zu einem Proxy legt die Verbindung selbst an, nicht die Fabrik
-      // unten; ihn schliesst disconnect(). Nur was zur Frist noch keinen
-      // Socket hat (Namensaufloesung, Aufbau zu einem Proxy), trifft erst der
-      // naechste Schlag danach, ebenso eine Verbindung, die HttpURLConnection
-      // nach dem Schliessen still neu aufbaut. Nach der Frist gilt jedes Lesen
-      // und jeder Fehler als Fristfehler, auch ein Strom, der wie ein normales
-      // Ende aussieht.
+      // nicht: Es wartet im Koerper der Antwort auf das laufende Lesen.
+      // Deshalb schliesst jeder Schlag zuerst die Sockets: Das Lesen bricht
+      // ab, und disconnect() wartet nicht mehr darauf. Den Socket zu einem
+      // Proxy legt die Verbindung selbst an, nicht die Fabrik unten; ihn
+      // schliesst disconnect(). Ein Schlag beginnt erst, wenn der vorige
+      // fertig ist; haengt einer, folgt bis dahin keiner. Nur was zur Frist
+      // noch keinen Socket hat (Namensaufloesung, Aufbau zu einem Proxy),
+      // trifft erst der naechste Schlag danach, ebenso eine Verbindung, die
+      // HttpURLConnection nach dem Schliessen still neu aufbaut. Der Koerper
+      // bleibt auch ohne weiteren Schlag begrenzt: Der erste Schlag vermerkt
+      // die Frist, bevor er schliesst, und nach jedem Lesen prueft der Task
+      // diesen Vermerk. Nach der Frist gilt jedes Lesen und jeder Fehler als
+      // Fristfehler, auch ein Strom, der wie ein normales Ende aussieht.
       //
       // Die Sockets kommen unveraendert aus der Fabrik der Verbindung; die
       // Huelle merkt sie sich nur. Zertifikats- und Namenspruefung bleiben
