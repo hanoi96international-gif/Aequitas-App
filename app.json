@@ -21,6 +21,7 @@
     },
     "android": {
       "package": "digital.aequitas.app",
+      "allowBackup": false,
       "versionCode": 74,
       "adaptiveIcon": {
         "backgroundColor": "#6B98F3",
@@ -69,7 +70,12 @@
           "faceIDPermission": "Aequitas nutzt Face ID, um deine Wallet und deine Identitätsregistrierung zu schützen."
         }
       ],
-      "expo-secure-store",
+      [
+        "expo-secure-store",
+        {
+          "configureAndroidBackup": false
+        }
+      ],
       [
         "expo-build-properties",
         {
@@ -84,6 +90,7 @@
         }
       ],
       "./plugins/withRawPropsJsiValueFix.js",
+      "./plugins/withKeineSicherung.js",
       [
         "expo-audio",
         {

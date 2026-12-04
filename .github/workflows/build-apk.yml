@@ -409,6 +409,20 @@ jobs:
             exit 1
           fi
 
+      - name: Sicherung pruefen
+        run: |
+          # Keine Android-Sicherung und keine Uebertragung auf ein anderes
+          # Geraet (plugins/withKeineSicherung.js): In AsyncStorage liegen die
+          # Sitzungsschluessel von WalletConnect. Geprueft werden das
+          # zusammengefuehrte Manifest des Release-Baus (gilt fuer APK und AAB)
+          # und die Regeldateien, die prebuild erzeugt hat.
+          manifest=$(find android/app/build/intermediates -path '*merged_manifest*' -path '*elease*' -name AndroidManifest.xml -print -quit)
+          if [ -z "$manifest" ]; then
+            echo "::error title=Manifest fehlt::Kein zusammengefuehrtes Release-Manifest gefunden; die Pruefung der Sicherung kann nicht laufen."
+            exit 1
+          fi
+          bash scripts/sicherung_pruefen.sh "$manifest" android/app/src/main/res/xml plugins/withKeineSicherung.js
+
       - name: Zusammenfassung
         env:
           APK: ${{ steps.apk.outputs.path }}
