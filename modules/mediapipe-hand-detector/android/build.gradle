@@ -125,9 +125,10 @@ tasks.register("downloadHandLandmarker") {
       // Socket zu einem Proxy legt die Verbindung selbst an, nicht die Fabrik
       // unten; ihn schliesst disconnect(). Nur was zur Frist noch keinen
       // Socket hat (Namensaufloesung, Aufbau zu einem Proxy), trifft erst der
-      // naechste Schlag danach. Nach der Frist gilt jedes Lesen und jeder
-      // Fehler als Fristfehler, auch ein Strom, der wie ein normales Ende
-      // aussieht.
+      // naechste Schlag danach, ebenso eine Verbindung, die HttpURLConnection
+      // nach dem Schliessen still neu aufbaut. Nach der Frist gilt jedes Lesen
+      // und jeder Fehler als Fristfehler, auch ein Strom, der wie ein normales
+      // Ende aussieht.
       //
       // Die Sockets kommen unveraendert aus der Fabrik der Verbindung; die
       // Huelle merkt sie sich nur. Zertifikats- und Namenspruefung bleiben
