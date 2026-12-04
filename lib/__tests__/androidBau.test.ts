@@ -14,13 +14,20 @@
 // Er verlangt die eine Form bei jedem Konfigurationswort (implementation,
 // api, classpath, ...) an jeder Stelle der Datei, auch in Kommentaren und
 // Zeichenketten, weil er Groovy nicht sicher zerlegen kann. Daneben weist er
-// ab: Abhaengigkeiten ueber dependencies.add/create oder add(...),
-// Versionskataloge und Regeln, die Versionen setzen, die Woerter strictly,
-// require, prefer, reject und changing, und jedes apply ausser einem Plugin
-// nach ID und dem Plugin aus expo-modules-core. Was Groovy erst zur Laufzeit
-// zusammensetzt, etwa einen Methodennamen aus einer Zeichenkette, sieht er
-// nicht; das bleibt Sache der Pruefung jedes PRs. Gradle-Dateien unter
-// node_modules und im erzeugten android/ liest er nicht.
+// ab: jedes Wort mit "ependenc" ausser dem Block "dependencies {" und
+// useCoreDependencies() (also dependencies.add, getDependencies(),
+// withDependencies, dependencyFactory und so fort), add ohne Empfaenger,
+// extendsFrom, Versionskataloge und Regeln, die Versionen setzen, die Woerter
+// strictly, require, prefer, reject und changing, version mit einem Wert
+// (Plugin-Version, Map-Schreibweise), eine Koordinate, die mit "+" an einem
+// ":" zusammengesetzt wird, und jedes apply ausser einem Plugin nach ID und
+// dem Plugin aus expo-modules-core. Nicht sieht er eine Koordinate, die
+// Groovy anders aus Teilen zusammensetzt (join, GString), wenn sie ohne
+// Konfigurationswort und ohne diese Woerter in den Bau kommt, etwa ueber
+// einen Namen in einer Zeichenkette (project['dependencies'], invokeMethod,
+// evaluate) oder ueber eine eigene Konfiguration; das bleibt Sache der
+// Pruefung jedes PRs. Gradle-Dateien unter node_modules und im erzeugten
+// android/ liest er nicht.
 import * as fs from 'fs';
 import * as path from 'path';
 
@@ -77,6 +84,12 @@ function zeileBei(text: string, stelle: number): string {
   const anfang = text.lastIndexOf('\n', stelle - 1) + 1;
   const ende = text.indexOf('\n', stelle);
   return text.slice(anfang, ende < 0 ? text.length : ende).trim();
+}
+
+/** Ob der klebrige Ausdruck genau an dieser Stelle des Texts passt. */
+function folgt(text: string, stelle: number, klebrig: RegExp): boolean {
+  klebrig.lastIndex = stelle;
+  return klebrig.test(text);
 }
 
 /**
@@ -151,8 +164,37 @@ function wanderndeVersionen(gradle: string): string[] {
     funde.push(m[0]);
   }
   // Ausserhalb von Zeichenketten: Abhaengigkeiten ueber die API statt ueber
-  // ein Konfigurationswort (dependencies.add/create, add(...) und add x).
-  for (const m of ohneText.matchAll(/\bdependencies\s*\.\s*(?:add|create)\w*|(?<![\w.$])add(?:\s*[('"]|\s+[A-Za-z_$])/g)) {
+  // ein Konfigurationswort. Ein Fund ist jedes Wort mit "ependenc"
+  // (dependencies.add, project.dependencies, getDependencies(),
+  // withDependencies, dependencyFactory, DependencySet) ausser dem Block
+  // "dependencies {" und dem Aufruf useCoreDependencies() der Expo-Vorlage,
+  // ebenso extendsFrom, das eine weitere Konfiguration einhaengt, und
+  // version mit einem Wert (Plugin-Version, Map-Schreibweise), nicht aber die
+  // Zuweisung "version = ...".
+  for (const m of ohneText.matchAll(/[A-Za-z_$][\w$]*/g)) {
+    const wort = m[0];
+    const ende = m.index + wort.length;
+    if (/[Dd]ependenc/.test(wort)) {
+      const block = wort === 'dependencies' && folgt(ohneText, ende, /[ \t]*\{/y);
+      const expo = wort === 'useCoreDependencies' && folgt(ohneText, ende, /\(\)/y);
+      if (!block && !expo) funde.push(zeileBei(ohneText, m.index));
+    } else if (/[Ee]xtendsFrom/.test(wort)) {
+      funde.push(zeileBei(ohneText, m.index));
+    } else if (wort === 'version' && folgt(ohneText, ende, /[ \t]*[('"{:]|[ \t]+[A-Za-z_$]/y)) {
+      funde.push(zeileBei(ohneText, m.index));
+    }
+  }
+  // Ausserhalb von Zeichenketten: add ohne Empfaenger (add(...) und add x im
+  // Block dependencies).
+  for (const m of ohneText.matchAll(/(?<![\w.$])add(?:\s*[('"]|\s+[A-Za-z_$])/g)) {
+    funde.push(m[0]);
+  }
+  // Eine Koordinate aus Teilen: eine Zeichenkette aus Zeichen einer
+  // Koordinate, die mit ":" beginnt oder endet und mit "+" an eine andere
+  // grenzt ('g' + ':a:+', 'g:' + 'a:+').
+  for (const m of text.matchAll(
+    /(?<=\+\s*)(['"])(?::[\w.:+[\](),-]*|[\w.:+[\](),-]*:)\1|(['"])(?::[\w.:+[\](),-]*|[\w.:+[\](),-]*:)\2(?=\s*\+)/g,
+  )) {
     funde.push(m[0]);
   }
   // Ausserhalb von Zeichenketten: Versionen aus einem Katalog (libs.) und
@@ -295,9 +337,26 @@ describe('wanderndeVersionen: diese Schreibweisen weist der Waechter ab, diese l
     ['dependencies { implementation("g:a:1.2.3") { isChanging = true } }'],
     ["def r = /a\\/*/\ndependencies { implementation 'g:a:+' }\n/* x */"],
     ["apply from: 'https://example.org/x.gradle'"],
+    // Aus der Pruefung von #164: Abhaengigkeit ueber getDependencies(),
+    // withDependencies und dependencyFactory, Koordinate aus Teilen.
+    [
+      "def dep = 'com.google.mediapipe' + ':tasks-vision:+'\n" +
+        'configurations.implementation.getDependencies().add(dependencyFactory.create(dep))',
+    ],
+    [
+      "def dep = 'com.google.mediapipe' + ':tasks-vision:+'\n" +
+        'configurations.implementation.withDependencies { d -> d.add(dependencyFactory.create(dep)) }',
+    ],
+    ["def dep = 'g' + ':a:+'\nproject.getDependencies().add(configurations.implementation.name, dep)"],
     // Je Regel ein Fall, den nur sie findet.
     ['dependencies { implementation dep }'],
     ['dependencies.add(c, d)'],
+    ['project.getDependencies().add(configurations.implementation.name, dep)'],
+    ['configurations.implementation.withDependencies { d -> d.add(dependencyFactory.create(dep)) }'],
+    ['configurations.implementation.extendsFrom(configurations.eigene)'],
+    ["plugins { id 'g.plugin' version '1.+' }"],
+    ["def dep = 'g' + ':a:+'"],
+    ["def dep = 'g:' + 'a:+'"],
     ['dependencies { add(c, d) }'],
     ['dependencies { add c, d }'],
     ['configurations.all { dependencies.all { version { strictly(v) } } }'],
@@ -342,6 +401,11 @@ describe('wanderndeVersionen: diese Schreibweisen weist der Waechter ab, diese l
     ["project(':expo-modules-core')"],
     ['compileSdkVersion safeExtGet("compileSdkVersion", 36)'],
     ['logger.lifecycle("Datei name: x, version: y")'],
+    ['useCoreDependencies()'],
+    ["project.dependencies { implementation 'g:a:1.2.3' }"],
+    ["version = '1.0.0'"],
+    ['logger.lifecycle("Version: " + project.version)'],
+    ["def teil = new File(handModel.path + '.part')"],
     ['if (inhalt ==~ /[0-9a-f]{64}  hand_landmarker\\.task\\n?/) {}'],
   ])('%s', (zeile) => {
     expect(wanderndeVersionen(zeile)).toEqual([]);
