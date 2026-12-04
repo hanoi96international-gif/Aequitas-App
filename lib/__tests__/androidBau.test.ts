@@ -18,13 +18,14 @@
 // useCoreDependencies() (also dependencies.add, getDependencies(),
 // withDependencies, dependencyFactory und so fort), jedes Wort add, addAll,
 // addProvider und so fort, auch auf einem Empfaenger (delegate.add, h.add mit
-// einem Closure-Parameter), ausser dem Aufruf sockets.add(s) im Waechter des
-// Downloads, extendsFrom, Versionskataloge und Regeln, die Versionen setzen,
-// die Woerter strictly, require, prefer, reject und changing, version mit
-// einem Wert (Plugin-Version, Map-Schreibweise), eine Koordinate, die mit "+"
-// an einem ":" zusammengesetzt wird, und jedes apply ausser einem Plugin nach
-// ID und dem Plugin aus expo-modules-core. Nicht sieht er eine Koordinate,
-// die Groovy anders aus Teilen zusammensetzt (join, GString), wenn sie ohne
+// einem Closure-Parameter), ausser sockets.add(s) als eigener Anweisung im
+// Waechter des Downloads (davor nur "{", ";" oder "}"), extendsFrom,
+// Versionskataloge und Regeln, die Versionen setzen, die Woerter strictly,
+// require, prefer, reject und changing, version mit einem Wert
+// (Plugin-Version, Map-Schreibweise), eine Koordinate, die mit "+" an einem
+// ":" zusammengesetzt wird, und jedes apply ausser einem Plugin nach ID und
+// dem Plugin aus expo-modules-core. Nicht sieht er eine Koordinate, die
+// Groovy anders aus Teilen zusammensetzt (join, GString), wenn sie ohne
 // Konfigurationswort und ohne diese Woerter in den Bau kommt, etwa ueber
 // einen Namen in einer Zeichenkette (project['dependencies'], invokeMethod,
 // evaluate) oder ueber eine eigene Konfiguration; das bleibt Sache der
@@ -94,6 +95,20 @@ function zeileBei(text: string, stelle: number): string {
   const anfang = davor < 0 ? von : von + davor + 1;
   const ende = danach < 0 ? Math.min(text.length, stelle + 200) : stelle + danach;
   return text.slice(anfang, ende).trim();
+}
+
+/**
+ * Ob genau diese Anweisung an dieser Stelle steht und dort eine eigene
+ * Anweisung ist: Davor steht, ueber Leerraum und Zeilenumbrueche hinweg, nur
+ * "{", ";", "}" oder der Anfang des Texts. Damit steht kein Empfaenger davor,
+ * auch nicht ueber ".", "?.", ".@", ".&" oder "::" mit Leerraum oder einem
+ * Zeilenumbruch dazwischen.
+ */
+function alsAnweisung(text: string, stelle: number, anweisung: string): boolean {
+  if (stelle < 0 || !text.startsWith(anweisung, stelle)) return false;
+  let i = stelle - 1;
+  while (i >= 0 && /\s/.test(text[i])) i--;
+  return i < 0 || '{;}'.includes(text[i]);
 }
 
 /** Ob der klebrige Ausdruck genau an dieser Stelle des Texts passt. */
@@ -197,13 +212,12 @@ function wanderndeVersionen(gradle: string): string[] {
   // Ausserhalb von Zeichenketten: jedes Wort add, addAll, addProvider und so
   // fort, ohne Empfaenger (add(...) und add x im Block dependencies) und mit
   // einem (delegate.add, h.add mit einem Closure-Parameter). Erlaubt ist nur
-  // genau der Aufruf sockets.add(s), mit dem der Waechter des Downloads seine
-  // Sockets sammelt, und nur ohne Empfaenger vor sockets.
+  // genau sockets.add(s) als eigene Anweisung, mit der der Waechter des
+  // Downloads seine Sockets sammelt (siehe alsAnweisung).
   for (const m of ohneText.matchAll(/(?<![\w$])add(?:[A-Z][\w$]*)?(?![\w$])/g)) {
-    const vorher = m.index - 'sockets.'.length;
-    const sockets =
-      vorher >= 0 && ohneText.startsWith('sockets.add(s)', vorher) && !/[\w$.]/.test(ohneText.charAt(vorher - 1));
-    if (!sockets) funde.push(zeileBei(ohneText, m.index));
+    if (!alsAnweisung(ohneText, m.index - 'sockets.'.length, 'sockets.add(s)')) {
+      funde.push(zeileBei(ohneText, m.index));
+    }
   }
   // Eine Koordinate aus Teilen: eine Zeichenkette aus Zeichen einer
   // Koordinate, die mit ":" beginnt oder endet und mit "+" an eine andere
@@ -371,6 +385,11 @@ describe('wanderndeVersionen: diese Schreibweisen weist der Waechter ab, diese l
     // Closure-Parameter im Block dependencies, Koordinate aus join.
     ["dependencies { delegate.add(configurations.implementation.name, ['g', 'a', '+'].join(':')) }"],
     ["dependencies { h -> h.add(configurations.implementation.name, ['g', 'a', '+'].join(':')) }"],
+    // Aus der Pruefung von #166: ein Empfaenger vor sockets, mit Leerraum oder
+    // einem Zeilenumbruch nach dem Punkt, und ueber ".@".
+    ['delegate. sockets.add(s)'],
+    ['delegate.\nsockets.add(s)'],
+    ['delegate.@sockets.add(s)'],
     // Je Regel ein Fall, den nur sie findet.
     ['dependencies { implementation dep }'],
     ['dependencies.add(c, d)'],
@@ -421,6 +440,7 @@ describe('wanderndeVersionen: diese Schreibweisen weist der Waechter ab, diese l
     ["def x = flag ? name : 'y'"],
     ["tasks.register(name: 'x')"],
     ['sockets.add(s)'],
+    ['private Socket merke(Socket s) {\n  sockets.add(s)\n  return s\n}'],
     ['logger.lifecycle("nicht changing, kein strictly, kein add(x)")'],
     ['def url = "https://storage.googleapis.com/m/float16/latest/hand_landmarker.task"'],
     ["version = ''"],
