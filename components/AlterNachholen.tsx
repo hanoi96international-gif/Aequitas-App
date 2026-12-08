@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { StyleSheet, Text, TouchableOpacity, View } from 'react-native';
-import * as SecureStore from 'expo-secure-store';
+import { geraetLesen, geraetSchreiben } from '@/lib/geraetSpeicher';
 import { useLanguage } from '@/contexts/LanguageContext';
 import { theme } from '@/constants/aequitas-theme';
 import { bestaetigungPruefen, landAusGeraet } from '@/lib/altersregel';
@@ -32,7 +32,7 @@ export function AlterNachholen({ onLoeschen }: { onLoeschen: () => void }) {
   const name = landName(land, lang);
 
   useEffect(() => {
-    SecureStore.getItemAsync(FLAG)
+    geraetLesen(FLAG)
       .then((v) => setOffen(v !== 'ja'))
       .catch(() => setOffen(true));
   }, []);
@@ -42,7 +42,7 @@ export function AlterNachholen({ onLoeschen }: { onLoeschen: () => void }) {
   async function bestaetigen() {
     const p = bestaetigungPruefen(land, region, bestaetigt);
     if (p.ok) {
-      await SecureStore.setItemAsync(FLAG, 'ja');
+      await geraetSchreiben(FLAG, 'ja');
       setOffen(false);
       return;
     }

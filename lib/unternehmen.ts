@@ -12,6 +12,7 @@
 // Unterschrift. Tests halten das fest.
 
 import * as SecureStore from 'expo-secure-store';
+import { geraetLesen, geraetSchreiben } from './geraetSpeicher';
 import { ethers } from 'ethers';
 import { istAequitasChainId } from './kette';
 import { ensureDeviceAuthentication, sendeUeberweisung } from './wallet';
@@ -166,7 +167,7 @@ export function ausPhrase(phrase: string): ethers.HDNodeWallet {
 
 export async function liste(): Promise<GespeichertesUnternehmen[]> {
   try {
-    const roh = await SecureStore.getItemAsync(SCHLUESSEL_LISTE);
+    const roh = await geraetLesen(SCHLUESSEL_LISTE);
     const l = roh ? JSON.parse(roh) : [];
     return Array.isArray(l) ? l.filter((e) => e && /^0x[0-9a-f]{40}$/.test(e.adresse)) : [];
   } catch {
@@ -181,7 +182,7 @@ export async function speichern(wallet: ethers.HDNodeWallet | ethers.Wallet, nam
   });
   const l = (await liste()).filter((e) => e.adresse !== adresse);
   l.push({ adresse, name });
-  await SecureStore.setItemAsync(SCHLUESSEL_LISTE, JSON.stringify(l));
+  await geraetSchreiben(SCHLUESSEL_LISTE, JSON.stringify(l));
 }
 
 /** Den Schluessel laden -- nur nach Entsperren des Geraets (PIN oder Biometrie). */
@@ -205,7 +206,7 @@ export async function auszahlen(adresse: string, an: string, betragAeq: string):
 export async function vergessen(adresse: string): Promise<void> {
   await SecureStore.deleteItemAsync(schluesselKey(adresse));
   const l = (await liste()).filter((e) => e.adresse !== adresse.toLowerCase());
-  await SecureStore.setItemAsync(SCHLUESSEL_LISTE, JSON.stringify(l));
+  await geraetSchreiben(SCHLUESSEL_LISTE, JSON.stringify(l));
 }
 
 // ------------------------------------------------------------ Kasse
