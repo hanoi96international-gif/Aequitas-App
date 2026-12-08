@@ -9,7 +9,7 @@
   },
   "tar": {
     "bis": "2027-03-01",
-    "grund": "Nur im Werkzeug @expo/cli 54: entpackt beim Bauen (expo prebuild) die Vorlage aus der npm-Registry, nicht in der App. Wer diese Vorlage faelschen kann, braucht die tar-Luecke nicht. Behoben erst in tar 8; @expo/cli 54 verlangt tar ^7.5.2. Abhilfe: Expo SDK heben (docs/OFFEN.md im Haupt-Repo hanoi96international-gif/aequitas).",
+    "grund": "Nur im Werkzeug @expo/cli 54, nicht in der App: entpackt beim Bauen (expo prebuild) die Vorlage aus der npm-Registry, in Entwicklerwerkzeugen auch heruntergeladene Builds und Expo Go. Wer diese Dateien faelschen kann, braucht die tar-Luecke nicht. Behoben erst in tar 8 (GHSA-7c32-79xj-j3jp erst in 8.0.2); @expo/cli 54 verlangt tar ^7.5.2. Abhilfe: Expo SDK heben (docs/OFFEN.md im Haupt-Repo hanoi96international-gif/aequitas).",
     "ghsa": [
       "GHSA-25mm-r35j-6hgm",
       "GHSA-343g-5v7x-x325",
@@ -28,7 +28,6 @@
       "GHSA-jmj2-9c5q-vw73",
       "GHSA-mhqm-9wj8-w7r4",
       "GHSA-mpg7-vg3p-wc3m",
-      "GHSA-ph3c-p786-j4rp",
       "GHSA-qv2w-fc3h-pm27",
       "GHSA-rgjp-p5j7-w36x",
       "GHSA-wpwg-r92p-fjjh",
