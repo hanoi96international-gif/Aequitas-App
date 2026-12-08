@@ -18,6 +18,7 @@ import * as SecureStore from 'expo-secure-store';
 import { ml_dsa65 } from '@noble/post-quantum/ml-dsa.js';
 import { ethers } from 'ethers';
 import { API_BASE } from './config';
+import { geraetLesen, geraetSchreiben } from './geraetSpeicher';
 import { pqSeed, pqStand } from './pq';
 
 const CHAIN = 1926;
@@ -70,14 +71,14 @@ export async function tresorEinrichten(phrase: string, wallet: string): Promise<
     authenticationPrompt: 'Quantensicheren Tresor sichern',
     keychainAccessible: SecureStore.WHEN_UNLOCKED_THIS_DEVICE_ONLY,
   });
-  await SecureStore.setItemAsync(ADRESSE_MERK + wallet.toLowerCase(), adresse);
+  await geraetSchreiben(ADRESSE_MERK + wallet.toLowerCase(), adresse);
   return adresse;
 }
 
 /** Die Tresor-Adresse dieser Wallet (oeffentlich, ohne Biometrie) -- null, wenn noch nicht eingerichtet. */
 export async function tresorAdresse(wallet: string): Promise<string | null> {
   try {
-    const a = await SecureStore.getItemAsync(ADRESSE_MERK + wallet.toLowerCase());
+    const a = await geraetLesen(ADRESSE_MERK + wallet.toLowerCase());
     return a && ADRESSE.test(a) ? a : null;
   } catch {
     return null;
