@@ -18,6 +18,12 @@
 // und das naechste Lesen zieht ihn um. Ein Schreiben, das vor dem Loeschen des
 // alten Namens abbricht, gilt dann als nicht geschehen.
 //
+// Das Loeschen meldet auf iOS nie einen Fehler: expo-secure-store wertet den
+// Status von SecItemDelete nicht aus. Darum sieht der Helfer beim Schreiben
+// und Loeschen danach nach und wirft, wenn unter dem Namen noch ein Wert
+// steht. Ein solches Schreiben gilt ebenfalls als nicht geschehen. Auf Android
+// wirft das Loeschen selbst, wenn es scheitert.
+//
 // Auf Android wirkt `keychainAccessible` nicht, und die Eintraege verlassen das
 // Geraet ohnehin nicht (Schluessel im Android Keystore, Sicherung aus in
 // app.json). Dort bleibt der alte Name, ohne Umzug.
@@ -60,6 +66,14 @@ function nacheinander<T>(name: string, schritt: () => Promise<T>): Promise<T> {
   return ergebnis;
 }
 
+// Loescht den Namen; auf iOS sieht es danach nach (Kopf der Datei).
+async function loeschenGeprueft(name: string): Promise<void> {
+  await SecureStore.deleteItemAsync(name);
+  if (mitUmzug() && text(await SecureStore.getItemAsync(name)) !== null) {
+    throw new Error(`Schluesselbund: ${name} nicht geloescht`);
+  }
+}
+
 /** Liest den Eintrag; auf iOS zieht er einen alten Eintrag dabei um. */
 export function geraetLesen(name: string): Promise<string | null> {
   return nacheinander(name, async () => {
@@ -86,15 +100,15 @@ export function geraetSchreiben(name: string, wert: string): Promise<void> {
       return;
     }
     await SecureStore.setItemAsync(name + NEU_ENDUNG, wert, NUR_GERAET);
-    await SecureStore.deleteItemAsync(name);
+    await loeschenGeprueft(name);
   });
 }
 
 /** Loescht den Eintrag, auf iOS unter beiden Namen. */
 export function geraetLoeschen(name: string): Promise<void> {
   return nacheinander(name, async () => {
-    await SecureStore.deleteItemAsync(name);
-    if (mitUmzug()) await SecureStore.deleteItemAsync(name + NEU_ENDUNG);
+    await loeschenGeprueft(name);
+    if (mitUmzug()) await loeschenGeprueft(name + NEU_ENDUNG);
   });
 }
 

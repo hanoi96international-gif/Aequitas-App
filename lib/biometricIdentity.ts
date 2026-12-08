@@ -717,7 +717,10 @@ const BIO_HASH_KEY = 'aequitas_bio_hash_v1';
  * which does not merely remove data, it lets the next person through as a
  * stranger. Hardware-backed storage is the proportionate place for it, and
  * the entry stays on this device (WHEN_UNLOCKED_THIS_DEVICE_ONLY, see
- * lib/geraetSpeicher.ts): it does not travel with a backup.
+ * lib/geraetSpeicher.ts): it does not travel with a backup. On a new phone
+ * it is missing, so the person cannot erase their enrolment from there
+ * themselves; the operator can, by wallet (block comment above). The same
+ * holds on Android, where the app's backup is off.
  *
  * Never throws: a device that cannot persist it still completed a valid
  * registration, and failing the whole flow at the last step over a

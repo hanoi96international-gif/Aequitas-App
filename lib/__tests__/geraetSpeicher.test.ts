@@ -25,12 +25,19 @@ jest.mock('expo-secure-store', () => {
 import { Platform } from 'react-native';
 import * as SecureStore from 'expo-secure-store';
 import { NEU_ENDUNG, geraetLesen, geraetLoeschen, geraetSchreiben, geraetUmziehen } from '../geraetSpeicher';
+import { starteTakt } from '../abfrageTakt';
 
 const ablage = (SecureStore as unknown as { __ablage: Map<string, { wert: string; opt: unknown }> }).__ablage;
 const NUR = { keychainAccessible: 'nur-dieses-geraet' };
 const N = 'aequitas_probe_v1';
 const NEU = N + NEU_ENDUNG;
 const alt = (wert: string) => ({ wert, opt: undefined });
+// Wie iOS, wenn SecItemDelete scheitert: kein Fehler, der Eintrag bleibt.
+const loeschtStill = () => (SecureStore.deleteItemAsync as jest.Mock).mockImplementationOnce(async () => undefined);
+const loeschtWirklich = () =>
+  (SecureStore.deleteItemAsync as jest.Mock).mockImplementationOnce(async (k: string) => {
+    ablage.delete(k);
+  });
 
 beforeEach(() => {
   ablage.clear();
@@ -77,11 +84,31 @@ describe('iOS', () => {
     expect([...ablage]).toEqual([[NEU, { wert: 'frueher', opt: NUR }]]);
   });
 
-  it('scheitert beim Schreiben das Loeschen des alten Namens, meldet es den Fehler, und der fruehere Wert gilt', async () => {
+  it('wirft beim Schreiben das Loeschen des alten Namens, meldet es den Fehler, und der fruehere Wert gilt', async () => {
     ablage.set(N, alt('frueher'));
     (SecureStore.deleteItemAsync as jest.Mock).mockRejectedValueOnce(new Error('Schluesselbund'));
     await expect(geraetSchreiben(N, 'jetzt')).rejects.toThrow('Schluesselbund');
     expect(await geraetLesen(N)).toBe('frueher');
+  });
+
+  it('loescht iOS den alten Namen beim Schreiben still nicht, meldet das Schreiben den Fehler, und der fruehere Wert gilt', async () => {
+    ablage.set(N, alt('frueher'));
+    loeschtStill();
+    await expect(geraetSchreiben(N, 'jetzt')).rejects.toThrow(`${N} nicht geloescht`);
+    expect(await geraetLesen(N)).toBe('frueher');
+    expect([...ablage]).toEqual([[NEU, { wert: 'frueher', opt: NUR }]]);
+  });
+
+  it('loescht iOS still nicht, meldet geraetLoeschen den Fehler, unter dem alten wie unter dem neuen Namen', async () => {
+    ablage.set(N, alt('a'));
+    loeschtStill();
+    await expect(geraetLoeschen(N)).rejects.toThrow(`${N} nicht geloescht`);
+    expect(await geraetLesen(N)).toBe('a');
+
+    loeschtWirklich();
+    loeschtStill();
+    await expect(geraetLoeschen(N)).rejects.toThrow(`${NEU} nicht geloescht`);
+    expect(await geraetLesen(N)).toBe('a');
   });
 
   it('ein gleichzeitiges Schreiben geht beim Umzug nicht verloren', async () => {
@@ -105,6 +132,20 @@ describe('iOS', () => {
     ablage.set(NEU, { wert: 'b', opt: NUR });
     await geraetLoeschen(N);
     expect(ablage.size).toBe(0);
+  });
+
+  it('im Takt der Abfragen (lib/abfrageTakt.ts) staut ein haengender Zugriff keine weiteren', async () => {
+    jest.useFakeTimers();
+    try {
+      // Eigener Name: der haengende Zugriff bleibt in der Kette dieses Namens.
+      (SecureStore.getItemAsync as jest.Mock).mockImplementationOnce(() => new Promise(() => undefined));
+      const takt = starteTakt(() => geraetLesen('haengt'), 3000);
+      await jest.advanceTimersByTimeAsync(30_000);
+      expect(SecureStore.getItemAsync).toHaveBeenCalledTimes(1);
+      takt.beenden();
+    } finally {
+      jest.useRealTimers();
+    }
   });
 
   it('geraetUmziehen zieht um, wirft nie und laesst einen gescheiterten Eintrag fuer das naechste Mal stehen', async () => {
@@ -143,5 +184,13 @@ describe('Android', () => {
       ...(SecureStore.deleteItemAsync as jest.Mock).mock.calls,
     ].map((c) => c[0]);
     expect(namen.every((n) => n === N)).toBe(true);
+  });
+
+  it('Loeschen: kein Nachsehen, ein Fehler des Loeschens kommt durch', async () => {
+    ablage.set(N, alt('a'));
+    await geraetLoeschen(N);
+    expect(SecureStore.getItemAsync).not.toHaveBeenCalled();
+    (SecureStore.deleteItemAsync as jest.Mock).mockRejectedValueOnce(new Error('Could not delete'));
+    await expect(geraetLoeschen(N)).rejects.toThrow('Could not delete');
   });
 });
