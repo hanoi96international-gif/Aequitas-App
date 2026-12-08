@@ -16,7 +16,7 @@
 // wird bis zur Hinterlegung gemerkt -- er ist nicht geheim (Hash eines
 // oeffentlichen Schluessels). Wer die Wallet schon hat, gibt die Phrase dafuer
 // einmal ein; sie wird sofort wieder verworfen.
-import * as SecureStore from 'expo-secure-store';
+import { geraetLesen, geraetLoeschen, geraetSchreiben } from './geraetSpeicher';
 import { ml_dsa65 } from '@noble/post-quantum/ml-dsa.js';
 import { ethers } from 'ethers';
 import { API_BASE } from './config';
@@ -64,7 +64,7 @@ export function pqHashFuerWallet(phrase: string, wallet: string): string | null 
 export async function pqHashMerken(phrase: string, wallet: string): Promise<void> {
   try {
     const h = pqHashFuerWallet(phrase, wallet);
-    if (h) await SecureStore.setItemAsync(MERK + wallet.toLowerCase(), h);
+    if (h) await geraetSchreiben(MERK + wallet.toLowerCase(), h);
   } catch {
     /* spaeter per Phrase */
   }
@@ -72,7 +72,7 @@ export async function pqHashMerken(phrase: string, wallet: string): Promise<void
 
 export async function pqHashGemerkt(wallet: string): Promise<string | null> {
   try {
-    const h = await SecureStore.getItemAsync(MERK + wallet.toLowerCase());
+    const h = await geraetLesen(MERK + wallet.toLowerCase());
     return h && HASH.test(h) ? h : null;
   } catch {
     return null;
@@ -81,7 +81,7 @@ export async function pqHashGemerkt(wallet: string): Promise<string | null> {
 
 export async function pqHashVergessen(wallet: string): Promise<void> {
   try {
-    await SecureStore.deleteItemAsync(MERK + wallet.toLowerCase());
+    await geraetLoeschen(MERK + wallet.toLowerCase());
   } catch {
     /* egal */
   }
@@ -220,18 +220,18 @@ export async function quantenschutzAutomatisch(
       return 'aktiv';
     }
     if (!hash) return 'kein_hash';
-    const letzter = Number((await SecureStore.getItemAsync(AUTO_VERSUCH + wallet).catch(() => null)) ?? 0);
+    const letzter = Number((await geraetLesen(AUTO_VERSUCH + wallet).catch(() => null)) ?? 0);
     if (Number.isFinite(letzter) && letzter > 0 && jetzt - letzter < QUANTENSCHUTZ_AUTO_PAUSE_S) return 'pause';
     const r = await hinterlegen(signer, hash, fetchFn, () => jetzt);
     // Ging die Antwort verloren oder kam jemand zuvor: die Kette entscheidet.
     const danach = r.ok ? null : await pqStand(wallet, fetchFn);
     if (r.ok || danach?.hash === hash) {
       await pqHashVergessen(wallet);
-      await SecureStore.deleteItemAsync(AUTO_VERSUCH + wallet).catch(() => undefined);
+      await geraetLoeschen(AUTO_VERSUCH + wallet).catch(() => undefined);
       return 'eingerichtet';
     }
     if (danach?.hash) return 'fremd';
-    await SecureStore.setItemAsync(AUTO_VERSUCH + wallet, String(jetzt)).catch(() => undefined);
+    await geraetSchreiben(AUTO_VERSUCH + wallet, String(jetzt)).catch(() => undefined);
     return 'fehler';
   } catch {
     return 'fehler';
