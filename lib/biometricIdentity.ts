@@ -16,7 +16,7 @@ import * as Crypto from 'expo-crypto';
 // new File/Directory class API this SDK version defaults `expo-file-system`
 // to, see the cleanupCaptureFiles() comment below.
 import * as FileSystem from 'expo-file-system/legacy';
-import * as SecureStore from 'expo-secure-store';
+import { geraetLesen, geraetLoeschen, geraetSchreiben, geraetUmziehen } from './geraetSpeicher';
 import { ethers } from 'ethers';
 import {
   attestierungAnhaengen, aufnahmeBindung, aufnahmeHashAus, AUFNAHME_BINDUNG_FORM, blockHash, dateiHashAus, DATEI_BLOCK,
@@ -285,10 +285,10 @@ export const CONSENT_VERSION = 'einwilligung-v4-2026-10-21';
 const DEVICE_ID_KEY = 'aequitas_biometric_device_id_v1';
 
 export async function getOrCreateDeviceId(): Promise<string> {
-  let id = await SecureStore.getItemAsync(DEVICE_ID_KEY);
+  let id = await geraetLesen(DEVICE_ID_KEY);
   if (!id) {
     id = Crypto.randomUUID();
-    await SecureStore.setItemAsync(DEVICE_ID_KEY, id);
+    await geraetSchreiben(DEVICE_ID_KEY, id);
   }
   return id;
 }
@@ -715,7 +715,9 @@ const BIO_HASH_KEY = 'aequitas_bio_hash_v1';
  * human's biometric enrolment. It is not a biometric template and cannot be
  * turned back into a face, but anyone holding it can delete that enrolment --
  * which does not merely remove data, it lets the next person through as a
- * stranger. Hardware-backed storage is the proportionate place for it.
+ * stranger. Hardware-backed storage is the proportionate place for it, and
+ * the entry stays on this device (WHEN_UNLOCKED_THIS_DEVICE_ONLY, see
+ * lib/geraetSpeicher.ts): it does not travel with a backup.
  *
  * Never throws: a device that cannot persist it still completed a valid
  * registration, and failing the whole flow at the last step over a
@@ -723,7 +725,7 @@ const BIO_HASH_KEY = 'aequitas_bio_hash_v1';
  * who must ask the operator to erase them instead of doing it themselves. */
 export async function rememberBioHash(bioHash: string): Promise<void> {
   try {
-    await SecureStore.setItemAsync(BIO_HASH_KEY, bioHash);
+    await geraetSchreiben(BIO_HASH_KEY, bioHash);
   } catch (e) {
     console.warn('[biometric] bio_hash konnte nicht gesichert werden', e);
   }
@@ -733,7 +735,7 @@ export async function rememberBioHash(bioHash: string): Promise<void> {
  * enrolment was already erased). */
 export async function storedBioHash(): Promise<string | null> {
   try {
-    return await SecureStore.getItemAsync(BIO_HASH_KEY);
+    return await geraetLesen(BIO_HASH_KEY);
   } catch {
     return null;
   }
@@ -751,7 +753,8 @@ export async function storedBioHash(): Promise<string | null> {
 // gehalten, damit der Kettenschritt OHNE neue Aufnahme wiederholt werden kann.
 //
 // Die Bescheinigung bindet die Kennung an EINE Wallet-Adresse; ohne deren
-// Schluessel ist sie wertlos. Trotzdem SecureStore, wie die bio_hash.
+// Schluessel ist sie wertlos. Trotzdem SecureStore und am Geraet, wie die
+// bio_hash.
 
 const KETTENSCHRITT_KEY = 'aequitas_offener_kettenschritt_v1';
 // Etwas unter der Frist des Proof-Servers, damit ein Versuch nicht an der
@@ -788,7 +791,7 @@ function gueltigerKettenschritt(x: unknown, jetztS: number): OffenerKettenschrit
 
 export async function merkeKettenschritt(k: OffenerKettenschritt): Promise<void> {
   try {
-    await SecureStore.setItemAsync(KETTENSCHRITT_KEY, JSON.stringify(k));
+    await geraetSchreiben(KETTENSCHRITT_KEY, JSON.stringify(k));
   } catch (e) {
     console.warn('[biometric] offener Kettenschritt konnte nicht gesichert werden', e);
   }
@@ -799,7 +802,7 @@ export async function merkeKettenschritt(k: OffenerKettenschritt): Promise<void>
 export async function offenerKettenschritt(wallet: string, jetztS = Math.floor(Date.now() / 1000)): Promise<OffenerKettenschritt | null> {
   let roh: string | null = null;
   try {
-    roh = await SecureStore.getItemAsync(KETTENSCHRITT_KEY);
+    roh = await geraetLesen(KETTENSCHRITT_KEY);
   } catch {
     return null;
   }
@@ -822,7 +825,7 @@ export async function offenerKettenschritt(wallet: string, jetztS = Math.floor(D
 
 export async function vergissKettenschritt(): Promise<void> {
   try {
-    await SecureStore.deleteItemAsync(KETTENSCHRITT_KEY);
+    await geraetLoeschen(KETTENSCHRITT_KEY);
   } catch {
     /* harmlos: ein abgelaufener Eintrag wird beim Lesen ohnehin verworfen */
   }
@@ -862,7 +865,7 @@ export async function deleteEnrollment(bioHash: string): Promise<DeleteEnrollmen
     // not_found counts: nothing of this person is held any more, which is
     // exactly the state the request asked for.
     try {
-      await SecureStore.deleteItemAsync(BIO_HASH_KEY);
+      await geraetLoeschen(BIO_HASH_KEY);
     } catch {
       /* the server state is what matters; a stale local copy is harmless */
     }
@@ -870,8 +873,8 @@ export async function deleteEnrollment(bioHash: string): Promise<DeleteEnrollmen
     // erscheint (app/(tabs)/identity.tsx), der alte Nachzieh-Merker darf sie
     // nicht verdecken.
     try {
-      await SecureStore.setItemAsync(GELOESCHT_KEY, String(Math.floor(Date.now() / 1000)));
-      await SecureStore.deleteItemAsync(NACHGEZOGEN_KEY);
+      await geraetSchreiben(GELOESCHT_KEY, String(Math.floor(Date.now() / 1000)));
+      await geraetLoeschen(NACHGEZOGEN_KEY);
     } catch {
       /* hoechstens fehlt die Karte; der Weg ueber "nachziehen" bleibt */
     }
@@ -885,7 +888,7 @@ const GELOESCHT_KEY = 'aequitas_biometric_geloescht_v1';
 
 export async function geloeschtAt(): Promise<number | null> {
   try {
-    const v = await SecureStore.getItemAsync(GELOESCHT_KEY);
+    const v = await geraetLesen(GELOESCHT_KEY);
     return v ? Number(v) : null;
   } catch {
     return null;
@@ -895,7 +898,7 @@ export async function geloeschtAt(): Promise<number | null> {
 /** Nach "wieder_hinterlegt": der Merker faellt weg. */
 export async function wiederHinterlegtMerken(): Promise<void> {
   try {
-    await SecureStore.deleteItemAsync(GELOESCHT_KEY);
+    await geraetLoeschen(GELOESCHT_KEY);
   } catch {
     /* harmlos: die Karte bleibt sichtbar, ein zweiter Versuch sagt "bereits" */
   }
@@ -916,6 +919,17 @@ export async function wiederHinterlegtMerken(): Promise<void> {
 // ---------------------------------------------------------------------------
 export const NACHZIEHEN_DOMAIN = 'aequitas-nachziehen-v1';
 const NACHGEZOGEN_KEY = 'aequitas_biometric_nachgezogen_v1';
+
+/**
+ * Zieht Geraete-ID, bio_hash, offenen Kettenschritt und die beiden Merker auf
+ * iOS an das Geraet um (lib/geraetSpeicher.ts). Die App liest sie selten,
+ * die Geraete-ID etwa nur bei einer Aufnahme; der Umzug beim Lesen kaeme
+ * sonst spaet. Laeuft, sobald die Tabs erscheinen (app/(tabs)/_layout.tsx),
+ * und wirft nie.
+ */
+export function biometrieEintraegeAnsGeraet(): Promise<void> {
+  return geraetUmziehen([DEVICE_ID_KEY, BIO_HASH_KEY, KETTENSCHRITT_KEY, GELOESCHT_KEY, NACHGEZOGEN_KEY]);
+}
 
 export function nachziehenMessage(walletAddress: string, nonce: string): string {
   return `${NACHZIEHEN_DOMAIN}|${walletAddress.trim().toLowerCase()}|${nonce}`;
@@ -1006,7 +1020,7 @@ export async function nachziehenBiometric(
  * simply answer bereits_in_galerie. */
 export async function rememberNachgezogen(): Promise<void> {
   try {
-    await SecureStore.setItemAsync(NACHGEZOGEN_KEY, String(Math.floor(Date.now() / 1000)));
+    await geraetSchreiben(NACHGEZOGEN_KEY, String(Math.floor(Date.now() / 1000)));
   } catch (e) {
     console.warn('[biometric] nachgezogen-Merker konnte nicht gesichert werden', e);
   }
@@ -1014,7 +1028,7 @@ export async function rememberNachgezogen(): Promise<void> {
 
 export async function nachgezogenAt(): Promise<number | null> {
   try {
-    const v = await SecureStore.getItemAsync(NACHGEZOGEN_KEY);
+    const v = await geraetLesen(NACHGEZOGEN_KEY);
     return v ? Number(v) : null;
   } catch {
     return null;

@@ -1,0 +1,115 @@
+// Eintraege im sicheren Speicher, die am Geraet bleiben.
+//
+// expo-secure-store legt einen Eintrag ohne `keychainAccessible` auf iOS mit
+// WHEN_UNLOCKED an. Solche Eintraege koennen mit einer verschluesselten
+// Sicherung auf ein anderes Geraet wandern. Was dieser Helfer schreibt, traegt
+// WHEN_UNLOCKED_THIS_DEVICE_ONLY und bleibt am Geraet, wie Seed und Schluessel.
+//
+// Umzug auf iOS: Bei einem vorhandenen Eintrag aendert expo-secure-store nur
+// den Wert, nicht die Zugriffsklasse (SecItemUpdate mit kSecValueData). Der
+// Wert liegt deshalb unter einem neuen Namen (Name + NEU_ENDUNG).
+//   - Lesen fragt zuerst den alten Namen. Steht dort ein Wert, schreibt der
+//     Helfer ihn unter den neuen Namen, loescht den alten und gibt ihn
+//     zurueck. Sonst gilt der neue Name.
+//   - Schreiben setzt den neuen Namen und loescht danach den alten.
+//   - Loeschen entfernt den alten und dann den neuen Namen.
+// Bricht die App zwischen zwei Schritten ab, geht kein Wert verloren, der
+// vorher gespeichert war: Steht unter dem alten Namen noch ein Wert, gilt er,
+// und das naechste Lesen zieht ihn um. Ein Schreiben, das vor dem Loeschen des
+// alten Namens abbricht, gilt dann als nicht geschehen.
+//
+// Auf Android wirkt `keychainAccessible` nicht, und die Eintraege verlassen das
+// Geraet ohnehin nicht (Schluessel im Android Keystore, Sicherung aus in
+// app.json). Dort bleibt der alte Name, ohne Umzug.
+//
+// Alle Zugriffe auf denselben Namen laufen nacheinander. Sonst koennte ein
+// Lesen, das gerade umzieht, einen zugleich geschriebenen Wert mit dem
+// frueheren ueberschreiben.
+import { Platform } from 'react-native';
+import * as SecureStore from 'expo-secure-store';
+
+/** Endung des neuen Namens auf iOS. */
+export const NEU_ENDUNG = '.geraet';
+
+const NUR_GERAET: SecureStore.SecureStoreOptions = {
+  keychainAccessible: SecureStore.WHEN_UNLOCKED_THIS_DEVICE_ONLY,
+};
+
+function mitUmzug(): boolean {
+  return Platform.OS === 'ios';
+}
+
+function text(wert: unknown): string | null {
+  return typeof wert === 'string' ? wert : null;
+}
+
+// Je Name die Kette der laufenden Zugriffe. Ein Eintrag faellt weg, sobald
+// sein letzter Zugriff fertig ist.
+const laufend = new Map<string, Promise<void>>();
+
+function nacheinander<T>(name: string, schritt: () => Promise<T>): Promise<T> {
+  const ergebnis = (laufend.get(name) ?? Promise.resolve()).then(schritt);
+  const ende = ergebnis.then(
+    () => undefined,
+    () => undefined,
+  );
+  laufend.set(name, ende);
+  void ende.then(() => {
+    if (laufend.get(name) === ende) laufend.delete(name);
+  });
+  return ergebnis;
+}
+
+/** Liest den Eintrag; auf iOS zieht er einen alten Eintrag dabei um. */
+export function geraetLesen(name: string): Promise<string | null> {
+  return nacheinander(name, async () => {
+    if (!mitUmzug()) return text(await SecureStore.getItemAsync(name));
+    const alt = text(await SecureStore.getItemAsync(name));
+    if (alt !== null) {
+      try {
+        await SecureStore.setItemAsync(name + NEU_ENDUNG, alt, NUR_GERAET);
+        await SecureStore.deleteItemAsync(name);
+      } catch {
+        // Der alte Eintrag bleibt; das naechste Lesen versucht es wieder.
+      }
+      return alt;
+    }
+    return text(await SecureStore.getItemAsync(name + NEU_ENDUNG));
+  });
+}
+
+/** Schreibt den Eintrag mit WHEN_UNLOCKED_THIS_DEVICE_ONLY. */
+export function geraetSchreiben(name: string, wert: string): Promise<void> {
+  return nacheinander(name, async () => {
+    if (!mitUmzug()) {
+      await SecureStore.setItemAsync(name, wert, NUR_GERAET);
+      return;
+    }
+    await SecureStore.setItemAsync(name + NEU_ENDUNG, wert, NUR_GERAET);
+    await SecureStore.deleteItemAsync(name);
+  });
+}
+
+/** Loescht den Eintrag, auf iOS unter beiden Namen. */
+export function geraetLoeschen(name: string): Promise<void> {
+  return nacheinander(name, async () => {
+    await SecureStore.deleteItemAsync(name);
+    if (mitUmzug()) await SecureStore.deleteItemAsync(name + NEU_ENDUNG);
+  });
+}
+
+/**
+ * Zieht die genannten Eintraege auf iOS um, ohne den Wert herzugeben. Fuer
+ * Eintraege, die die App selten liest. Wirft nie: ein Fehler laesst den alten
+ * Eintrag stehen, der naechste Aufruf versucht es wieder.
+ */
+export async function geraetUmziehen(namen: readonly string[]): Promise<void> {
+  if (!mitUmzug()) return;
+  for (const name of namen) {
+    try {
+      await geraetLesen(name);
+    } catch {
+      // naechstes Mal
+    }
+  }
+}
