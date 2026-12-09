@@ -203,7 +203,10 @@ describe('Android', () => {
 // kein Code. Sie meldet: useAbfrage mit merkerLesen nicht genau einmal;
 // merkerLesen an einer anderen Stelle als im ersten Argument von useAbfrage;
 // einen Zeitgeber (setInterval, setTimeout), der den Schluesselbund liest. Ein
-// Zeitgeber ohne Schluesselbund bleibt erlaubt.
+// Zeitgeber ohne Schluesselbund bleibt erlaubt. Sie faengt den naheliegenden
+// Rueckfall, nicht jede Umgehung: Ein Zeitgeber unter anderem Namen oder ein
+// Leser in einer Hilfsfunktion fallen ihr nicht auf. Den Stau verhindert der
+// Takt selbst (lib/abfrageTakt.ts).
 const LESER = ['merkerLesen', 'storedBioHash', 'nachgezogenAt', 'geloeschtAt'];
 
 function taktVerstoesse(quelle: string): string[] {
