@@ -66,8 +66,10 @@ export default function Onboarding() {
     setError('');
     try {
       await importLocalWallet(importValue);
-    } catch {
-      setError(t('onboarding.invalidSeed'));
+    } catch (e: any) {
+      // "Ungueltig" nur, wenn die Eingabe weder Phrase noch Schluessel ist;
+      // scheitert etwa das Speichern auf dem Geraet, ist es einer zum Wiederholen.
+      setError(e?.message === wallet.EINGABE_UNGUELTIG ? t('onboarding.invalidSeed') : t('common.failedTryAgain'));
     } finally {
       setBusy(false);
     }
@@ -99,7 +101,7 @@ export default function Onboarding() {
               </LinearGradient>
             </TouchableOpacity>
 
-            <TouchableOpacity style={S.btnSecondary} onPress={() => setStep('import')} activeOpacity={0.8}>
+            <TouchableOpacity testID="import-waehlen" style={S.btnSecondary} onPress={() => setStep('import')} activeOpacity={0.8}>
               <Text style={S.btnSecondaryText}>{t('onboarding.importWalletBtn')}</Text>
             </TouchableOpacity>
 
@@ -189,6 +191,7 @@ export default function Onboarding() {
             <Text style={S.cardDesc}>{t('onboarding.importDesc')}</Text>
 
             <TextInput
+              testID="import-eingabe"
               style={S.input}
               placeholder={t('onboarding.importPlaceholder')}
               placeholderTextColor={theme.muted}
@@ -202,7 +205,7 @@ export default function Onboarding() {
 
             {error ? <Text style={S.errorText}>{error}</Text> : null}
 
-            <TouchableOpacity disabled={!importValue.trim() || busy} onPress={doImport} activeOpacity={0.85}>
+            <TouchableOpacity testID="import-los" disabled={!importValue.trim() || busy} onPress={doImport} activeOpacity={0.85}>
               <LinearGradient
                 colors={theme.buttonGradient}
                 start={theme.gradientAngle.start}

@@ -248,10 +248,19 @@ function Anmelden(props: {
     }
   }
 
+  // "Phrase falsch" nur, wenn ausPhrase die Phrase nicht annimmt. Scheitert die
+  // Abfrage der Kette oder das Speichern auf dem Geraet, kommt die Meldung zum
+  // Wiederholen.
   async function wiederherstellen() {
     setFehler('');
+    let w: ethers.HDNodeWallet;
     try {
-      const w = ausPhrase(phrase);
+      w = ausPhrase(phrase);
+    } catch {
+      setFehler(t('firma.phraseFalsch'));
+      return;
+    }
+    try {
       const konto = await getWirtschaftKonto(w.address.toLowerCase());
       if (konto?.art !== 'unternehmen') {
         setFehler(t('firma.keinUnternehmen'));
@@ -260,7 +269,7 @@ function Anmelden(props: {
       await speichern(w, String((konto as any).name ?? ''));
       fertig();
     } catch {
-      setFehler(t('firma.phraseFalsch'));
+      setFehler(t('common.failedTryAgain'));
     }
   }
 
@@ -303,8 +312,8 @@ function Anmelden(props: {
       </View>
       <View style={S.card}>
         <Text style={S.title}>{t('firma.wiederherstellen')}</Text>
-        <TextInput style={[S.input, { minHeight: 70 }]} value={phrase} onChangeText={setPhrase} placeholder={t('firma.phraseEingeben')} placeholderTextColor={theme.muted} autoCapitalize="none" autoCorrect={false} multiline />
-        <TouchableOpacity style={S.btnGhost} onPress={wiederherstellen} disabled={!phrase.trim()}>
+        <TextInput testID="firma-phrase" style={[S.input, { minHeight: 70 }]} value={phrase} onChangeText={setPhrase} placeholder={t('firma.phraseEingeben')} placeholderTextColor={theme.muted} autoCapitalize="none" autoCorrect={false} multiline />
+        <TouchableOpacity testID="firma-wiederherstellen" style={S.btnGhost} onPress={wiederherstellen} disabled={!phrase.trim()}>
           <Text style={S.btnGhostText}>{t('firma.wiederherstellenBtn')}</Text>
         </TouchableOpacity>
       </View>
