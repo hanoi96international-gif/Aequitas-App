@@ -5,18 +5,27 @@
 // Der Test liest die Quellen der App mit dem TypeScript-Parser; ein Kommentar
 // ist dort kein Code. Er meldet:
 // - ein Schreiben (setItemAsync, setItem), dessen drittes Argument die Option
-//   nicht in jedem Zweig traegt. Sie traegt ein Objekt, dessen letzter Eintrag
-//   fuer keychainAccessible SecureStore.WHEN_UNLOCKED_THIS_DEVICE_ONLY ist und
-//   nach dem weder etwas ausgebreitet wird (...) noch ein berechneter Name
-//   steht ([n]: x); ein Ternaer, dessen beide Zweige sie tragen; ein
-//   Bezeichner, wenn jede Deklaration dieses Namens in der Datei, gleich in
-//   welchem Gueltigkeitsbereich, eine const ohne export mit einem solchen Wert
-//   ist und der Name sonst nur als Argument eines direkten SecureStore-Aufrufs
-//   vorkommt oder als Wert einer weiteren const ohne export, deren Name
-//   ebenso nur so vorkommt (siehe nurGelesen). Dann kann nichts das Objekt
-//   veraendern, etwa Object.assign oder eine Zuweisung an einen Eintrag. Alles
-//   andere gilt als ohne Option, etwa ein Funktionsaufruf, let oder ein
-//   Parameter gleichen Namens;
+//   nicht in jedem Zweig traegt. Sie traegt ein Objekt, das nur Eintraege
+//   `name: wert` und Ausbreiten (...) hat und dessen letzter Eintrag fuer
+//   keychainAccessible SecureStore.WHEN_UNLOCKED_THIS_DEVICE_ONLY ist, ohne
+//   Ausbreiten danach. Jeder Eintrag hat einen festen Namen (Bezeichner,
+//   Zeichenkette oder Zahl) ausser __proto__, und sein Wert ist keine Funktion
+//   und keine Klasse. Ein Getter, Setter, eine Methode, ein Eintrag `{ x }`,
+//   ein berechneter Name ([n]: x) oder __proto__ (der Prototyp) macht das
+//   ganze Objekt zu einem ohne Option: Ueber this oder einen geerbten Getter
+//   koennte es sich sonst beim Lesen selbst veraendern. Sie traegt auch ein
+//   Ternaer, dessen beide Zweige sie tragen, und ein Bezeichner, wenn jede
+//   Deklaration dieses Namens in der Datei eine const ohne export direkt auf
+//   oberster Ebene der Datei mit einem solchen Wert ist und der Name sonst nur
+//   als Argument eines direkten SecureStore-Aufrufs vorkommt oder als Wert
+//   einer weiteren const ohne export, deren Name ebenso nur so vorkommt (siehe
+//   nurGelesen). Dann meint jeder Verweis in der Datei diese const, und kein
+//   Code der Datei veraendert das Objekt ueber seinen Namen, etwa mit
+//   Object.assign oder einer Zuweisung an einen Eintrag. Alles andere gilt als
+//   ohne Option, etwa ein Funktionsaufruf, let, eine const in einem Block oder
+//   einer Funktion oder ein Parameter gleichen Namens;
+// - jede with-Anweisung: In ihr kann ein Name das Feld eines Objekts meinen
+//   statt der const gleichen Namens;
 // - jede Zeichenkette (auch der feste Teil einer Vorlage `...${x}...`), die
 //   expo-secure-store als ganzen Pfadteil nennt (auch
 //   `expo-secure-store/build/...` oder `../node_modules/expo-secure-store`),
@@ -39,12 +48,15 @@
 //   Argument, bei einer Zeichenkette ihr Text.
 // Grenzen: Er liest nur die Ordner in ORDNER mit allen Unterordnern ausser
 // __tests__ und node_modules und dort nur Dateien mit den Endungen in ARTEN,
-// ohne Testdateien (*.test.*). Er vergleicht die Namen nur je Datei und nur
-// als Bezeichner, nicht als Werte: Kopiert die Datei einen Namen in eine
-// andere Konstante, faellt ein direkter Zugriff ueber diese nicht auf. Er
-// sieht keinen Code und keinen Namen, den das Programm erst zur Laufzeit
-// zusammensetzt, keinen nativen Code und keinen anderen Weg in den
-// Schluesselbund als expo-secure-store.
+// ohne Testdateien (Name endet auf .test. und eine dieser Endungen, etwa
+// a.test.ts). Er vergleicht die Namen nur je Datei und nur als Bezeichner,
+// nicht als Werte: Laeuft ein Name ueber eine andere Konstante, eine Variable,
+// einen Parameter oder eine eigene Funktion (etwa
+// `const lesen = (n) => geraetLesen(n)`), faellt ein direkter Zugriff
+// daneben nicht auf. Er sieht keinen Code und keinen Namen, den das Programm
+// erst zur Laufzeit zusammensetzt (etwa mit eval), keine Aenderung an
+// Object.prototype (ein Getter dort gaelte fuer jedes Objekt), keinen nativen
+// Code und keinen anderen Weg in den Schluesselbund als expo-secure-store.
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
@@ -76,7 +88,7 @@ function quellen(basis = wurzel): string[] {
       if (e.name === '__tests__' || e.name === 'node_modules') continue;
       if (e.isSymbolicLink()) throw new Error(`symbolischer Link: ${p}`);
       if (e.isDirectory()) gehe(p);
-      else if (Object.keys(ARTEN).includes(path.extname(e.name)) && !/\.test\./.test(e.name)) dateien.push(p);
+      else if (Object.keys(ARTEN).includes(path.extname(e.name)) && !/\.test\.[cm]?[jt]sx?$/.test(e.name)) dateien.push(p);
     }
   };
   for (const o of ORDNER) if (fs.existsSync(path.join(basis, o))) gehe(path.join(basis, o));
@@ -120,6 +132,11 @@ function deklarationen(datei: ts.SourceFile, name: string): ts.Node[] {
 function festeKonstante(p: ts.Node): p is ts.VariableDeclaration & { initializer: ts.Expression } {
   return ts.isVariableDeclaration(p) && (p.parent.flags & ts.NodeFlags.Const) !== 0 && p.initializer !== undefined &&
     (ts.getCombinedModifierFlags(p) & ts.ModifierFlags.Export) === 0;
+}
+
+/** Steht die Deklaration direkt auf oberster Ebene der Datei, nicht in einem Block oder einer Funktion? */
+function obersteEbene(p: ts.VariableDeclaration): boolean {
+  return ts.isVariableStatement(p.parent.parent) && ts.isSourceFile(p.parent.parent.parent);
 }
 
 /**
@@ -174,24 +191,39 @@ function beschrieben(k: ts.Node): boolean {
   return false;
 }
 
-/** Traegt der Ausdruck die Option in jedem Zweig? */
+/**
+ * Traegt der Ausdruck die Option in jedem Zweig? Ein Objekt nur, wenn jeder
+ * Eintrag Ausbreiten ist oder `name: wert` mit einem Bezeichner, einer
+ * Zeichenkette oder einer Zahl als Namen ausser __proto__ und einem Wert, der
+ * keine Funktion und keine Klasse ist; jeder andere Eintrag macht das
+ * Ergebnis falsch. Ein Bezeichner nur, wenn jede seiner Deklarationen eine
+ * feste Konstante auf oberster Ebene mit einem solchen Wert ist und
+ * nurGelesen gilt.
+ */
 function traegt(k: ts.Expression, datei: ts.SourceFile, aufDemWeg: ReadonlySet<string> = new Set()): boolean {
   k = kern(k);
   if (ts.isConditionalExpression(k)) return traegt(k.whenTrue, datei, aufDemWeg) && traegt(k.whenFalse, datei, aufDemWeg);
   if (ts.isObjectLiteralExpression(k)) {
     let ok = false;
     for (const e of k.properties) {
-      if (ts.isSpreadAssignment(e) || ts.isComputedPropertyName(e.name)) ok = false;
-      else if ((e.name as ts.Identifier | ts.StringLiteral).text === 'keychainAccessible') {
-        ok = ts.isPropertyAssignment(e) && istSecureStore(kern(e.initializer), OPTION);
+      if (ts.isSpreadAssignment(e)) {
+        ok = false;
+        continue;
       }
+      if (!ts.isPropertyAssignment(e) ||
+        !(ts.isIdentifier(e.name) || ts.isStringLiteral(e.name) || ts.isNumericLiteral(e.name)) ||
+        e.name.text === '__proto__') return false;
+      const wert = kern(e.initializer);
+      if (ts.isFunctionExpression(wert) || ts.isArrowFunction(wert) || ts.isClassExpression(wert)) return false;
+      if (e.name.text === 'keychainAccessible') ok = istSecureStore(wert, OPTION);
     }
     return ok;
   }
   if (ts.isIdentifier(k) && !aufDemWeg.has(k.text)) {
     const weiter = new Set(aufDemWeg).add(k.text);
     const d = deklarationen(datei, k.text);
-    return d.length > 0 && d.every((p) => festeKonstante(p) && traegt(p.initializer, datei, weiter)) &&
+    return d.length > 0 &&
+      d.every((p) => festeKonstante(p) && obersteEbene(p) && traegt(p.initializer, datei, weiter)) &&
       nurGelesen(datei, k.text);
   }
   return false;
@@ -244,6 +276,7 @@ function pruefe(quelle: string, name = 'probe.ts', istHelfer = false): { funde: 
     if ((zeichen || ts.isIdentifier(k)) && k.text === NATIV) {
       funde.push(`natives Modul: ${text(k.parent)}`);
     }
+    if (ts.isWithStatement(k)) funde.push(`with: ${text(k.expression)}`);
     if (ts.isIdentifier(k) && k.text === 'SecureStore') {
       const p = k.parent;
       const ok = (ts.isPropertyAccessExpression(p) && (p.expression === k || p.name === k)) ||
@@ -332,6 +365,36 @@ describe('die Pruefung selbst', () => {
       `SecureStore.deleteItemAsync(K, (OPT as SecureStore.SecureStoreOptions));\nSecureStore.setItemAsync(K, w, g ? OPT! : ${MIT});`)).toEqual([]);
   });
 
+  it('meldet ein Objekt mit Getter, Setter, Methode, Funktion, { x } oder __proto__', () => {
+    const OPT = `keychainAccessible: SecureStore.${OPTION}`;
+    const ZWEIMAL = 'SecureStore.setItemAsync(K, w, O);\nSecureStore.setItemAsync(L, w, O);';
+    expect(f(`const O = {\n  get requireAuthentication() { this.keychainAccessible = SecureStore.ALWAYS; return false; },\n` +
+      `  ${OPT},\n};\n${ZWEIMAL}`)).toHaveLength(2);
+    expect(f(`const O = { ${OPT}, set x(v) { this.keychainAccessible = v; } };\nSecureStore.setItemAsync(K, w, O);`)).toHaveLength(1);
+    expect(f(`SecureStore.setItemAsync(K, w, { toJSON() { return this; }, ${OPT} });`)).toHaveLength(1);
+    expect(f(`SecureStore.setItemAsync(K, w, { toJSON: function () { this.keychainAccessible = 0; return this; }, ${OPT} });`))
+      .toHaveLength(1);
+    expect(f(`SecureStore.setItemAsync(K, w, { requireAuthentication: (() => false), ${OPT} });`)).toHaveLength(1);
+    expect(f(`SecureStore.setItemAsync(K, w, { keychainService: class {}, ${OPT} });`)).toHaveLength(1);
+    expect(f(`SecureStore.setItemAsync(K, w, { __proto__: P, ${OPT} });`)).toHaveLength(1);
+    expect(f(`SecureStore.setItemAsync(K, w, { ${OPT}, '__proto__': P });`)).toHaveLength(1);
+    expect(f(`SecureStore.setItemAsync(K, w, { requireAuthentication, ${OPT} });`)).toHaveLength(1);
+    expect(f(`SecureStore.setItemAsync(K, w, { [n]: x, ${OPT} });`)).toHaveLength(1);
+    // Ausbreiten davor, Zeichenketten und Zahlen als Namen bleiben erlaubt.
+    expect(f(`SecureStore.setItemAsync(K, w, { ...opts, 'requireAuthentication': b, 1: 2, ${OPT} });`)).toEqual([]);
+  });
+
+  it('nimmt einen Namen nur an, wenn seine const auf oberster Ebene der Datei steht', () => {
+    expect(f(`{\n  const undefined = ${MIT};\n}\nawait SecureStore.setItemAsync(K, w, undefined);`)).toHaveLength(1);
+    expect(f(`if (a) {\n  const OPT = ${MIT};\n}\nSecureStore.setItemAsync(K, w, OPT);`)).toHaveLength(1);
+    expect(f(`function g() {\n  const OPT = ${MIT};\n  return SecureStore.setItemAsync(K, w, OPT);\n}`)).toHaveLength(1);
+    expect(f(`const OPT = ${MIT};\nexport function g() {\n  return SecureStore.setItemAsync(K, w, OPT);\n}`)).toEqual([]);
+  });
+
+  it('meldet jede with-Anweisung', () => {
+    expect(f(`const OPT = ${MIT};\nwith (o) {\n  SecureStore.setItemAsync(K, w, OPT);\n}`)).toEqual(['with: o']);
+  });
+
   it('meldet jede andere Einbindung von expo-secure-store', () => {
     expect(f("import { setItemAsync } from 'expo-secure-store';")).toHaveLength(1);
     expect(f("import SecureStore from 'expo-secure-store';")).toHaveLength(1);
@@ -391,16 +454,18 @@ describe('die Pruefung selbst', () => {
     expect(f('await geraetLesen(name);\nawait SecureStore.deleteItemAsync(name);', true)).toEqual([]);
   });
 
-  it('liest jede Quelldatei in ORDNER, auch in Ordnern ios und android und mit .mjs oder .cjs', () => {
+  it('liest jede Quelldatei in ORDNER, auch in Ordnern ios und android, mit .mjs oder .cjs und a.test.impl.ts', () => {
     const basis = fs.mkdtempSync(path.join(os.tmpdir(), 'nurAmGeraet-'));
     try {
       for (const n of ['lib/a.ts', 'lib/ios/b.tsx', 'modules/m/android/c.js', 'lib/d.mjs', 'lib/e.cjs', 'lib/f.mts',
-        'lib/g.cts', 'lib/h.jsx', 'lib/__tests__/x.ts', 'lib/y.test.ts', 'lib/node_modules/z.js', 'lib/z.json', 'anders/w.ts']) {
+        'lib/g.cts', 'lib/h.jsx', 'lib/__tests__/x.ts', 'lib/y.test.ts', 'lib/y.test.mjs', 'lib/s.test.impl.ts',
+        'lib/node_modules/z.js', 'lib/z.json', 'anders/w.ts']) {
         fs.mkdirSync(path.dirname(path.join(basis, n)), { recursive: true });
         fs.writeFileSync(path.join(basis, n), '');
       }
       expect(quellen(basis).map((d) => path.relative(basis, d)).sort()).toEqual([
-        'lib/a.ts', 'lib/d.mjs', 'lib/e.cjs', 'lib/f.mts', 'lib/g.cts', 'lib/h.jsx', 'lib/ios/b.tsx', 'modules/m/android/c.js',
+        'lib/a.ts', 'lib/d.mjs', 'lib/e.cjs', 'lib/f.mts', 'lib/g.cts', 'lib/h.jsx', 'lib/ios/b.tsx', 'lib/s.test.impl.ts',
+        'modules/m/android/c.js',
       ]);
       fs.symlinkSync(path.join(basis, 'lib'), path.join(basis, 'lib', 'verweis'));
       expect(() => quellen(basis)).toThrow('symbolischer Link');
