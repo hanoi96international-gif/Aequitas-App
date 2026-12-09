@@ -42,7 +42,13 @@ export function AlterNachholen({ onLoeschen }: { onLoeschen: () => void }) {
   async function bestaetigen() {
     const p = bestaetigungPruefen(land, region, bestaetigt);
     if (p.ok) {
-      await geraetSchreiben(FLAG, 'ja');
+      try {
+        await geraetSchreiben(FLAG, 'ja');
+      } catch {
+        // Nicht gespeichert: Die Karte bleibt offen, ein neuer Versuch geht.
+        setMeldung(t('common.failedTryAgain'));
+        return;
+      }
       setOffen(false);
       return;
     }
@@ -86,7 +92,7 @@ export function AlterNachholen({ onLoeschen }: { onLoeschen: () => void }) {
       {regel.art === 'fest' ? (
         <>
           <Text style={S.regel}>{t('identity.alterGilt').replace('{land}', name).replace('{n}', String(regel.n))}</Text>
-          <TouchableOpacity style={S.checkRow} onPress={() => setBestaetigt((v) => !v)} activeOpacity={0.8}>
+          <TouchableOpacity style={S.checkRow} onPress={() => setBestaetigt((v) => !v)} activeOpacity={0.8} testID="alter-nachholen-haken">
             <View style={[S.checkbox, bestaetigt && S.checkboxChecked]}>
               {bestaetigt && <Text style={S.checkboxMark}>✓</Text>}
             </View>
@@ -105,7 +111,7 @@ export function AlterNachholen({ onLoeschen }: { onLoeschen: () => void }) {
         </TouchableOpacity>
       ) : (
         <>
-          <TouchableOpacity style={S.btn} onPress={bestaetigen} activeOpacity={0.85}>
+          <TouchableOpacity style={S.btn} onPress={bestaetigen} activeOpacity={0.85} testID="alter-nachholen-bestaetigen">
             <Text style={S.btnText}>{t('identity.alterNachholenBtn')}</Text>
           </TouchableOpacity>
           {regel.art === 'fest' ? (
