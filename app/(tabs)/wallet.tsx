@@ -219,8 +219,14 @@ export default function Wallet() {
             try {
               await disconnectWallet();
             } catch {
-              // Gescheitert: Der Kontext hat nichts zurueckgesetzt, die Wallet
-              // bleibt angezeigt, und die Person kann es noch einmal versuchen.
+              // Gescheitert; der Kontext hat seinen Zustand nicht geaendert.
+              // Eine lokale Wallet bleibt angezeigt, ihr Schluessel kann dann
+              // schon geloescht sein (deleteWallet loescht ihn zuerst); ein
+              // neuer Versuch loescht den Rest. Bei WalletConnect bleibt die
+              // Verbindung angezeigt, solange die Sitzung besteht. Ist sie schon
+              // getrennt, wechselt der Kontext die Ansicht selbst, und die
+              // uebrigen Schluessel von WalletConnect und AppKit loescht
+              // openWalletConnect vor der naechsten Verbindung.
               Alert.alert(
                 mode === 'local' ? t('wallet.removeWalletTitle') : t('wallet.disconnectTitle'),
                 t('common.failedTryAgain'),
