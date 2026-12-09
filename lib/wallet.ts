@@ -232,10 +232,15 @@ AppState.addEventListener('change', (nextState) => {
   }
 });
 
-// Loescht erst den Schluessel, dann die Adresse. Scheitert ein Loeschen, wirft
-// die Funktion (auf iOS geraetLoeschen, auf Android deleteItemAsync), und die
-// Wallet bleibt angezeigt, damit die Person es noch einmal versuchen kann. Den
-// entsperrten Schluessel vergisst sie in jedem Fall.
+// Loescht erst den Schluessel, dann die Adresse. Meldet ein Loeschen einen
+// Fehler, wirft die Funktion, und die Wallet bleibt angezeigt, damit die Person
+// es noch einmal versuchen kann. Auf Android wirft deleteItemAsync bei beiden,
+// wenn das Loeschen scheitert. Auf iOS meldet das Loeschen des Schluessels
+// selbst keinen Fehler; dort prueft nur geraetLoeschen nach, dass die Adresse
+// weg ist. Scheitert auf iOS allein das Loeschen des Schluessels, verschwindet
+// die Wallet aus der App, der Schluessel bleibt aber im Schluesselbund: nur auf
+// diesem Geraet und, wenn das Geraet beim Anlegen Biometrie konnte, hinter ihr.
+// Den entsperrten Schluessel vergisst die Funktion in jedem Fall.
 export async function deleteWallet() {
   try {
     await SecureStore.deleteItemAsync(WALLET_SECRET_KEY);
