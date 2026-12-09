@@ -24,6 +24,7 @@ jest.mock('expo-secure-store', () => {
 
 import * as fs from 'fs';
 import * as path from 'path';
+import * as ts from 'typescript';
 import { Platform } from 'react-native';
 import * as SecureStore from 'expo-secure-store';
 import { NEU_ENDUNG, geraetLesen, geraetLoeschen, geraetSchreiben, geraetUmziehen } from '../geraetSpeicher';
@@ -197,9 +198,69 @@ describe('Android', () => {
   });
 });
 
-it('der Identitaets-Tab liest seine Eintraege ueber useAbfrage, nicht per setInterval', () => {
-  // Liest die Quelle des Bildschirms: Ein Rueckfall auf setInterval faellt so auf.
-  const quelle = fs.readFileSync(path.join(__dirname, '..', '..', 'app', '(tabs)', 'identity.tsx'), 'utf8');
-  expect(quelle).toMatch(/useAbfrage\([^;]*merkerLesen/);
-  expect(quelle).not.toMatch(/setInterval\s*\(/);
+// Der Identitaets-Tab liest seine Eintraege nur im Takt von useAbfrage. Die
+// Pruefung liest die Quelle mit dem TypeScript-Parser; ein Kommentar ist dort
+// kein Code. Sie meldet: useAbfrage mit merkerLesen nicht genau einmal;
+// merkerLesen an einer anderen Stelle als im ersten Argument von useAbfrage;
+// einen Zeitgeber (setInterval, setTimeout), der den Schluesselbund liest. Ein
+// Zeitgeber ohne Schluesselbund bleibt erlaubt.
+const LESER = ['merkerLesen', 'storedBioHash', 'nachgezogenAt', 'geloeschtAt'];
+
+function taktVerstoesse(quelle: string): string[] {
+  const datei = ts.createSourceFile('identity.tsx', quelle, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
+  const funde: string[] = [];
+  let abfragen = 0;
+  const gerufen = (k: ts.Node): string | undefined =>
+    !ts.isCallExpression(k) ? undefined
+    : ts.isIdentifier(k.expression) ? k.expression.text
+    : ts.isPropertyAccessExpression(k.expression) ? k.expression.name.text
+    : undefined;
+  const nennt = (k: ts.Node, namen: string[]): boolean =>
+    (ts.isIdentifier(k) && namen.includes(k.text)) || ts.forEachChild(k, (c) => nennt(c, namen) || undefined) === true;
+  const besuche = (k: ts.Node): void => {
+    if (ts.isCallExpression(k) && gerufen(k) === 'useAbfrage' && k.arguments.length > 0 && nennt(k.arguments[0], ['merkerLesen'])) {
+      abfragen++;
+    }
+    if (ts.isCallExpression(k) && ['setInterval', 'setTimeout'].includes(gerufen(k) ?? '') && k.arguments.some((a) => nennt(a, LESER))) {
+      funde.push(`Zeitgeber liest den Schluesselbund: ${k.getText()}`);
+    }
+    if (ts.isIdentifier(k) && k.text === 'merkerLesen' && !(ts.isVariableDeclaration(k.parent) && k.parent.name === k)) {
+      let p: ts.Node = k;
+      while (p.parent && !(gerufen(p.parent) === 'useAbfrage' && (p.parent as ts.CallExpression).arguments[0] === p)) p = p.parent;
+      if (!p.parent) funde.push(`merkerLesen ausserhalb von useAbfrage: ${k.parent.getText()}`);
+    }
+    ts.forEachChild(k, besuche);
+  };
+  besuche(datei);
+  if (abfragen !== 1) funde.push(`useAbfrage mit merkerLesen: ${abfragen}-mal statt einmal`);
+  return funde;
+}
+
+describe('Takt im Identitaets-Tab', () => {
+  const GUT = 'const merkerLesen = useCallback(async () => { await storedBioHash(); }, []);\n' +
+    "useAbfrage(status === 'da' ? merkerLesen : null, 3000);\n";
+
+  it('die Pruefung zaehlt nur Code, keinen Kommentar', () => {
+    expect(taktVerstoesse(GUT)).toEqual([]);
+    expect(taktVerstoesse(GUT.replace('useAbfrage(', '// useAbfrage('))).toHaveLength(1);
+    expect(taktVerstoesse(GUT.replace('useAbfrage(', '/* useAbfrage(').replace('3000);', '3000); */'))).toHaveLength(1);
+    expect(taktVerstoesse(GUT.replace('merkerLesen :', 'null :'))).toHaveLength(1);
+  });
+
+  it('die Pruefung meldet Zeitgeber und andere Aufrufe, die den Schluesselbund lesen', () => {
+    expect(taktVerstoesse(GUT + 'setInterval(() => { void merkerLesen(); }, 3000);')).toHaveLength(2);
+    expect(taktVerstoesse(GUT + 'setTimeout(function los() { storedBioHash().then(setB); }, 3000);')).toHaveLength(1);
+    expect(taktVerstoesse(GUT + 'globalThis.setInterval(() => geloeschtAt(), 3000);')).toHaveLength(1);
+    expect(taktVerstoesse(GUT + 'useEffect(() => { void merkerLesen(); }, [merkerLesen]);')).toHaveLength(2);
+    expect(taktVerstoesse(GUT + 'useAbfrage(merkerLesen, 1000);')).toHaveLength(1);
+  });
+
+  it('die Pruefung laesst einen Zeitgeber ohne Schluesselbund zu', () => {
+    expect(taktVerstoesse(GUT + 'const u = setInterval(() => setUhr(Date.now()), 1000);')).toEqual([]);
+  });
+
+  it('der Bildschirm liest seine Eintraege nur ueber useAbfrage', () => {
+    const quelle = fs.readFileSync(path.join(__dirname, '..', '..', 'app', '(tabs)', 'identity.tsx'), 'utf8');
+    expect(taktVerstoesse(quelle)).toEqual([]);
+  });
 });
