@@ -1,8 +1,17 @@
+// Ablage wie der sichere Speicher: ein Wert je Name. Ein Name in mockKlemmt
+// laesst sich nicht loeschen, ohne dass das Loeschen einen Fehler meldet (wie
+// auf iOS, wenn SecItemDelete scheitert).
+const mockAblage = new Map<string, string>();
+const mockKlemmt = new Set<string>();
 jest.mock('expo-secure-store', () => ({
   canUseBiometricAuthentication: jest.fn(() => false),
-  getItemAsync: jest.fn(),
-  setItemAsync: jest.fn(),
-  deleteItemAsync: jest.fn(),
+  getItemAsync: jest.fn(async (k: string) => mockAblage.get(k) ?? null),
+  setItemAsync: jest.fn(async (k: string, v: string) => {
+    mockAblage.set(k, v);
+  }),
+  deleteItemAsync: jest.fn(async (k: string) => {
+    if (!mockKlemmt.has(k)) mockAblage.delete(k);
+  }),
   WHEN_UNLOCKED_THIS_DEVICE_ONLY: 'WHEN_UNLOCKED_THIS_DEVICE_ONLY',
 }));
 
@@ -26,7 +35,8 @@ jest.mock('expo-local-authentication', () => ({
 }));
 
 import * as SecureStore from 'expo-secure-store';
-import { generateMnemonic, importWallet, signMessage, unlockWallet, lockWallet } from '../wallet';
+import { Platform } from 'react-native';
+import { deleteWallet, entsperrterSchluessel, generateMnemonic, importWallet, signMessage, unlockWallet, lockWallet } from '../wallet';
 
 describe('generateMnemonic', () => {
   it('produces a 12-word BIP39 mnemonic', () => {
@@ -75,7 +85,7 @@ describe('signMessage', () => {
   beforeEach(async () => {
     jest.clearAllMocks();
     lockWallet();
-    (SecureStore.getItemAsync as jest.Mock).mockResolvedValue(PRIVATE_KEY);
+    mockAblage.set('aequitas_wallet_secret_v1', PRIVATE_KEY);
     await unlockWallet();
   });
 
@@ -99,6 +109,52 @@ describe('signMessage', () => {
     const plainTextSig = await signMessage('some unrelated plain text');
     expect(hexSig).not.toBe(plainTextSig);
     expect(hexSig).toMatch(/^0x[0-9a-fA-F]+$/);
+  });
+});
+
+// Wallet entfernen: Scheitert ein Loeschen, wirft deleteWallet, damit die
+// Wallet angezeigt bleibt. Den entsperrten Schluessel vergisst es trotzdem.
+describe('deleteWallet', () => {
+  const PRIVATE_KEY = '0x' + '44'.repeat(32);
+  const ADRESSE = '0x' + '55'.repeat(20);
+
+  beforeEach(async () => {
+    jest.clearAllMocks();
+    mockAblage.clear();
+    mockKlemmt.clear();
+    lockWallet();
+    // Wie vor dem Umzug: die Adresse noch unter dem alten Namen.
+    mockAblage.set('aequitas_wallet_secret_v1', PRIVATE_KEY);
+    mockAblage.set('aequitas_wallet_address_v1', ADRESSE);
+    await unlockWallet();
+    expect(entsperrterSchluessel()).not.toBeNull();
+  });
+  afterEach(() => mockKlemmt.clear());
+
+  it('loescht im Gutfall Schluessel und Adresse und vergisst den Schluessel', async () => {
+    await deleteWallet();
+    expect(mockAblage.size).toBe(0);
+    expect(entsperrterSchluessel()).toBeNull();
+  });
+
+  it('iOS: bleibt die Adresse nach dem Loeschen stehen, wirft es und vergisst den Schluessel', async () => {
+    expect(Platform.OS).toBe('ios');
+    mockKlemmt.add('aequitas_wallet_address_v1');
+    await expect(deleteWallet()).rejects.toThrow('aequitas_wallet_address_v1 nicht geloescht');
+    expect(entsperrterSchluessel()).toBeNull();
+    // Die Wallet bleibt sichtbar; ein zweiter Versuch ist moeglich.
+    expect(mockAblage.get('aequitas_wallet_address_v1')).toBe(ADRESSE);
+  });
+
+  it('Android: wirft das Loeschen selbst, vergisst es den Schluessel ebenso', async () => {
+    const os = jest.replaceProperty(Platform, 'OS', 'android');
+    try {
+      (SecureStore.deleteItemAsync as jest.Mock).mockRejectedValueOnce(new Error('Could not delete'));
+      await expect(deleteWallet()).rejects.toThrow('Could not delete');
+      expect(entsperrterSchluessel()).toBeNull();
+    } finally {
+      os.restore();
+    }
   });
 });
 
