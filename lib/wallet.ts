@@ -157,12 +157,24 @@ export async function createWallet(): Promise<WalletInfo> {
   return persistMnemonic(generateMnemonic());
 }
 
+/** Meldung von importWallet, wenn die Eingabe weder Phrase noch privater Schluessel ist. */
+export const EINGABE_UNGUELTIG = 'Eingabe ist weder Phrase noch privater Schluessel';
+
+// Ist die Eingabe weder Phrase noch privater Schluessel, wirft importWallet
+// einen Fehler mit EINGABE_UNGUELTIG und speichert nichts; die Meldung von
+// ethers geht nicht weiter. Jeder andere Fehler (etwa beim Speichern auf dem
+// Geraet) kommt unveraendert beim Aufrufer an.
 export async function importWallet(secret: string): Promise<WalletInfo> {
   const trimmed = secret.trim();
   const looksLikeMnemonic = trimmed.split(/\s+/).length >= 12;
-  const wallet = looksLikeMnemonic
-    ? ethers.Wallet.fromPhrase(trimmed.toLowerCase())
-    : new ethers.Wallet(trimmed.startsWith('0x') ? trimmed : '0x' + trimmed);
+  let wallet: ethers.Wallet | ethers.HDNodeWallet;
+  try {
+    wallet = looksLikeMnemonic
+      ? ethers.Wallet.fromPhrase(trimmed.toLowerCase())
+      : new ethers.Wallet(trimmed.startsWith('0x') ? trimmed : '0x' + trimmed);
+  } catch {
+    throw new Error(EINGABE_UNGUELTIG);
+  }
   await persistWallet(wallet.privateKey, wallet.address);
   cachedSigner = wallet;
   if (looksLikeMnemonic) pqSpaeterMerken(trimmed, wallet.address);
