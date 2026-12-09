@@ -2,9 +2,10 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { ActivityIndicator, Alert, ScrollView, StatusBar, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { LinearGradient } from 'expo-linear-gradient';
-import { router, useFocusEffect } from 'expo-router';
+import { router } from 'expo-router';
 import { useWallet } from '@/contexts/WalletContext';
 import { useLanguage } from '@/contexts/LanguageContext';
+import { useAbfrage } from '@/hooks/use-abfrage';
 import { formatBalance, shortWallet } from '@/lib/format';
 import { BIOMETRIC_ENABLED, ALLOW_DEVICE_SECRET_REGISTER } from '@/lib/config';
 import { getDeviceIdentity, checkAlreadyRegistered, proveAndRegister } from '@/lib/identity';
@@ -150,20 +151,18 @@ export default function Identity() {
   // stand hier "Gesicht nachziehen" -- bioHash war nur beim ersten Oeffnen
   // gelesen worden, vor der Registrierung, und blieb null.
   // Nur solange der Tab den Fokus hat (er bekommt ihn zurueck, wenn die
-  // Aufnahme schliesst) -- nicht dauerhaft im Hintergrund.
-  useFocusEffect(
-    useCallback(() => {
-      if (status !== 'already_registered') return;
-      const lesen = () => {
-        storedBioHash().then(setBioHash).catch(() => undefined);
-        nachgezogenAt().then(setNachgezogen).catch(() => undefined);
-        geloeschtAt().then(setGeloescht).catch(() => undefined);
-      };
-      lesen();
-      const timer = setInterval(lesen, 3000);
-      return () => clearInterval(timer);
-    }, [status]),
-  );
+  // Aufnahme schliesst) und die App im Vordergrund ist (hooks/use-abfrage.ts).
+  // Die naechste Runde beginnt 3 s nach dem Ende der vorigen, nie daneben:
+  // Haengt der Schluesselbund, stauen sich so keine Zugriffe hinter dem
+  // haengenden (lib/geraetSpeicher.ts reiht sie je Name).
+  const merkerLesen = useCallback(async () => {
+    await Promise.allSettled([
+      storedBioHash().then(setBioHash),
+      nachgezogenAt().then(setNachgezogen),
+      geloeschtAt().then(setGeloescht),
+    ]);
+  }, []);
+  useAbfrage(status === 'already_registered' ? merkerLesen : null, 3000);
 
   // Two-step on purpose: erasure is irreversible, and it does more than drop
   // this person's row -- it makes them a stranger to the duplicate check, so

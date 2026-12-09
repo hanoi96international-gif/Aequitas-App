@@ -1,16 +1,22 @@
 import { Tabs } from 'expo-router';
-import React from 'react';
+import React, { useEffect } from 'react';
 
 import { HapticTab } from '@/components/haptic-tab';
 import { IconSymbol } from '@/components/ui/icon-symbol';
 import { theme } from '@/constants/aequitas-theme';
 import { useLanguage } from '@/contexts/LanguageContext';
 import { useBindungsanfragen } from '@/contexts/BindungsanfragenContext';
+import { biometrieEintraegeAnsGeraet } from '@/lib/biometricIdentity';
 
 export default function TabLayout() {
   const { t } = useLanguage();
   // Punkt am Node-Tab, solange ein Server auf die Bestaetigung wartet.
   const { anfragen } = useBindungsanfragen();
+  // Eintraege der Biometrie auf iOS an das Geraet umziehen, sobald die Tabs
+  // erscheinen (lib/geraetSpeicher.ts). Wirft nie.
+  useEffect(() => {
+    void biometrieEintraegeAnsGeraet();
+  }, []);
   return (
     <Tabs
       screenOptions={{
