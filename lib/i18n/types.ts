@@ -4,6 +4,8 @@ export interface Translations {
     copied: string;
     cancel: string;
     offline: string;
+    /** Ein Speichern oder Loeschen auf dem Geraet ist gescheitert; die Person kann es noch einmal versuchen. */
+    failedTryAgain: string;
   };
   tabs: {
     home: string;

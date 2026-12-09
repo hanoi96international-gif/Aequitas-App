@@ -6,6 +6,7 @@ const en: Translations = {
     copied: 'Copied',
     cancel: 'Cancel',
     offline: 'No connection to the network – values may be out of date. Retrying.',
+    failedTryAgain: 'That did not work. Please try again.',
   },
   tabs: {
     home: 'Home',

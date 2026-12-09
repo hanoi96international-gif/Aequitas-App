@@ -6,6 +6,7 @@ const id: Translations = {
     copied: 'Tersalin',
     cancel: 'Batal',
     offline: 'Tidak ada koneksi ke jaringan – nilai mungkin tidak terbaru. Mencoba lagi.',
+    failedTryAgain: 'Tidak berhasil. Coba lagi.',
   },
   tabs: {
     home: 'Beranda',
