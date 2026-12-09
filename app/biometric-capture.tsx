@@ -100,22 +100,31 @@ const WIDERSPRUCH_FRIST_TAGE = 90;
  *  Buergen, laufender Stand, und erneut aufnehmen, sobald genug da sind. */
 function AltersbuergschaftKarte({ wallet, t, nochmal }: { wallet: string; t: TFunc; nochmal: () => void }) {
   const [anfrage, setAnfrage] = useState<string | null>(null);
+  const [fehler, setFehler] = useState(false);
+  const [versuch, setVersuch] = useState(0);
   const [n, setN] = useState(0);
   useEffect(() => {
     let aus = false;
     let timer: ReturnType<typeof setInterval> | null = null;
-    anfrageFuer(wallet).then((a) => {
-      if (aus) return;
-      setAnfrage(a);
-      const holen = () => buergenStand(a).then((x) => !aus && setN(x)).catch(() => {});
-      holen();
-      timer = setInterval(holen, 5000);
-    });
+    setFehler(false);
+    anfrageFuer(wallet)
+      .then((a) => {
+        if (aus) return;
+        setAnfrage(a);
+        const holen = () => buergenStand(a).then((x) => !aus && setN(x)).catch(() => {});
+        holen();
+        timer = setInterval(holen, 5000);
+      })
+      .catch(() => {
+        // Ohne gespeicherte Anfrage kein QR-Code: Die Buergen bestaetigten
+        // sonst eine Anfrage, die beim naechsten Oeffnen nicht mehr gilt.
+        if (!aus) setFehler(true);
+      });
     return () => {
       aus = true;
       if (timer) clearInterval(timer);
     };
-  }, [wallet]);
+  }, [wallet, versuch]);
   return (
     <View style={[S.card, S.vouchCard]}>
       <Text style={S.title}>{t('identity.alterBuergschaftTitel')}</Text>
@@ -124,6 +133,11 @@ function AltersbuergschaftKarte({ wallet, t, nochmal }: { wallet: string; t: TFu
         <View style={{ alignItems: 'center', marginVertical: 12 }}>
           <QRCode value={qrInhalt(wallet, anfrage)} size={190} backgroundColor={theme.card} color={theme.text} />
         </View>
+      ) : fehler ? (
+        <>
+          <Text style={S.body}>{t('common.failedTryAgain')}</Text>
+          <GradientButton label={t('identity.retryBtn')} onPress={() => setVersuch((v) => v + 1)} />
+        </>
       ) : (
         <ActivityIndicator color={theme.purple} />
       )}
@@ -1276,11 +1290,20 @@ export default function BiometricCapture() {
       setConsentError(alter.grund === 'fehlt' ? t('identity.alterFehlt') : t('identity.alterUngueltig'));
       return;
     }
+    // Ohne gespeicherte Anfrage keine Buergschaft (lib/altersbuergschaft.ts):
+    // Scheitert das Speichern, geht es hier nicht weiter.
+    let alterAnfrage: string | undefined;
+    try {
+      alterAnfrage = address ? await anfrageFuer(address) : undefined;
+    } catch {
+      setConsentError(t('common.failedTryAgain'));
+      return;
+    }
     setConsent({
       biometricConsent: true,
       bonusConsent: bonusChecked,
       consentedAt: Date.now() / 1000,
-      alterAnfrage: address ? await anfrageFuer(address) : undefined,
+      alterAnfrage,
       alter: {
         land: altLand.trim().toUpperCase(),
         region: altRegion.trim().toUpperCase() || undefined,

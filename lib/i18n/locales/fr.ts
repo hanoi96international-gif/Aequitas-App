@@ -6,6 +6,7 @@ const fr: Translations = {
     copied: 'Copié',
     cancel: 'Annuler',
     offline: 'Pas de connexion au réseau – les valeurs ne sont peut-être pas à jour. Nouvel essai en cours.',
+    failedTryAgain: 'Cela n’a pas fonctionné. Réessaie.',
   },
   tabs: {
     home: 'Accueil',
