@@ -22,6 +22,8 @@ jest.mock('expo-secure-store', () => {
   };
 });
 
+import * as fs from 'fs';
+import * as path from 'path';
 import { Platform } from 'react-native';
 import * as SecureStore from 'expo-secure-store';
 import { NEU_ENDUNG, geraetLesen, geraetLoeschen, geraetSchreiben, geraetUmziehen } from '../geraetSpeicher';
@@ -193,4 +195,11 @@ describe('Android', () => {
     (SecureStore.deleteItemAsync as jest.Mock).mockRejectedValueOnce(new Error('Could not delete'));
     await expect(geraetLoeschen(N)).rejects.toThrow('Could not delete');
   });
+});
+
+it('der Identitaets-Tab liest seine Eintraege ueber useAbfrage, nicht per setInterval', () => {
+  // Liest die Quelle des Bildschirms: Ein Rueckfall auf setInterval faellt so auf.
+  const quelle = fs.readFileSync(path.join(__dirname, '..', '..', 'app', '(tabs)', 'identity.tsx'), 'utf8');
+  expect(quelle).toMatch(/useAbfrage\([^;]*merkerLesen/);
+  expect(quelle).not.toMatch(/setInterval\s*\(/);
 });

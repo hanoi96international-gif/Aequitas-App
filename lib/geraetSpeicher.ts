@@ -21,8 +21,11 @@
 // Das Loeschen meldet auf iOS nie einen Fehler: expo-secure-store wertet den
 // Status von SecItemDelete nicht aus. Darum sieht der Helfer beim Schreiben
 // und Loeschen danach nach und wirft, wenn unter dem Namen noch ein Wert
-// steht. Ein solches Schreiben gilt ebenfalls als nicht geschehen. Auf Android
-// wirft das Loeschen selbst, wenn es scheitert.
+// steht. Ein solches Schreiben gilt ebenfalls als nicht geschehen. Wirft das
+// Nachsehen selbst (das Lesen danach scheitert), kommt dieser Fehler beim
+// Aufrufer an, obwohl Schreiben oder Loeschen gewirkt haben kann; das naechste
+// Lesen liefert dann den neuen Stand. Auf Android wirft das Loeschen selbst,
+// wenn es scheitert.
 //
 // Auf Android wirkt `keychainAccessible` nicht, und die Eintraege verlassen das
 // Geraet ohnehin nicht (Schluessel im Android Keystore, Sicherung aus in
