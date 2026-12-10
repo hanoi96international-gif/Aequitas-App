@@ -1,5 +1,5 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
-import * as SecureStore from 'expo-secure-store';
+import { geraetLesen, geraetSchreiben } from '@/lib/geraetSpeicher';
 import { RESOURCES, LOCALES, type Locale, type Translations } from '@/lib/i18n';
 
 const LANG_KEY = 'aequitas_language';
@@ -31,7 +31,7 @@ export function LanguageProvider({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     (async () => {
       try {
-        const stored = await SecureStore.getItemAsync(LANG_KEY);
+        const stored = await geraetLesen(LANG_KEY);
         if (stored && LOCALES.includes(stored as Locale)) {
           setLangState(stored as Locale);
         }
@@ -45,7 +45,7 @@ export function LanguageProvider({ children }: { children: React.ReactNode }) {
 
   const setLang = useCallback((l: Locale) => {
     setLangState(l);
-    SecureStore.setItemAsync(LANG_KEY, l).catch(() => {});
+    geraetSchreiben(LANG_KEY, l).catch(() => {});
   }, []);
 
   const t = useCallback(

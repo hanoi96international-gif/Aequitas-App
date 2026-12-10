@@ -5,6 +5,7 @@ import { ethers } from 'ethers';
 import { CHAIN_ID_ALT, RPC_FALLBACKS, RPC_URL } from './config';
 import { istAequitasChainId } from './kette';
 import { signierChainId } from './ketteLive';
+import { geraetLesen, geraetLoeschen, geraetSchreiben } from './geraetSpeicher';
 import { pqHashMerken } from './pq';
 
 const WALLET_SECRET_KEY = 'aequitas_wallet_secret_v1';
@@ -71,12 +72,12 @@ export async function sendeUeberweisung(
 }
 
 export async function hasStoredWallet(): Promise<boolean> {
-  const addr = await SecureStore.getItemAsync(WALLET_ADDRESS_KEY);
+  const addr = await geraetLesen(WALLET_ADDRESS_KEY);
   return !!addr;
 }
 
 export async function getStoredAddress(): Promise<string | null> {
-  return SecureStore.getItemAsync(WALLET_ADDRESS_KEY);
+  return geraetLesen(WALLET_ADDRESS_KEY);
 }
 
 // SECURITY FIX (P1): expo-secure-store's own `requireAuthentication` gate
@@ -133,7 +134,7 @@ async function persistWallet(privateKey: string, address: string) {
     authenticationPrompt: 'Sichere deine Aequitas Wallet',
     keychainAccessible: SecureStore.WHEN_UNLOCKED_THIS_DEVICE_ONLY,
   });
-  await SecureStore.setItemAsync(WALLET_ADDRESS_KEY, address);
+  await geraetSchreiben(WALLET_ADDRESS_KEY, address);
 }
 
 /** Generates a mnemonic without touching storage, so the UI can show it for backup before committing. */
@@ -231,10 +232,22 @@ AppState.addEventListener('change', (nextState) => {
   }
 });
 
+// Loescht erst den Schluessel, dann die Adresse. Meldet ein Loeschen einen
+// Fehler, wirft die Funktion, und die Wallet bleibt angezeigt, damit die Person
+// es noch einmal versuchen kann. Auf Android wirft deleteItemAsync bei beiden,
+// wenn das Loeschen scheitert. Auf iOS meldet das Loeschen des Schluessels
+// selbst keinen Fehler; dort prueft nur geraetLoeschen nach, dass die Adresse
+// weg ist. Scheitert auf iOS allein das Loeschen des Schluessels, verschwindet
+// die Wallet aus der App, der Schluessel bleibt aber im Schluesselbund: nur auf
+// diesem Geraet und, wenn das Geraet beim Anlegen Biometrie konnte, hinter ihr.
+// Den entsperrten Schluessel vergisst die Funktion in jedem Fall.
 export async function deleteWallet() {
-  await SecureStore.deleteItemAsync(WALLET_SECRET_KEY);
-  await SecureStore.deleteItemAsync(WALLET_ADDRESS_KEY);
-  cachedSigner = null;
+  try {
+    await SecureStore.deleteItemAsync(WALLET_SECRET_KEY);
+    await geraetLoeschen(WALLET_ADDRESS_KEY);
+  } finally {
+    cachedSigner = null;
+  }
 }
 
 /**

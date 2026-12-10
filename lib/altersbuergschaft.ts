@@ -12,7 +12,7 @@
 
 import * as Crypto from 'expo-crypto';
 import { fetchMitFrist } from './frist';
-import * as SecureStore from 'expo-secure-store';
+import { geraetLesen, geraetSchreiben } from './geraetSpeicher';
 import { coordinatorCandidates } from './biometricIdentity';
 
 export const BUERGEN_NOETIG = 2;
@@ -34,10 +34,10 @@ function hex(bytes: Uint8Array): string {
 /** Die Anfrage dieser Wallet: einmal erzeugt, bis zur Einschreibung behalten. */
 export async function anfrageFuer(wallet: string): Promise<string> {
   const key = 'aequitas_altersbuergschaft_' + wallet.toLowerCase().slice(2, 42);
-  const da = await SecureStore.getItemAsync(key);
+  const da = await geraetLesen(key);
   if (da && /^[0-9a-f]{32}$/.test(da)) return da;
   const neu = hex(await Crypto.getRandomBytesAsync(16));
-  await SecureStore.setItemAsync(key, neu);
+  await geraetSchreiben(key, neu);
   return neu;
 }
 
