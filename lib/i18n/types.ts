@@ -97,6 +97,8 @@ export interface Translations {
     importBtn: string;
     invalidSeed: string;
     walletCreateError: string;
+    /** Neue Wallet nicht gespeichert, weil schon eine auf dem Geraet steht (persistWallet, WALLET_VORHANDEN). */
+    walletVorhanden: string;
     subtitle: string;
   };
   wallet: {

@@ -96,6 +96,7 @@ const fr: Translations = {
     importBtn: 'IMPORTER',
     invalidSeed: 'Phrase de récupération ou clé privée invalide',
     walletCreateError: 'Impossible de créer le portefeuille',
+    walletVorhanden: 'Un portefeuille est déjà enregistré sur cet appareil. Il n’a pas été remplacé. Ferme l’application et rouvre-la.',
     subtitle: 'MONNAIE HUMAINE DÉCENTRALISÉE',
   },
   wallet: {

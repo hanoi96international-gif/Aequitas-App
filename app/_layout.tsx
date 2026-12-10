@@ -3,20 +3,37 @@ import 'react-native-get-random-values';
 import { DarkTheme, ThemeProvider, type Theme } from '@react-navigation/native';
 import { Stack } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
+import { Text, TouchableOpacity, View } from 'react-native';
 import 'react-native-reanimated';
 
 import { theme } from '@/constants/aequitas-theme';
 import { WalletProvider, useWallet } from '@/contexts/WalletContext';
-import { LanguageProvider } from '@/contexts/LanguageContext';
+import { LanguageProvider, useLanguage } from '@/contexts/LanguageContext';
 import { BindungsanfragenProvider } from '@/contexts/BindungsanfragenContext';
 import { appKit } from '@/lib/walletconnect';
 import { WalletConnectErrorBoundary } from '@/components/WalletConnectErrorBoundary';
 import NetworkSetupOverlay from '@/components/NetworkSetupOverlay';
 
 function Navigation() {
-  const { hydrating, address } = useWallet();
+  const { hydrating, address, ladeFehler, nochmalLaden } = useWallet();
+  const { t } = useLanguage();
 
   if (hydrating) return null;
+
+  // Liess sich die gespeicherte Wallet beim Start nicht lesen, zeigt die App
+  // weder die Einrichtung (eine neue Wallet koennte dort den vorhandenen
+  // Schluessel ersetzen) noch die Tabs, sondern diese Meldung. Wie bei
+  // hydrating ist der Stack dann noch nicht da.
+  if (ladeFehler) {
+    return (
+      <View style={{ flex: 1, backgroundColor: theme.bg, justifyContent: 'center', padding: 24 }}>
+        <Text style={{ color: theme.text, fontSize: 16, textAlign: 'center', marginBottom: 20 }}>{t('common.failedTryAgain')}</Text>
+        <TouchableOpacity testID="wallet-nochmal-laden" onPress={nochmalLaden} style={{ alignSelf: 'center', padding: 14 }}>
+          <Text style={{ color: theme.accent, fontWeight: '700' }}>{t('identity.retryBtn')}</Text>
+        </TouchableOpacity>
+      </View>
+    );
+  }
 
   // FIX (real-device crash: "TypeError: Cannot read property 'ErrorBoundary'
   // of undefined" inside expo-router's ContextNavigator/getQualifiedRouteComponent,
