@@ -100,18 +100,33 @@ describe('anfrageFuer', () => {
 
 // app/biometric-capture.tsx laesst sich unter Jest nicht laden (Kamera,
 // Sensoren). Die Pruefung liest die Quelle mit dem TypeScript-Parser; ein
-// Kommentar ist dort kein Code. Sie verlangt fuer jeden Aufruf von anfrageFuer
-// eine von zwei Formen und von jeder genau einen:
-// - Karte: anfrageFuer(...).then(...).catch(f), und f ruft setFehler(true).
-//   Die Karte zeigt bei `fehler` t('common.failedTryAgain') und einen Knopf,
-//   dessen onPress setVersuch ruft, und der Effekt mit dem Aufruf haengt von
-//   `versuch` ab.
+// Kommentar ist dort kein Code. Sie verlangt fuer jeden Aufruf von
+// anfrageFuer eine von zwei Formen und von jeder genau einen:
+// - Karte: anfrageFuer(...).then(g).catch(f) allein als Anweisung, then mit
+//   nur einem Argument, und f ruft setFehler(true). Die Karte zeigt bei
+//   `fehler` t('common.failedTryAgain') und einen Knopf, dessen onPress
+//   setVersuch ruft. Der Effekt mit dem Aufruf haengt von `versuch` ab, ruft
+//   vor dem Aufruf setAnfrage(null) und setN(0), fragt den Stand ueber
+//   starteTakt (lib/abfrageTakt.ts) ab und nirgends mit setInterval, und
+//   seine Aufraeumfunktion ruft eine Methode beenden.
 // - Einwilligung: `await anfrageFuer(...)` im try-Block eines try, dessen
 //   catch setConsentError(t('common.failedTryAgain')) ruft und mit return
-//   endet.
-// Sie faengt den naheliegenden Rueckfall, nicht jede Umgehung: Was f, der
-// catch-Zweig und der Knopf sonst tun und ob die Meldung zu sehen ist, prueft
-// sie nicht.
+//   endet. Kein try zwischen dem Aufruf und der umgebenden Funktion hat ein
+//   finally: Es liefe nach dem return weiter.
+// Dazu darf die Datei anfrageFuer nur unter diesem Namen einbinden und nur
+// direkt aufrufen. Ein Fund ist: ein anderer Name fuer anfrageFuer oder
+// anfrageFuer fuer einen anderen Namen in einem import, eine Einbindung als
+// Namensraum oder Standard, require, import() und import = require eines
+// Moduls, dessen Name auf altersbuergschaft endet, und jedes andere
+// Vorkommen des Namens anfrageFuer (etwa const f = anfrageFuer,
+// A.anfrageFuer(...) oder eine eigene Funktion dieses Namens).
+// Sie faengt den naheliegenden Rueckfall, nicht jede Umgehung: Was g, f, der
+// catch-Zweig, der Knopf und der Takt sonst tun und ob die Meldung zu sehen
+// ist, prueft sie nicht, ebenso wenig ein anderes Modul, das anfrageFuer
+// unter anderem Namen weitergibt, und Modulnamen, die erst zur Laufzeit
+// entstehen.
+const MODUL = /(^|\/)altersbuergschaft(\.[jt]sx?)?$/;
+
 function anfrageVerstoesse(quelle: string): string[] {
   const datei = ts.createSourceFile('biometric-capture.tsx', quelle, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
   const funde: string[] = [];
@@ -121,6 +136,10 @@ function anfrageVerstoesse(quelle: string): string[] {
   const ruft = (k: ts.Node, name: string, arg?: (a: ts.Expression) => boolean): boolean =>
     (aufruf(k, name) && (arg === undefined || (k.arguments.length === 1 && arg(k.arguments[0])))) ||
     ts.forEachChild(k, (c) => ruft(c, name, arg) || undefined) === true;
+  // Ruft k oder ein Knoten darin eine Methode `name` (x.name() oder x?.name())?
+  const ruftMethode = (k: ts.Node, name: string): boolean =>
+    (ts.isCallExpression(k) && ts.isPropertyAccessExpression(k.expression) && k.expression.name.text === name) ||
+    ts.forEachChild(k, (c) => ruftMethode(c, name) || undefined) === true;
   const meldung = (a: ts.Expression) =>
     aufruf(a, 't') && a.arguments.length === 1 && ts.isStringLiteral(a.arguments[0]) &&
     a.arguments[0].text === 'common.failedTryAgain';
@@ -132,25 +151,76 @@ function anfrageVerstoesse(quelle: string): string[] {
   };
   const imTry = (k: ts.CallExpression): boolean => {
     if (!ts.isAwaitExpression(k.parent)) return false;
+    let gefangen = false;
     for (let n: ts.Node = k; !ts.isSourceFile(n) && !ts.isFunctionLike(n); n = n.parent) {
       const p = n.parent;
-      if (ts.isTryStatement(p) && p.tryBlock === n) {
+      if (!ts.isTryStatement(p)) continue;
+      if (p.finallyBlock) return false;
+      if (p.tryBlock === n && !gefangen) {
         const z = p.catchClause?.block.statements;
-        return z !== undefined && z.length > 0 && z.some((s) => ruft(s, 'setConsentError', meldung)) &&
-          ts.isReturnStatement(z[z.length - 1]);
+        if (z === undefined || z.length === 0 || !z.some((s) => ruft(s, 'setConsentError', meldung)) ||
+          !ts.isReturnStatement(z[z.length - 1])) return false;
+        gefangen = true;
       }
     }
-    return false;
+    return gefangen;
+  };
+  // Steht in z eine Anweisung name(x);, deren Argument x `arg` erfuellt?
+  const setzt = (z: readonly ts.Statement[], name: string, arg: (a: ts.Expression) => boolean): boolean =>
+    z.some((s) => ts.isExpressionStatement(s) && aufruf(s.expression, name) &&
+      s.expression.arguments.length === 1 && arg(s.expression.arguments[0]));
+  const effekt = (k: ts.CallExpression): string[] => {
+    const [cb, deps] = k.arguments;
+    const fehlt: string[] = [];
+    if (!(ts.isArrayLiteralExpression(deps) && deps.elements.some((e) => ts.isIdentifier(e) && e.text === 'versuch'))) {
+      fehlt.push('haengt nicht von versuch ab');
+    }
+    const z: readonly ts.Statement[] =
+      (ts.isArrowFunction(cb) || ts.isFunctionExpression(cb)) && ts.isBlock(cb.body) ? cb.body.statements : [];
+    const vorher = z.slice(0, Math.max(0, z.findIndex((s) => ruft(s, 'anfrageFuer'))));
+    if (!setzt(vorher, 'setAnfrage', (a) => a.kind === ts.SyntaxKind.NullKeyword) ||
+      !setzt(vorher, 'setN', (a) => ts.isNumericLiteral(a) && a.text === '0')) {
+      fehlt.push('setzt vor anfrageFuer nicht setAnfrage(null) und setN(0)');
+    }
+    if (ruft(cb, 'setInterval') || !ruft(cb, 'starteTakt')) fehlt.push('fragt den Stand nicht nur ueber starteTakt ab');
+    const weg = z.find((s): s is ts.ReturnStatement => ts.isReturnStatement(s))?.expression;
+    if (!weg || !(ts.isArrowFunction(weg) || ts.isFunctionExpression(weg)) || !ruftMethode(weg.body, 'beenden')) {
+      fehlt.push('beendet den Takt beim Aufraeumen nicht');
+    }
+    return fehlt;
   };
   let karte = 0;
   let einwilligung = 0;
   let anzeige = 0;
-  let abhaengig = 0;
+  let effekte = 0;
   const besuche = (k: ts.Node): void => {
+    if (ts.isImportDeclaration(k) && ts.isStringLiteral(k.moduleSpecifier) && MODUL.test(k.moduleSpecifier.text)) {
+      const b = k.importClause?.namedBindings;
+      if (k.importClause?.name || (b && ts.isNamespaceImport(b))) {
+        funde.push(`Einbindung als Namensraum oder Standard: ${k.getText()}`);
+      }
+      for (const e of b && ts.isNamedImports(b) ? b.elements : []) {
+        if (((e.propertyName ?? e.name).text === 'anfrageFuer') !== (e.name.text === 'anfrageFuer')) {
+          funde.push(`anfrageFuer unter anderem Namen eingebunden: ${e.getText()}`);
+        }
+      }
+    }
+    if (ts.isImportEqualsDeclaration(k) && ts.isExternalModuleReference(k.moduleReference) &&
+      ts.isStringLiteralLike(k.moduleReference.expression) && MODUL.test(k.moduleReference.expression.text)) {
+      funde.push(`Einbindung mit import = require: ${k.getText()}`);
+    }
+    if (ts.isCallExpression(k) && (k.expression.kind === ts.SyntaxKind.ImportKeyword || aufruf(k, 'require')) &&
+      k.arguments.some((a) => ts.isStringLiteralLike(a) && MODUL.test(a.text))) {
+      funde.push(`Einbindung zur Laufzeit: ${k.getText()}`);
+    }
+    if (ts.isIdentifier(k) && k.text === 'anfrageFuer' && !ts.isImportSpecifier(k.parent) &&
+      !(ts.isCallExpression(k.parent) && k.parent.expression === k)) {
+      funde.push(`anfrageFuer ohne direkten Aufruf: ${k.parent.getText().slice(0, 80)}`);
+    }
     if (aufruf(k, 'anfrageFuer')) {
       const dann = methode(k, 'then');
-      const fang = dann && methode(dann, 'catch');
-      const f = fang?.arguments.length === 1 ? fang.arguments[0] : undefined;
+      const fang = dann?.arguments.length === 1 ? methode(dann, 'catch') : undefined;
+      const f = fang?.arguments.length === 1 && ts.isExpressionStatement(fang.parent) ? fang.arguments[0] : undefined;
       if (f && (ts.isArrowFunction(f) || ts.isFunctionExpression(f)) &&
         ruft(f.body, 'setFehler', (a) => a.kind === ts.SyntaxKind.TrueKeyword)) karte++;
       else if (imTry(k)) einwilligung++;
@@ -162,26 +232,32 @@ function anfrageVerstoesse(quelle: string): string[] {
         ts.forEachChild(n, (c) => knopf(c) || undefined) === true;
       if (ruft(k.whenTrue, 't', (a) => ts.isStringLiteral(a) && a.text === 'common.failedTryAgain') && knopf(k.whenTrue)) anzeige++;
     }
-    if (aufruf(k, 'useEffect') && k.arguments.length === 2 && ruft(k.arguments[0], 'anfrageFuer') &&
-      ts.isArrayLiteralExpression(k.arguments[1]) &&
-      k.arguments[1].elements.some((e) => ts.isIdentifier(e) && e.text === 'versuch')) abhaengig++;
+    if (aufruf(k, 'useEffect') && k.arguments.length === 2 && ruft(k.arguments[0], 'anfrageFuer')) {
+      const fehlt = effekt(k);
+      if (fehlt.length === 0) effekte++;
+      for (const x of fehlt) funde.push(`Karte: Effekt mit anfrageFuer ${x}`);
+    }
     ts.forEachChild(k, besuche);
   };
   besuche(datei);
   if (karte !== 1) funde.push(`Karte: ${karte}-mal anfrageFuer mit catch und setFehler(true) statt einmal`);
   if (einwilligung !== 1) funde.push(`Einwilligung: ${einwilligung}-mal anfrageFuer im try statt einmal`);
   if (anzeige !== 1) funde.push(`Karte: ${anzeige}-mal Meldung und Knopf bei fehler statt einmal`);
-  if (abhaengig !== 1) funde.push(`Karte: ${abhaengig}-mal ein Effekt mit anfrageFuer, der von versuch abhaengt, statt einmal`);
+  if (effekte !== 1) funde.push(`Karte: ${effekte}-mal ein Effekt mit anfrageFuer, der alle Regeln erfuellt, statt einmal`);
   return funde;
 }
 
 describe('Fehler von anfrageFuer in der Registrierung', () => {
   const KARTE =
+    "import { anfrageFuer, qrInhalt } from '@/lib/altersbuergschaft';\n" +
     'function Karte() {\n' +
     '  useEffect(() => {\n' +
     '    let aus = false;\n' +
-    '    anfrageFuer(wallet).then((a) => setAnfrage(a)).catch(() => { if (!aus) setFehler(true); });\n' +
-    '    return () => { aus = true; };\n' +
+    '    let takt: Takt | null = null;\n' +
+    '    setAnfrage(null);\n' +
+    '    setN(0);\n' +
+    '    anfrageFuer(wallet).then((a) => { setAnfrage(a); takt = starteTakt(() => holen(a), 5000); }).catch(() => { if (!aus) setFehler(true); });\n' +
+    '    return () => { aus = true; takt?.beenden(); };\n' +
     '  }, [wallet, versuch]);\n' +
     "  return anfrage ? <Qr /> : fehler ? <><Text>{t('common.failedTryAgain')}</Text><Knopf onPress={() => setVersuch((v) => v + 1)} /></> : <Laden />;\n" +
     '}\n';
@@ -197,10 +273,16 @@ describe('Fehler von anfrageFuer in der Registrierung', () => {
     '  setConsent({ alterAnfrage });\n' +
     '}\n';
   const GUT = KARTE + WEITER;
-  const ohne = (alt: string, neu: string) => {
-    expect(GUT.split(alt)).toHaveLength(2);
-    return anfrageVerstoesse(GUT.replace(alt, neu));
-  };
+  // GUT mit diesen Ersetzungen, jede Stelle genau einmal da.
+  const mit = (...paare: [string, string][]) =>
+    paare.reduce((q, [alt, neu]) => {
+      expect(q.split(alt)).toHaveLength(2);
+      return q.replace(alt, neu);
+    }, GUT);
+  const ohne = (alt: string, neu: string) => anfrageVerstoesse(mit([alt, neu]));
+  // Die Pruefung meldet die Variante mit einem Fund, der `teil` enthaelt.
+  const meldet = (variante: string, teil: string) =>
+    expect(anfrageVerstoesse(variante)).toEqual(expect.arrayContaining([expect.stringContaining(teil)]));
 
   it('laesst beide Formen durch', () => {
     expect(anfrageVerstoesse(GUT)).toEqual([]);
@@ -223,6 +305,53 @@ describe('Fehler von anfrageFuer in der Registrierung', () => {
     expect(ohne('await anfrageFuer(address)', 'anfrageFuer(address)')).not.toEqual([]);
     expect(ohne('  setConsent({ alterAnfrage });', '  setConsent({ alterAnfrage: await anfrageFuer(address) });')).not.toEqual([]);
     expect(ohne('    alterAnfrage = address ? await anfrageFuer(address) : undefined;\n', '')).not.toEqual([]);
+  });
+
+  // Ein finally liefe nach dem return im catch oder nach f weiter, etwa zur
+  // Kamera ohne gespeicherte Anfrage.
+  it('meldet ein finally an der Einwilligung und eine Kette, die nach catch weitergeht', () => {
+    meldet(mit(['    return;\n  }\n', "    return;\n  } finally {\n    setStep('face_intro');\n  }\n"]), 'Einwilligung: 0-mal');
+    meldet(mit(['  try {\n', '  try {\n  try {\n'],
+      ['  setConsent({ alterAnfrage });\n', "  } finally {\n    setStep('face_intro');\n  }\n  setConsent({ alterAnfrage });\n"]),
+    'Einwilligung: 0-mal');
+    meldet(mit(['if (!aus) setFehler(true); })', "if (!aus) setFehler(true); }).finally(() => setAnfrage('x'))"]), 'Karte: 0-mal');
+    meldet(mit(['if (!aus) setFehler(true); })', "if (!aus) setFehler(true); }).then(() => setAnfrage('x'))"]), 'Karte: 0-mal');
+    meldet(mit(['    anfrageFuer(wallet).then(', '    const p = anfrageFuer(wallet).then(']), 'Karte: 0-mal');
+    meldet(mit(['5000); })', "5000); }, () => setAnfrage('x'))"]), 'Karte: 0-mal');
+  });
+
+  it('meldet anfrageFuer unter anderem Namen, als Namensraum, zur Laufzeit und ohne Aufruf', () => {
+    const IMPORT = "import { anfrageFuer, qrInhalt } from '@/lib/altersbuergschaft';\n";
+    meldet(mit(['{ anfrageFuer, qrInhalt }', '{ anfrageFuer as anfrageNeu, qrInhalt }']), 'unter anderem Namen');
+    meldet(mit(['{ anfrageFuer, qrInhalt }', '{ anfrageFuer, qrInhalt, stand as anfrageFuer }']), 'unter anderem Namen');
+    meldet(mit(['{ anfrageFuer, qrInhalt }', "{ anfrageFuer, qrInhalt, 'anfrageFuer' as neu }"]), 'unter anderem Namen');
+    meldet(mit([IMPORT, IMPORT + "import * as A from '@/lib/altersbuergschaft';\n"]), 'Namensraum oder Standard');
+    meldet(mit([IMPORT, IMPORT + "import B from '../lib/altersbuergschaft.ts';\n"]), 'Namensraum oder Standard');
+    meldet(mit([IMPORT, IMPORT + "import C = require('@/lib/altersbuergschaft');\n"]), 'import = require');
+    meldet(mit([IMPORT, IMPORT + "const D = require('@/lib/altersbuergschaft');\n"]), 'zur Laufzeit');
+    meldet(mit(['  let alterAnfrage', "  const E = await import('@/lib/altersbuergschaft');\n  let alterAnfrage"]), 'zur Laufzeit');
+    meldet(mit(['  let alterAnfrage', '  const neu = anfrageFuer;\n  let alterAnfrage']), 'ohne direkten Aufruf');
+    meldet(mit(['  let alterAnfrage', '  const v = address ? await A.anfrageFuer(address) : undefined;\n  let alterAnfrage']),
+      'ohne direkten Aufruf');
+    meldet(mit(['async function weiter', 'function anfrageFuer() {}\nasync function weiter']), 'ohne direkten Aufruf');
+    // Andere Module und andere Namen aus diesem Modul bleiben erlaubt.
+    expect(anfrageVerstoesse(mit([IMPORT, IMPORT + "import * as L from '@/lib/laender';\nimport { stand as buergenStand } from '@/lib/altersbuergschaft';\n"])))
+      .toEqual([]);
+  });
+
+  it('meldet einen Effekt, der Anfrage und Stand nicht zuruecksetzt', () => {
+    meldet(mit(['    setAnfrage(null);\n', '']), 'setAnfrage(null) und setN(0)');
+    meldet(mit(['    setN(0);\n', '']), 'setAnfrage(null) und setN(0)');
+    meldet(mit(['    setAnfrage(null);\n', ''], ['    return () => {', '    setAnfrage(null);\n    return () => {']),
+      'setAnfrage(null) und setN(0)');
+    meldet(mit(['    setAnfrage(null);\n', "    setAnfrage('');\n"]), 'setAnfrage(null) und setN(0)');
+  });
+
+  it('meldet einen Abruf des Stands ohne den Takt oder ohne sein Ende', () => {
+    meldet(mit(['takt = starteTakt(() => holen(a), 5000);', 'setInterval(() => holen(a), 5000);']), 'nur ueber starteTakt');
+    meldet(mit(['takt = starteTakt(() => holen(a), 5000);', 'takt = starteTakt(() => holen(a), 5000); setInterval(() => holen(a), 5000);']),
+      'nur ueber starteTakt');
+    meldet(mit([' takt?.beenden();', '']), 'beim Aufraeumen nicht');
   });
 
   it('beide Aufrufer in app/biometric-capture.tsx fangen den Fehler und melden ihn', () => {
