@@ -2,6 +2,8 @@
  * app/unternehmen.tsx: Beim Wiederherstellen heisst es nur dann "Phrase
  * falsch", wenn ausPhrase die Phrase nicht annimmt. Scheitert die Abfrage der
  * Kette oder das Speichern auf dem Geraet, kommt die Meldung zum Wiederholen.
+ * Ein Konto, das kein Unternehmen ist, wird nicht gespeichert; im Gutfall
+ * steht das Unternehmen danach in der Liste.
  */
 import React from 'react';
 const TestRenderer: any = require('react-test-renderer');
@@ -64,6 +66,7 @@ describe('Unternehmen wiederherstellen: Meldung', () => {
   beforeEach(() => {
     mockAblage.clear();
     jest.clearAllMocks();
+    (getWirtschaftKonto as jest.Mock).mockReset();
   });
 
   it('falsche Phrase: "Phrase falsch", keine Abfrage', async () => {
@@ -78,6 +81,25 @@ describe('Unternehmen wiederherstellen: Meldung', () => {
     const text = await wiederherstellen(PHRASE);
     expect(text).toContain('common.failedTryAgain');
     expect(text).not.toContain('firma.phraseFalsch');
+  });
+
+  it('Gutfall: keine Meldung, Schluessel und Liste gespeichert, die Liste zeigt das Unternehmen', async () => {
+    // Nach dem Wiederherstellen fragt auch der Kopf des Unternehmens das Konto ab.
+    (getWirtschaftKonto as jest.Mock).mockResolvedValue({ art: 'unternehmen', name: 'Laden' });
+    const text = await wiederherstellen(PHRASE);
+    expect(text).not.toContain('firma.phraseFalsch');
+    expect(text).not.toContain('common.failedTryAgain');
+    expect(text).not.toContain('firma.keinUnternehmen');
+    expect([...mockAblage.keys()].some((k) => k.startsWith('aequitas_unternehmen_v1'))).toBe(true);
+    expect(text).toContain('Laden');
+  });
+
+  it('kein Unternehmen: eigene Meldung, nichts gespeichert', async () => {
+    (getWirtschaftKonto as jest.Mock).mockResolvedValue({ art: 'frei' });
+    const text = await wiederherstellen(PHRASE);
+    expect(text).toContain('firma.keinUnternehmen');
+    expect(text).not.toContain('firma.phraseFalsch');
+    expect(SecureStore.setItemAsync).not.toHaveBeenCalled();
   });
 
   it('Speichern scheitert: Meldung zum Wiederholen, nicht "Phrase falsch"', async () => {
