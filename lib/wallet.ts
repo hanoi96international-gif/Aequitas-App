@@ -141,9 +141,11 @@ export const WALLET_VORHANDEN = 'Auf dem Geraet steht schon eine Wallet';
 // Lesefehler) und schreibt nichts. Sonst ersetzte etwa nach einem Lesefehler
 // beim Start eine neue Wallet den vorhandenen Schluessel, und ohne gesicherte
 // Phrase waere die alte verloren. Einen Schluessel ohne Adresse sieht diese
-// Pruefung nicht (ihn zu lesen verlangte die Biometrie); so ein Rest bleibt
-// nur, wenn ein frueheres Speichern nach dem Schluessel scheiterte, und das
-// hat die App gemeldet.
+// Pruefung nicht (ihn zu lesen verlangte die Biometrie). So ein Rest bleibt
+// nur in zwei Faellen: Ein frueheres Speichern scheiterte nach dem
+// Schluessel, und das hat die App gemeldet. Oder auf iOS scheiterte beim
+// Entfernen der Wallet allein das Loeschen des Schluessels, ohne Meldung
+// (deleteWallet); die Person wollte die Wallet dann ohnehin entfernen.
 async function persistWallet(privateKey: string, address: string) {
   if ((await geraetLesen(WALLET_ADDRESS_KEY)) !== null) throw new Error(WALLET_VORHANDEN);
   const canBiometric = SecureStore.canUseBiometricAuthentication();
