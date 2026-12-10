@@ -1,9 +1,10 @@
 /**
  * app/onboarding.tsx: Beim Import heisst es nur dann "ungueltig", wenn die
  * Eingabe weder Phrase noch Schluessel ist. Scheitert das Speichern auf dem
- * Geraet, kommt die Meldung zum Wiederholen. importLocalWallet ruft hier das
- * echte importWallet (lib/wallet.ts), mit einem Ersatz fuer den sicheren
- * Speicher.
+ * Geraet, kommt die Meldung zum Wiederholen. Steht schon eine Wallet auf dem
+ * Geraet, ersetzen Import und Anlegen sie nicht und sagen das. Der Kontext
+ * ruft hier das echte importWallet und persistMnemonic (lib/wallet.ts), mit
+ * einem Ersatz fuer den sicheren Speicher.
  */
 import React from 'react';
 const TestRenderer: any = require('react-test-renderer');
@@ -34,7 +35,7 @@ jest.mock('@/contexts/LanguageContext', () => ({ useLanguage: () => ({ t: (k: st
 jest.mock('@/contexts/WalletContext', () => ({
   useWallet: () => ({
     importLocalWallet: (s: string) => require('@/lib/wallet').importWallet(s),
-    createLocalWallet: jest.fn(),
+    createLocalWallet: (m: string) => require('@/lib/wallet').persistMnemonic(m),
     walletConnectAvailable: false,
     openWalletConnect: jest.fn(),
   }),
@@ -42,6 +43,7 @@ jest.mock('@/contexts/WalletContext', () => ({
 
 import * as SecureStore from 'expo-secure-store';
 import Onboarding from '../../app/onboarding';
+import { importWallet } from '@/lib/wallet';
 
 const SCHLUESSEL = '0x' + '11'.repeat(32);
 
@@ -61,6 +63,26 @@ async function importieren(eingabe: string): Promise<string> {
   });
   await act(async () => {
     await mit('import-los', 'onPress').props.onPress();
+  });
+  return JSON.stringify(r.toJSON());
+}
+
+// Oeffnet das Anlegen, bestaetigt die Sicherung der Phrase, drueckt
+// "Weiter" und gibt den gerenderten Baum als Text zurueck.
+async function anlegen(): Promise<string> {
+  let r: any;
+  await act(async () => {
+    r = TestRenderer.create(<Onboarding />);
+  });
+  const mit = (id: string) => r.root.find((n: any) => n.props?.testID === id && n.props.onPress);
+  await act(async () => {
+    mit('anlegen-start').props.onPress();
+  });
+  await act(async () => {
+    mit('anlegen-gesichert').props.onPress();
+  });
+  await act(async () => {
+    await mit('anlegen-los').props.onPress();
   });
   return JSON.stringify(r.toJSON());
 }
@@ -90,6 +112,30 @@ describe('Import der Wallet: Meldung', () => {
     const text = await importieren(SCHLUESSEL);
     expect(text).not.toContain('onboarding.invalidSeed');
     expect(text).not.toContain('common.failedTryAgain');
+    expect([...mockAblage.keys()].some((k) => k.startsWith('aequitas_wallet_address_v1'))).toBe(true);
+  });
+
+  it('Wallet vorhanden: Import zeigt walletVorhanden, der vorhandene Schluessel bleibt', async () => {
+    await importWallet(SCHLUESSEL);
+    const vorher = new Map(mockAblage);
+    const text = await importieren('0x' + '22'.repeat(32));
+    expect(text).toContain('onboarding.walletVorhanden');
+    expect(text).not.toContain('common.failedTryAgain');
+    expect(mockAblage).toEqual(vorher);
+  });
+
+  it('Wallet vorhanden: Anlegen zeigt walletVorhanden, der vorhandene Schluessel bleibt', async () => {
+    await importWallet(SCHLUESSEL);
+    const vorher = new Map(mockAblage);
+    const text = await anlegen();
+    expect(text).toContain('onboarding.walletVorhanden');
+    expect(mockAblage).toEqual(vorher);
+  });
+
+  it('Gutfall Anlegen: keine Meldung, die Adresse steht im Speicher', async () => {
+    const text = await anlegen();
+    expect(text).not.toContain('onboarding.walletVorhanden');
+    expect(text).not.toContain('onboarding.walletCreateError');
     expect([...mockAblage.keys()].some((k) => k.startsWith('aequitas_wallet_address_v1'))).toBe(true);
   });
 });
