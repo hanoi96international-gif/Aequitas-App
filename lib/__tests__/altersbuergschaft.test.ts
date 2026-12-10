@@ -351,6 +351,8 @@ describe('Fehler von anfrageFuer in der Registrierung', () => {
     meldet(mit(['takt = starteTakt(() => holen(a), 5000);', 'setInterval(() => holen(a), 5000);']), 'nur ueber starteTakt');
     meldet(mit(['takt = starteTakt(() => holen(a), 5000);', 'takt = starteTakt(() => holen(a), 5000); setInterval(() => holen(a), 5000);']),
       'nur ueber starteTakt');
+    meldet(mit(['takt = starteTakt(() => holen(a), 5000);', 'setTimeout(() => holen(a), 5000);']), 'nur ueber starteTakt');
+    meldet(mit(['takt = starteTakt(() => holen(a), 5000);', 'void holen(a);']), 'nur ueber starteTakt');
     meldet(mit([' takt?.beenden();', '']), 'beim Aufraeumen nicht');
   });
 
