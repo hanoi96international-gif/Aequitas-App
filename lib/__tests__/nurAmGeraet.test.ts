@@ -9,20 +9,26 @@
 //   `name: wert` und Ausbreiten (...) hat und dessen letzter Eintrag fuer
 //   keychainAccessible SecureStore.WHEN_UNLOCKED_THIS_DEVICE_ONLY ist, ohne
 //   Ausbreiten danach. Jeder Eintrag hat einen festen Namen (Bezeichner,
-//   Zeichenkette oder Zahl) ausser __proto__, und sein Wert ist keine Funktion
-//   und keine Klasse. Ein Getter, Setter, eine Methode, ein Eintrag `{ x }`,
-//   ein berechneter Name ([n]: x) oder __proto__ (der Prototyp) macht das
-//   ganze Objekt zu einem ohne Option: Ueber this oder einen geerbten Getter
-//   koennte es sich sonst beim Lesen selbst veraendern. Sie traegt auch ein
-//   Ternaer, dessen beide Zweige sie tragen, und ein Bezeichner, wenn jede
+//   Zeichenkette oder Zahl) ausser __proto__, und sein Wert ist kein
+//   Funktions- oder Klassenausdruck. Ein Getter, Setter, eine Methode, ein
+//   Eintrag `{ x }`, ein berechneter Name ([n]: x) oder __proto__ (der
+//   Prototyp) macht das ganze Objekt zu einem ohne Option: Ueber this oder
+//   einen geerbten Getter koennte es sich sonst beim Lesen selbst veraendern.
+//   Ein Bezeichner als Wert ist erlaubt, auch wenn er eine Funktion meint
+//   (etwa `toJSON: f`): Ein Wert laeuft beim Lesen nicht, und
+//   expo-secure-store ruft keinen auf. Sie traegt auch ein Ternaer, dessen
+//   beide Zweige sie tragen, und ein Bezeichner ausser arguments, wenn jede
 //   Deklaration dieses Namens in der Datei eine const ohne export direkt auf
 //   oberster Ebene der Datei mit einem solchen Wert ist und der Name sonst nur
 //   als Argument eines direkten SecureStore-Aufrufs vorkommt oder als Wert
 //   einer weiteren const ohne export, deren Name ebenso nur so vorkommt (siehe
 //   nurGelesen). Dann meint jeder Verweis in der Datei diese const, und kein
 //   Code der Datei veraendert das Objekt ueber seinen Namen, etwa mit
-//   Object.assign oder einer Zuweisung an einen Eintrag. Alles andere gilt als
-//   ohne Option, etwa ein Funktionsaufruf, let, eine const in einem Block oder
+//   Object.assign oder einer Zuweisung an einen Eintrag. Der Name arguments
+//   traegt sie nie: In einer Funktion meint er deren eigenes arguments-Objekt,
+//   auch wenn auf oberster Ebene eine const arguments steht (in einer
+//   .js-Datei ohne import und export baut das). Alles andere gilt als ohne
+//   Option, etwa ein Funktionsaufruf, let, eine const in einem Block oder
 //   einer Funktion oder ein Parameter gleichen Namens;
 // - jede with-Anweisung: In ihr kann ein Name das Feld eines Objekts meinen
 //   statt der const gleichen Namens;
@@ -195,10 +201,10 @@ function beschrieben(k: ts.Node): boolean {
  * Traegt der Ausdruck die Option in jedem Zweig? Ein Objekt nur, wenn jeder
  * Eintrag Ausbreiten ist oder `name: wert` mit einem Bezeichner, einer
  * Zeichenkette oder einer Zahl als Namen ausser __proto__ und einem Wert, der
- * keine Funktion und keine Klasse ist; jeder andere Eintrag macht das
- * Ergebnis falsch. Ein Bezeichner nur, wenn jede seiner Deklarationen eine
- * feste Konstante auf oberster Ebene mit einem solchen Wert ist und
- * nurGelesen gilt.
+ * kein Funktions- oder Klassenausdruck ist (ein Bezeichner als Wert ist
+ * erlaubt); jeder andere Eintrag macht das Ergebnis falsch. Ein Bezeichner
+ * ausser arguments nur, wenn jede seiner Deklarationen eine feste Konstante
+ * auf oberster Ebene mit einem solchen Wert ist und nurGelesen gilt.
  */
 function traegt(k: ts.Expression, datei: ts.SourceFile, aufDemWeg: ReadonlySet<string> = new Set()): boolean {
   k = kern(k);
@@ -219,7 +225,7 @@ function traegt(k: ts.Expression, datei: ts.SourceFile, aufDemWeg: ReadonlySet<s
     }
     return ok;
   }
-  if (ts.isIdentifier(k) && !aufDemWeg.has(k.text)) {
+  if (ts.isIdentifier(k) && k.text !== 'arguments' && !aufDemWeg.has(k.text)) {
     const weiter = new Set(aufDemWeg).add(k.text);
     const d = deklarationen(datei, k.text);
     return d.length > 0 &&
@@ -365,7 +371,7 @@ describe('die Pruefung selbst', () => {
       `SecureStore.deleteItemAsync(K, (OPT as SecureStore.SecureStoreOptions));\nSecureStore.setItemAsync(K, w, g ? OPT! : ${MIT});`)).toEqual([]);
   });
 
-  it('meldet ein Objekt mit Getter, Setter, Methode, Funktion, { x } oder __proto__', () => {
+  it('meldet ein Objekt mit Getter, Setter, Methode, Funktions- oder Klassenausdruck, { x } oder __proto__', () => {
     const OPT = `keychainAccessible: SecureStore.${OPTION}`;
     const ZWEIMAL = 'SecureStore.setItemAsync(K, w, O);\nSecureStore.setItemAsync(L, w, O);';
     expect(f(`const O = {\n  get requireAuthentication() { this.keychainAccessible = SecureStore.ALWAYS; return false; },\n` +
@@ -382,6 +388,9 @@ describe('die Pruefung selbst', () => {
     expect(f(`SecureStore.setItemAsync(K, w, { [n]: x, ${OPT} });`)).toHaveLength(1);
     // Ausbreiten davor, Zeichenketten und Zahlen als Namen bleiben erlaubt.
     expect(f(`SecureStore.setItemAsync(K, w, { ...opts, 'requireAuthentication': b, 1: 2, ${OPT} });`)).toEqual([]);
+    // Ein Bezeichner als Wert bleibt erlaubt, auch wenn er eine Funktion meint: Er laeuft beim Lesen nicht.
+    expect(f(`function aendern() { this.keychainAccessible = SecureStore.ALWAYS; return this; }\n` +
+      `SecureStore.setItemAsync(K, w, { toJSON: aendern, ${OPT} });`)).toEqual([]);
   });
 
   it('nimmt einen Namen nur an, wenn seine const auf oberster Ebene der Datei steht', () => {
@@ -389,6 +398,13 @@ describe('die Pruefung selbst', () => {
     expect(f(`if (a) {\n  const OPT = ${MIT};\n}\nSecureStore.setItemAsync(K, w, OPT);`)).toHaveLength(1);
     expect(f(`function g() {\n  const OPT = ${MIT};\n  return SecureStore.setItemAsync(K, w, OPT);\n}`)).toHaveLength(1);
     expect(f(`const OPT = ${MIT};\nexport function g() {\n  return SecureStore.setItemAsync(K, w, OPT);\n}`)).toEqual([]);
+  });
+
+  it('nimmt den Namen arguments nie an', () => {
+    // In einer Funktion meint arguments ihr eigenes arguments-Objekt, nicht die const auf oberster Ebene.
+    expect(f(`const arguments = ${MIT};\nfunction g() {\n  return SecureStore.setItemAsync(K, w, arguments);\n}`)).toHaveLength(1);
+    // Auch nicht ueber eine weitere const.
+    expect(f(`const arguments = ${MIT};\nconst B = arguments;\nSecureStore.setItemAsync(K, w, B);`)).toHaveLength(1);
   });
 
   it('meldet jede with-Anweisung', () => {
