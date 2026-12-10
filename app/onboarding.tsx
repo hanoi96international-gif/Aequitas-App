@@ -54,7 +54,9 @@ export default function Onboarding() {
     try {
       await createLocalWallet(mnemonic);
     } catch (e: any) {
-      setError(e?.message ?? t('onboarding.walletCreateError'));
+      // Steht schon eine Wallet auf dem Geraet, ersetzt persistWallet sie
+      // nicht; die Meldung sagt das.
+      setError(e?.message === wallet.WALLET_VORHANDEN ? t('onboarding.walletVorhanden') : e?.message ?? t('onboarding.walletCreateError'));
     } finally {
       setBusy(false);
     }
@@ -68,8 +70,15 @@ export default function Onboarding() {
       await importLocalWallet(importValue);
     } catch (e: any) {
       // "Ungueltig" nur, wenn die Eingabe weder Phrase noch Schluessel ist;
-      // scheitert etwa das Speichern auf dem Geraet, ist es einer zum Wiederholen.
-      setError(e?.message === wallet.EINGABE_UNGUELTIG ? t('onboarding.invalidSeed') : t('common.failedTryAgain'));
+      // steht schon eine Wallet auf dem Geraet, ersetzt persistWallet sie
+      // nicht; scheitert etwa das Speichern, ist es einer zum Wiederholen.
+      setError(
+        e?.message === wallet.EINGABE_UNGUELTIG
+          ? t('onboarding.invalidSeed')
+          : e?.message === wallet.WALLET_VORHANDEN
+            ? t('onboarding.walletVorhanden')
+            : t('common.failedTryAgain'),
+      );
     } finally {
       setBusy(false);
     }

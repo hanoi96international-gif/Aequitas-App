@@ -96,6 +96,7 @@ const ar: Translations = {
     importBtn: 'استيراد',
     invalidSeed: 'عبارة أساسية أو مفتاح خاص غير صالح',
     walletCreateError: 'تعذّر إنشاء المحفظة',
+    walletVorhanden: 'توجد محفظة محفوظة بالفعل على هذا الجهاز، ولم يتم استبدالها. أغلق التطبيق وافتحه من جديد.',
     subtitle: 'عملة بشرية لامركزية',
   },
   wallet: {
