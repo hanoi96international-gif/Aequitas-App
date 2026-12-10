@@ -96,6 +96,7 @@ const es: Translations = {
     importBtn: 'IMPORTAR',
     invalidSeed: 'Frase semilla o clave privada inválida',
     walletCreateError: 'No se pudo crear la cartera',
+    walletVorhanden: 'Ya hay una cartera guardada en este dispositivo. No se ha reemplazado. Cierra la app y vuelve a abrirla.',
     subtitle: 'MONEDA HUMANA DESCENTRALIZADA',
   },
   wallet: {

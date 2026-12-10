@@ -96,6 +96,7 @@ const en: Translations = {
     importBtn: 'IMPORT',
     invalidSeed: 'Invalid seed phrase or private key',
     walletCreateError: 'Could not create wallet',
+    walletVorhanden: 'A wallet is already stored on this device. It was not replaced. Close the app and open it again.',
     subtitle: 'DECENTRALIZED HUMAN CURRENCY',
   },
   wallet: {

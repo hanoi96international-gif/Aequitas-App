@@ -28,6 +28,9 @@ interface WalletContextValue {
   balance: BalanceResponse | null;
   status: ChainStatus | null;
   hydrating: boolean;
+  /** Die gespeicherte Wallet liess sich beim Start nicht lesen (app/_layout.tsx). */
+  ladeFehler: boolean;
+  nochmalLaden: () => void;
   walletConnectAvailable: boolean;
   networkStatus: NetworkStatus;
   networkError: string | null;
@@ -64,24 +67,35 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
   const [networkStatus, setNetworkStatus] = useState<NetworkStatus>('idle');
   const [networkError, setNetworkError] = useState<string | null>(null);
 
-  useEffect(() => {
-    (async () => {
-      try {
-        const stored = await localWallet.getStoredAddress();
-        if (stored) {
-          setLocalAddress(stored);
-          setMode('local');
-        }
-      } catch (err) {
-        // SecureStore unavailable/failed on this device — fall through to
-        // the onboarding flow instead of leaving hydrating stuck true
-        // forever (Navigation() renders nothing while hydrating).
-        console.error('getStoredAddress failed', err);
-      } finally {
-        setHydrating(false);
+  const [ladeFehler, setLadeFehler] = useState(false);
+  const laden = useCallback(async () => {
+    try {
+      const stored = await localWallet.getStoredAddress();
+      if (stored) {
+        setLocalAddress(stored);
+        setMode('local');
       }
-    })();
+      setLadeFehler(false);
+    } catch (err) {
+      // Lesefehler oder ein Eintrag, der keine Adresse ist: nicht zur
+      // Einrichtung, denn dort koennte eine neue Wallet den vorhandenen
+      // Schluessel ersetzen (persistWallet prueft das zusaetzlich).
+      // app/_layout.tsx zeigt stattdessen eine Meldung mit "erneut
+      // versuchen" (nochmalLaden). hydrating endet in jedem Fall, sonst
+      // zeigte Navigation() nie etwas.
+      console.error('getStoredAddress failed', err);
+      setLadeFehler(true);
+    } finally {
+      setHydrating(false);
+    }
   }, []);
+  useEffect(() => {
+    laden();
+  }, [laden]);
+  const nochmalLaden = useCallback(() => {
+    setHydrating(true);
+    laden();
+  }, [laden]);
 
   // Guards against a stale runNetworkSetup call's result landing after a
   // newer one already did — see the AppState effect below, which can start a
@@ -304,6 +318,8 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
     balance,
     status,
     hydrating,
+    ladeFehler,
+    nochmalLaden,
     walletConnectAvailable: appKit != null,
     networkStatus,
     networkError,

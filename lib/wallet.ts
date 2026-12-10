@@ -76,8 +76,17 @@ export async function hasStoredWallet(): Promise<boolean> {
   return !!addr;
 }
 
+/** Meldung von getStoredAddress, wenn der Eintrag keine Adresse ist; nennt den Eintrag nicht. */
+export const ADRESSE_UNLESBAR = 'Gespeicherte Wallet-Adresse ist keine Adresse';
+const ADRESSE = /^0x[0-9a-fA-F]{40}$/;
+
+// null heisst: keine Wallet auf dem Geraet. Ein Eintrag, der keine Adresse
+// ist, heisst das nicht; getStoredAddress wirft dann wie bei einem Lesefehler,
+// und WalletContext zeigt nicht die Einrichtung.
 export async function getStoredAddress(): Promise<string | null> {
-  return geraetLesen(WALLET_ADDRESS_KEY);
+  const adresse = await geraetLesen(WALLET_ADDRESS_KEY);
+  if (adresse !== null && !ADRESSE.test(adresse)) throw new Error(ADRESSE_UNLESBAR);
+  return adresse;
 }
 
 // SECURITY FIX (P1): expo-secure-store's own `requireAuthentication` gate
@@ -124,7 +133,19 @@ export async function ensureDeviceAuthentication(promptMessage: string): Promise
   }
 }
 
+/** Meldung von persistWallet, wenn auf dem Geraet schon eine Wallet steht. */
+export const WALLET_VORHANDEN = 'Auf dem Geraet steht schon eine Wallet';
+
+// persistWallet ueberschreibt keine Wallet: Steht schon eine Adresse auf dem
+// Geraet oder laesst sie sich nicht lesen, wirft es (WALLET_VORHANDEN bzw. den
+// Lesefehler) und schreibt nichts. Sonst ersetzte etwa nach einem Lesefehler
+// beim Start eine neue Wallet den vorhandenen Schluessel, und ohne gesicherte
+// Phrase waere die alte verloren. Einen Schluessel ohne Adresse sieht diese
+// Pruefung nicht (ihn zu lesen verlangte die Biometrie); so ein Rest bleibt
+// nur, wenn ein frueheres Speichern nach dem Schluessel scheiterte, und das
+// hat die App gemeldet.
 async function persistWallet(privateKey: string, address: string) {
+  if ((await geraetLesen(WALLET_ADDRESS_KEY)) !== null) throw new Error(WALLET_VORHANDEN);
   const canBiometric = SecureStore.canUseBiometricAuthentication();
   if (!canBiometric) {
     await ensureDeviceAuthentication('Sichere deine Aequitas Wallet');
