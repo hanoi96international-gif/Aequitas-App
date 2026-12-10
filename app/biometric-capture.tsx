@@ -61,6 +61,7 @@ import { bestaetigungPruefen, landAusGeraet } from '@/lib/altersregel';
 import { hatRegionen, laenderFuer, landName, regelFuer, REGIONEN_LISTE } from '@/lib/laender';
 import { Auswahl } from '@/components/Auswahl';
 import { anfrageFuer, BUERGEN_NOETIG, qrInhalt, stand as buergenStand } from '@/lib/altersbuergschaft';
+import { starteTakt, type Takt } from '@/lib/abfrageTakt';
 import QRCode from 'react-native-qrcode-svg';
 import { checkAlreadyRegistered, identityFromBioHash, proveAndRegister, registrierungsVorpruefung } from '@/lib/identity';
 import { withTimeout } from '@/lib/signer';
@@ -105,15 +106,22 @@ function AltersbuergschaftKarte({ wallet, t, nochmal }: { wallet: string; t: TFu
   const [n, setN] = useState(0);
   useEffect(() => {
     let aus = false;
-    let timer: ReturnType<typeof setInterval> | null = null;
+    let takt: Takt | null = null;
+    // Neue Wallet oder neuer Versuch: Anfrage und Stand der vorigen gelten
+    // nicht mehr. Sonst zeigte die Karte den QR-Code der neuen Wallet mit der
+    // alten Anfrage, bis die neue da ist, und nach einem Fehler auf Dauer.
     setFehler(false);
+    setAnfrage(null);
+    setN(0);
     anfrageFuer(wallet)
       .then((a) => {
         if (aus) return;
         setAnfrage(a);
-        const holen = () => buergenStand(a).then((x) => !aus && setN(x)).catch(() => {});
-        holen();
-        timer = setInterval(holen, 5000);
+        // Den Stand fragt hoechstens eine Abfrage zugleich ab: die naechste
+        // beginnt 5 s nach dem Ende der vorigen (lib/abfrageTakt.ts). stand
+        // fragt die Coordinatoren nacheinander, jeden mit eigener Frist, und
+        // kann laenger als 5 s brauchen.
+        takt = starteTakt(() => buergenStand(a).then((x) => { if (!aus) setN(x); }), 5000);
       })
       .catch(() => {
         // Ohne gespeicherte Anfrage kein QR-Code: Die Buergen bestaetigten
@@ -122,7 +130,7 @@ function AltersbuergschaftKarte({ wallet, t, nochmal }: { wallet: string; t: TFu
       });
     return () => {
       aus = true;
-      if (timer) clearInterval(timer);
+      takt?.beenden();
     };
   }, [wallet, versuch]);
   return (
