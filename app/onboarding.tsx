@@ -104,7 +104,7 @@ export default function Onboarding() {
             <Text style={S.cardTitle}>{t('onboarding.welcome')}</Text>
             <Text style={S.cardDesc}>{t('onboarding.welcomeDesc')}</Text>
 
-            <TouchableOpacity onPress={startCreate} activeOpacity={0.85}>
+            <TouchableOpacity testID="anlegen-start" onPress={startCreate} activeOpacity={0.85}>
               <LinearGradient colors={theme.buttonGradient} start={theme.gradientAngle.start} end={theme.gradientAngle.end} style={S.btnPrimary}>
                 <Text style={S.btnPrimaryText}>{t('onboarding.createWallet')}</Text>
               </LinearGradient>
@@ -167,6 +167,7 @@ export default function Onboarding() {
             </TouchableOpacity>
 
             <TouchableOpacity
+              testID="anlegen-gesichert"
               style={S.confirmRow}
               onPress={() => setConfirmed((c) => !c)}
               activeOpacity={0.8}>
@@ -178,7 +179,7 @@ export default function Onboarding() {
 
             {error ? <Text style={S.errorText}>{error}</Text> : null}
 
-            <TouchableOpacity disabled={!confirmed || busy} onPress={confirmCreate} activeOpacity={0.85}>
+            <TouchableOpacity testID="anlegen-los" disabled={!confirmed || busy} onPress={confirmCreate} activeOpacity={0.85}>
               <LinearGradient
                 colors={theme.buttonGradient}
                 start={theme.gradientAngle.start}
