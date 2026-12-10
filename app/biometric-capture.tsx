@@ -110,7 +110,10 @@ function AltersbuergschaftKarte({ wallet, t, nochmal }: { wallet: string; t: TFu
     // Eine andere Wallet und ein neuer Versuch beginnen ohne Anfrage und
     // Stand von vorher. Sonst zeigte die Karte bis zur neuen Anfrage, und
     // scheitert sie, auf Dauer den QR-Code der alten Anfrage mit der neuen
-    // Wallet und den Stand ihrer Buergen.
+    // Wallet und den Stand ihrer Buergen. Der Effekt setzt beides erst nach
+    // dem ersten Rendern zurueck. Darum bindet die Registrierung die Karte
+    // mit key={address} ein: Zu einer anderen Wallet gehoert eine neue
+    // Karte, die schon beim ersten Rendern ohne beides beginnt.
     setAnfrage(null);
     setN(0);
     setFehler(false);
@@ -118,10 +121,13 @@ function AltersbuergschaftKarte({ wallet, t, nochmal }: { wallet: string; t: TFu
       .then((a) => {
         if (aus) return;
         setAnfrage(a);
-        // Hoechstens ein Abruf zugleich (lib/abfrageTakt.ts): Der naechste
-        // beginnt 5 s nach dem Ende des vorigen. stand() fragt die
+        // Hoechstens ein Abruf zugleich je Takt (lib/abfrageTakt.ts): Der
+        // naechste beginnt 5 s nach dem Ende des vorigen. stand() fragt die
         // Coordinatoren nacheinander, jeden mit einer Frist, und kann so
-        // laenger als 5 s brauchen.
+        // laenger als 5 s brauchen. Nach dem Aufraeumen plant der Takt
+        // nichts mehr; ein laufender Abruf endet mit seinen Fristen, auch
+        // neben dem ersten Abruf eines neuen Takts, und setzt wegen aus
+        // nichts mehr.
         takt = starteTakt(() => buergenStand(a).then((x) => { if (!aus) setN(x); }), 5000);
       })
       .catch(() => {
@@ -2470,7 +2476,9 @@ export default function BiometricCapture() {
           </View>
 
           {!zwilling && (nachziehen ? nachziehResult?.decision : result?.decision) === 'age_proof_required' && address ? (
-            <AltersbuergschaftKarte wallet={address} t={t} nochmal={() => { setResult(null); setNachziehResult(null); setStep('consent'); }} />
+            // key: Zu jeder Wallet gehoert eine eigene Karte, ohne Anfrage und
+            // Stand einer anderen (AltersbuergschaftKarte).
+            <AltersbuergschaftKarte key={address} wallet={address} t={t} nochmal={() => { setResult(null); setNachziehResult(null); setStep('consent'); }} />
           ) : null}
 
           {/* Only reachable once this device has a bio_hash to vouch

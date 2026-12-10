@@ -106,13 +106,20 @@ describe('anfrageFuer', () => {
 //   nur einem Argument, und f ruft setFehler(true). Die Karte zeigt bei
 //   `fehler` t('common.failedTryAgain') und einen Knopf, dessen onPress
 //   setVersuch ruft. Der Effekt mit dem Aufruf haengt von `versuch` ab, ruft
-//   vor dem Aufruf setAnfrage(null) und setN(0), fragt den Stand ueber
-//   starteTakt (lib/abfrageTakt.ts) ab und nirgends mit setInterval, und
-//   seine Aufraeumfunktion ruft eine Methode beenden.
+//   vor dem Aufruf setAnfrage(null) und setN(0), ruft starteTakt
+//   (lib/abfrageTakt.ts) und setInterval weder als Name noch als Methode
+//   (x.setInterval), und seine Aufraeumfunktion ruft eine Methode beenden.
 // - Einwilligung: `await anfrageFuer(...)` im try-Block eines try, dessen
 //   catch setConsentError(t('common.failedTryAgain')) ruft und mit return
 //   endet. Kein try zwischen dem Aufruf und der umgebenden Funktion hat ein
 //   finally: Es liefe nach dem return weiter.
+// Zum Stand der Buergen: Die Datei ruft starteTakt genau einmal und stand
+// aus diesem Modul (unter seinem Namen im import) nur als Rueckgabe einer
+// Pfeilfunktion, die das erste Argument von starteTakt ist, auch mit .then,
+// .catch oder .finally dahinter; auf diesen Abruf wartet der Takt. Jedes
+// andere Vorkommen dieses Namens ist ein Fund. AltersbuergschaftKarte bindet
+// die Datei genau einmal ein, mit key gleich dem Ausdruck von wallet und
+// ohne {...x}.
 // Dazu darf die Datei anfrageFuer nur unter diesem Namen einbinden und nur
 // direkt aufrufen. Ein Fund ist: ein anderer Name fuer anfrageFuer oder
 // anfrageFuer fuer einen anderen Namen in einem import, eine Einbindung als
@@ -123,8 +130,8 @@ describe('anfrageFuer', () => {
 // Sie faengt den naheliegenden Rueckfall, nicht jede Umgehung: Was g, f, der
 // catch-Zweig, der Knopf und der Takt sonst tun und ob die Meldung zu sehen
 // ist, prueft sie nicht, ebenso wenig ein anderes Modul, das anfrageFuer
-// unter anderem Namen weitergibt, und Modulnamen, die erst zur Laufzeit
-// entstehen.
+// oder stand unter anderem Namen weitergibt, und Modulnamen, die erst zur
+// Laufzeit entstehen.
 const MODUL = /(^|\/)altersbuergschaft(\.[jt]sx?)?$/;
 
 function anfrageVerstoesse(quelle: string): string[] {
@@ -132,6 +139,26 @@ function anfrageVerstoesse(quelle: string): string[] {
   const funde: string[] = [];
   const aufruf = (k: ts.Node, name: string): k is ts.CallExpression =>
     ts.isCallExpression(k) && ts.isIdentifier(k.expression) && k.expression.text === name;
+  // Die Namen, unter denen die Datei stand aus diesem Modul einbindet.
+  const standNamen = new Set<string>();
+  for (const s of datei.statements) {
+    const b = ts.isImportDeclaration(s) && ts.isStringLiteral(s.moduleSpecifier) && MODUL.test(s.moduleSpecifier.text)
+      ? s.importClause?.namedBindings : undefined;
+    for (const e of b && ts.isNamedImports(b) ? b.elements : []) {
+      if ((e.propertyName ?? e.name).text === 'stand') standNamen.add(e.name.text);
+    }
+  }
+  // Gibt eine Pfeilfunktion, die das erste Argument von starteTakt ist, den
+  // Aufruf k zurueck, auch mit .then, .catch oder .finally dahinter?
+  const imTakt = (k: ts.CallExpression): boolean => {
+    let n: ts.Expression = k;
+    for (let p = n.parent; ts.isPropertyAccessExpression(p) && p.expression === n &&
+      ['then', 'catch', 'finally'].includes(p.name.text) && ts.isCallExpression(p.parent) && p.parent.expression === p;
+      p = n.parent) n = p.parent;
+    const f = n.parent;
+    return ts.isArrowFunction(f) && f.body === n && ts.isCallExpression(f.parent) && aufruf(f.parent, 'starteTakt') &&
+      f.parent.arguments[0] === f;
+  };
   // Ruft k oder ein Knoten darin `name`, mit einem Argument, das `arg` erfuellt?
   const ruft = (k: ts.Node, name: string, arg?: (a: ts.Expression) => boolean): boolean =>
     (aufruf(k, name) && (arg === undefined || (k.arguments.length === 1 && arg(k.arguments[0])))) ||
@@ -182,7 +209,9 @@ function anfrageVerstoesse(quelle: string): string[] {
       !setzt(vorher, 'setN', (a) => ts.isNumericLiteral(a) && a.text === '0')) {
       fehlt.push('setzt vor anfrageFuer nicht setAnfrage(null) und setN(0)');
     }
-    if (ruft(cb, 'setInterval') || !ruft(cb, 'starteTakt')) fehlt.push('fragt den Stand nicht nur ueber starteTakt ab');
+    if (ruft(cb, 'setInterval') || ruftMethode(cb, 'setInterval') || !ruft(cb, 'starteTakt')) {
+      fehlt.push('fragt den Stand nicht nur ueber starteTakt ab');
+    }
     const weg = z.find((s): s is ts.ReturnStatement => ts.isReturnStatement(s))?.expression;
     if (!weg || !(ts.isArrowFunction(weg) || ts.isFunctionExpression(weg)) || !ruftMethode(weg.body, 'beenden')) {
       fehlt.push('beendet den Takt beim Aufraeumen nicht');
@@ -193,6 +222,8 @@ function anfrageVerstoesse(quelle: string): string[] {
   let einwilligung = 0;
   let anzeige = 0;
   let effekte = 0;
+  let takte = 0;
+  let karten = 0;
   const besuche = (k: ts.Node): void => {
     if (ts.isImportDeclaration(k) && ts.isStringLiteral(k.moduleSpecifier) && MODUL.test(k.moduleSpecifier.text)) {
       const b = k.importClause?.namedBindings;
@@ -226,6 +257,20 @@ function anfrageVerstoesse(quelle: string): string[] {
       else if (imTry(k)) einwilligung++;
       else funde.push(`anfrageFuer ohne Fehlerbehandlung: ${k.getText()}`);
     }
+    if (ts.isIdentifier(k) && standNamen.has(k.text) && !ts.isImportSpecifier(k.parent) &&
+      !(ts.isCallExpression(k.parent) && k.parent.expression === k && imTakt(k.parent))) {
+      funde.push(`Stand nicht als Rueckgabe an starteTakt abgefragt: ${k.parent.getText().slice(0, 80)}`);
+    }
+    if (aufruf(k, 'starteTakt')) takte++;
+    if ((ts.isJsxSelfClosingElement(k) || ts.isJsxOpeningElement(k)) && k.tagName.getText() === 'AltersbuergschaftKarte') {
+      const wert = (name: string): string | undefined => {
+        const a = k.attributes.properties.find((x): x is ts.JsxAttribute => ts.isJsxAttribute(x) && x.name.getText() === name);
+        return a?.initializer && ts.isJsxExpression(a.initializer) ? a.initializer.expression?.getText() : undefined;
+      };
+      if (wert('wallet') !== undefined && wert('key') === wert('wallet') &&
+        !k.attributes.properties.some(ts.isJsxSpreadAttribute)) karten++;
+      else funde.push(`Karte nicht mit key gleich wallet und ohne {...x} eingebunden: ${k.getText().slice(0, 80)}`);
+    }
     if (ts.isConditionalExpression(k) && ts.isIdentifier(k.condition) && k.condition.text === 'fehler') {
       const knopf = (n: ts.Node): boolean =>
         (ts.isJsxAttribute(n) && n.name.getText() === 'onPress' && n.initializer !== undefined && ruft(n.initializer, 'setVersuch')) ||
@@ -244,12 +289,15 @@ function anfrageVerstoesse(quelle: string): string[] {
   if (einwilligung !== 1) funde.push(`Einwilligung: ${einwilligung}-mal anfrageFuer im try statt einmal`);
   if (anzeige !== 1) funde.push(`Karte: ${anzeige}-mal Meldung und Knopf bei fehler statt einmal`);
   if (effekte !== 1) funde.push(`Karte: ${effekte}-mal ein Effekt mit anfrageFuer, der alle Regeln erfuellt, statt einmal`);
+  if (takte !== 1) funde.push(`Karte: ${takte}-mal starteTakt statt einmal`);
+  if (karten !== 1) funde.push(`Karte: ${karten}-mal mit key gleich wallet eingebunden statt einmal`);
   return funde;
 }
 
 describe('Fehler von anfrageFuer in der Registrierung', () => {
   const KARTE =
     "import { anfrageFuer, qrInhalt } from '@/lib/altersbuergschaft';\n" +
+    "import { stand as holen } from '@/lib/altersbuergschaft';\n" +
     'function Karte() {\n' +
     '  useEffect(() => {\n' +
     '    let aus = false;\n' +
@@ -260,7 +308,8 @@ describe('Fehler von anfrageFuer in der Registrierung', () => {
     '    return () => { aus = true; takt?.beenden(); };\n' +
     '  }, [wallet, versuch]);\n' +
     "  return anfrage ? <Qr /> : fehler ? <><Text>{t('common.failedTryAgain')}</Text><Knopf onPress={() => setVersuch((v) => v + 1)} /></> : <Laden />;\n" +
-    '}\n';
+    '}\n' +
+    'const anzeige = <AltersbuergschaftKarte key={address} wallet={address} t={t} />;\n';
   const WEITER =
     'async function weiter() {\n' +
     '  let alterAnfrage: string | undefined;\n' +
@@ -354,6 +403,36 @@ describe('Fehler von anfrageFuer in der Registrierung', () => {
     meldet(mit(['takt = starteTakt(() => holen(a), 5000);', 'setTimeout(() => holen(a), 5000);']), 'nur ueber starteTakt');
     meldet(mit(['takt = starteTakt(() => holen(a), 5000);', 'void holen(a);']), 'nur ueber starteTakt');
     meldet(mit([' takt?.beenden();', '']), 'beim Aufraeumen nicht');
+  });
+
+  // Nachpruefung von #177, Hinweis 1: ein Abruf am Takt vorbei, auch neben ihm.
+  it('meldet einen Abruf des Stands am Takt vorbei und setInterval als Methode', () => {
+    const TAKT = 'takt = starteTakt(() => holen(a), 5000);';
+    const AM_TAKT_VORBEI = 'Stand nicht als Rueckgabe an starteTakt';
+    meldet(mit([TAKT, 'takt = starteTakt(async () => {}, 5000); const r = () => { void holen(a).then(() => setTimeout(r, 5000)); }; r();']),
+      AM_TAKT_VORBEI);
+    meldet(mit([TAKT, TAKT + ' globalThis.setInterval(() => { void holen(a); }, 5000);']), AM_TAKT_VORBEI);
+    meldet(mit([TAKT, TAKT + ' window.setInterval(() => setN(1), 5000);']), 'nur ueber starteTakt');
+    meldet(mit([TAKT, 'takt = starteTakt(async () => { void holen(a); }, 5000);']), AM_TAKT_VORBEI);
+    meldet(mit([TAKT, 'takt = starteTakt(() => { setTimeout(() => holen(a), 0); return Promise.resolve(); }, 5000);']),
+      AM_TAKT_VORBEI);
+    meldet(mit([TAKT, TAKT + ' starteTakt(() => holen(a), 5000);']), '2-mal starteTakt');
+    meldet(mit(['  let alterAnfrage', '  const f = holen;\n  let alterAnfrage']), AM_TAKT_VORBEI);
+    // Erlaubt: die Kette mit then, wie in der Karte.
+    expect(anfrageVerstoesse(mit([TAKT, 'takt = starteTakt(() => holen(a).then((x) => { if (!aus) setN(x); }), 5000);'])))
+      .toEqual([]);
+  });
+
+  // Nachpruefung von #177, Hinweis 2: Mit einer anderen Wallet beginnt eine
+  // neue Karte, schon beim ersten Rendern ohne Anfrage und Stand von vorher.
+  it('meldet die Karte ohne key gleich wallet', () => {
+    const EIN = '<AltersbuergschaftKarte key={address} wallet={address} t={t} />';
+    meldet(mit([EIN, '<AltersbuergschaftKarte wallet={address} t={t} />']), 'key gleich wallet');
+    meldet(mit([EIN, '<AltersbuergschaftKarte key={wallet} wallet={address} t={t} />']), 'key gleich wallet');
+    meldet(mit([EIN, '<AltersbuergschaftKarte key="k" wallet={address} t={t} />']), 'key gleich wallet');
+    meldet(mit([EIN, '<AltersbuergschaftKarte key={address} wallet={address} {...rest} />']), 'key gleich wallet');
+    meldet(mit([EIN, EIN + '; const zwei = ' + EIN]), '2-mal mit key gleich wallet');
+    meldet(mit([EIN, '<View />']), '0-mal mit key gleich wallet');
   });
 
   it('beide Aufrufer in app/biometric-capture.tsx fangen den Fehler und melden ihn', () => {
