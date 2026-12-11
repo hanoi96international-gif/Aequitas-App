@@ -34,6 +34,24 @@ jest.mock('expo-local-authentication', () => ({
   SecurityLevel: { NONE: 0, SECRET: 1, BIOMETRIC_WEAK: 2, BIOMETRIC_STRONG: 3 },
 }));
 
+// importWallet mit einer Phrase und persistMnemonic stossen pqSpaeterMerken
+// an (lib/wallet.ts): Nach setTimeout(0) leitet pqHashMerken den ML-DSA-
+// Schluessel ab und schreibt seinen Hash in den sicheren Speicher. Echt liefe
+// das nach dem Test weiter, auch nach dem Ende dieser Datei; Jest meldete
+// dann einen Import nach dem Abbau der Umgebung, und ein einzelner Lauf
+// endete mit Code 1. Hier ersetzt mockPqHashMerken die Funktion, und die
+// Tests pruefen nur den Aufruf. Die Ableitung prueft lib/__tests__/pq.test.ts.
+const mockPqHashMerken = jest.fn<Promise<void>, [string, string]>(async () => {});
+jest.mock('../pq', () => ({
+  ...jest.requireActual('../pq'),
+  pqHashMerken: (phrase: string, wallet: string) => mockPqHashMerken(phrase, wallet),
+}));
+
+// Laesst den Timer von pqSpaeterMerken laufen. Auch nach jedem Test, damit ein
+// Aufruf aus einem Test nicht erst im naechsten ankommt.
+const nachDemTimer = () => new Promise<void>((fertig) => setTimeout(fertig, 0));
+afterEach(nachDemTimer);
+
 import * as SecureStore from 'expo-secure-store';
 import { Platform } from 'react-native';
 import {
@@ -112,6 +130,56 @@ describe('importWallet', () => {
   it('scheitert das Speichern, kommt dieser Fehler an, nicht EINGABE_UNGUELTIG', async () => {
     (SecureStore.setItemAsync as jest.Mock).mockRejectedValueOnce(new Error('Schluesselbund voll'));
     await expect(importWallet('0x' + '11'.repeat(32))).rejects.toThrow(new Error('Schluesselbund voll'));
+  });
+});
+
+// Testbefund vom 11.12.: Den Hash des ML-DSA-Schluessels merkt die App nur
+// zu einer Phrase und erst nach dem Speichern der Wallet, im Timer danach.
+describe('Hash des ML-DSA-Schluessels merken', () => {
+  beforeEach(() => {
+    jest.clearAllMocks();
+    mockAblage.clear();
+  });
+
+  it('importWallet mit einer Phrase: erst nach dem Timer, mit Phrase und Adresse', async () => {
+    const phrase = generateMnemonic();
+    const { address } = await importWallet('  ' + phrase + '  ');
+    expect(mockPqHashMerken).not.toHaveBeenCalled();
+    await nachDemTimer();
+    expect(mockPqHashMerken).toHaveBeenCalledTimes(1);
+    expect(mockPqHashMerken).toHaveBeenCalledWith(phrase, address);
+  });
+
+  it('persistMnemonic: nach dem Timer, mit Phrase und Adresse', async () => {
+    const phrase = generateMnemonic();
+    const { address } = await persistMnemonic(phrase);
+    await nachDemTimer();
+    expect(mockPqHashMerken).toHaveBeenCalledTimes(1);
+    expect(mockPqHashMerken).toHaveBeenCalledWith(phrase, address);
+  });
+
+  it('privater Schluessel: kein Hash', async () => {
+    await importWallet('0x' + '11'.repeat(32));
+    await nachDemTimer();
+    expect(mockPqHashMerken).not.toHaveBeenCalled();
+  });
+
+  it('scheitert das Speichern, kein Hash', async () => {
+    (SecureStore.setItemAsync as jest.Mock).mockRejectedValueOnce(new Error('Schluesselbund voll'));
+    await expect(importWallet(generateMnemonic())).rejects.toThrow(new Error('Schluesselbund voll'));
+    mockAblage.clear();
+    (SecureStore.setItemAsync as jest.Mock).mockRejectedValueOnce(new Error('Schluesselbund voll'));
+    await expect(persistMnemonic(generateMnemonic())).rejects.toThrow(new Error('Schluesselbund voll'));
+    await nachDemTimer();
+    expect(mockPqHashMerken).not.toHaveBeenCalled();
+  });
+
+  it('steht schon eine Wallet (WALLET_VORHANDEN), kein Hash', async () => {
+    await importWallet('0x' + '44'.repeat(32));
+    await expect(importWallet(generateMnemonic())).rejects.toThrow(new Error(WALLET_VORHANDEN));
+    await expect(persistMnemonic(generateMnemonic())).rejects.toThrow(new Error(WALLET_VORHANDEN));
+    await nachDemTimer();
+    expect(mockPqHashMerken).not.toHaveBeenCalled();
   });
 });
 
