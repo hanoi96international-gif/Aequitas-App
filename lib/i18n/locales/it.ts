@@ -164,6 +164,7 @@ const it: Translations = {
     err_freieAdresseVoll: 'Il destinatario è un indirizzo libero (né persona né impresa) e non può ricevere altro. Per importi maggiori gli serve un conto d\'impresa.',
     err_nichtAngenommen: 'Il nodo raggiunto non accetta trasferimenti in questo momento. Riprova tra poco.',
     err_netz: 'Nessuna connessione alla rete. Controlla la connessione internet.',
+    unklar: "Nessuna risposta affidabile dalla rete. Il trasferimento potrebbe essere arrivato. Controlla la cronologia prima di inviare di nuovo.",
   },
   network: {
     settingUpTitle: 'CONFIGURAZIONE RETE',

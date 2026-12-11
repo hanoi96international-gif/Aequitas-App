@@ -1,0 +1,90 @@
+// Senden aus dem Tresor (lib/tresor.ts, ausTresorSenden): die Pruefung vor
+// Bestaetigung und Biometrie, und welcher Text zu welcher Meldung gehoert.
+//
+// Reine Rechnung ohne Netz und ohne Geraet, damit jede Pruefung einen Test
+// hat. Werte vom Knoten sind feindlich: Was nicht passt, wird nicht gesendet.
+import type { TranslationKey } from '@/contexts/LanguageContext';
+import { isValidAddress, parseAEQToWei } from './format';
+import { fehlerArt, gebuehrFuer, type WirtschaftKonto } from './ueberweisung';
+
+/** Hoechstens 10^30 Wei, wie die Kette (pqWeiStellen) und lib/tresor.ts. */
+const WEI_MAX = 10n ** 30n;
+
+export type SendeFehler = 'adresse' | 'selbst' | 'betrag' | 'guthaben' | 'netz';
+
+export type SendePruefung =
+  | { ok: true; an: string; wei: bigint; betrag: number; gebuehr: number }
+  | { ok: false; fehler: SendeFehler };
+
+/**
+ * Prueft eine Ueberweisung aus dem Tresor, bevor die App nach Bestaetigung
+ * und Biometrie fragt. eigene: die Adressen dieser Wallet (Tresor und
+ * klassische Adresse); an sie geht aus dem Tresor nichts. guthaben null:
+ * Stand des Tresors unbekannt, dann wird nicht gesendet. konto: die
+ * Kontoauskunft des Tresors fuer die Gebuehr (null: volle Gebuehr).
+ */
+export function pruefeSenden(e: {
+  an: string;
+  betrag: string;
+  eigene: (string | null | undefined)[];
+  guthaben: number | null;
+  konto: WirtschaftKonto | null;
+}): SendePruefung {
+  const an = e.an.trim();
+  if (!isValidAddress(an)) return { ok: false, fehler: 'adresse' };
+  if (e.eigene.some((x) => typeof x === 'string' && x.toLowerCase() === an.toLowerCase())) return { ok: false, fehler: 'selbst' };
+  const text = e.betrag.trim().replace(',', '.');
+  const wei = parseAEQToWei(text);
+  const betrag = Number(text);
+  if (wei === null || wei <= 0n || wei > WEI_MAX || !Number.isFinite(betrag) || betrag <= 0) return { ok: false, fehler: 'betrag' };
+  if (e.guthaben === null || !Number.isFinite(e.guthaben)) return { ok: false, fehler: 'netz' };
+  // Die Kontoauskunft kommt ungeprueft vom Knoten; ergibt sie keine
+  // endliche Gebuehr, wird nicht gesendet.
+  const gebuehr = gebuehrFuer(betrag, e.konto);
+  if (!Number.isFinite(gebuehr) || gebuehr < 0) return { ok: false, fehler: 'netz' };
+  if (betrag + gebuehr > e.guthaben + 1e-9) return { ok: false, fehler: 'guthaben' };
+  return { ok: true, an: an.toLowerCase(), wei, betrag, gebuehr };
+}
+
+export const SENDE_FEHLER_TEXT: Record<SendeFehler, TranslationKey> = {
+  adresse: 'wallet.invalidRecipient',
+  selbst: 'wallet.sendToSelf',
+  betrag: 'wallet.enterAmount',
+  guthaben: 'wallet.err_guthaben',
+  netz: 'wallet.err_netz',
+};
+
+/**
+ * Text zu einer Meldung von ausTresorSenden. Nur 'unklar' sagt, dass die
+ * Ueberweisung angekommen sein kann; jede andere Meldung kommt, bevor etwas
+ * eingereicht wurde, oder ist die Ablehnung des Knotens.
+ */
+export function tresorFehler(meldung: string | undefined): { key: TranslationKey; grund?: string } {
+  switch (meldung) {
+    case 'unklar':
+      return { key: 'wallet.unklar' };
+    case 'zeit':
+      return { key: 'wallet.err_zeitueberschreitung' };
+    case 'abgebrochen':
+      return { key: 'wallet.err_abgebrochen' };
+    case 'kein_tresor':
+      return { key: 'tresor.keinTresor' };
+    case 'netz':
+      return { key: 'wallet.err_netz' };
+    case 'adresse':
+      return { key: 'wallet.invalidRecipient' };
+    case 'selbst':
+      return { key: 'wallet.sendToSelf' };
+    case 'betrag':
+      return { key: 'wallet.enterAmount' };
+    case 'unterschrift':
+      return { key: 'wallet.errUnknown' };
+  }
+  // Sonst ist es die Ablehnung des Knotens (sein Fehlertext). Die Texte zu
+  // "abgebrochen" und "zeitueberschreitung" sprechen von der Wallet und vom
+  // Menschen, nicht vom Knoten; sie passen hier nicht.
+  const grund = String(meldung ?? '').slice(0, 120);
+  const art = fehlerArt({ message: grund });
+  if (art !== 'unbekannt' && art !== 'abgebrochen' && art !== 'zeitueberschreitung') return { key: ('wallet.err_' + art) as TranslationKey };
+  return { key: 'tresor.fehler', grund };
+}
