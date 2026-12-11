@@ -42,6 +42,22 @@ jest.mock('@/contexts/WalletContext', () => ({
   }),
 }));
 
+// Das Anlegen mit einer Phrase stoesst pqSpaeterMerken an (lib/wallet.ts):
+// Nach setTimeout(0) leitet pqHashMerken den ML-DSA-Schluessel ab und
+// schreibt seinen Hash in den sicheren Speicher, mit einem Lesen zur Kontrolle.
+// Kam das erst im naechsten Test an, verbrauchte es dort einen einmaligen
+// Lesefehler (mockRejectedValueOnce), und "Anlegen: Lesefehler" wurde rot.
+// Hier ersetzt mockPqHashMerken die Funktion und fasst den Speicher nicht
+// an; nach jedem Test laeuft ihr Timer. Die Ableitung prueft
+// lib/__tests__/pq.test.ts.
+const mockPqHashMerken = jest.fn<Promise<void>, [string, string]>(async () => {});
+jest.mock('../pq', () => ({
+  ...jest.requireActual('../pq'),
+  pqHashMerken: (phrase: string, wallet: string) => mockPqHashMerken(phrase, wallet),
+}));
+const nachDemTimer = () => new Promise<void>((fertig) => setTimeout(fertig, 0));
+afterEach(nachDemTimer);
+
 import * as SecureStore from 'expo-secure-store';
 import Onboarding from '../../app/onboarding';
 import { importWallet } from '@/lib/wallet';
@@ -139,6 +155,11 @@ describe('Import der Wallet: Meldung', () => {
     expect(text).not.toContain('onboarding.walletCreateError');
     expect(text).not.toContain('common.failedTryAgain');
     expect([...mockAblage.keys()].some((k) => k.startsWith('aequitas_wallet_address_v1'))).toBe(true);
+    // Nach dem Timer: einmal den Hash merken, fuer die gespeicherte Adresse.
+    await nachDemTimer();
+    expect(mockPqHashMerken).toHaveBeenCalledTimes(1);
+    const adresse = [...mockAblage.entries()].find(([k]) => k.startsWith('aequitas_wallet_address_v1'))?.[1];
+    expect(mockPqHashMerken.mock.calls[0][1]).toBe(adresse);
   });
 
   // Fehlertexte von expo-secure-store auf Android nennen den Eintrag (etwa
