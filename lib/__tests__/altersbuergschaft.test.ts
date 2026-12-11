@@ -134,6 +134,11 @@ describe('anfrageFuer', () => {
 // Namensraum oder Standard, require, import() und import = require dieses
 // Moduls, und jedes andere Vorkommen des Namens starteTakt (etwa eine eigene
 // Funktion oder ein const dieses Namens).
+// Die Pause, das zweite Argument von starteTakt, ist ein Zahlliteral von 5000
+// bis 120000 (ms, MAX_PAUSE_MS in lib/abfrageTakt.ts). Alles andere ist ein
+// Fund: ein fehlendes Argument, ein Name, ein Ausdruck, eine kleinere oder
+// eine groessere Zahl. Mit 0 folgte jeder Abruf sofort auf den vorigen, auch
+// nach Fehlern, denn pauseNach verlaengert eine Pause von 0 nicht.
 // Sie faengt den naheliegenden Rueckfall, nicht jede Umgehung: Was g, f, der
 // catch-Zweig, der Knopf und der Takt sonst tun und ob die Meldung zu sehen
 // ist, prueft sie nicht, ebenso wenig ein anderes Modul, das anfrageFuer,
@@ -287,7 +292,14 @@ function anfrageVerstoesse(quelle: string): string[] {
       !(ts.isCallExpression(k.parent) && k.parent.expression === k)) {
       funde.push(`starteTakt ohne direkten Aufruf: ${k.parent.getText().slice(0, 80)}`);
     }
-    if (aufruf(k, 'starteTakt')) takte++;
+    if (aufruf(k, 'starteTakt')) {
+      takte++;
+      const pause = k.arguments[1];
+      const ms = pause && ts.isNumericLiteral(pause) ? Number(pause.text) : NaN;
+      if (!(ms >= 5000 && ms <= 120000)) {
+        funde.push(`Pause des Takts nicht als Zahl von 5000 bis 120000: ${k.getText().slice(0, 80)}`);
+      }
+    }
     if ((ts.isJsxSelfClosingElement(k) || ts.isJsxOpeningElement(k)) && k.tagName.getText() === 'AltersbuergschaftKarte') {
       const wert = (name: string): string | undefined => {
         const a = k.attributes.properties.find((x): x is ts.JsxAttribute => ts.isJsxAttribute(x) && x.name.getText() === name);
@@ -490,6 +502,26 @@ describe('Fehler von anfrageFuer in der Registrierung', () => {
     meldet(mit([IMPORT, IMPORT + "import U = require('@/lib/abfrageTakt');\n"]), 'import = require');
     meldet(mit([IMPORT, IMPORT + "const V = require('@/lib/abfrageTakt');\n"]), 'zur Laufzeit');
     meldet(mit(['  let alterAnfrage', "  const W = await import('@/lib/abfrageTakt');\n  let alterAnfrage"]), 'zur Laufzeit');
+  });
+
+  // Dritte Nachpruefung von #177, Hinweis: Die Pause des Takts ist ein
+  // Zahlliteral von 5000 bis 120000.
+  it('meldet eine Pause des Takts, die keine Zahl von 5000 bis 120000 ist', () => {
+    const TAKT = 'takt = starteTakt(() => holen(a), 5000);';
+    const PAUSE = 'Pause des Takts nicht als Zahl von 5000 bis 120000';
+    // Q3 der dritten Nachpruefung, dann jede Grenze fuer sich.
+    meldet(mit([TAKT, 'takt = starteTakt(() => holen(a), 0);']), PAUSE);
+    meldet(mit([TAKT, 'takt = starteTakt(() => holen(a));']), PAUSE);
+    meldet(mit([TAKT, 'takt = starteTakt(() => holen(a), 4999);']), PAUSE);
+    meldet(mit([TAKT, 'takt = starteTakt(() => holen(a), 120001);']), PAUSE);
+    meldet(mit([TAKT, 'takt = starteTakt(() => holen(a), 3000000000);']), PAUSE);
+    meldet(mit([TAKT, 'takt = starteTakt(() => holen(a), PAUSE_MS);']), PAUSE);
+    meldet(mit([TAKT, 'takt = starteTakt(() => holen(a), 5000 * 0);']), PAUSE);
+    meldet(mit([TAKT, 'takt = starteTakt(() => holen(a), -5000);']), PAUSE);
+    meldet(mit([TAKT, 'takt = starteTakt(() => holen(a), ...[0]);']), PAUSE);
+    // Die Grenzen selbst und eine andere Schreibweise derselben Zahl gehen durch.
+    expect(anfrageVerstoesse(mit([TAKT, 'takt = starteTakt(() => holen(a), 120000);']))).toEqual([]);
+    expect(anfrageVerstoesse(mit([TAKT, 'takt = starteTakt(() => holen(a), 5_000);']))).toEqual([]);
   });
 
   it('beide Aufrufer in app/biometric-capture.tsx fangen den Fehler und melden ihn', () => {
