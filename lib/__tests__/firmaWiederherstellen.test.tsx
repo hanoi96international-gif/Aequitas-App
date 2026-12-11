@@ -3,7 +3,10 @@
  * falsch", wenn ausPhrase die Phrase nicht annimmt. Scheitert die Abfrage der
  * Kette oder das Speichern auf dem Geraet, kommt die Meldung zum Wiederholen.
  * Ein Konto, das kein Unternehmen ist, wird nicht gespeichert; im Gutfall
- * steht das Unternehmen danach in der Liste.
+ * steht das Unternehmen danach in der Liste. Nur im Gutfall laeuft fertig()
+ * und liest die Liste neu. Scheitert die Abfrage, ist das Konto kein
+ * Unternehmen oder scheitert schon das Schreiben des Schluessels, liest beim
+ * Druecken niemand die Liste.
  */
 import React from 'react';
 const TestRenderer: any = require('react-test-renderer');
@@ -40,6 +43,12 @@ import Unternehmen from '../../app/unternehmen';
 
 const PHRASE = 'test test test test test test test test test test test junk';
 
+// Lesezugriffe auf die Liste der Unternehmen (fertig() liest sie neu,
+// speichern liest sie vor dem Schreiben) und ihre Zahl beim letzten Druecken.
+const listenLesungen = () =>
+  (SecureStore.getItemAsync as jest.Mock).mock.calls.filter(([k]) => String(k).startsWith('aequitas_unternehmen_v1')).length;
+let listeBeimDruecken = 0;
+
 // Wartet, bis die Liste geladen ist, gibt die Phrase ein, drueckt
 // "Wiederherstellen" und gibt den gerenderten Baum als Text zurueck.
 async function wiederherstellen(phrase: string): Promise<string> {
@@ -56,9 +65,11 @@ async function wiederherstellen(phrase: string): Promise<string> {
   await act(async () => {
     mit('firma-phrase', 'onChangeText').props.onChangeText(phrase);
   });
+  const vorher = listenLesungen();
   await act(async () => {
     await mit('firma-wiederherstellen', 'onPress').props.onPress();
   });
+  listeBeimDruecken = listenLesungen() - vorher;
   return JSON.stringify(r.toJSON());
 }
 
@@ -81,6 +92,7 @@ describe('Unternehmen wiederherstellen: Meldung', () => {
     const text = await wiederherstellen(PHRASE);
     expect(text).toContain('common.failedTryAgain');
     expect(text).not.toContain('firma.phraseFalsch');
+    expect(listeBeimDruecken).toBe(0);
   });
 
   it('Gutfall: keine Meldung, Schluessel und Liste gespeichert, die Liste zeigt das Unternehmen', async () => {
@@ -100,6 +112,7 @@ describe('Unternehmen wiederherstellen: Meldung', () => {
     expect(text).toContain('firma.keinUnternehmen');
     expect(text).not.toContain('firma.phraseFalsch');
     expect(SecureStore.setItemAsync).not.toHaveBeenCalled();
+    expect(listeBeimDruecken).toBe(0);
   });
 
   it('Speichern scheitert: Meldung zum Wiederholen, nicht "Phrase falsch"', async () => {
@@ -110,5 +123,6 @@ describe('Unternehmen wiederherstellen: Meldung', () => {
     expect(SecureStore.setItemAsync).toHaveBeenCalledTimes(1);
     expect(text).toContain('common.failedTryAgain');
     expect(text).not.toContain('firma.phraseFalsch');
+    expect(listeBeimDruecken).toBe(0);
   });
 });
