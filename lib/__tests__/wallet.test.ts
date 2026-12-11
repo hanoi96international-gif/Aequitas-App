@@ -36,7 +36,20 @@ jest.mock('expo-local-authentication', () => ({
 
 import * as SecureStore from 'expo-secure-store';
 import { Platform } from 'react-native';
-import { deleteWallet, EINGABE_UNGUELTIG, entsperrterSchluessel, generateMnemonic, importWallet, signMessage, unlockWallet, lockWallet } from '../wallet';
+import {
+  ADRESSE_UNLESBAR,
+  deleteWallet,
+  EINGABE_UNGUELTIG,
+  entsperrterSchluessel,
+  generateMnemonic,
+  getStoredAddress,
+  importWallet,
+  lockWallet,
+  persistMnemonic,
+  signMessage,
+  unlockWallet,
+  WALLET_VORHANDEN,
+} from '../wallet';
 
 describe('generateMnemonic', () => {
   it('produces a 12-word BIP39 mnemonic', () => {
@@ -50,8 +63,11 @@ describe('generateMnemonic', () => {
 });
 
 describe('importWallet', () => {
+  // Jeder Fall beginnt auf einem Geraet ohne Wallet: persistWallet
+  // ueberschreibt keine (Faelle unten).
   beforeEach(() => {
     jest.clearAllMocks();
+    mockAblage.clear();
   });
 
   it('recognizes a 12-word phrase as a mnemonic and derives the matching address', async () => {
@@ -70,6 +86,7 @@ describe('importWallet', () => {
 
   it('recognizes a bare (no 0x prefix) hex private key the same way', async () => {
     const withPrefix = await importWallet('0x' + '22'.repeat(32));
+    mockAblage.clear();
     const withoutPrefix = await importWallet('22'.repeat(32));
     expect(withoutPrefix.address).toBe(withPrefix.address);
   });
@@ -95,6 +112,47 @@ describe('importWallet', () => {
   it('scheitert das Speichern, kommt dieser Fehler an, nicht EINGABE_UNGUELTIG', async () => {
     (SecureStore.setItemAsync as jest.Mock).mockRejectedValueOnce(new Error('Schluesselbund voll'));
     await expect(importWallet('0x' + '11'.repeat(32))).rejects.toThrow(new Error('Schluesselbund voll'));
+  });
+});
+
+// Befund vom 09.12.: Nach einem Lesefehler beim Start zeigte die App die
+// Einrichtung, und eine neue Wallet ersetzte dort den vorhandenen Schluessel.
+describe('keine Wallet ueberschreiben', () => {
+  const ALT = '0x' + '44'.repeat(32);
+  const NEU = '0x' + '55'.repeat(32);
+  beforeEach(() => {
+    jest.clearAllMocks();
+    mockAblage.clear();
+  });
+
+  it('steht schon eine Adresse, schreiben Import und Anlegen nichts und melden WALLET_VORHANDEN', async () => {
+    const alt = await importWallet(ALT);
+    const vorher = new Map(mockAblage);
+    (SecureStore.setItemAsync as jest.Mock).mockClear();
+    await expect(importWallet(NEU)).rejects.toThrow(new Error(WALLET_VORHANDEN));
+    await expect(persistMnemonic(generateMnemonic())).rejects.toThrow(new Error(WALLET_VORHANDEN));
+    expect(SecureStore.setItemAsync).not.toHaveBeenCalled();
+    expect(mockAblage).toEqual(vorher);
+    expect(await getStoredAddress()).toBe(alt.address);
+  });
+
+  it('Lesefehler der Adresse, dann Anlegen: nichts geschrieben, der Fehler kommt an', async () => {
+    await importWallet(ALT);
+    const vorher = new Map(mockAblage);
+    (SecureStore.setItemAsync as jest.Mock).mockClear();
+    (SecureStore.getItemAsync as jest.Mock).mockRejectedValueOnce(new Error('Schluesselbund gesperrt'));
+    await expect(persistMnemonic(generateMnemonic())).rejects.toThrow(new Error('Schluesselbund gesperrt'));
+    expect(SecureStore.setItemAsync).not.toHaveBeenCalled();
+    expect(mockAblage).toEqual(vorher);
+  });
+
+  it('getStoredAddress: ein Eintrag, der keine Adresse ist, wirft ohne ihn zu nennen; keiner heisst null', async () => {
+    expect(await getStoredAddress()).toBeNull();
+    for (const kaputt of ['', 'keine-adresse', '0x' + 'ab'.repeat(19), '0x' + 'zz'.repeat(20)]) {
+      mockAblage.clear();
+      mockAblage.set('aequitas_wallet_address_v1', kaputt);
+      await expect(getStoredAddress()).rejects.toThrow(new Error(ADRESSE_UNLESBAR));
+    }
   });
 });
 
@@ -238,6 +296,7 @@ describe('sendeUeberweisung (Chain-ID live)', () => {
 
   it('ein entsperrter Schluessel haengt an keinem Provider (kein Senden an der Live-Pruefung vorbei)', async () => {
     const pk = '0x' + '33'.repeat(32);
+    mockAblage.clear();
     await importWallet(pk);
     const w = await unlockWallet();
     expect(w.provider).toBeNull();

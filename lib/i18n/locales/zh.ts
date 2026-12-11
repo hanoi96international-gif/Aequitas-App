@@ -96,6 +96,7 @@ const zh: Translations = {
     importBtn: '导入',
     invalidSeed: '助记词或私钥无效',
     walletCreateError: '无法创建钱包',
+    walletVorhanden: '此设备上已保存了一个钱包，未被替换。请关闭应用后重新打开。',
     subtitle: '去中心化人类货币',
   },
   wallet: {

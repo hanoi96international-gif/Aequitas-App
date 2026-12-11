@@ -96,6 +96,7 @@ const id: Translations = {
     importBtn: 'IMPOR',
     invalidSeed: 'Frasa seed atau kunci privat tidak valid',
     walletCreateError: 'Tidak dapat membuat dompet',
+    walletVorhanden: 'Sudah ada dompet yang tersimpan di perangkat ini. Dompet itu tidak diganti. Tutup aplikasi lalu buka lagi.',
     subtitle: 'MATA UANG MANUSIA TERDESENTRALISASI',
   },
   wallet: {

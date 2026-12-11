@@ -54,7 +54,12 @@ export default function Onboarding() {
     try {
       await createLocalWallet(mnemonic);
     } catch (e: any) {
-      setError(e?.message ?? t('onboarding.walletCreateError'));
+      // Steht schon eine Wallet auf dem Geraet, ersetzt persistWallet sie
+      // nicht; die Meldung sagt das. Jeder andere Fehler (etwa beim Lesen
+      // oder Speichern auf dem Geraet) ist einer zum Wiederholen und zeigt wie
+      // beim Import einen festen Text, nie den Text des Fehlers: Der kann auf
+      // Android den Namen eines Eintrags im sicheren Speicher nennen.
+      setError(e?.message === wallet.WALLET_VORHANDEN ? t('onboarding.walletVorhanden') : t('common.failedTryAgain'));
     } finally {
       setBusy(false);
     }
@@ -68,8 +73,15 @@ export default function Onboarding() {
       await importLocalWallet(importValue);
     } catch (e: any) {
       // "Ungueltig" nur, wenn die Eingabe weder Phrase noch Schluessel ist;
-      // scheitert etwa das Speichern auf dem Geraet, ist es einer zum Wiederholen.
-      setError(e?.message === wallet.EINGABE_UNGUELTIG ? t('onboarding.invalidSeed') : t('common.failedTryAgain'));
+      // steht schon eine Wallet auf dem Geraet, ersetzt persistWallet sie
+      // nicht; scheitert etwa das Speichern, ist es einer zum Wiederholen.
+      setError(
+        e?.message === wallet.EINGABE_UNGUELTIG
+          ? t('onboarding.invalidSeed')
+          : e?.message === wallet.WALLET_VORHANDEN
+            ? t('onboarding.walletVorhanden')
+            : t('common.failedTryAgain'),
+      );
     } finally {
       setBusy(false);
     }
@@ -95,7 +107,7 @@ export default function Onboarding() {
             <Text style={S.cardTitle}>{t('onboarding.welcome')}</Text>
             <Text style={S.cardDesc}>{t('onboarding.welcomeDesc')}</Text>
 
-            <TouchableOpacity onPress={startCreate} activeOpacity={0.85}>
+            <TouchableOpacity testID="anlegen-start" onPress={startCreate} activeOpacity={0.85}>
               <LinearGradient colors={theme.buttonGradient} start={theme.gradientAngle.start} end={theme.gradientAngle.end} style={S.btnPrimary}>
                 <Text style={S.btnPrimaryText}>{t('onboarding.createWallet')}</Text>
               </LinearGradient>
@@ -158,6 +170,7 @@ export default function Onboarding() {
             </TouchableOpacity>
 
             <TouchableOpacity
+              testID="anlegen-gesichert"
               style={S.confirmRow}
               onPress={() => setConfirmed((c) => !c)}
               activeOpacity={0.8}>
@@ -169,7 +182,7 @@ export default function Onboarding() {
 
             {error ? <Text style={S.errorText}>{error}</Text> : null}
 
-            <TouchableOpacity disabled={!confirmed || busy} onPress={confirmCreate} activeOpacity={0.85}>
+            <TouchableOpacity testID="anlegen-los" disabled={!confirmed || busy} onPress={confirmCreate} activeOpacity={0.85}>
               <LinearGradient
                 colors={theme.buttonGradient}
                 start={theme.gradientAngle.start}

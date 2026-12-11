@@ -96,6 +96,7 @@ const hi: Translations = {
     importBtn: 'आयात करें',
     invalidSeed: 'अमान्य सीड फ्रेज़ या प्राइवेट की',
     walletCreateError: 'वॉलेट नहीं बनाया जा सका',
+    walletVorhanden: 'इस डिवाइस पर पहले से एक वॉलेट सहेजा हुआ है। उसे बदला नहीं गया। ऐप बंद करके फिर से खोलें।',
     subtitle: 'विकेंद्रीकृत मानव मुद्रा',
   },
   wallet: {

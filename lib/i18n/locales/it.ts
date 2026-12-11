@@ -96,6 +96,7 @@ const it: Translations = {
     importBtn: 'IMPORTA',
     invalidSeed: 'Frase seme o chiave privata non valida',
     walletCreateError: 'Impossibile creare il portafoglio',
+    walletVorhanden: 'Su questo dispositivo è già salvato un portafoglio. Non è stato sostituito. Chiudi l’app e riaprila.',
     subtitle: 'VALUTA UMANA DECENTRALIZZATA',
   },
   wallet: {
