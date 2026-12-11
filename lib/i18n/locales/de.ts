@@ -164,6 +164,7 @@ const de: Translations = {
     err_freieAdresseVoll: 'Der Empfänger ist eine freie Adresse (weder Mensch noch Unternehmen) und kann nicht mehr annehmen. Für größere Beträge braucht er ein Unternehmenskonto.',
     err_nichtAngenommen: 'Der erreichte Knoten nimmt gerade keine Überweisungen an. Bitte gleich erneut versuchen.',
     err_netz: 'Keine Verbindung zum Netzwerk. Bitte die Internetverbindung prüfen.',
+    unklar: "Keine sichere Antwort vom Netzwerk. Die Überweisung kann angekommen sein. Sieh erst im Verlauf nach, bevor du erneut sendest.",
   },
   network: {
     settingUpTitle: 'NETZWERK WIRD EINGERICHTET',

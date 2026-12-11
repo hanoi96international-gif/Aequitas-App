@@ -18,8 +18,13 @@ import * as SecureStore from 'expo-secure-store';
 import { ml_dsa65 } from '@noble/post-quantum/ml-dsa.js';
 import { ethers } from 'ethers';
 import { API_BASE } from './config';
+import { fetchMitFrist } from './frist';
 import { geraetLesen, geraetSchreiben } from './geraetSpeicher';
 import { pqSeed, pqStand } from './pq';
+
+/** Jede Anfrage des Tresors hat eine Frist (lib/frist.ts, 20 s): Ein Knoten,
+ *  der nicht antwortet, haelt das Senden nicht ohne Ende auf. */
+const mitFrist: typeof fetch = (url, init) => fetchMitFrist(String(url), init ?? {});
 
 const CHAIN = 1926;
 const DOMAENE_ADRESSE = 'aequitas-pq-adresse-v1';
@@ -101,7 +106,7 @@ export interface TresorStand {
 }
 
 /** Stand einer Tresor-Adresse beim Knoten -- null bei Fehler. */
-export async function tresorStand(adresse: string, fetchFn: typeof fetch = fetch): Promise<TresorStand | null> {
+export async function tresorStand(adresse: string, fetchFn: typeof fetch = mitFrist): Promise<TresorStand | null> {
   if (!ADRESSE.test(adresse)) return null;
   try {
     const r = await fetchFn(`${API_BASE}/pq/stand?adresse=${adresse}`);
@@ -118,24 +123,41 @@ export async function tresorStand(adresse: string, fetchFn: typeof fetch = fetch
 
 export interface TresorErgebnis {
   ok: boolean;
+  /** Bei ok und bei 'unklar': der tx_hash, unter dem die Kette sie fuehrt. */
   txHash?: string;
+  /**
+   * Warum nicht. 'unklar': eingereicht, aber ohne sichere Antwort -- die
+   * Ueberweisung kann gebucht sein. Jede andere Meldung heisst: nicht gebucht
+   * ('zeit': die Frist des Aufrufers war vor dem Einreichen um;
+   * 'abgebrochen': kein Zugriff auf den Schluessel; sonst ein Fehler vor dem
+   * Einreichen oder die Ablehnung des Knotens mit seinem Text).
+   */
   meldung?: string;
 }
 
 /**
  * Aus dem Tresor senden: Nonce holen, mit dem ML-DSA-Schluessel
- * unterschreiben, einreichen. seed/stand nur fuer Tests von aussen.
+ * unterschreiben, einreichen. bis: Zeitpunkt (ms wie Date.now), nach dem
+ * nichts mehr eingereicht wird -- so bucht ein Senden, das der Aufrufer schon
+ * als gescheitert gemeldet hat, nicht spaeter doch noch. seed, fetchFn und
+ * jetzt nur fuer Tests von aussen.
  */
 export async function ausTresorSenden(
   an: string,
   wei: bigint,
-  opts: { seed?: Uint8Array; fetchFn?: typeof fetch } = {},
+  opts: { seed?: Uint8Array; fetchFn?: typeof fetch; bis?: number; jetzt?: () => number } = {},
 ): Promise<TresorErgebnis> {
-  const fetchFn = opts.fetchFn ?? fetch;
+  const fetchFn = opts.fetchFn ?? mitFrist;
   const ziel = an.trim().toLowerCase();
   if (!ADRESSE.test(ziel)) return { ok: false, meldung: 'adresse' };
   if (wei <= 0n || wei > WEI_MAX) return { ok: false, meldung: 'betrag' };
-  const seed = opts.seed ?? (await seedLaden());
+  let seed: Uint8Array | null;
+  try {
+    seed = opts.seed ?? (await seedLaden());
+  } catch {
+    // Biometrie abgebrochen oder der sichere Speicher verweigert den Zugriff.
+    return { ok: false, meldung: 'abgebrochen' };
+  }
   if (!seed) return { ok: false, meldung: 'kein_tresor' };
   const { publicKey, secretKey } = tresorSchluessel(seed);
   const von = tresorAdresseAusSchluessel(publicKey);
@@ -147,8 +169,11 @@ export async function ausTresorSenden(
   // Deterministisch (FIPS 204 erlaubt es): keine Zufallsquelle noetig.
   const sig = ml_dsa65.sign(ethers.toUtf8Bytes(text), secretKey, { extraEntropy: false });
   if (!ml_dsa65.verify(sig, ethers.toUtf8Bytes(text), publicKey)) return { ok: false, meldung: 'unterschrift' };
+  if (opts.bis !== undefined && (opts.jetzt ?? Date.now)() > opts.bis) return { ok: false, meldung: 'zeit' };
+  const txHash = tresorTxHash(text);
+  let r: Response;
   try {
-    const r = await fetchFn(`${API_BASE}/pq/ueberweisung`, {
+    r = await fetchFn(`${API_BASE}/pq/ueberweisung`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
@@ -160,20 +185,26 @@ export async function ausTresorSenden(
         sig: ethers.hexlify(sig).slice(2),
       }),
     });
-    let j: any = null;
-    try {
-      j = await r.json();
-    } catch {
-      /* Statuscode reicht */
-    }
-    if (!r.ok) {
-      const t = typeof j?.error === 'string' ? j.error : `HTTP ${r.status}`;
-      return { ok: false, meldung: t.slice(0, 200) };
-    }
-    return { ok: true, txHash: tresorTxHash(text) };
-  } catch (e: any) {
-    return { ok: false, meldung: String(e?.message ?? e).slice(0, 200) };
+  } catch {
+    // Netzfehler oder Frist waehrend des Einreichens: Der Knoten bucht
+    // sofort (TransferAtomic) und kann es getan haben, bevor die Antwort
+    // verloren ging.
+    return { ok: false, meldung: 'unklar', txHash };
   }
+  // 502/504 kommen von einem Proxy vor dem Knoten, der nicht auf ihn
+  // gewartet hat; gebucht sein kann sie trotzdem.
+  if (r.status === 502 || r.status === 504) return { ok: false, meldung: 'unklar', txHash };
+  let j: any = null;
+  try {
+    j = await r.json();
+  } catch {
+    /* Statuscode reicht */
+  }
+  // Gebucht meldet der Knoten mit {"ok":true}. Ein 2xx ohne das ist nicht
+  // sicher gebucht und nicht sicher abgelehnt.
+  if (r.ok) return j?.ok === true ? { ok: true, txHash } : { ok: false, meldung: 'unklar', txHash };
+  const t = typeof j?.error === 'string' ? j.error : `HTTP ${r.status}`;
+  return { ok: false, meldung: t.slice(0, 200) };
 }
 
 // ------------------------------------------------------------ Pruefer-Stimme

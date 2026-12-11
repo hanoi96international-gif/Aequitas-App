@@ -17,10 +17,12 @@ import { router, useFocusEffect } from 'expo-router';
 import { useLanguage } from '@/contexts/LanguageContext';
 import { useWallet } from '@/contexts/WalletContext';
 import { theme } from '@/constants/aequitas-theme';
-import { isValidAddress, parseAEQToWei } from '@/lib/format';
+import { formatWeiToAEQ, parseAEQToWei } from '@/lib/format';
 import { withTimeout } from '@/lib/signer';
 import { ausTresorSenden, tresorAdresse, tresorEinrichten, tresorStand, type TresorStand } from '@/lib/tresor';
-import { getBalance } from '@/lib/api';
+import { pruefeSenden, SENDE_FEHLER_TEXT, tresorFehler } from '@/lib/tresorSenden';
+import { betragText, type WirtschaftKonto } from '@/lib/ueberweisung';
+import { getBalance, getWirtschaftKonto } from '@/lib/api';
 import { umzugStand } from '@/lib/umzug';
 
 /** Wo das Menschsein steht und ob der Umzug in den Tresor moeglich ist. */
@@ -33,6 +35,9 @@ interface MenschStand {
   tresorCode: boolean;
 }
 
+// Senden: Biometrie, Nonce, Unterschrift und Einreichen. Nach dieser Frist
+// reicht ausTresorSenden nichts mehr ein; die Seite wartet 30 s laenger,
+// danach ist der Ausgang unklar.
 const TIMEOUT_MS = 120_000;
 
 export default function Tresor() {
@@ -40,6 +45,7 @@ export default function Tresor() {
   const { signer } = useWallet();
   const [adresse, setAdresse] = useState<string | null>(null);
   const [stand, setStand] = useState<TresorStand | null>(null);
+  const [konto, setKonto] = useState<WirtschaftKonto | null>(null);
   const [phrase, setPhrase] = useState('');
   const [einzahlen, setEinzahlen] = useState('');
   const [an, setAn] = useState('');
@@ -54,6 +60,8 @@ export default function Tresor() {
       setAdresse(a);
       if (!a) return;
       tresorStand(a).then(setStand);
+      // Fuer die Gebuehr in der Bestaetigung; ohne Auskunft die volle Gebuehr.
+      getWirtschaftKonto(a).then(setKonto, () => setKonto(null));
       Promise.all([
         getBalance(signer.address).catch(() => null),
         getBalance(a).catch(() => null),
@@ -126,41 +134,43 @@ export default function Tresor() {
   }
 
   function heraus() {
-    const ziel = an.trim();
-    const wei = parseAEQToWei(betrag.replace(',', '.'));
-    if (!isValidAddress(ziel)) {
-      setMeldung({ ok: false, text: t('wallet.invalidRecipient') });
+    const p = pruefeSenden({ an, betrag, eigene: [signer?.address, adresse], guthaben: stand ? stand.guthaben : null, konto });
+    if (!p.ok) {
+      setMeldung({ ok: false, text: t(SENDE_FEHLER_TEXT[p.fehler]) });
       return;
     }
-    if (wei === null || wei <= 0n) {
-      setMeldung({ ok: false, text: t('wallet.enterAmount') });
-      return;
-    }
-    Alert.alert(t('tresor.senden'), t('tresor.bestaetigen').replace('{betrag}', betrag).replace('{an}', ziel), [
-      { text: t('common.cancel'), style: 'cancel' },
-      {
-        text: t('tresor.sendenKnopf'),
-        onPress: async () => {
-          setLaeuft(true);
-          setMeldung(null);
-          try {
-            const r = await withTimeout(ausTresorSenden(ziel, wei), TIMEOUT_MS, t('trade.signTimeout'));
-            if (r.ok) {
-              setAn('');
-              setBetrag('');
-              setMeldung({ ok: true, text: t('tresor.fertig') });
-              setTimeout(laden, 3000);
-            } else {
-              fehler(r.meldung ?? '');
+    Alert.alert(
+      t('tresor.senden'),
+      t('wallet.confirmSendDetail', { amount: formatWeiToAEQ(p.wei, 18), fee: betragText(p.gebuehr), total: betragText(p.betrag + p.gebuehr), address: p.an }),
+      [
+        { text: t('common.cancel'), style: 'cancel' },
+        {
+          text: t('tresor.sendenKnopf'),
+          onPress: async () => {
+            setLaeuft(true);
+            setMeldung(null);
+            try {
+              const r = await withTimeout(ausTresorSenden(p.an, p.wei, { bis: Date.now() + TIMEOUT_MS }), TIMEOUT_MS + 30_000, 'frist');
+              if (r.ok) {
+                setAn('');
+                setBetrag('');
+                setMeldung({ ok: true, text: t('tresor.fertig') });
+                setTimeout(laden, 3000);
+              } else {
+                const f = tresorFehler(r.meldung);
+                setMeldung({ ok: false, text: t(f.key, f.grund !== undefined ? { grund: f.grund } : undefined) });
+              }
+            } catch {
+              // Die Frist der Seite ist um, oder etwas Unerwartetes ist
+              // geschehen: Eingereicht sein kann die Ueberweisung trotzdem.
+              setMeldung({ ok: false, text: t('wallet.unklar') });
+            } finally {
+              setLaeuft(false);
             }
-          } catch (e: any) {
-            fehler(e?.message ?? '');
-          } finally {
-            setLaeuft(false);
-          }
+          },
         },
-      },
-    ]);
+      ]
+    );
   }
 
   const bereitZumSenden = !laeuft && (stand?.guthaben ?? 0) > 0;

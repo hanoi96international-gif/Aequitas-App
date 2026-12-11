@@ -166,6 +166,8 @@ export interface Translations {
     err_freieAdresseVoll: string;
     err_nichtAngenommen: string;
     err_netz: string;
+    /** Senden aus dem Tresor ohne sichere Antwort: kann angekommen sein (lib/tresorSenden.ts). */
+    unklar: string;
   };
   network: {
     settingUpTitle: string;

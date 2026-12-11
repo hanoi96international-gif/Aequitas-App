@@ -164,6 +164,7 @@ const zh: Translations = {
     err_freieAdresseVoll: '收款人是一个自由地址（既不是个人也不是企业），无法再接收。金额较大时需要企业账户。',
     err_nichtAngenommen: '所连接的节点目前不接受转账。请稍后重试。',
     err_netz: '无法连接网络。请检查网络连接。',
+    unklar: "网络没有给出可靠答复。这笔转账可能已经到账。再次发送前请先查看记录。",
   },
   network: {
     settingUpTitle: '正在设置网络',

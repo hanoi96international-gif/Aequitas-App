@@ -164,6 +164,7 @@ const fr: Translations = {
     err_freieAdresseVoll: 'Le destinataire est une adresse libre (ni personne ni entreprise) et ne peut plus rien recevoir. Pour des montants plus élevés, il lui faut un compte d’entreprise.',
     err_nichtAngenommen: 'Le nœud atteint n’accepte pas de virements pour le moment. Réessaie dans un instant.',
     err_netz: 'Pas de connexion au réseau. Vérifie ta connexion internet.',
+    unklar: "Pas de réponse fiable du réseau. Le virement est peut-être arrivé. Vérifie l'historique avant d'envoyer à nouveau.",
   },
   network: {
     settingUpTitle: 'CONFIGURATION DU RÉSEAU',
