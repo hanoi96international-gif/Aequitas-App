@@ -164,6 +164,12 @@ const pt: Translations = {
     err_freieAdresseVoll: 'O destinatário é um endereço livre (nem pessoa nem empresa) e não pode receber mais. Para valores maiores ele precisa de uma conta empresarial.',
     err_nichtAngenommen: 'O nó alcançado não está aceitando transferências agora. Tente novamente em instantes.',
     err_netz: 'Sem conexão com a rede. Verifique sua conexão com a internet.',
+    fachKonto: "Conta (cofre)",
+    fachToken: "Token",
+    fachAlt: "Endereço antigo",
+    kontoEinrichten: "Configure sua conta (cofre) para enviar e receber com segurança quântica. Você precisa da sua frase de recuperação uma vez.",
+    altInTresor: "Seu endereço antigo tem {betrag} AEQ. Coloque-os na sua conta (cofre) para gastá-los com segurança quântica.",
+    wcHinweis: "Com WalletConnect você ainda envia do jeito clássico. Para enviar com segurança quântica, use a conta (cofre) de uma carteira neste app.",
     unklar: "Sem resposta confiável da rede. A transferência pode ter chegado. Verifique o histórico antes de enviar de novo.",
   },
   network: {

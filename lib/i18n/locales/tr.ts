@@ -164,6 +164,12 @@ const tr: Translations = {
     err_freieAdresseVoll: 'Alıcı serbest bir adres (ne kişi ne işletme) ve daha fazlasını kabul edemez. Daha büyük tutarlar için işletme hesabı gerekir.',
     err_nichtAngenommen: 'Bağlanılan düğüm şu anda transfer kabul etmiyor. Birazdan tekrar dene.',
     err_netz: 'Ağa bağlantı yok. Lütfen internet bağlantını kontrol et.',
+    fachKonto: "Hesap (kasa)",
+    fachToken: "Jeton",
+    fachAlt: "Eski adres",
+    kontoEinrichten: "Kuantum güvenli gönderip almak için hesabını (kasa) kur. Bunun için bir kez kurtarma ifaden gerekir.",
+    altInTresor: "Eski adresinde {betrag} AEQ var. Kuantum güvenli harcamak için bunları hesabına (kasa) koy.",
+    wcHinweis: "WalletConnect ile hâlâ klasik yolla gönderiyorsun. Kuantum güvenli göndermek için bu uygulamadaki bir cüzdanın hesabını (kasa) kullan.",
     unklar: "Ağdan güvenilir bir yanıt yok. Transfer ulaşmış olabilir. Tekrar göndermeden önce geçmişe bak.",
   },
   network: {

@@ -164,6 +164,12 @@ const id: Translations = {
     err_freieAdresseVoll: 'Penerima adalah alamat bebas (bukan orang maupun usaha) dan tidak dapat menerima lagi. Untuk jumlah lebih besar ia butuh akun usaha.',
     err_nichtAngenommen: 'Node yang terhubung sedang tidak menerima transfer. Coba lagi sebentar lagi.',
     err_netz: 'Tidak ada koneksi ke jaringan. Periksa koneksi internetmu.',
+    fachKonto: "Akun (brankas)",
+    fachToken: "Token",
+    fachAlt: "Alamat lama",
+    kontoEinrichten: "Siapkan akunmu (brankas) agar bisa mengirim dan menerima dengan aman-kuantum. Kamu perlu frasa pemulihanmu sekali.",
+    altInTresor: "Alamat lamamu menyimpan {betrag} AEQ. Masukkan ke akunmu (brankas) agar bisa dibelanjakan dengan aman-kuantum.",
+    wcHinweis: "Dengan WalletConnect kamu masih mengirim dengan cara klasik. Untuk mengirim aman-kuantum, gunakan akun (brankas) dari wallet di aplikasi ini.",
     unklar: "Tidak ada jawaban pasti dari jaringan. Transfer mungkin sudah sampai. Periksa riwayat sebelum mengirim lagi.",
   },
   network: {

@@ -8,7 +8,14 @@ const TestRenderer: any = require('react-test-renderer');
 const { act } = TestRenderer;
 
 let mockWallet: any = {};
-jest.mock('expo-router', () => ({ router: { push: jest.fn(), canGoBack: () => false, back: jest.fn() } }));
+jest.mock('expo-router', () => ({
+  router: { push: jest.fn(), canGoBack: () => false, back: jest.fn() },
+  useFocusEffect: (cb: () => void) => require('react').useEffect(cb, [cb]),
+}));
+// Faecher der Wallet (Tresor und Token): hier ohne Tresor und ohne Token.
+jest.mock('@/lib/tresor', () => ({ tresorAdresse: async () => null, tresorStand: async () => null, ausTresorSenden: jest.fn() }));
+jest.mock('@/lib/quantenSInhaberin', () => ({ standardUmgebung: () => ({}), zustandAnzeigen: async () => null }));
+jest.mock('@/lib/quantenW', () => ({ holeQuantenWStand: jest.fn() }));
 jest.mock('react-native-safe-area-context', () => ({ SafeAreaView: ({ children }: any) => children }));
 jest.mock('@/contexts/LanguageContext', () => ({ useLanguage: () => ({ t: (k: string) => k, lang: 'de' }) }));
 jest.mock('@/contexts/WalletContext', () => ({ useWallet: () => mockWallet }));

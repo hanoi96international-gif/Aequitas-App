@@ -164,6 +164,12 @@ const de: Translations = {
     err_freieAdresseVoll: 'Der Empfänger ist eine freie Adresse (weder Mensch noch Unternehmen) und kann nicht mehr annehmen. Für größere Beträge braucht er ein Unternehmenskonto.',
     err_nichtAngenommen: 'Der erreichte Knoten nimmt gerade keine Überweisungen an. Bitte gleich erneut versuchen.',
     err_netz: 'Keine Verbindung zum Netzwerk. Bitte die Internetverbindung prüfen.',
+    fachKonto: "Konto (Tresor)",
+    fachToken: "Token",
+    fachAlt: "Alte Adresse",
+    kontoEinrichten: "Richte dein Konto (Tresor) ein, dann sendest und empfängst du quantensicher. Dafür brauchst du einmal deine Seed-Phrase.",
+    altInTresor: "Auf deiner alten Adresse liegen {betrag} AEQ. Lege sie in dein Konto (Tresor), dann gibst du sie quantensicher aus.",
+    wcHinweis: "Mit WalletConnect sendest du noch klassisch. Quantensicher sendest du aus dem Konto (Tresor) einer Wallet in dieser App.",
     unklar: "Keine sichere Antwort vom Netzwerk. Die Überweisung kann angekommen sein. Sieh erst im Verlauf nach, bevor du erneut sendest.",
   },
   network: {

@@ -164,6 +164,12 @@ const en: Translations = {
     err_freieAdresseVoll: 'The recipient is a free address (neither a person nor a business) and cannot accept more. For larger amounts they need a business account.',
     err_nichtAngenommen: 'The node you reached is not accepting transfers right now. Please try again shortly.',
     err_netz: 'No connection to the network. Please check your internet connection.',
+    fachKonto: "Account (vault)",
+    fachToken: "Token",
+    fachAlt: "Old address",
+    kontoEinrichten: "Set up your account (vault) to send and receive quantum-safe. You need your recovery phrase once.",
+    altInTresor: "Your old address holds {betrag} AEQ. Put it into your account (vault) to spend it quantum-safe.",
+    wcHinweis: "With WalletConnect you still send the classic way. To send quantum-safe, use the account (vault) of a wallet in this app.",
     unklar: "No reliable answer from the network. The transfer may have gone through. Check the history before you send again.",
   },
   network: {

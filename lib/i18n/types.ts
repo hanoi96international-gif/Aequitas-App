@@ -168,6 +168,12 @@ export interface Translations {
     err_netz: string;
     /** Senden aus dem Tresor ohne sichere Antwort: kann angekommen sein (lib/tresorSenden.ts). */
     unklar: string;
+    fachKonto: string;
+    fachToken: string;
+    fachAlt: string;
+    kontoEinrichten: string;
+    altInTresor: string;
+    wcHinweis: string;
   };
   network: {
     settingUpTitle: string;

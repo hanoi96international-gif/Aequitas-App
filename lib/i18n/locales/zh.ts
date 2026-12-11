@@ -164,6 +164,12 @@ const zh: Translations = {
     err_freieAdresseVoll: '收款人是一个自由地址（既不是个人也不是企业），无法再接收。金额较大时需要企业账户。',
     err_nichtAngenommen: '所连接的节点目前不接受转账。请稍后重试。',
     err_netz: '无法连接网络。请检查网络连接。',
+    fachKonto: "账户（保险库）",
+    fachToken: "代币",
+    fachAlt: "旧地址",
+    kontoEinrichten: "设置你的账户（保险库），即可抗量子地转出和接收。只需输入一次助记词。",
+    altInTresor: "你的旧地址上有 {betrag} AEQ。把它们存入你的账户（保险库），即可抗量子地使用。",
+    wcHinweis: "使用 WalletConnect 时，你仍以传统方式转出。要抗量子转出，请使用本应用中钱包的账户（保险库）。",
     unklar: "网络没有给出可靠答复。这笔转账可能已经到账。再次发送前请先查看记录。",
   },
   network: {

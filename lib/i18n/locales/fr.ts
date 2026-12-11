@@ -164,6 +164,12 @@ const fr: Translations = {
     err_freieAdresseVoll: 'Le destinataire est une adresse libre (ni personne ni entreprise) et ne peut plus rien recevoir. Pour des montants plus élevés, il lui faut un compte d’entreprise.',
     err_nichtAngenommen: 'Le nœud atteint n’accepte pas de virements pour le moment. Réessaie dans un instant.',
     err_netz: 'Pas de connexion au réseau. Vérifie ta connexion internet.',
+    fachKonto: "Compte (coffre)",
+    fachToken: "Jeton",
+    fachAlt: "Ancienne adresse",
+    kontoEinrichten: "Configure ton compte (coffre) pour envoyer et recevoir en sécurité quantique. Il te faut une fois ta phrase de récupération.",
+    altInTresor: "Ton ancienne adresse contient {betrag} AEQ. Mets-les dans ton compte (coffre) pour les dépenser en sécurité quantique.",
+    wcHinweis: "Avec WalletConnect, tu envoies encore de façon classique. Pour envoyer en sécurité quantique, utilise le compte (coffre) d'un wallet dans cette app.",
     unklar: "Pas de réponse fiable du réseau. Le virement est peut-être arrivé. Vérifie l'historique avant d'envoyer à nouveau.",
   },
   network: {

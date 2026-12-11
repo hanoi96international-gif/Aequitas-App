@@ -164,6 +164,12 @@ const es: Translations = {
     err_freieAdresseVoll: 'El destinatario es una dirección libre (ni persona ni empresa) y no puede aceptar más. Para importes mayores necesita una cuenta de empresa.',
     err_nichtAngenommen: 'El nodo alcanzado no acepta transferencias ahora mismo. Inténtalo de nuevo enseguida.',
     err_netz: 'Sin conexión con la red. Comprueba tu conexión a internet.',
+    fachKonto: "Cuenta (caja fuerte)",
+    fachToken: "Token",
+    fachAlt: "Dirección antigua",
+    kontoEinrichten: "Configura tu cuenta (caja fuerte) para enviar y recibir con seguridad cuántica. Necesitas tu frase de recuperación una vez.",
+    altInTresor: "Tu dirección antigua tiene {betrag} AEQ. Guárdalos en tu cuenta (caja fuerte) para gastarlos con seguridad cuántica.",
+    wcHinweis: "Con WalletConnect todavía envías de forma clásica. Para enviar con seguridad cuántica, usa la cuenta (caja fuerte) de una wallet en esta app.",
     unklar: "No hay una respuesta fiable de la red. Puede que la transferencia haya llegado. Revisa el historial antes de volver a enviar.",
   },
   network: {
