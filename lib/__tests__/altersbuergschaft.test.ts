@@ -127,12 +127,22 @@ describe('anfrageFuer', () => {
 // Moduls, dessen Name auf altersbuergschaft endet, und jedes andere
 // Vorkommen des Namens anfrageFuer (etwa const f = anfrageFuer,
 // A.anfrageFuer(...) oder eine eigene Funktion dieses Namens).
+// Ebenso starteTakt: Die Datei bindet es genau einmal unter diesem Namen aus
+// einem Modul ein, dessen Name auf abfrageTakt endet, und ruft es nur direkt
+// auf. Ein Fund ist: ein anderer Name fuer starteTakt oder starteTakt fuer
+// einen anderen Namen in einem import aus diesem Modul, eine Einbindung als
+// Namensraum oder Standard, require, import() und import = require dieses
+// Moduls, und jedes andere Vorkommen des Namens starteTakt (etwa eine eigene
+// Funktion oder ein const dieses Namens).
 // Sie faengt den naheliegenden Rueckfall, nicht jede Umgehung: Was g, f, der
 // catch-Zweig, der Knopf und der Takt sonst tun und ob die Meldung zu sehen
-// ist, prueft sie nicht, ebenso wenig ein anderes Modul, das anfrageFuer
-// oder stand unter anderem Namen weitergibt, und Modulnamen, die erst zur
-// Laufzeit entstehen.
+// ist, prueft sie nicht, ebenso wenig ein anderes Modul, das anfrageFuer,
+// stand oder starteTakt unter anderem Namen weitergibt oder dessen Name nur
+// so endet wie altersbuergschaft oder abfrageTakt, und Modulnamen, die erst
+// zur Laufzeit entstehen.
 const MODUL = /(^|\/)altersbuergschaft(\.[jt]sx?)?$/;
+const TAKT_MODUL = /(^|\/)abfrageTakt(\.[jt]sx?)?$/;
+const EIN_MODUL = (name: string) => MODUL.test(name) || TAKT_MODUL.test(name);
 
 function anfrageVerstoesse(quelle: string): string[] {
   const datei = ts.createSourceFile('biometric-capture.tsx', quelle, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
@@ -224,6 +234,7 @@ function anfrageVerstoesse(quelle: string): string[] {
   let effekte = 0;
   let takte = 0;
   let karten = 0;
+  let taktImporte = 0;
   const besuche = (k: ts.Node): void => {
     if (ts.isImportDeclaration(k) && ts.isStringLiteral(k.moduleSpecifier) && MODUL.test(k.moduleSpecifier.text)) {
       const b = k.importClause?.namedBindings;
@@ -236,12 +247,23 @@ function anfrageVerstoesse(quelle: string): string[] {
         }
       }
     }
+    if (ts.isImportDeclaration(k) && ts.isStringLiteral(k.moduleSpecifier) && TAKT_MODUL.test(k.moduleSpecifier.text)) {
+      const b = k.importClause?.namedBindings;
+      if (k.importClause?.name || (b && ts.isNamespaceImport(b))) {
+        funde.push(`Takt als Namensraum oder Standard eingebunden: ${k.getText()}`);
+      }
+      for (const e of b && ts.isNamedImports(b) ? b.elements : []) {
+        if (((e.propertyName ?? e.name).text === 'starteTakt') !== (e.name.text === 'starteTakt')) {
+          funde.push(`starteTakt unter anderem Namen eingebunden: ${e.getText()}`);
+        } else if (e.name.text === 'starteTakt' && !e.isTypeOnly && !k.importClause?.isTypeOnly) taktImporte++;
+      }
+    }
     if (ts.isImportEqualsDeclaration(k) && ts.isExternalModuleReference(k.moduleReference) &&
-      ts.isStringLiteralLike(k.moduleReference.expression) && MODUL.test(k.moduleReference.expression.text)) {
+      ts.isStringLiteralLike(k.moduleReference.expression) && EIN_MODUL(k.moduleReference.expression.text)) {
       funde.push(`Einbindung mit import = require: ${k.getText()}`);
     }
     if (ts.isCallExpression(k) && (k.expression.kind === ts.SyntaxKind.ImportKeyword || aufruf(k, 'require')) &&
-      k.arguments.some((a) => ts.isStringLiteralLike(a) && MODUL.test(a.text))) {
+      k.arguments.some((a) => ts.isStringLiteralLike(a) && EIN_MODUL(a.text))) {
       funde.push(`Einbindung zur Laufzeit: ${k.getText()}`);
     }
     if (ts.isIdentifier(k) && k.text === 'anfrageFuer' && !ts.isImportSpecifier(k.parent) &&
@@ -260,6 +282,10 @@ function anfrageVerstoesse(quelle: string): string[] {
     if (ts.isIdentifier(k) && standNamen.has(k.text) && !ts.isImportSpecifier(k.parent) &&
       !(ts.isCallExpression(k.parent) && k.parent.expression === k && imTakt(k.parent))) {
       funde.push(`Stand nicht als Rueckgabe an starteTakt abgefragt: ${k.parent.getText().slice(0, 80)}`);
+    }
+    if (ts.isIdentifier(k) && k.text === 'starteTakt' && !ts.isImportSpecifier(k.parent) &&
+      !(ts.isCallExpression(k.parent) && k.parent.expression === k)) {
+      funde.push(`starteTakt ohne direkten Aufruf: ${k.parent.getText().slice(0, 80)}`);
     }
     if (aufruf(k, 'starteTakt')) takte++;
     if ((ts.isJsxSelfClosingElement(k) || ts.isJsxOpeningElement(k)) && k.tagName.getText() === 'AltersbuergschaftKarte') {
@@ -291,6 +317,7 @@ function anfrageVerstoesse(quelle: string): string[] {
   if (effekte !== 1) funde.push(`Karte: ${effekte}-mal ein Effekt mit anfrageFuer, der alle Regeln erfuellt, statt einmal`);
   if (takte !== 1) funde.push(`Karte: ${takte}-mal starteTakt statt einmal`);
   if (karten !== 1) funde.push(`Karte: ${karten}-mal mit key gleich wallet eingebunden statt einmal`);
+  if (taktImporte !== 1) funde.push(`starteTakt ${taktImporte}-mal aus lib/abfrageTakt eingebunden statt einmal`);
   return funde;
 }
 
@@ -298,6 +325,7 @@ describe('Fehler von anfrageFuer in der Registrierung', () => {
   const KARTE =
     "import { anfrageFuer, qrInhalt } from '@/lib/altersbuergschaft';\n" +
     "import { stand as holen } from '@/lib/altersbuergschaft';\n" +
+    "import { starteTakt, type Takt } from '@/lib/abfrageTakt';\n" +
     'function Karte() {\n' +
     '  useEffect(() => {\n' +
     '    let aus = false;\n' +
@@ -433,6 +461,35 @@ describe('Fehler von anfrageFuer in der Registrierung', () => {
     meldet(mit([EIN, '<AltersbuergschaftKarte key={address} wallet={address} {...rest} />']), 'key gleich wallet');
     meldet(mit([EIN, EIN + '; const zwei = ' + EIN]), '2-mal mit key gleich wallet');
     meldet(mit([EIN, '<View />']), '0-mal mit key gleich wallet');
+  });
+
+  // Zweite Nachpruefung von #177, Hinweis 1: Der Takt kommt aus
+  // lib/abfrageTakt, nicht aus einer eigenen Funktion desselben Namens.
+  it('meldet einen Takt, der nicht aus lib/abfrageTakt kommt', () => {
+    const IMPORT = "import { starteTakt, type Takt } from '@/lib/abfrageTakt';\n";
+    const EIGEN = 'function starteTakt(lade: () => Promise<unknown>, ms: number) { const iv = setInterval(() => { void lade(); }, ms); ' +
+      'return { anhalten() {}, fortsetzen() {}, beenden() { clearInterval(iv); } }; }\n';
+    const PFEIL = 'const starteTakt = (lade: () => Promise<unknown>, ms: number) => { const iv = setInterval(() => { void lade(); }, ms); ' +
+      'return { anhalten() {}, fortsetzen() {}, beenden() { clearInterval(iv); } }; };\n';
+    // Q1 und Q2 der zweiten Nachpruefung: nur type Takt aus dem Modul, starteTakt selbst geschrieben.
+    meldet(mit([IMPORT, "import { type Takt } from '@/lib/abfrageTakt';\n" + EIGEN]), 'starteTakt ohne direkten Aufruf');
+    meldet(mit([IMPORT, "import { type Takt } from '@/lib/abfrageTakt';\n" + EIGEN]), '0-mal aus lib/abfrageTakt');
+    meldet(mit([IMPORT, "import { type Takt } from '@/lib/abfrageTakt';\n" + PFEIL]), 'starteTakt ohne direkten Aufruf');
+    // Jede Regel fuer sich.
+    meldet(mit([IMPORT, IMPORT + EIGEN]), 'starteTakt ohne direkten Aufruf');
+    meldet(mit(['  let alterAnfrage', '  const f = starteTakt;\n  let alterAnfrage']), 'starteTakt ohne direkten Aufruf');
+    meldet(mit([IMPORT, "import { type Takt } from '@/lib/abfrageTakt';\n"]), '0-mal aus lib/abfrageTakt');
+    meldet(mit([IMPORT, "import { starteTakt, type Takt } from '@/lib/andererTakt';\n"]), '0-mal aus lib/abfrageTakt');
+    meldet(mit([IMPORT, "import { type starteTakt, type Takt } from '@/lib/abfrageTakt';\n"]), '0-mal aus lib/abfrageTakt');
+    meldet(mit([IMPORT, "import type { starteTakt, Takt } from '@/lib/abfrageTakt';\n"]), '0-mal aus lib/abfrageTakt');
+    meldet(mit([IMPORT, IMPORT + IMPORT]), '2-mal aus lib/abfrageTakt');
+    meldet(mit([IMPORT, IMPORT + "import { starteTakt as s2 } from '@/lib/abfrageTakt';\n"]), 'starteTakt unter anderem Namen');
+    meldet(mit([IMPORT, IMPORT + "import { Takt as starteTakt } from '@/lib/abfrageTakt';\n"]), 'starteTakt unter anderem Namen');
+    meldet(mit([IMPORT, IMPORT + "import * as T from '@/lib/abfrageTakt';\n"]), 'Takt als Namensraum oder Standard');
+    meldet(mit([IMPORT, IMPORT + "import T from '../lib/abfrageTakt.ts';\n"]), 'Takt als Namensraum oder Standard');
+    meldet(mit([IMPORT, IMPORT + "import U = require('@/lib/abfrageTakt');\n"]), 'import = require');
+    meldet(mit([IMPORT, IMPORT + "const V = require('@/lib/abfrageTakt');\n"]), 'zur Laufzeit');
+    meldet(mit(['  let alterAnfrage', "  const W = await import('@/lib/abfrageTakt');\n  let alterAnfrage"]), 'zur Laufzeit');
   });
 
   it('beide Aufrufer in app/biometric-capture.tsx fangen den Fehler und melden ihn', () => {
