@@ -61,6 +61,7 @@ import { bestaetigungPruefen, landAusGeraet } from '@/lib/altersregel';
 import { hatRegionen, laenderFuer, landName, regelFuer, REGIONEN_LISTE } from '@/lib/laender';
 import { Auswahl } from '@/components/Auswahl';
 import { anfrageFuer, BUERGEN_NOETIG, qrInhalt, stand as buergenStand } from '@/lib/altersbuergschaft';
+import { starteTakt, type Takt } from '@/lib/abfrageTakt';
 import QRCode from 'react-native-qrcode-svg';
 import { checkAlreadyRegistered, identityFromBioHash, proveAndRegister, registrierungsVorpruefung } from '@/lib/identity';
 import { withTimeout } from '@/lib/signer';
@@ -100,22 +101,45 @@ const WIDERSPRUCH_FRIST_TAGE = 90;
  *  Buergen, laufender Stand, und erneut aufnehmen, sobald genug da sind. */
 function AltersbuergschaftKarte({ wallet, t, nochmal }: { wallet: string; t: TFunc; nochmal: () => void }) {
   const [anfrage, setAnfrage] = useState<string | null>(null);
+  const [fehler, setFehler] = useState(false);
+  const [versuch, setVersuch] = useState(0);
   const [n, setN] = useState(0);
   useEffect(() => {
     let aus = false;
-    let timer: ReturnType<typeof setInterval> | null = null;
-    anfrageFuer(wallet).then((a) => {
-      if (aus) return;
-      setAnfrage(a);
-      const holen = () => buergenStand(a).then((x) => !aus && setN(x)).catch(() => {});
-      holen();
-      timer = setInterval(holen, 5000);
-    });
+    let takt: Takt | null = null;
+    // Eine andere Wallet und ein neuer Versuch beginnen ohne Anfrage und
+    // Stand von vorher. Sonst zeigte die Karte bis zur neuen Anfrage, und
+    // scheitert sie, auf Dauer den QR-Code der alten Anfrage mit der neuen
+    // Wallet und den Stand ihrer Buergen. Der Effekt setzt beides erst nach
+    // dem ersten Rendern zurueck. Darum bindet die Registrierung die Karte
+    // mit key={address} ein: Zu einer anderen Wallet gehoert eine neue
+    // Karte, die schon beim ersten Rendern ohne beides beginnt.
+    setAnfrage(null);
+    setN(0);
+    setFehler(false);
+    anfrageFuer(wallet)
+      .then((a) => {
+        if (aus) return;
+        setAnfrage(a);
+        // Hoechstens ein Abruf zugleich je Takt (lib/abfrageTakt.ts): Der
+        // naechste beginnt 5 s nach dem Ende des vorigen. stand() fragt die
+        // Coordinatoren nacheinander, jeden mit einer Frist, und kann so
+        // laenger als 5 s brauchen. Nach dem Aufraeumen plant der Takt
+        // nichts mehr; ein laufender Abruf endet mit seinen Fristen, auch
+        // neben dem ersten Abruf eines neuen Takts, und setzt wegen aus
+        // nichts mehr.
+        takt = starteTakt(() => buergenStand(a).then((x) => { if (!aus) setN(x); }), 5000);
+      })
+      .catch(() => {
+        // Ohne gespeicherte Anfrage kein QR-Code: Die Buergen bestaetigten
+        // sonst eine Anfrage, die beim naechsten Oeffnen nicht mehr gilt.
+        if (!aus) setFehler(true);
+      });
     return () => {
       aus = true;
-      if (timer) clearInterval(timer);
+      takt?.beenden();
     };
-  }, [wallet]);
+  }, [wallet, versuch]);
   return (
     <View style={[S.card, S.vouchCard]}>
       <Text style={S.title}>{t('identity.alterBuergschaftTitel')}</Text>
@@ -124,6 +148,11 @@ function AltersbuergschaftKarte({ wallet, t, nochmal }: { wallet: string; t: TFu
         <View style={{ alignItems: 'center', marginVertical: 12 }}>
           <QRCode value={qrInhalt(wallet, anfrage)} size={190} backgroundColor={theme.card} color={theme.text} />
         </View>
+      ) : fehler ? (
+        <>
+          <Text style={S.body}>{t('common.failedTryAgain')}</Text>
+          <GradientButton label={t('identity.retryBtn')} onPress={() => setVersuch((v) => v + 1)} />
+        </>
       ) : (
         <ActivityIndicator color={theme.purple} />
       )}
@@ -1276,11 +1305,20 @@ export default function BiometricCapture() {
       setConsentError(alter.grund === 'fehlt' ? t('identity.alterFehlt') : t('identity.alterUngueltig'));
       return;
     }
+    // Ohne gespeicherte Anfrage keine Buergschaft (lib/altersbuergschaft.ts):
+    // Scheitert das Speichern, geht es hier nicht weiter.
+    let alterAnfrage: string | undefined;
+    try {
+      alterAnfrage = address ? await anfrageFuer(address) : undefined;
+    } catch {
+      setConsentError(t('common.failedTryAgain'));
+      return;
+    }
     setConsent({
       biometricConsent: true,
       bonusConsent: bonusChecked,
       consentedAt: Date.now() / 1000,
-      alterAnfrage: address ? await anfrageFuer(address) : undefined,
+      alterAnfrage,
       alter: {
         land: altLand.trim().toUpperCase(),
         region: altRegion.trim().toUpperCase() || undefined,
@@ -2438,7 +2476,9 @@ export default function BiometricCapture() {
           </View>
 
           {!zwilling && (nachziehen ? nachziehResult?.decision : result?.decision) === 'age_proof_required' && address ? (
-            <AltersbuergschaftKarte wallet={address} t={t} nochmal={() => { setResult(null); setNachziehResult(null); setStep('consent'); }} />
+            // key: Zu jeder Wallet gehoert eine eigene Karte, ohne Anfrage und
+            // Stand einer anderen (AltersbuergschaftKarte).
+            <AltersbuergschaftKarte key={address} wallet={address} t={t} nochmal={() => { setResult(null); setNachziehResult(null); setStep('consent'); }} />
           ) : null}
 
           {/* Only reachable once this device has a bio_hash to vouch

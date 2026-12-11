@@ -6,6 +6,7 @@ const zh: Translations = {
     copied: '已复制',
     cancel: '取消',
     offline: '无法连接网络——数据可能不是最新的。正在重试。',
+    failedTryAgain: '操作未成功。请重试。',
   },
   tabs: {
     home: '首页',

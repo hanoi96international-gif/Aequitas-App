@@ -216,7 +216,23 @@ export default function Wallet() {
           style: 'destructive',
           onPress: async () => {
             const wasWalletConnect = mode === 'walletconnect';
-            await disconnectWallet();
+            try {
+              await disconnectWallet();
+            } catch {
+              // Gescheitert; der Kontext hat seinen Zustand nicht geaendert.
+              // Eine lokale Wallet bleibt angezeigt, ihr Schluessel kann dann
+              // schon geloescht sein (deleteWallet loescht ihn zuerst); ein
+              // neuer Versuch loescht den Rest. Bei WalletConnect bleibt die
+              // Verbindung angezeigt, solange die Sitzung besteht. Ist sie schon
+              // getrennt, wechselt der Kontext die Ansicht selbst, und die
+              // uebrigen Schluessel von WalletConnect und AppKit loescht
+              // openWalletConnect vor der naechsten Verbindung.
+              Alert.alert(
+                mode === 'local' ? t('wallet.removeWalletTitle') : t('wallet.disconnectTitle'),
+                t('common.failedTryAgain'),
+              );
+              return;
+            }
             // A wedged WalletConnect session can leave stale listeners alive
             // in the current JS process even after its keys are removed from
             // storage (see resetWalletConnectStorage's comment) — only a fresh
@@ -389,7 +405,7 @@ export default function Wallet() {
           ) : null}
         </View>
 
-        <TouchableOpacity style={S.btnDanger} onPress={confirmDisconnect} activeOpacity={0.8}>
+        <TouchableOpacity style={S.btnDanger} onPress={confirmDisconnect} activeOpacity={0.8} testID="wallet-entfernen">
           <Text style={S.btnDangerText}>{mode === 'local' ? t('wallet.removeWallet') : t('wallet.disconnect')}</Text>
         </TouchableOpacity>
       </ScrollView>
