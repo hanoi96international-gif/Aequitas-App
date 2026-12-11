@@ -3,7 +3,8 @@
  * Adresse nicht lesen oder ist der Eintrag keine Adresse, setzt der Kontext
  * ladeFehler und keine Adresse. Er gibt die Einrichtung so nicht frei, in
  * der eine neue Wallet den vorhandenen Schluessel ersetzen koennte;
- * nochmalLaden liest erneut. Der sichere Speicher ist ein Ersatz je Name.
+ * nochmalLaden liest erneut. Das Log nennt weder den Eintrag noch den Text
+ * eines Lesefehlers. Der sichere Speicher ist ein Ersatz je Name.
  */
 import React from 'react';
 const TestRenderer: any = require('react-test-renderer');
@@ -98,6 +99,24 @@ describe('WalletContext beim Start', () => {
     await starten();
     expect(stand).toMatchObject({ hydrating: false, ladeFehler: true, address: null });
     expect(log).toHaveBeenCalled();
-    expect(JSON.stringify(log.mock.calls.map((c) => c.map(String)))).not.toContain('keine-adresse');
+    const geloggt = JSON.stringify(log.mock.calls.map((c) => c.map(String)));
+    expect(geloggt).not.toContain('keine-adresse');
+    expect(geloggt).toContain('Eintrag ist keine Adresse');
+  });
+
+  // Fehlertexte von expo-secure-store auf Android nennen den Eintrag (etwa
+  // "Could not decrypt the value for key '...' under keychain '...'"). Das
+  // Log nennt nur die Art des Fehlers.
+  it('Lesefehler, dessen Text den Eintrag nennt: das Log nennt weder den Namen noch den Text', async () => {
+    (SecureStore.getItemAsync as jest.Mock).mockRejectedValueOnce(
+      new Error(`Could not decrypt the value for key '${NAME}' under keychain 'key_v1'. Caused by: unknown`),
+    );
+    await starten();
+    expect(stand).toMatchObject({ hydrating: false, ladeFehler: true, address: null });
+    expect(log).toHaveBeenCalled();
+    const geloggt = JSON.stringify(log.mock.calls.map((c) => c.map(String)));
+    expect(geloggt).not.toContain('aequitas_wallet');
+    expect(geloggt).not.toContain('Could not');
+    expect(geloggt).toContain('Lesefehler des sicheren Speichers');
   });
 });

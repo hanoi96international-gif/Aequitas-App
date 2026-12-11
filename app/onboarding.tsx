@@ -55,8 +55,11 @@ export default function Onboarding() {
       await createLocalWallet(mnemonic);
     } catch (e: any) {
       // Steht schon eine Wallet auf dem Geraet, ersetzt persistWallet sie
-      // nicht; die Meldung sagt das.
-      setError(e?.message === wallet.WALLET_VORHANDEN ? t('onboarding.walletVorhanden') : e?.message ?? t('onboarding.walletCreateError'));
+      // nicht; die Meldung sagt das. Jeder andere Fehler (etwa beim Lesen
+      // oder Speichern auf dem Geraet) ist einer zum Wiederholen und zeigt wie
+      // beim Import einen festen Text, nie den Text des Fehlers: Der kann auf
+      // Android den Namen eines Eintrags im sicheren Speicher nennen.
+      setError(e?.message === wallet.WALLET_VORHANDEN ? t('onboarding.walletVorhanden') : t('common.failedTryAgain'));
     } finally {
       setBusy(false);
     }

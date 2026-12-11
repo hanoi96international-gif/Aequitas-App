@@ -82,8 +82,15 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
       // Schluessel ersetzen (persistWallet prueft das zusaetzlich).
       // app/_layout.tsx zeigt stattdessen eine Meldung mit "erneut
       // versuchen" (nochmalLaden). hydrating endet in jedem Fall, sonst
-      // zeigte Navigation() nie etwas.
-      console.error('getStoredAddress failed', err);
+      // zeigte Navigation() nie etwas. Das Log nennt nur die Art des Fehlers,
+      // nie seinen Text: Ein Lesefehler des sicheren Speichers kann auf
+      // Android den Namen des Eintrags nennen, und den Eintrag selbst nennt
+      // es auch nicht.
+      console.error(
+        err instanceof Error && err.message === localWallet.ADRESSE_UNLESBAR
+          ? 'getStoredAddress failed: Eintrag ist keine Adresse'
+          : 'getStoredAddress failed: Lesefehler des sicheren Speichers',
+      );
       setLadeFehler(true);
     } finally {
       setHydrating(false);

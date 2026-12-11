@@ -1,7 +1,8 @@
 /**
  * app/onboarding.tsx: Beim Import heisst es nur dann "ungueltig", wenn die
  * Eingabe weder Phrase noch Schluessel ist. Scheitert das Speichern auf dem
- * Geraet, kommt die Meldung zum Wiederholen. Steht schon eine Wallet auf dem
+ * Geraet, kommt beim Import und beim Anlegen die Meldung zum Wiederholen, nie
+ * der Text des Fehlers. Steht schon eine Wallet auf dem
  * Geraet, ersetzen Import und Anlegen sie nicht und sagen das. Der Kontext
  * ruft hier das echte importWallet und persistMnemonic (lib/wallet.ts), mit
  * einem Ersatz fuer den sicheren Speicher.
@@ -136,6 +137,34 @@ describe('Import der Wallet: Meldung', () => {
     const text = await anlegen();
     expect(text).not.toContain('onboarding.walletVorhanden');
     expect(text).not.toContain('onboarding.walletCreateError');
+    expect(text).not.toContain('common.failedTryAgain');
     expect([...mockAblage.keys()].some((k) => k.startsWith('aequitas_wallet_address_v1'))).toBe(true);
+  });
+
+  // Fehlertexte von expo-secure-store auf Android nennen den Eintrag (etwa
+  // "Could not decrypt the value for key '...' under keychain '...'"). Das
+  // Anlegen zeigt dann wie der Import einen festen Text, nie den Text des
+  // Fehlers.
+  it('Anlegen: Lesefehler, dessen Text den Eintrag nennt: fester Text ohne den Namen, nichts geschrieben', async () => {
+    (SecureStore.getItemAsync as jest.Mock).mockRejectedValueOnce(
+      new Error("Could not decrypt the value for key 'aequitas_wallet_address_v1' under keychain 'key_v1'. Caused by: unknown"),
+    );
+    const text = await anlegen();
+    expect(text).toContain('common.failedTryAgain');
+    expect(text).not.toContain('aequitas_wallet');
+    expect(text).not.toContain('Could not');
+    expect(SecureStore.setItemAsync).not.toHaveBeenCalled();
+    expect(mockAblage.size).toBe(0);
+  });
+
+  it('Anlegen: Schreibfehler, dessen Text den Eintrag nennt: fester Text ohne den Namen', async () => {
+    (SecureStore.setItemAsync as jest.Mock).mockRejectedValueOnce(
+      new Error("Could not encrypt the value for key 'aequitas_wallet_secret_v1' under keychain 'key_v1'. Caused by: unknown"),
+    );
+    const text = await anlegen();
+    expect(SecureStore.setItemAsync).toHaveBeenCalledTimes(1);
+    expect(text).toContain('common.failedTryAgain');
+    expect(text).not.toContain('aequitas_wallet');
+    expect(text).not.toContain('Could not');
   });
 });
