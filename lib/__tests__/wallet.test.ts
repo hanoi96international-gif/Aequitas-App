@@ -150,9 +150,10 @@ describe('Hash des ML-DSA-Schluessels merken', () => {
     expect(mockPqHashMerken).toHaveBeenCalledWith(phrase, address);
   });
 
-  it('persistMnemonic: nach dem Timer, mit Phrase und Adresse', async () => {
+  it('persistMnemonic: erst nach dem Timer, mit Phrase und Adresse', async () => {
     const phrase = generateMnemonic();
     const { address } = await persistMnemonic(phrase);
+    expect(mockPqHashMerken).not.toHaveBeenCalled();
     await nachDemTimer();
     expect(mockPqHashMerken).toHaveBeenCalledTimes(1);
     expect(mockPqHashMerken).toHaveBeenCalledWith(phrase, address);
