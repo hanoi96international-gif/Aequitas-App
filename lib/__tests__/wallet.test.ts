@@ -36,7 +36,7 @@ jest.mock('expo-local-authentication', () => ({
 
 import * as SecureStore from 'expo-secure-store';
 import { Platform } from 'react-native';
-import { deleteWallet, entsperrterSchluessel, generateMnemonic, importWallet, signMessage, unlockWallet, lockWallet } from '../wallet';
+import { deleteWallet, EINGABE_UNGUELTIG, entsperrterSchluessel, generateMnemonic, importWallet, signMessage, unlockWallet, lockWallet } from '../wallet';
 
 describe('generateMnemonic', () => {
   it('produces a 12-word BIP39 mnemonic', () => {
@@ -76,6 +76,25 @@ describe('importWallet', () => {
 
   it('rejects fewer than 12 space-separated words as neither a valid mnemonic nor a valid key', async () => {
     await expect(importWallet('only three words')).rejects.toThrow();
+  });
+
+  it('ungueltige Eingabe: feste Meldung ohne die Eingabe, nichts gespeichert', async () => {
+    mockAblage.clear();
+    const eingaben = [
+      'only three words',
+      'zwoelf woerter die keine gueltige phrase sind eins zwei drei vier fuenf',
+      '0x' + 'zz'.repeat(32),
+    ];
+    for (const e of eingaben) {
+      await expect(importWallet(e)).rejects.toThrow(new Error(EINGABE_UNGUELTIG));
+    }
+    expect(SecureStore.setItemAsync).not.toHaveBeenCalled();
+    expect(mockAblage.size).toBe(0);
+  });
+
+  it('scheitert das Speichern, kommt dieser Fehler an, nicht EINGABE_UNGUELTIG', async () => {
+    (SecureStore.setItemAsync as jest.Mock).mockRejectedValueOnce(new Error('Schluesselbund voll'));
+    await expect(importWallet('0x' + '11'.repeat(32))).rejects.toThrow(new Error('Schluesselbund voll'));
   });
 });
 
