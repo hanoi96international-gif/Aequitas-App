@@ -164,6 +164,7 @@ const en: Translations = {
     err_freieAdresseVoll: 'The recipient is a free address (neither a person nor a business) and cannot accept more. For larger amounts they need a business account.',
     err_nichtAngenommen: 'The node you reached is not accepting transfers right now. Please try again shortly.',
     err_netz: 'No connection to the network. Please check your internet connection.',
+    unklar: "No reliable answer from the network. The transfer may have gone through. Check the history before you send again.",
   },
   network: {
     settingUpTitle: 'SETTING UP NETWORK',

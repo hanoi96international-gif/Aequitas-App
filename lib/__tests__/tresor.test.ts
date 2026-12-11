@@ -84,6 +84,42 @@ describe('Senden', () => {
     const r = await ausTresorSenden(AN, 10n ** 18n, { seed: SEED, fetchFn: f as any });
     expect(r).toEqual({ ok: false, meldung: 'transfer failed: insufficient balance' });
   });
+  it('Frist vorbei: nach Biometrie und Unterschrift wird nichts mehr eingereicht', async () => {
+    const f = jest.fn(async () => antwort(200, { ueberweisung_ab: 1, nonce: '0', guthaben: 9 }));
+    const r = await ausTresorSenden(AN, 10n ** 18n, { seed: SEED, fetchFn: f as any, bis: 1000, jetzt: () => 1001 });
+    expect(r).toEqual({ ok: false, meldung: 'zeit' });
+    expect(f).toHaveBeenCalledTimes(1);
+    expect(String((f as jest.Mock).mock.calls[0][0])).toContain('/pq/stand');
+    const g = jest.fn(async (url: string) => (url.includes('/pq/stand') ? antwort(200, { ueberweisung_ab: 1, nonce: '0', guthaben: 9 }) : antwort(200, { ok: true })));
+    expect((await ausTresorSenden(AN, 10n ** 18n, { seed: SEED, fetchFn: g as any, bis: 1000, jetzt: () => 1000 })).ok).toBe(true);
+  });
+  it('ohne sichere Antwort heisst es unklar, nie "nicht gesendet"', async () => {
+    const text = tresorNachricht(ADRESSE, AN, '1000000000000000000', '4');
+    const mit = (post: () => Promise<any>) =>
+      jest.fn(async (url: string) => (url.includes('/pq/stand') ? antwort(200, { ueberweisung_ab: 1, nonce: '4', guthaben: 9 }) : post()));
+    const unklar = { ok: false, meldung: 'unklar', txHash: tresorTxHash(text) };
+    const netzfehler = mit(async () => {
+      throw new Error('Network request failed');
+    });
+    expect(await ausTresorSenden(AN, 10n ** 18n, { seed: SEED, fetchFn: netzfehler as any })).toEqual(unklar);
+    for (const status of [502, 504]) {
+      const f = mit(async () => antwort(status, { error: 'upstream timed out' }));
+      expect(await ausTresorSenden(AN, 10n ** 18n, { seed: SEED, fetchFn: f as any })).toEqual(unklar);
+    }
+    for (const body of [{}, { ok: 'true' }, null]) {
+      const f = mit(async () => antwort(200, body));
+      expect(await ausTresorSenden(AN, 10n ** 18n, { seed: SEED, fetchFn: f as any })).toEqual(unklar);
+    }
+  });
+  it('Biometrie abgebrochen: nichts gesendet', async () => {
+    const SecureStore = require('expo-secure-store');
+    SecureStore.getItemAsync.mockImplementationOnce(async () => {
+      throw new Error('User canceled the authentication');
+    });
+    const f = jest.fn();
+    expect(await ausTresorSenden(AN, 10n ** 18n, { fetchFn: f as any })).toEqual({ ok: false, meldung: 'abgebrochen' });
+    expect(f).not.toHaveBeenCalled();
+  });
   it('Stand: Unsinn wird zu Null', async () => {
     expect(await tresorStand(ADRESSE, (async () => antwort(200, { ueberweisung_ab: -5, nonce: '01', guthaben: -1 })) as any)).toEqual({
       ab: 0,

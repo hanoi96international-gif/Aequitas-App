@@ -164,6 +164,7 @@ const es: Translations = {
     err_freieAdresseVoll: 'El destinatario es una dirección libre (ni persona ni empresa) y no puede aceptar más. Para importes mayores necesita una cuenta de empresa.',
     err_nichtAngenommen: 'El nodo alcanzado no acepta transferencias ahora mismo. Inténtalo de nuevo enseguida.',
     err_netz: 'Sin conexión con la red. Comprueba tu conexión a internet.',
+    unklar: "No hay una respuesta fiable de la red. Puede que la transferencia haya llegado. Revisa el historial antes de volver a enviar.",
   },
   network: {
     settingUpTitle: 'CONFIGURANDO RED',

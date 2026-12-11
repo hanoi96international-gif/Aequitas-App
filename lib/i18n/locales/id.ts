@@ -164,6 +164,7 @@ const id: Translations = {
     err_freieAdresseVoll: 'Penerima adalah alamat bebas (bukan orang maupun usaha) dan tidak dapat menerima lagi. Untuk jumlah lebih besar ia butuh akun usaha.',
     err_nichtAngenommen: 'Node yang terhubung sedang tidak menerima transfer. Coba lagi sebentar lagi.',
     err_netz: 'Tidak ada koneksi ke jaringan. Periksa koneksi internetmu.',
+    unklar: "Tidak ada jawaban pasti dari jaringan. Transfer mungkin sudah sampai. Periksa riwayat sebelum mengirim lagi.",
   },
   network: {
     settingUpTitle: 'MENYIAPKAN JARINGAN',

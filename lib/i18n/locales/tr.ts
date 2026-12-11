@@ -164,6 +164,7 @@ const tr: Translations = {
     err_freieAdresseVoll: 'Alıcı serbest bir adres (ne kişi ne işletme) ve daha fazlasını kabul edemez. Daha büyük tutarlar için işletme hesabı gerekir.',
     err_nichtAngenommen: 'Bağlanılan düğüm şu anda transfer kabul etmiyor. Birazdan tekrar dene.',
     err_netz: 'Ağa bağlantı yok. Lütfen internet bağlantını kontrol et.',
+    unklar: "Ağdan güvenilir bir yanıt yok. Transfer ulaşmış olabilir. Tekrar göndermeden önce geçmişe bak.",
   },
   network: {
     settingUpTitle: 'AĞ AYARLANIYOR',
