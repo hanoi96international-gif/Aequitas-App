@@ -29,10 +29,11 @@ Punkte anlegen.
 
 > 12.12.2026 abends: „Die Fehlerbeseitigung muss komplett auf das
 > Quantengeld ausgelegt werden“; „in jeder Sitzung aktualisiert werden bis
-> alles abgearbeitet ist“
+> alles abgearbeitet ist“; „Dieses dokument muss der Reihe nach abgearbeitet
+> werden und immer aktuell bleiben“
 
-Die Reihenfolge der Arbeit, auf das Quantengeld ausgelegt, steht in
-`docs/OFFEN.md`, Abschnitt 3.
+Die Datei wird der Reihe nach abgearbeitet. Die Reihenfolge der Arbeit, auf
+das Quantengeld ausgelegt, steht in `docs/OFFEN.md`, Abschnitt 3.
 
 ## Auftrag des Betreibers (02.12.2026)
 
