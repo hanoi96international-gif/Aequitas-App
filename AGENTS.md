@@ -22,7 +22,17 @@ Haupt-Repo `hanoi96international-gif/aequitas`: `docs/OFFEN.md`. Dort stehen
 die Auftraege des Betreibers, die Reihenfolge der Arbeit, was nur der
 Betreiber tun kann, die Fehler im Code (auch die dieses Repos) und die
 Arbeitsweise der Sitzungen. Zu Beginn jeder Sitzung dort lesen und dort
-weitermachen. Hier keine weiteren Listen offener Punkte anlegen.
+weitermachen. Die Datei wird in jeder Sitzung aktualisiert, bis alles
+abgearbeitet ist, auch von Sitzungen, die nur in diesem Repo arbeiten (was
+erledigt, gefunden oder begonnen ist). Hier keine weiteren Listen offener
+Punkte anlegen.
+
+> 12.12.2026 abends: „Die Fehlerbeseitigung muss komplett auf das
+> Quantengeld ausgelegt werden“; „in jeder Sitzung aktualisiert werden bis
+> alles abgearbeitet ist“
+
+Die Reihenfolge der Arbeit, auf das Quantengeld ausgelegt, steht in
+`docs/OFFEN.md`, Abschnitt 3.
 
 ## Auftrag des Betreibers (02.12.2026)
 
