@@ -34,7 +34,7 @@ export default function SchluesselWiederherstellen() {
       const m = err?.message;
       setMeldung({
         ok: false,
-        text: m === EINGABE_FREMD ? t('tresor.phraseFalsch') : m === EINGABE_UNGUELTIG ? t('onboarding.invalidSeed') : t('common.failedTryAgain'),
+        text: m === EINGABE_FREMD ? t('wallet.schluesselFremd') : m === EINGABE_UNGUELTIG ? t('onboarding.invalidSeed') : t('common.failedTryAgain'),
       });
     } finally {
       setLaeuft(false);

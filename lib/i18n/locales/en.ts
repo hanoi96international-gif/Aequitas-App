@@ -126,6 +126,7 @@ const en: Translations = {
     schluesselText: "After a change to biometrics (fingerprint or face), this device can no longer read your wallet key. Enter your seed phrase or your private key: the app stores the key again and the address stays the same. Your input is not saved.",
     schluesselKnopf: "Restore",
     schluesselFertig: "The key is back on this device. The address is unchanged.",
+    schluesselFremd: "This seed phrase or private key does not belong to this wallet. Nothing was changed.",
     disconnectTitle: 'Disconnect',
     disconnectDesc: 'Disconnect the WalletConnect connection? The entire local session will be cleared — this also fixes stuck signature requests.',
     cancel: 'Cancel',

@@ -128,6 +128,7 @@ export interface Translations {
     schluesselText: string;
     schluesselKnopf: string;
     schluesselFertig: string;
+    schluesselFremd: string;
     removeWalletDesc: string;
     disconnectTitle: string;
     disconnectDesc: string;

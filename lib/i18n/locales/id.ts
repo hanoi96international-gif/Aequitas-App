@@ -126,6 +126,7 @@ const id: Translations = {
     schluesselText: "Setelah perubahan biometrik (sidik jari atau wajah), perangkat ini tidak bisa lagi membaca kunci dompet Anda. Masukkan frasa seed atau kunci privat Anda: aplikasi menyimpan kunci lagi dan alamatnya tetap sama. Masukan Anda tidak disimpan.",
     schluesselKnopf: "Pulihkan",
     schluesselFertig: "Kunci sudah kembali di perangkat ini. Alamatnya tidak berubah.",
+    schluesselFremd: "Frasa seed atau kunci privat ini bukan milik dompet ini. Tidak ada yang diubah.",
     disconnectTitle: 'Putuskan',
     disconnectDesc: 'Putuskan koneksi WalletConnect? Seluruh sesi lokal akan dihapus — ini juga memperbaiki permintaan tanda tangan yang macet.',
     cancel: 'Batal',

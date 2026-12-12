@@ -126,6 +126,7 @@ const de: Translations = {
     schluesselText: "Nach einer Änderung der Biometrie (Fingerabdruck oder Gesicht) kann dieses Gerät den Schlüssel deiner Wallet nicht mehr lesen. Gib deine Seed-Phrase oder deinen Private Key ein: Die App legt den Schlüssel neu ab, die Adresse bleibt. Die Eingabe wird nicht gespeichert.",
     schluesselKnopf: "Wiederherstellen",
     schluesselFertig: "Der Schlüssel ist wieder auf diesem Gerät. Die Adresse ist unverändert.",
+    schluesselFremd: "Diese Seed-Phrase oder dieser Private Key gehört nicht zu dieser Wallet. Es wurde nichts geändert.",
     disconnectTitle: 'Trennen',
     disconnectDesc: 'WalletConnect-Verbindung trennen? Die gesamte lokale Sitzung wird gelöscht — das behebt auch hängende Signatur-Anfragen.',
     cancel: 'Abbrechen',

@@ -126,6 +126,7 @@ const pt: Translations = {
     schluesselText: "Após uma mudança na biometria (impressão digital ou rosto), este aparelho não consegue mais ler a chave da sua carteira. Digite sua frase de recuperação ou sua chave privada: o app guarda a chave de novo e o endereço continua o mesmo. O que você digita não é guardado.",
     schluesselKnopf: "Restaurar",
     schluesselFertig: "A chave está de volta neste aparelho. O endereço não mudou.",
+    schluesselFremd: "Esta frase de recuperação ou chave privada não pertence a esta carteira. Nada foi alterado.",
     disconnectTitle: 'Desconectar',
     disconnectDesc: 'Desconectar a conexão WalletConnect? Toda a sessão local será apagada — isso também corrige solicitações de assinatura travadas.',
     cancel: 'Cancelar',

@@ -126,6 +126,7 @@ const es: Translations = {
     schluesselText: "Tras un cambio en la biometría (huella o rostro), este dispositivo ya no puede leer la clave de tu cartera. Introduce tu frase semilla o tu clave privada: la app vuelve a guardar la clave y la dirección no cambia. Lo que introduces no se guarda.",
     schluesselKnopf: "Restaurar",
     schluesselFertig: "La clave vuelve a estar en este dispositivo. La dirección no ha cambiado.",
+    schluesselFremd: "Esta frase semilla o clave privada no pertenece a esta cartera. No se ha cambiado nada.",
     disconnectTitle: 'Desconectar',
     disconnectDesc: '¿Desconectar la conexión WalletConnect? Se borrará toda la sesión local — esto también soluciona solicitudes de firma bloqueadas.',
     cancel: 'Cancelar',

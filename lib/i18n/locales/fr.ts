@@ -126,6 +126,7 @@ const fr: Translations = {
     schluesselText: "Après une modification de la biométrie (empreinte ou visage), cet appareil ne peut plus lire la clé de ton portefeuille. Saisis ta phrase de récupération ou ta clé privée : l'app enregistre à nouveau la clé, l'adresse reste la même. Ta saisie n'est pas enregistrée.",
     schluesselKnopf: "Restaurer",
     schluesselFertig: "La clé est de nouveau sur cet appareil. L'adresse est inchangée.",
+    schluesselFremd: "Cette phrase de récupération ou cette clé privée n'appartient pas à ce portefeuille. Rien n'a été modifié.",
     disconnectTitle: 'Déconnecter',
     disconnectDesc: 'Déconnecter WalletConnect ? Toute la session locale sera effacée — cela corrige aussi les demandes de signature bloquées.',
     cancel: 'Annuler',

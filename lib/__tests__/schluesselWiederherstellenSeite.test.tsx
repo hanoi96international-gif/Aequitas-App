@@ -2,9 +2,10 @@
  * app/schluessel-wiederherstellen.tsx: Die Seite ruft das echte
  * schluesselWiederherstellen (lib/wallet.ts) mit einem Ersatz fuer den
  * sicheren Speicher (Geraet ohne Biometrie). Sie leert die Eingabe beim
- * Absenden, zeigt fuer eine fremde Eingabe "gehoert nicht zu dieser Wallet",
- * fuer eine ungueltige "ungueltig" und fuer jeden anderen Fehler die Meldung
- * zum Wiederholen, nie den Text des Fehlers.
+ * Absenden, zeigt fuer eine fremde Eingabe (Phrase oder privater
+ * Schluessel) "gehoert nicht zu dieser Wallet", fuer eine ungueltige
+ * "ungueltig" und fuer jeden anderen Fehler die Meldung zum Wiederholen, nie
+ * den Text des Fehlers.
  */
 import React from 'react';
 const TestRenderer: any = require('react-test-renderer');
@@ -81,7 +82,7 @@ describe('Schluessel wiederherstellen: Seite', () => {
 
   it('Missbrauch: fremder Schluessel: "gehoert nicht zu dieser Wallet", nichts geschrieben, die Eingabe ist leer', async () => {
     const { text, feld } = await wiederherstellen(FREMD);
-    expect(text).toContain('tresor.phraseFalsch');
+    expect(text).toContain('wallet.schluesselFremd');
     expect(text).not.toContain('wallet.schluesselFertig');
     expect(SecureStore.setItemAsync).not.toHaveBeenCalled();
     expect(SecureStore.deleteItemAsync).not.toHaveBeenCalled();

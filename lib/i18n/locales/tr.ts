@@ -126,6 +126,7 @@ const tr: Translations = {
     schluesselText: "Biyometride bir değişiklikten (parmak izi veya yüz) sonra bu cihaz cüzdanınızın anahtarını artık okuyamaz. Kurtarma ifadenizi veya özel anahtarınızı girin: uygulama anahtarı yeniden kaydeder, adres aynı kalır. Girdiğiniz bilgi kaydedilmez.",
     schluesselKnopf: "Geri yükle",
     schluesselFertig: "Anahtar yeniden bu cihazda. Adres değişmedi.",
+    schluesselFremd: "Bu kurtarma ifadesi veya özel anahtar bu cüzdana ait değil. Hiçbir şey değiştirilmedi.",
     disconnectTitle: 'Bağlantıyı kes',
     disconnectDesc: 'WalletConnect bağlantısı kesilsin mi? Tüm yerel oturum silinecek — bu ayrıca takılı kalan imza isteklerini de düzeltir.',
     cancel: 'İptal',
