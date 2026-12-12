@@ -92,7 +92,7 @@ const de: Translations = {
     back: 'ZURÜCK',
     importTitle: 'WALLET IMPORTIEREN',
     importDesc: 'Gib deine 12-Wörter-Seed-Phrase oder deinen Private Key ein.',
-    importPlaceholder: 'seed phrase oder 0x...',
+    importPlaceholder: 'Seed-Phrase oder 0x...',
     importBtn: 'IMPORTIEREN',
     invalidSeed: 'Ungültige Seed-Phrase oder Private Key',
     walletCreateError: 'Wallet konnte nicht erstellt werden',
