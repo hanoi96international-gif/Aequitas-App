@@ -18,7 +18,7 @@ jest.mock('expo-secure-store', () => {
   };
 });
 // Ohne Biometrie (wie in diesem Ersatz) fragt seedLaden erst die
-// Geraetesperre ab (ensureDeviceAuthentication in lib/wallet.ts). Hier ist sie
+// Geraetesperre ab (ensureDeviceAuthentication in lib/geraetesperre.ts). Hier ist sie
 // eingerichtet und bestaetigt; die Tests zur Abfrage aendern das.
 jest.mock('expo-local-authentication', () => ({
   getEnrolledLevelAsync: jest.fn(async () => 1),
