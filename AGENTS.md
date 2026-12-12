@@ -17,10 +17,23 @@ deshalb sicherheits- und datenschutzrelevant.
 
 ## Uebergabe und offene Punkte
 
-Die Uebergabe zwischen Sitzungen steht im Haupt-Repo
-`hanoi96international-gif/aequitas` in `docs/SITZUNG_UEBERGABE.md`. Was nur
-der Betreiber tun kann, steht an **einer** Stelle, dort in
-`docs/BETREIBER_LISTE.md`. Hier keine weiteren Listen offener Punkte anlegen.
+Alles, was offen ist, steht seit dem 12.12.2026 in **einer** Datei im
+Haupt-Repo `hanoi96international-gif/aequitas`: `docs/OFFEN.md`. Dort stehen
+die Auftraege des Betreibers, die Reihenfolge der Arbeit, was nur der
+Betreiber tun kann, die Fehler im Code (auch die dieses Repos) und die
+Arbeitsweise der Sitzungen. Zu Beginn jeder Sitzung dort lesen und dort
+weitermachen. Die Datei wird in jeder Sitzung aktualisiert, bis alles
+abgearbeitet ist, auch von Sitzungen, die nur in diesem Repo arbeiten (was
+erledigt, gefunden oder begonnen ist). Hier keine weiteren Listen offener
+Punkte anlegen.
+
+> 12.12.2026 abends: „Die Fehlerbeseitigung muss komplett auf das
+> Quantengeld ausgelegt werden“; „in jeder Sitzung aktualisiert werden bis
+> alles abgearbeitet ist“; „Dieses dokument muss der Reihe nach abgearbeitet
+> werden und immer aktuell bleiben“
+
+Die Datei wird der Reihe nach abgearbeitet. Die Reihenfolge der Arbeit, auf
+das Quantengeld ausgelegt, steht in `docs/OFFEN.md`, Abschnitt 3.
 
 ## Auftrag des Betreibers (02.12.2026)
 
@@ -29,6 +42,13 @@ der Betreiber tun kann, steht an **einer** Stelle, dort in
 Bis dahin: Fehler- und Sicherheitskorrekturen, Tests, Doku, Aufraeumen. Keine
 neuen Funktionen. Grund und Befunde: `docs/ANALYSE_UEBERBLICK_2026-12-02.md`
 im Haupt-Repo.
+
+Seit dem 11.12.2026 abends gilt dazu der Umbau auf Quantengeld: „Es soll
+komplett auf Quantengeld umgestellt werden. Also gar keine andere Auswahl
+mehr“, „Das muss alles vollständig auf Website und App implementiert
+werden“. Die Schritte der App (QA1 bis QA4) stehen in `docs/OFFEN.md` im
+Haupt-Repo, Abschnitt 5. Die Fehler werden trotzdem alle behoben (12.12.:
+„Bei 1 alle Fehler beheben“).
 
 ## Pruefbarkeit
 
