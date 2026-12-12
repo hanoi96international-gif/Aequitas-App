@@ -57,10 +57,12 @@ function nacheinander<T>(schritt: () => Promise<T>): Promise<T> {
 // Abfrage an die Person: Die Abfrage schickt die App selbst kurz aus dem
 // Vordergrund (iOS meldet dann 'inactive'; Android vor Version 11 oeffnet fuer
 // die Geraetesperre eine eigene Ansicht und meldet 'background'), AppState
-// ruft dann lockWallet, und die Person antwortet erst danach. Wurde waehrend eines Schritts sonst gesperrt,
-// gibt unlockWallet die Wallet fuer den laufenden Vorgang zurueck, behaelt
-// den Schluessel aber nicht; das naechste Entsperren fragt wieder. Kommt die
-// Meldung einer Abfrage erst nach deren Ende an, gilt dasselbe.
+// ruft dann lockWallet, und die Person antwortet erst danach. Wurde waehrend
+// eines Schritts sonst gesperrt, behaelt das Entsperren oder Anlegen den
+// Schluessel nicht im Speicher; unlockWallet gibt die Wallet fuer den
+// laufenden Vorgang trotzdem zurueck, und das naechste Entsperren fragt
+// wieder. Kommt die Meldung einer Abfrage erst nach deren Ende an, gilt
+// dasselbe.
 let entfernt = 0;
 let gesperrt = 0;
 let offeneAbfragen = 0;
