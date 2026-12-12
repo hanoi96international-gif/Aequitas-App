@@ -11,6 +11,8 @@ import {
   registerVertrag,
 } from '@/src/domain/registerV8';
 import { V7_CONTRACT } from './config';
+import { ensureDeviceAuthentication } from './geraetesperre';
+import { geraetLesen, geraetLoeschen, geraetSchreiben } from './geraetSpeicher';
 import { signierChainId } from './ketteLive';
 import { withTimeout, type AequitasSigner } from './signer';
 
@@ -18,6 +20,10 @@ import { withTimeout, type AequitasSigner } from './signer';
 const SIGN_TIMEOUT_MS = 120_000;
 
 const DEVICE_SECRET_KEY = 'aequitas_device_identity_v1';
+// Merker (ueber geraetSpeicher): "1" = das Geraetegeheimnis liegt mit
+// Biometrie-Pflicht (ensureDeviceSecret).
+const DEVICE_SECRET_BIO_MERK = 'aequitas_device_identity_bio_v1';
+const IDENTITAET_FRAGE = 'Bestätige deine Identität für Aequitas';
 
 // Same finite field as the Groth16 circuit (BN254 scalar field) — must match
 // the proof server's expectations for bio/salt inputs.
@@ -39,24 +45,79 @@ function deriveBioHash(input: string): bigint {
   return h;
 }
 
+/**
+ * Das Geraetegeheimnis, aus dem getDeviceIdentity bio und salt ableitet.
+ *
+ * Ob der sichere Speicher beim Lesen fragt, haengt nur daran, wie der Eintrag
+ * abgelegt wurde, nicht an requireAuthentication beim Lesen: iOS sucht zuerst
+ * einen Eintrag ohne Biometrie-Pflicht und gibt ihn ohne Frage heraus,
+ * Android liest die Pflicht aus dem Eintrag (expo-secure-store 15). Darum
+ * fragt die Funktion vorher die Geraetesperre ab (ensureDeviceAuthentication,
+ * Biometrie oder Code), ausser das Geraet kann Biometrie und der Merker
+ * DEVICE_SECRET_BIO_MERK ist genau "1"; dann liegt das Geheimnis mit Pflicht,
+ * und der sichere Speicher fragt selbst. Fehlt der Merker, ist er unlesbar
+ * oder hat einen anderen Wert, fragt sie ebenfalls vorher: etwa fuer ein
+ * Geheimnis, das ohne Biometrie abgelegt wurde, bevor die Person Biometrie
+ * einrichtete, und fuer eines aus einer Version vor dem Merker (mit
+ * Biometrie-Pflicht fragt das Geraet dann zweimal). Bricht die Person ab oder
+ * scheitert die Abfrage, wirft die Funktion; sie liest nichts und legt kein
+ * neues Geheimnis an. Ohne jede Bildschirmsperre gibt es nichts abzufragen
+ * (ensureDeviceAuthentication).
+ *
+ * Gibt es kein Geheimnis, legt sie eines an: Erst loescht sie den Merker, dann
+ * einen moeglichen Rest des Eintrags, und liest nach (geheimnisLoeschen).
+ * Dann schreibt sie das neue Geheimnis, mit Biometrie-Pflicht, wenn das
+ * Geraet Biometrie kann, und nur dann setzt sie danach den Merker. Scheitert
+ * ein Loeschen, wirft sie und schreibt nichts. Bricht ein Schritt danach ab,
+ * fehlt schlimmstenfalls der Merker, und das naechste Lesen fragt vorher die
+ * Geraetesperre ab.
+ */
 async function ensureDeviceSecret(): Promise<string> {
-  const canBiometric = SecureStore.canUseBiometricAuthentication();
+  const kannBio = SecureStore.canUseBiometricAuthentication();
+  if (!kannBio || !(await geheimnisMitBiometrie())) await ensureDeviceAuthentication(IDENTITAET_FRAGE);
   const opts: SecureStore.SecureStoreOptions = {
-    requireAuthentication: canBiometric,
-    authenticationPrompt: 'Bestätige deine Identität für Aequitas',
+    requireAuthentication: kannBio,
+    authenticationPrompt: IDENTITAET_FRAGE,
   };
-  let secret = await SecureStore.getItemAsync(DEVICE_SECRET_KEY, opts);
-  if (!secret) {
-    const bytes = await Crypto.getRandomBytesAsync(32);
-    secret = Array.from(bytes)
-      .map((b) => b.toString(16).padStart(2, '0'))
-      .join('');
-    await SecureStore.setItemAsync(DEVICE_SECRET_KEY, secret, {
-      ...opts,
-      keychainAccessible: SecureStore.WHEN_UNLOCKED_THIS_DEVICE_ONLY,
-    });
-  }
+  const vorhanden = await SecureStore.getItemAsync(DEVICE_SECRET_KEY, opts);
+  if (vorhanden) return vorhanden;
+  const bytes = await Crypto.getRandomBytesAsync(32);
+  const secret = Array.from(bytes)
+    .map((b) => b.toString(16).padStart(2, '0'))
+    .join('');
+  await geraetLoeschen(DEVICE_SECRET_BIO_MERK);
+  await geheimnisLoeschen();
+  await SecureStore.setItemAsync(DEVICE_SECRET_KEY, secret, {
+    ...opts,
+    keychainAccessible: SecureStore.WHEN_UNLOCKED_THIS_DEVICE_ONLY,
+  });
+  if (kannBio) await geraetSchreiben(DEVICE_SECRET_BIO_MERK, '1');
   return secret;
+}
+
+/** true nur, wenn der Merker DEVICE_SECRET_BIO_MERK genau "1" ist; false auch,
+ *  wenn er sich nicht lesen laesst. */
+async function geheimnisMitBiometrie(): Promise<boolean> {
+  try {
+    return (await geraetLesen(DEVICE_SECRET_BIO_MERK)) === '1';
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Loescht das Geraetegeheimnis und liest danach nach, dass es weg ist; ist es
+ * noch da, wirft die Funktion. Unter iOS meldet expo-secure-store einen
+ * Fehler beim Loeschen sonst nicht (unter Android wirft schon das Loeschen).
+ * Nach einem gelungenen Loeschen ist kein Eintrag mehr da, und das Nachlesen
+ * fragt nichts ab. Ist ein Eintrag mit Biometrie-Pflicht geblieben, fragt das
+ * Geraet beim Nachlesen; die Funktion wirft dann in jedem Fall.
+ */
+async function geheimnisLoeschen(): Promise<void> {
+  await SecureStore.deleteItemAsync(DEVICE_SECRET_KEY);
+  if ((await SecureStore.getItemAsync(DEVICE_SECRET_KEY)) !== null) {
+    throw new Error('Schluesselbund: Geraetegeheimnis nicht geloescht');
+  }
 }
 
 export interface DeviceIdentity {
