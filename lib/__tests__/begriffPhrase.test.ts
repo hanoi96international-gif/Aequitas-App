@@ -27,6 +27,7 @@ const NENNT_PHRASE = [
   'wallet.removeWalletDesc',
   'wallet.schluesselText',
   'wallet.schluesselFremd',
+  'wallet.schluesselWeg',
   'node.dienstPQDesc',
   'pq.nichtsNeues',
   'pq.phraseHinweis',

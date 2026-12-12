@@ -127,6 +127,7 @@ const tr: Translations = {
     schluesselKnopf: "Geri yükle",
     schluesselFertig: "Anahtar yeniden bu cihazda. Adres değişmedi.",
     schluesselFremd: "Bu kurtarma ifadesi veya özel anahtar bu cüzdana ait değil. Hiçbir şey değiştirilmedi.",
+    schluesselWeg: "Cüzdan anahtarı okunamıyor (ör. biyometri değişti). Cüzdan → “Anahtarı geri yükle”, kurtarma ifadenizle.",
     disconnectTitle: 'Bağlantıyı kes',
     disconnectDesc: 'WalletConnect bağlantısı kesilsin mi? Tüm yerel oturum silinecek — bu ayrıca takılı kalan imza isteklerini de düzeltir.',
     cancel: 'İptal',

@@ -93,6 +93,7 @@ import {
   unlockWallet,
   WALLET_ENTFERNT,
 } from '../wallet';
+import { RESOURCES, spracheMerken } from '../i18n';
 
 const ALT = 'aequitas_wallet_secret_v1';
 const BIO = 'aequitas_wallet_secret_bio_v2';
@@ -440,6 +441,25 @@ describe('Nach einer Aenderung der Biometrie: SCHLUESSEL_WEG und Wiederherstelle
     expect(mockMit.has(BIO)).toBe(true);
     expect(mockOhne.get(ADRESSE)).toBe(W.address);
     expect(entsperrterSchluessel()).toBeNull();
+  });
+
+  it('die Meldung kommt in der gewaehlten Sprache (nicht nur auf Deutsch)', async () => {
+    await ungueltig();
+    spracheMerken('en');
+    try {
+      await expect(unlockWallet()).rejects.toThrow(new Error(RESOURCES.en.wallet.schluesselWeg));
+    } finally {
+      spracheMerken('de');
+    }
+    expect(RESOURCES.en.wallet.schluesselWeg).not.toBe(SCHLUESSEL_WEG);
+    expect(geschrieben()).toBe(0);
+    expect(mockMit.has(BIO)).toBe(true);
+  });
+
+  it('ohne gewaehlte Sprache: Deutsch, gleich der Konstante SCHLUESSEL_WEG', async () => {
+    await ungueltig();
+    await expect(unlockWallet()).rejects.toThrow(new Error(RESOURCES.de.wallet.schluesselWeg));
+    expect(SCHLUESSEL_WEG).toBe(RESOURCES.de.wallet.schluesselWeg);
   });
 
   it('mit der Phrase: Schluessel neu unter dem neuen Namen mit Pflicht, Adresse unveraendert; das Entsperren fragt danach einmal', async () => {

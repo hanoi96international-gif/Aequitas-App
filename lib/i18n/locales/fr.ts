@@ -127,6 +127,7 @@ const fr: Translations = {
     schluesselKnopf: "Restaurer",
     schluesselFertig: "La clé est de nouveau sur cet appareil. L'adresse est inchangée.",
     schluesselFremd: "Cette phrase de récupération ou cette clé privée n'appartient pas à ce portefeuille. Rien n'a été modifié.",
+    schluesselWeg: "Clé du portefeuille illisible (ex. biométrie modifiée). Portefeuille → « Restaurer la clé », phrase de récupération.",
     disconnectTitle: 'Déconnecter',
     disconnectDesc: 'Déconnecter WalletConnect ? Toute la session locale sera effacée — cela corrige aussi les demandes de signature bloquées.',
     cancel: 'Annuler',

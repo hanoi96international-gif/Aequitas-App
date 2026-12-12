@@ -7,6 +7,7 @@ import { signierChainId } from './ketteLive';
 import { geraetLesen, geraetLoeschen, geraetSchreiben } from './geraetSpeicher';
 import { ensureDeviceAuthentication } from './geraetesperre';
 import { pqHashMerken } from './pq';
+import { RESOURCES, gewaehlteTexte } from './i18n';
 
 // Der private Schluessel der Wallet liegt unter einem von zwei Namen.
 // expo-secure-store wertet requireAuthentication beim Lesen nicht aus: Ob das
@@ -335,10 +336,11 @@ export const KEINE_WALLET = 'Keine Wallet auf diesem Gerät gefunden';
  * beiden Namen ein Schluessel zu lesen ist. Das Geraet macht einen Schluessel
  * mit Biometrie-Pflicht ungueltig, wenn sich die Biometrie aendert; das Lesen
  * gibt dann nichts zurueck. Die Meldung sagt der Person, was zu tun ist, weil
- * viele Seiten den Text des Fehlers zeigen.
+ * viele Seiten den Text des Fehlers zeigen. Darum wirft unlockWallet sie in
+ * der gewaehlten Sprache (wallet.schluesselWeg, gewaehlteTexte); die
+ * Konstante ist der deutsche Text.
  */
-export const SCHLUESSEL_WEG =
-  'Schlüssel der Wallet auf diesem Gerät nicht mehr lesbar (etwa nach einer Änderung der Biometrie). Wiederherstellen unter Wallet, mit der Seed-Phrase.';
+export const SCHLUESSEL_WEG = RESOURCES.de.wallet.schluesselWeg;
 /** Meldung von unlockWallet, wenn der Schluessel auf dem Geraet nicht zur gespeicherten Adresse gehoert. */
 export const SCHLUESSEL_FREMD = 'Schluessel auf dem Geraet gehoert nicht zur Wallet';
 /** Meldung von unlockWallet, wenn der Eintrag kein privater Schluessel ist; nennt den Eintrag nicht. */
@@ -355,9 +357,9 @@ const SCHLUESSEL = /^(0x)?[0-9a-fA-F]{64}$/;
  * die Geraetesperre ab (ensureDeviceAuthentication, Biometrie oder Code) und
  * liest dann WALLET_SECRET_KEY: Dort kann der Schluessel ohne Pflicht liegen,
  * und das Lesen fragte sonst nichts. Fehlt auch dieser Eintrag, wirft sie
- * SCHLUESSEL_WEG (die Adresse steht ja da) und legt nichts neu an; den
- * Schluessel legt nur schluesselWiederherstellen mit der Eingabe der Person
- * neu ab.
+ * SCHLUESSEL_WEG in der gewaehlten Sprache (die Adresse steht ja da) und
+ * legt nichts neu an; den Schluessel legt nur schluesselWiederherstellen mit
+ * der Eingabe der Person neu ab.
  *
  * Der Eintrag muss ein privater Schluessel sein (sonst SCHLUESSEL_UNLESBAR; die
  * Meldung nennt den Eintrag nicht, anders als die von ethers) und zur
@@ -401,7 +403,7 @@ async function entsperren(entferntVorher: number): Promise<LocalSigner> {
     await abfrage(() => ensureDeviceAuthentication(ENTSPERREN));
     nochDa();
     privateKey = await abfrage(() => SecureStore.getItemAsync(WALLET_SECRET_KEY, { authenticationPrompt: ENTSPERREN }));
-    if (privateKey === null) throw new Error(SCHLUESSEL_WEG);
+    if (privateKey === null) throw new Error(gewaehlteTexte().wallet.schluesselWeg);
   }
   if (!SCHLUESSEL.test(privateKey)) throw new Error(SCHLUESSEL_UNLESBAR);
   const wallet = new ethers.Wallet(privateKey);

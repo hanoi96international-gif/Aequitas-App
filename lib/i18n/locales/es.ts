@@ -127,6 +127,7 @@ const es: Translations = {
     schluesselKnopf: "Restaurar",
     schluesselFertig: "La clave vuelve a estar en este dispositivo. La dirección no ha cambiado.",
     schluesselFremd: "Esta frase semilla o clave privada no pertenece a esta cartera. No se ha cambiado nada.",
+    schluesselWeg: "Clave de la cartera ilegible (p. ej. tras cambiar la biometría). Cartera → «Restaurar clave» con tu frase semilla.",
     disconnectTitle: 'Desconectar',
     disconnectDesc: '¿Desconectar la conexión WalletConnect? Se borrará toda la sesión local — esto también soluciona solicitudes de firma bloqueadas.',
     cancel: 'Cancelar',

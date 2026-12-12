@@ -127,6 +127,7 @@ const zh: Translations = {
     schluesselKnopf: "恢复",
     schluesselFertig: "密钥已重新保存在此设备上。地址未变。",
     schluesselFremd: "此助记词或私钥不属于该钱包。未做任何更改。",
+    schluesselWeg: "无法再读取钱包密钥（例如更改生物识别后）。请在 钱包 →「恢复密钥」中用助记词恢复。",
     disconnectTitle: '断开连接',
     disconnectDesc: '要断开 WalletConnect 连接吗？整个本地会话都将被清除 — 这也能修复卡住的签名请求。',
     cancel: '取消',

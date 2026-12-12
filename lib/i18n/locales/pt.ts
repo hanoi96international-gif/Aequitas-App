@@ -127,6 +127,7 @@ const pt: Translations = {
     schluesselKnopf: "Restaurar",
     schluesselFertig: "A chave está de volta neste aparelho. O endereço não mudou.",
     schluesselFremd: "Esta frase de recuperação ou chave privada não pertence a esta carteira. Nada foi alterado.",
+    schluesselWeg: "Chave da carteira ilegível (ex.: biometria alterada). Carteira → “Restaurar chave” com sua frase de recuperação.",
     disconnectTitle: 'Desconectar',
     disconnectDesc: 'Desconectar a conexão WalletConnect? Toda a sessão local será apagada — isso também corrige solicitações de assinatura travadas.',
     cancel: 'Cancelar',

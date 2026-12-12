@@ -2,12 +2,12 @@ import { RESOURCES, LOCALES } from '../i18n';
 import en from '../i18n/locales/en';
 
 describe('translation resources', () => {
-  // Das eigentliche Risiko der Teilübersetzungen: ein in einer Sprache
-  // fehlender Schlüssel darf nicht als roher Pfad ("bio.palmHint") auf dem
-  // Bildschirm landen. Genau dafür gibt es die Verschmelzung mit Englisch in
-  // index.ts — ohne diesen Test würde ihr Ausfall erst auffallen, wenn ein
-  // Nutzer den Schlüsselpfad vor sich sieht.
-  it('resolves every key in every locale, filling gaps from English', () => {
+  // Ein in einer Sprache fehlender Schlüssel darf nicht als roher Pfad
+  // ("bio.palmHint") auf dem Bildschirm landen: t() in LanguageContext gibt
+  // für einen fehlenden Schlüssel den Pfad zurück, einen Rückfall auf
+  // Englisch gibt es nicht (index.ts verschmilzt die Sprachen nicht). Darum
+  // muss jeder englische Schlüssel in jeder Sprache stehen und Text haben.
+  it('resolves every English key in every locale, with text', () => {
     for (const locale of LOCALES) {
       const table = RESOURCES[locale] as unknown as Record<string, Record<string, string>>;
       for (const [section, keys] of Object.entries(en as unknown as Record<string, Record<string, string>>)) {
@@ -31,6 +31,25 @@ describe('translation resources', () => {
     // Platzhalter fuer den Wiederherstellungscode: nur die Form, keine Sprache.
     'umzug.codeEingabe',
   ]);
+
+  // Meldungen, die lib/ als Text eines Fehlers wirft (gewaehlteTexte), zeigen
+  // manche Seiten gekuerzt, die kuerzesten auf 120 Zeichen (etwa
+  // app/alter-buergen.tsx). Ein laengerer Text verloere dort sein Ende, und
+  // das Ende sagt, was zu tun ist.
+  it('wallet.schluesselWeg passt in jeder Sprache in 120 Zeichen', () => {
+    const zuLang = LOCALES.filter((l) => RESOURCES[l].wallet.schluesselWeg.length > 120);
+    expect(zuLang).toEqual([]);
+  });
+
+  // Die Meldung fuehrt zum Ausweg: Tab Wallet, Knopf "Schluessel
+  // wiederherstellen". Beide muessen so heissen wie in der App.
+  it('wallet.schluesselWeg nennt in jeder Sprache den Tab und den Knopf mit ihrem Namen', () => {
+    const ohne = LOCALES.filter((l) => {
+      const r = RESOURCES[l];
+      return !r.wallet.schluesselWeg.includes(r.tabs.wallet) || !r.wallet.schluesselWeg.includes(r.wallet.schluesselTitel);
+    });
+    expect(ohne).toEqual([]);
+  });
 
   // Deutsch ist die Standardsprache der App. Dort auf englischen Text
   // zurückzufallen wäre kein Randfall, sondern das, was die meisten Nutzer

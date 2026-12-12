@@ -129,6 +129,8 @@ export interface Translations {
     schluesselKnopf: string;
     schluesselFertig: string;
     schluesselFremd: string;
+    /** Meldung von unlockWallet (SCHLUESSEL_WEG in lib/wallet.ts) in der gewaehlten Sprache; hoechstens 120 Zeichen, weil manche Seiten den Text eines Fehlers kuerzen. */
+    schluesselWeg: string;
     removeWalletDesc: string;
     disconnectTitle: string;
     disconnectDesc: string;

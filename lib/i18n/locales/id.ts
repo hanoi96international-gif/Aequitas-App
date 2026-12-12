@@ -127,6 +127,7 @@ const id: Translations = {
     schluesselKnopf: "Pulihkan",
     schluesselFertig: "Kunci sudah kembali di perangkat ini. Alamatnya tidak berubah.",
     schluesselFremd: "Frasa seed atau kunci privat ini bukan milik dompet ini. Tidak ada yang diubah.",
+    schluesselWeg: "Kunci dompet tidak bisa dibaca lagi (mis. setelah biometrik diubah). Dompet → “Pulihkan kunci” dengan frasa seed Anda.",
     disconnectTitle: 'Putuskan',
     disconnectDesc: 'Putuskan koneksi WalletConnect? Seluruh sesi lokal akan dihapus — ini juga memperbaiki permintaan tanda tangan yang macet.',
     cancel: 'Batal',
