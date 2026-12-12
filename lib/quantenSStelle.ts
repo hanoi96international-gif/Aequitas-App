@@ -384,7 +384,13 @@ const N_KURVE = BigInt('0xfffffffffffffffffffffffffffffffebaaedce6af48a03bbfd25e
  * an dieses Konto; entsperrt per Biometrie oder Geraetesperre -- scheitert das,
  * bricht es ab, ohne auf einen anderen Schluessel auszuweichen). Ohne eigene
  * Wallet (etwa nur extern verbunden) legt die App EINMAL einen eigenen
- * Schluessel fuer die Annahmestelle an und bewahrt ihn im SecureStore.
+ * Schluessel fuer die Annahmestelle an und bewahrt ihn im sicheren Speicher
+ * (sicherSpeicher in lib/quantenSInhaberin.ts): ohne Biometrie-Pflicht, nur
+ * auf diesem Geraet, gelesen nur nach der Geraetesperre. Scheitert die
+ * Geraetesperre, wirft es und legt keinen an. Einen Schluessel aus der Zeit
+ * mit Pflicht zieht das Lesen um. Ergibt das Lesen keinen Schluessel, legt es
+ * einen neuen an, auch wenn ein alter mit Pflicht nach einer Aenderung der
+ * Biometrie ungueltig wurde.
  */
 export async function stelleSchluesselHolen(u: Umgebung, w: WalletZugang): Promise<{ schluessel: string; quelle: 'konto' | 'geraet' }> {
   if (await w.vorhanden()) {

@@ -1,47 +1,73 @@
 /**
  * Die geheimen Schluessel des Quantengelds im sicheren Speicher
  * (sicherSpeicher in lib/quantenSInhaberin.ts): der der Inhaberin und der der
- * Annahmestelle. Merker der Biometrie-Pflicht, Abfrage der Geraetesperre vor
- * einem Eintrag ohne Merker, Loeschen mit Nachlesen.
+ * Annahmestelle (OFFEN Nr. 134). Sie liegen ohne Biometrie-Pflicht unter dem
+ * neuen Namen (Name + OHNE_PFLICHT), gelesen nur nach der Geraetesperre.
+ * Schluessel unter dem alten Namen (mit Pflicht) ziehen beim Lesen um.
  *
  * expo-secure-store 15.0.8 wertet requireAuthentication beim Lesen nicht aus.
- * Der Ersatz unten bildet das nach, wie unter iOS (wie in
- * walletSchluessel.test.ts): je Name ein Eintrag mit und einer ohne
- * Biometrie-Pflicht. getItemAsync sucht zuerst den ohne Pflicht und gibt ihn
- * ohne Frage heraus, dann den mit Pflicht (mit Frage), gleich mit welchen
- * Optionen. Kann das Geraet gerade keine Biometrie, scheitert die Frage.
- * setItemAsync legt unter dem Ziel an und loescht dann den anderen; gibt es
- * das Ziel schon, aendert es nur das Ziel. deleteItemAsync loescht beide und
- * meldet keinen Fehler (unter iOS auch dann nicht, wenn es scheitert:
- * mockKlemmt).
+ * Der Ersatz unten bildet beide Plattformen nach (mockZustand.plattform):
+ * - iOS: je Name ein Eintrag mit und einer ohne Pflicht. getItemAsync sucht
+ *   zuerst den ohne Pflicht und gibt ihn ohne Frage heraus, dann den mit
+ *   Pflicht (mit Frage). setItemAsync legt unter dem Ziel an und loescht dann
+ *   den anderen; gibt es das Ziel schon, aendert es nur das Ziel.
+ *   deleteItemAsync loescht beide und meldet keinen Fehler, auch dann nicht,
+ *   wenn es scheitert (mockKlemmt).
+ * - Android: je Name ein Eintrag; die Pflicht steht im Eintrag. setItemAsync
+ *   ersetzt ihn, deleteItemAsync loescht ihn.
+ * Kann das Geraet gerade keine Biometrie, scheitert die Frage. Ein Name in
+ * mockUngueltig steht fuer Eintraege mit Pflicht, die das Geraet nach einer
+ * Aenderung der Biometrie ungueltig gemacht hat: Das Lesen gibt ohne Frage
+ * null, der Eintrag bleibt liegen.
  */
+type Plattform = 'ios' | 'android';
 const mockMit = new Map<string, string>();
 const mockOhne = new Map<string, string>();
+const mockAndroid = new Map<string, { wert: string; pflicht: boolean }>();
 // Was geschah, in der Reihenfolge: 'sperre' (Abfrage der Geraetesperre),
 // 'frage:<Name>' (das Lesen fragte nach der Biometrie), 'lesen:<Name>',
 // 'setzen:<Name>', 'loeschen:<Name>'.
 const mockLog: string[] = [];
 const mockKlemmt = new Set<string>();
-const mockZustand = { kannBio: false, sperreOk: true, abbruchBeiFrage: false, schreibenMitPflichtWirft: false };
+const mockUngueltig = new Set<string>();
+// Namen, unter denen setItemAsync wirft, und solche, unter denen es still nichts ablegt.
+const mockSetzenWirft = new Set<string>();
+const mockSetzenVerliert = new Set<string>();
+const mockZustand = { plattform: 'ios' as Plattform, kannBio: false, sperreOk: true, abbruchBeiFrage: false };
+
+function mockFrage(k: string): void {
+  mockLog.push('frage:' + k);
+  if (!mockZustand.kannBio) throw new Error('Biometrie nicht verfuegbar');
+  if (mockZustand.abbruchBeiFrage) throw new Error('User canceled the authentication');
+}
 
 jest.mock('expo-secure-store', () => ({
   canUseBiometricAuthentication: jest.fn(() => mockZustand.kannBio),
   getItemAsync: jest.fn(async (k: string) => {
     mockLog.push('lesen:' + k);
+    if (mockZustand.plattform === 'android') {
+      const e = mockAndroid.get(k);
+      if (!e) return null;
+      if (!e.pflicht) return e.wert;
+      if (mockUngueltig.has(k)) return null;
+      mockFrage(k);
+      return e.wert;
+    }
     if (mockOhne.has(k)) return mockOhne.get(k);
-    if (!mockMit.has(k)) return null;
-    mockLog.push('frage:' + k);
-    if (!mockZustand.kannBio) throw new Error('Biometrie nicht verfuegbar');
-    if (mockZustand.abbruchBeiFrage) throw new Error('User canceled the authentication');
+    if (!mockMit.has(k) || mockUngueltig.has(k)) return null;
+    mockFrage(k);
     return mockMit.get(k);
   }),
   setItemAsync: jest.fn(async (k: string, v: string, o?: { requireAuthentication?: boolean }) => {
-    // Unter Android fragt das Schreiben mit Pflicht nach der Biometrie.
-    if (o?.requireAuthentication && mockZustand.schreibenMitPflichtWirft) {
-      throw new Error('User canceled the authentication');
-    }
+    if (mockSetzenWirft.has(k)) throw new Error('Schluesselbund voll');
     mockLog.push('setzen:' + k);
-    const [ziel, anderer] = o?.requireAuthentication ? [mockMit, mockOhne] : [mockOhne, mockMit];
+    if (mockSetzenVerliert.has(k)) return;
+    const pflicht = o?.requireAuthentication === true;
+    if (mockZustand.plattform === 'android') {
+      mockAndroid.set(k, { wert: v, pflicht });
+      return;
+    }
+    const [ziel, anderer] = pflicht ? [mockMit, mockOhne] : [mockOhne, mockMit];
     const neu = !ziel.has(k);
     ziel.set(k, v);
     if (neu) anderer.delete(k);
@@ -49,6 +75,7 @@ jest.mock('expo-secure-store', () => ({
   deleteItemAsync: jest.fn(async (k: string) => {
     mockLog.push('loeschen:' + k);
     if (mockKlemmt.has(k)) return;
+    mockAndroid.delete(k);
     mockMit.delete(k);
     mockOhne.delete(k);
   }),
@@ -73,192 +100,263 @@ jest.mock('expo-file-system', () => ({ Directory: class {}, File: class {}, Path
 jest.mock('../config', () => ({ API_BASE: 'https://knoten.test/api', API_FALLBACKS: [] }));
 
 import * as SecureStore from 'expo-secure-store';
-import { BIO_MERK, sicherSpeicher, STELLE_SCHLUESSEL } from '../quantenSInhaberin';
+import { BIO_MERK, OHNE_PFLICHT, sicherSpeicher, STELLE_SCHLUESSEL } from '../quantenSInhaberin';
 import { stelleSchluesselHolen } from '../quantenSStelle';
 
 const INHABERIN = 'aequitas.quantenS.inhaberin.schluessel';
 const NAMEN = [INHABERIN, STELLE_SCHLUESSEL];
-// Unter iOS schreibt geraetSchreiben unter dem Namen mit der Endung ".geraet".
+const FAELLE: [Plattform, string][] = (['ios', 'android'] as Plattform[]).flatMap((p) => NAMEN.map((n) => [p, n] as [Plattform, string]));
+// Merker ueber geraetSpeicher: unter iOS (Platform.OS im Test) mit der Endung ".geraet".
 const merk = (name: string) => name + BIO_MERK + '.geraet';
+const neu = (name: string) => name + OHNE_PFLICHT;
 const GEHEIM = '11'.repeat(32);
 const ANDERS = '22'.repeat(32);
 
-/** Nur die Schritte, die den Schluessel unter name betreffen, und die Abfragen der Geraetesperre. */
+/** Einen Eintrag ablegen wie die Plattform (fuer den Ausgangszustand). */
+function ablegen(name: string, wert: string, pflicht: boolean) {
+  if (mockZustand.plattform === 'android') mockAndroid.set(name, { wert, pflicht });
+  else (pflicht ? mockMit : mockOhne).set(name, wert);
+}
+
+/** Was unter dem Namen liegt, gleich ob lesbar: Wert und Pflicht, oder null. */
+function liegt(name: string): { wert: string; pflicht: boolean } | null {
+  if (mockZustand.plattform === 'android') return mockAndroid.get(name) ?? null;
+  if (mockOhne.has(name)) return { wert: mockOhne.get(name)!, pflicht: false };
+  if (mockMit.has(name)) return { wert: mockMit.get(name)!, pflicht: true };
+  return null;
+}
+
+/** Ein Schluessel aus der Zeit mit Pflicht: unter dem alten Namen mit Pflicht, Merker "1". */
+function alterSchluessel(name: string) {
+  mockZustand.kannBio = true;
+  ablegen(name, GEHEIM, true);
+  mockOhne.set(merk(name), '1');
+}
+
+/** Nur die Schritte an den beiden Namen des Schluessels und seinem Merker, und die Abfragen der Geraetesperre. */
 function schritte(name: string): string[] {
-  return mockLog.filter((e) => e === 'sperre' || e.endsWith(':' + name));
+  return mockLog.filter((e) => e === 'sperre' || [name, neu(name), merk(name)].some((n) => e.endsWith(':' + n)));
+}
+
+function nichtsVeraendert() {
+  expect(SecureStore.setItemAsync).not.toHaveBeenCalled();
+  expect(SecureStore.deleteItemAsync).not.toHaveBeenCalled();
 }
 
 beforeEach(() => {
   mockMit.clear();
   mockOhne.clear();
+  mockAndroid.clear();
   mockLog.length = 0;
   mockKlemmt.clear();
-  Object.assign(mockZustand, { kannBio: false, sperreOk: true, abbruchBeiFrage: false, schreibenMitPflichtWirft: false });
+  mockUngueltig.clear();
+  mockSetzenWirft.clear();
+  mockSetzenVerliert.clear();
+  Object.assign(mockZustand, { plattform: 'ios', kannBio: false, sperreOk: true, abbruchBeiFrage: false });
   jest.clearAllMocks();
 });
 
-describe.each(NAMEN)('Lesen von %s', (name) => {
-  it('Missbrauch: ohne Pflicht abgelegt, danach Biometrie eingerichtet: Geraetesperre abgelehnt, der Eintrag wird nicht gelesen', async () => {
-    mockOhne.set(name, GEHEIM);
+describe.each(FAELLE)('Lesen (%s) von %s', (plattform, name) => {
+  beforeEach(() => {
+    mockZustand.plattform = plattform;
+  });
+
+  it('Missbrauch: Geraetesperre abgelehnt: wirft und liest nichts, weder unter dem neuen noch unter dem alten Namen', async () => {
+    ablegen(neu(name), GEHEIM, false);
+    ablegen(name, ANDERS, true);
     mockZustand.kannBio = true;
     mockZustand.sperreOk = false;
     await expect(sicherSpeicher().lesen(name)).rejects.toThrow('Authentifizierung erforderlich');
     expect(schritte(name)).toEqual(['sperre']);
+    nichtsVeraendert();
   });
 
-  it('ohne Pflicht abgelegt, danach Biometrie eingerichtet: erst die Geraetesperre, dann der Eintrag', async () => {
-    mockOhne.set(name, GEHEIM);
+  it('Missbrauch: auch mit Biometrie und Merker fragt es zuerst die Geraetesperre', async () => {
+    alterSchluessel(name);
+    mockZustand.sperreOk = false;
+    await expect(sicherSpeicher().lesen(name)).rejects.toThrow('Authentifizierung erforderlich');
+    expect(schritte(name)).toEqual(['sperre']);
+    nichtsVeraendert();
+  });
+
+  it('neuer Name: nach der Geraetesperre, ohne Frage nach der Biometrie; nichts geaendert', async () => {
+    ablegen(neu(name), GEHEIM, false);
     mockZustand.kannBio = true;
     await expect(sicherSpeicher().lesen(name)).resolves.toBe(GEHEIM);
-    expect(schritte(name)).toEqual(['sperre', 'lesen:' + name]);
+    expect(schritte(name)).toEqual(['sperre', 'lesen:' + neu(name)]);
+    nichtsVeraendert();
   });
 
-  it('Missbrauch: ohne Biometrie fragt es immer die Geraetesperre, auch mit Merker', async () => {
-    mockOhne.set(name, GEHEIM);
-    mockOhne.set(merk(name), '1');
-    mockZustand.sperreOk = false;
-    await expect(sicherSpeicher().lesen(name)).rejects.toThrow('Authentifizierung erforderlich');
-    expect(schritte(name)).toEqual(['sperre']);
+  it('kein Eintrag: null nach der Geraetesperre; nichts geaendert', async () => {
+    await expect(sicherSpeicher().lesen(name)).resolves.toBeNull();
+    expect(schritte(name)).toEqual(['sperre', 'lesen:' + neu(name), 'lesen:' + name]);
+    nichtsVeraendert();
   });
 
-  it('mit Biometrie und Merker: keine Geraetesperre, der sichere Speicher fragt selbst', async () => {
-    mockMit.set(name, GEHEIM);
-    mockOhne.set(merk(name), '1');
-    mockZustand.kannBio = true;
+  it('Umzug: alter Eintrag mit Pflicht unter den neuen Namen ohne Pflicht, nachgelesen, dann alter Eintrag und Merker weg', async () => {
+    alterSchluessel(name);
     await expect(sicherSpeicher().lesen(name)).resolves.toBe(GEHEIM);
-    expect(schritte(name)).toEqual(['lesen:' + name, 'frage:' + name]);
+    expect(schritte(name)).toEqual([
+      'sperre',
+      'lesen:' + neu(name),
+      'lesen:' + name,
+      'frage:' + name,
+      'setzen:' + neu(name),
+      'lesen:' + neu(name),
+      'loeschen:' + merk(name),
+      'lesen:' + merk(name),
+      'loeschen:' + name,
+    ]);
+    // Das Loeschen des alten Namens laesst den neuen Eintrag stehen.
+    expect(liegt(neu(name))).toEqual({ wert: GEHEIM, pflicht: false });
+    expect(liegt(name)).toBeNull();
+    expect(mockOhne.has(merk(name))).toBe(false);
+    const [, , o] = (SecureStore.setItemAsync as jest.Mock).mock.calls.find(([k]) => k === neu(name))!;
+    expect(o).toEqual({ keychainAccessible: 'WHEN_UNLOCKED_THIS_DEVICE_ONLY' });
   });
 
-  it.each(['0', 'ja', '11', ''])('Missbrauch: Merker mit dem Wert "%s" gilt nicht: erst die Geraetesperre', async (wert) => {
-    mockOhne.set(name, GEHEIM);
-    mockOhne.set(merk(name), wert);
-    mockZustand.kannBio = true;
-    mockZustand.sperreOk = false;
-    await expect(sicherSpeicher().lesen(name)).rejects.toThrow('Authentifizierung erforderlich');
-    expect(schritte(name)).toEqual(['sperre']);
+  it('nach dem Umzug uebersteht der Schluessel eine Aenderung der Biometrie; ohne Umzug waere er weg', async () => {
+    alterSchluessel(name);
+    await sicherSpeicher().lesen(name);
+    mockUngueltig.add(name);
+    mockUngueltig.add(neu(name));
+    mockLog.length = 0;
+    await expect(sicherSpeicher().lesen(name)).resolves.toBe(GEHEIM);
+    expect(schritte(name)).toEqual(['sperre', 'lesen:' + neu(name)]);
+
+    // Gegenprobe: derselbe Schluessel mit Pflicht, nicht umgezogen.
+    const anderer = name === INHABERIN ? STELLE_SCHLUESSEL : INHABERIN;
+    ablegen(anderer, GEHEIM, true);
+    mockUngueltig.add(anderer);
+    await expect(sicherSpeicher().lesen(anderer)).resolves.toBeNull();
   });
 
-  it('Missbrauch: laesst sich der Merker nicht lesen, gilt er nicht: erst die Geraetesperre', async () => {
-    mockOhne.set(name, GEHEIM);
-    mockOhne.set(merk(name), '1');
-    mockZustand.kannBio = true;
-    mockZustand.sperreOk = false;
-    const echt = (SecureStore.getItemAsync as jest.Mock).getMockImplementation()!;
-    (SecureStore.getItemAsync as jest.Mock).mockImplementation(async (k: string) => {
-      if (k.startsWith(name + BIO_MERK)) throw new Error('Lesefehler');
+  it('Umzug ohne Biometrie: ein alter Eintrag ohne Pflicht zieht ebenso um, ohne Frage', async () => {
+    ablegen(name, GEHEIM, false);
+    await expect(sicherSpeicher().lesen(name)).resolves.toBe(GEHEIM);
+    expect(schritte(name)).not.toContain('frage:' + name);
+    expect(liegt(neu(name))).toEqual({ wert: GEHEIM, pflicht: false });
+    expect(liegt(name)).toBeNull();
+  });
+
+  it('Missbrauch: bricht die Person die Frage des alten Eintrags ab, wirft es; nichts geschrieben oder geloescht', async () => {
+    alterSchluessel(name);
+    mockZustand.abbruchBeiFrage = true;
+    await expect(sicherSpeicher().lesen(name)).rejects.toThrow('canceled');
+    nichtsVeraendert();
+    expect(liegt(name)).toEqual({ wert: GEHEIM, pflicht: true });
+    expect(mockOhne.get(merk(name))).toBe('1');
+  });
+
+  it('Missbrauch: scheitert das Ablegen unter dem neuen Namen, geht kein Schluessel verloren; das naechste Lesen zieht um', async () => {
+    alterSchluessel(name);
+    mockSetzenWirft.add(neu(name));
+    await expect(sicherSpeicher().lesen(name)).resolves.toBe(GEHEIM);
+    expect(SecureStore.deleteItemAsync).not.toHaveBeenCalled();
+    expect(liegt(name)).toEqual({ wert: GEHEIM, pflicht: true });
+    expect(mockOhne.get(merk(name))).toBe('1');
+    expect(liegt(neu(name))).toBeNull();
+
+    mockSetzenWirft.clear();
+    await expect(sicherSpeicher().lesen(name)).resolves.toBe(GEHEIM);
+    expect(liegt(neu(name))).toEqual({ wert: GEHEIM, pflicht: false });
+    expect(liegt(name)).toBeNull();
+  });
+
+  it('Missbrauch: legt das Geraet unter dem neuen Namen still nichts ab, bleibt der alte Eintrag (Nachlesen)', async () => {
+    alterSchluessel(name);
+    mockSetzenVerliert.add(neu(name));
+    await expect(sicherSpeicher().lesen(name)).resolves.toBe(GEHEIM);
+    expect(SecureStore.deleteItemAsync).not.toHaveBeenCalled();
+    expect(liegt(name)).toEqual({ wert: GEHEIM, pflicht: true });
+    expect(mockOhne.get(merk(name))).toBe('1');
+  });
+
+  it('Missbrauch: Abbruch zwischen Ablegen und Loeschen verliert keinen Schluessel; danach gilt der neue Eintrag', async () => {
+    alterSchluessel(name);
+    const echt = (SecureStore.deleteItemAsync as jest.Mock).getMockImplementation()!;
+    (SecureStore.deleteItemAsync as jest.Mock).mockImplementation(async (k: string) => {
+      if (k === merk(name)) throw new Error('App beendet');
       return echt(k);
     });
     try {
-      await expect(sicherSpeicher().lesen(name)).rejects.toThrow('Authentifizierung erforderlich');
+      await expect(sicherSpeicher().lesen(name)).resolves.toBe(GEHEIM);
     } finally {
-      (SecureStore.getItemAsync as jest.Mock).mockImplementation(echt);
+      (SecureStore.deleteItemAsync as jest.Mock).mockImplementation(echt);
     }
-    expect(schritte(name)).toEqual(['sperre']);
-  });
-
-  it('Missbrauch: Version vor dem Merker, unter iOS Eintraege mit und ohne Pflicht: erst die Geraetesperre', async () => {
-    mockMit.set(name, GEHEIM);
-    mockOhne.set(name, GEHEIM);
-    mockZustand.kannBio = true;
-    mockZustand.sperreOk = false;
-    await expect(sicherSpeicher().lesen(name)).rejects.toThrow('Authentifizierung erforderlich');
-    expect(schritte(name)).toEqual(['sperre']);
-  });
-
-  it('bricht die Person die Frage des Eintrags mit Pflicht ab, wirft es', async () => {
-    mockMit.set(name, GEHEIM);
-    mockOhne.set(merk(name), '1');
-    mockZustand.kannBio = true;
-    mockZustand.abbruchBeiFrage = true;
-    await expect(sicherSpeicher().lesen(name)).rejects.toThrow('canceled');
-  });
-
-  it('kein Eintrag: null, erst nach der Geraetesperre', async () => {
-    await expect(sicherSpeicher().lesen(name)).resolves.toBeNull();
-    expect(schritte(name)).toEqual(['sperre', 'lesen:' + name]);
+    expect(liegt(neu(name))).toEqual({ wert: GEHEIM, pflicht: false });
+    expect(liegt(name)).toEqual({ wert: GEHEIM, pflicht: true });
+    mockLog.length = 0;
+    await expect(sicherSpeicher().lesen(name)).resolves.toBe(GEHEIM);
+    expect(schritte(name)).toEqual(['sperre', 'lesen:' + neu(name)]);
+    // Loeschen entfernt beide.
+    await sicherSpeicher().loeschen(name);
+    expect(liegt(neu(name))).toBeNull();
+    expect(liegt(name)).toBeNull();
   });
 });
 
-describe.each(NAMEN)('Schreiben von %s', (name) => {
-  it('mit Biometrie: erst Merker und alter Eintrag weg (nachgelesen), dann mit Pflicht abgelegt, dann der Merker', async () => {
-    mockOhne.set(name, ANDERS);
-    mockOhne.set(merk(name), '1');
-    mockZustand.kannBio = true;
-    await sicherSpeicher().schreiben(name, GEHEIM, true);
-    expect(mockMit.get(name)).toBe(GEHEIM);
-    expect(mockOhne.has(name)).toBe(false);
-    expect(mockOhne.get(merk(name))).toBe('1');
-    const log = mockLog.filter((e) => e.includes(name));
-    const merkerWeg = log.lastIndexOf('loeschen:' + merk(name), log.indexOf('loeschen:' + name));
-    expect(merkerWeg).toBeGreaterThanOrEqual(0);
-    expect(log.indexOf('loeschen:' + name)).toBeLessThan(log.indexOf('setzen:' + name));
-    expect(log.indexOf('lesen:' + name)).toBeLessThan(log.indexOf('setzen:' + name));
-    expect(log.indexOf('setzen:' + name)).toBeLessThan(log.indexOf('setzen:' + merk(name)));
-    const [, , o] = (SecureStore.setItemAsync as jest.Mock).mock.calls.find(([k]) => k === name)!;
-    expect(o).toMatchObject({ requireAuthentication: true, keychainAccessible: 'WHEN_UNLOCKED_THIS_DEVICE_ONLY' });
+describe.each(FAELLE)('Schreiben (%s) von %s', (plattform, name) => {
+  beforeEach(() => {
+    mockZustand.plattform = plattform;
   });
 
-  it('Missbrauch: ein Rest ohne Pflicht (iOS) ist danach weg und kaeme beim Lesen nicht zuerst', async () => {
-    mockOhne.set(name, ANDERS);
-    mockMit.set(name, ANDERS);
-    mockZustand.kannBio = true;
-    await sicherSpeicher().schreiben(name, GEHEIM, true);
-    expect(mockOhne.has(name)).toBe(false);
+  it('auch mit Biometrie: erst Merker und beide Namen weg (nachgelesen), dann unter dem neuen Namen ohne Pflicht', async () => {
+    alterSchluessel(name);
+    ablegen(neu(name), GEHEIM, false);
     mockLog.length = 0;
-    await expect(sicherSpeicher().lesen(name)).resolves.toBe(GEHEIM);
-    expect(schritte(name)).toEqual(['lesen:' + name, 'frage:' + name]);
-  });
-
-  it('ohne Biometrie: ohne Pflicht abgelegt, kein Merker; ein alter Merker ist weg', async () => {
-    mockOhne.set(merk(name), '1');
-    await sicherSpeicher().schreiben(name, GEHEIM, true);
-    expect(mockOhne.get(name)).toBe(GEHEIM);
-    expect(mockMit.has(name)).toBe(false);
+    await sicherSpeicher().schreiben(name, ANDERS, true);
+    expect(liegt(neu(name))).toEqual({ wert: ANDERS, pflicht: false });
+    expect(liegt(name)).toBeNull();
     expect(mockOhne.has(merk(name))).toBe(false);
-    expect(mockMit.has(merk(name))).toBe(false);
+    expect(schritte(name)).toEqual([
+      'loeschen:' + merk(name),
+      'lesen:' + merk(name),
+      'loeschen:' + name,
+      'lesen:' + name,
+      'loeschen:' + neu(name),
+      'lesen:' + neu(name),
+      'setzen:' + neu(name),
+    ]);
+    const aufrufe = (SecureStore.setItemAsync as jest.Mock).mock.calls;
+    expect(aufrufe).toEqual([[neu(name), ANDERS, { keychainAccessible: 'WHEN_UNLOCKED_THIS_DEVICE_ONLY' }]]);
+    expect(mockLog).not.toContain('setzen:' + merk(name));
   });
 
-  it('Missbrauch: scheitert das Loeschen des alten Eintrags still (iOS), wirft es; nichts geschrieben, kein Merker', async () => {
-    mockOhne.set(name, ANDERS);
-    mockKlemmt.add(name);
-    mockZustand.kannBio = true;
+  it.each(['alt', 'neu'])('Missbrauch: scheitert das Loeschen unter dem %sen Namen still (iOS), wirft es und schreibt nichts', async (welcher) => {
+    const klemmt = welcher === 'alt' ? name : neu(name);
+    ablegen(klemmt, ANDERS, false);
+    mockKlemmt.add(klemmt);
     const fehler = await sicherSpeicher().schreiben(name, GEHEIM, true).then(() => null, (e: unknown) => e);
     expect(String(fehler)).toContain('nicht geloescht');
     expect(String(fehler)).not.toContain(ANDERS);
-    expect(mockOhne.get(name)).toBe(ANDERS);
-    expect(mockMit.has(name)).toBe(false);
-    expect(mockOhne.has(merk(name))).toBe(false);
-  });
-
-  it('Missbrauch: bricht die Person das Schreiben mit Pflicht ab (Android), wirft es; kein Merker', async () => {
-    mockZustand.kannBio = true;
-    mockZustand.schreibenMitPflichtWirft = true;
-    await expect(sicherSpeicher().schreiben(name, GEHEIM, true)).rejects.toThrow('canceled');
-    expect(mockMit.has(name)).toBe(false);
-    expect(mockOhne.has(name)).toBe(false);
-    expect(mockOhne.has(merk(name))).toBe(false);
+    expect(SecureStore.setItemAsync).not.toHaveBeenCalled();
+    expect(liegt(klemmt)?.wert).toBe(ANDERS);
   });
 
   it('Missbrauch: nicht geheim unter dem Namen eines Schluessels: wirft, schreibt nichts', async () => {
     await expect(sicherSpeicher().schreiben(name, GEHEIM, false)).rejects.toThrow('geheim nur unter den Namen');
-    expect(SecureStore.setItemAsync).not.toHaveBeenCalled();
-    expect(SecureStore.deleteItemAsync).not.toHaveBeenCalled();
+    nichtsVeraendert();
   });
 });
 
-describe.each(NAMEN)('Loeschen von %s', (name) => {
-  it('loescht Merker und Eintrag', async () => {
-    mockMit.set(name, GEHEIM);
-    mockOhne.set(merk(name), '1');
-    mockZustand.kannBio = true;
+describe.each(FAELLE)('Loeschen (%s) von %s', (plattform, name) => {
+  beforeEach(() => {
+    mockZustand.plattform = plattform;
+  });
+
+  it('loescht Merker und beide Namen', async () => {
+    alterSchluessel(name);
+    ablegen(neu(name), GEHEIM, false);
     await sicherSpeicher().loeschen(name);
-    expect(mockMit.has(name)).toBe(false);
+    expect(liegt(name)).toBeNull();
+    expect(liegt(neu(name))).toBeNull();
     expect(mockOhne.has(merk(name))).toBe(false);
   });
 
   it('Missbrauch: scheitert das Loeschen still (iOS), wirft es; die Meldung nennt den Schluessel nicht', async () => {
-    mockOhne.set(name, GEHEIM);
-    mockKlemmt.add(name);
+    ablegen(neu(name), GEHEIM, false);
+    mockKlemmt.add(neu(name));
     const fehler = await sicherSpeicher().loeschen(name).then(() => null, (e: unknown) => e);
     expect(String(fehler)).toContain('nicht geloescht');
     expect(String(fehler)).not.toContain(GEHEIM);
@@ -290,25 +388,30 @@ describe('Annahmestelle ohne eigene Wallet (stelleSchluesselHolen)', () => {
   const keineWallet = { vorhanden: async () => false, entsperren: async () => { throw new Error('keine Wallet'); } };
 
   it('Missbrauch: Geraetesperre abgelehnt: wirft und legt keinen neuen Schluessel an', async () => {
-    mockOhne.set(STELLE_SCHLUESSEL, GEHEIM);
+    ablegen(neu(STELLE_SCHLUESSEL), GEHEIM, false);
     mockZustand.kannBio = true;
     mockZustand.sperreOk = false;
     await expect(stelleSchluesselHolen(umgebung(), keineWallet)).rejects.toThrow('Authentifizierung erforderlich');
-    expect(mockOhne.get(STELLE_SCHLUESSEL)).toBe(GEHEIM);
-    expect(SecureStore.setItemAsync).not.toHaveBeenCalled();
-    expect(SecureStore.deleteItemAsync).not.toHaveBeenCalled();
+    expect(liegt(neu(STELLE_SCHLUESSEL))?.wert).toBe(GEHEIM);
+    nichtsVeraendert();
   });
 
   it('vorhandener Schluessel nach der Geraetesperre', async () => {
-    mockOhne.set(STELLE_SCHLUESSEL, GEHEIM);
+    ablegen(neu(STELLE_SCHLUESSEL), GEHEIM, false);
     await expect(stelleSchluesselHolen(umgebung(), keineWallet)).resolves.toEqual({ schluessel: GEHEIM, quelle: 'geraet' });
   });
 
-  it('ohne Schluessel: legt einen an, mit Biometrie mit Pflicht und Merker', async () => {
+  it('alter Schluessel mit Pflicht: derselbe, umgezogen; kein neuer', async () => {
+    alterSchluessel(STELLE_SCHLUESSEL);
+    await expect(stelleSchluesselHolen(umgebung(), keineWallet)).resolves.toEqual({ schluessel: GEHEIM, quelle: 'geraet' });
+    expect(liegt(neu(STELLE_SCHLUESSEL))).toEqual({ wert: GEHEIM, pflicht: false });
+  });
+
+  it('ohne Schluessel: legt einen an, auch mit Biometrie ohne Pflicht und ohne Merker', async () => {
     mockZustand.kannBio = true;
     const r = await stelleSchluesselHolen(umgebung(), keineWallet);
     expect(r).toEqual({ schluessel: '33'.repeat(32), quelle: 'geraet' });
-    expect(mockMit.get(STELLE_SCHLUESSEL)).toBe('33'.repeat(32));
-    expect(mockOhne.get(merk(STELLE_SCHLUESSEL))).toBe('1');
+    expect(liegt(neu(STELLE_SCHLUESSEL))).toEqual({ wert: '33'.repeat(32), pflicht: false });
+    expect(mockOhne.has(merk(STELLE_SCHLUESSEL))).toBe(false);
   });
 });

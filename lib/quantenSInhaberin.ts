@@ -27,7 +27,7 @@ import { ethers } from 'ethers';
 import { API_BASE } from './config';
 import { eigeneAblage } from './eigeneAblage';
 import { ensureDeviceAuthentication } from './geraetesperre';
-import { geraetLesen, geraetLoeschen, geraetSchreiben } from './geraetSpeicher';
+import { geraetLoeschen } from './geraetSpeicher';
 import {
   abschnitt,
   adresseVon,
@@ -162,49 +162,58 @@ export function zufallInStuecken(n: number, quelle: (m: number) => Uint8Array): 
 // Die beiden geheimen Schluessel: der der Inhaberin und der der Annahmestelle
 // (quantenSStelle.ts). Nur unter diesen Namen schreibt sicherSpeicher geheim.
 const GEHEIM = new Set<string>([SCHLUESSEL, STELLE_SCHLUESSEL]);
-/** Merker je geheimem Namen (Name + BIO_MERK): "1" = mit Biometrie-Pflicht abgelegt. */
+/**
+ * Merker je geheimem Namen (Name + BIO_MERK) aus der Zeit vor OHNE_PFLICHT:
+ * "1" = unter dem alten Namen mit Biometrie-Pflicht abgelegt. sicherSpeicher
+ * setzt ihn nicht mehr und loescht ihn mit dem alten Eintrag.
+ */
 export const BIO_MERK = '.bio';
 /** Der Name des Merkers zum geheimen Namen. Ein eigener Name, kein Eintrag des Schluessels. */
 function merker(key: string): string {
   return key + BIO_MERK;
 }
+/**
+ * Endung des Namens, unter dem ein geheimer Schluessel ohne Biometrie-Pflicht
+ * liegt (Name + OHNE_PFLICHT). Ein eigener Name, weil expo-secure-store 15
+ * unter demselben Namen keinen Umzug erlaubt: Android haelt je Name nur einen
+ * Eintrag, und iOS loescht mit deleteItemAsync die Eintraege mit und ohne
+ * Pflicht zusammen.
+ */
+export const OHNE_PFLICHT = '.v2';
+function ohnePflicht(key: string): string {
+  return key + OHNE_PFLICHT;
+}
 const FREIGEBEN = 'Quantengeld: Schlüssel freigeben';
-const SICHERN = 'Quantengeld: Schlüssel sichern';
 
 /**
  * Der sichere Speicher der Inhaberin und der Annahmestelle (standardUmgebung).
- * expo-secure-store wertet requireAuthentication beim Lesen nicht aus: Ob das
- * Lesen nach der Biometrie fragt, haengt allein daran, wie der Eintrag
- * abgelegt wurde (iOS: get sucht zuerst einen Eintrag ohne Pflicht und gibt
- * ihn ohne Frage heraus; Android: die Pflicht steht im Eintrag). Darum gilt
- * fuer die beiden geheimen Namen (GEHEIM), wie beim Seed des Tresors
- * (lib/tresor.ts):
- *   schreiben  loescht erst den Merker (Name + BIO_MERK), dann den Eintrag,
- *              und liest nach (geheimLoeschen); scheitert das, wirft es und
- *              schreibt nichts. Dann legt es den Schluessel ab, mit
- *              Biometrie-Pflicht, wenn das Geraet Biometrie kann, und setzt
- *              nur dann danach den Merker. Den alten Eintrag loescht es
- *              vorher, weil iOS beim Schreiben mit Pflicht einen Eintrag ohne
- *              Pflicht nur entfernt, wenn es den mit Pflicht neu anlegt.
- *   lesen      fragt vorher die Geraetesperre ab (ensureDeviceAuthentication,
- *              Biometrie oder Code), ausser das Geraet kann Biometrie und der
- *              Merker ist genau "1"; dann fragt der sichere Speicher selbst.
- *              Fehlt der Merker, hat er einen anderen Wert oder laesst er sich
- *              nicht lesen, fragt es ebenfalls vorher: etwa fuer einen
- *              Schluessel, der ohne Biometrie abgelegt wurde, bevor die Person
- *              sie einrichtete, und fuer einen aus einer Version vor dem
- *              Merker. Bricht die Person ab oder scheitert die Abfrage, wirft
- *              es und liest den Eintrag nicht.
- *   loeschen   loescht den Merker, dann den Eintrag, und liest nach.
- * Scheitert beim Schreiben das Ablegen nach dem Loeschen (etwa wenn die Person
- * unter Android die Biometrie abbricht), steht unter dem Namen kein Schluessel
- * mehr, und der Merker fehlt. Bricht ein anderer Schritt ab, fehlt
- * schlimmstenfalls der Merker, und das naechste Lesen fragt vorher. Schreiben
- * ersetzt also den Schluessel unter dem Namen: Es darf nur aufgerufen werden,
- * wenn dort keiner gebraucht wird. So rufen es neuMit (nur ohne Zustand, also
- * ohne Bestellung und ohne Token) und stelleSchluesselHolen
- * (lib/quantenSStelle.ts, nur wenn das Lesen keinen Schluessel ergab). Ohne
- * jede Bildschirmsperre gibt es nichts abzufragen
+ * Die beiden geheimen Schluessel (GEHEIM) lassen sich nicht aus der Phrase
+ * ableiten. Laege einer mit Biometrie-Pflicht, machte das Geraet ihn bei einer
+ * Aenderung der Biometrie (neuer Finger, Gesicht neu eingerichtet) ungueltig,
+ * und die Token darauf waeren verloren. Darum liegen sie ohne Pflicht unter
+ * dem eigenen Namen (Name + OHNE_PFLICHT), nur auf diesem Geraet und nur bei
+ * entsperrtem Geraet lesbar (WHEN_UNLOCKED_THIS_DEVICE_ONLY), und vor jedem
+ * Lesen fragt die App die Geraetesperre ab (ensureDeviceAuthentication,
+ * Biometrie oder Code). Der Wallet-Schluessel und der Seed des Tresors
+ * behalten die Pflicht; die Phrase stellt sie wieder her.
+ *   lesen      fragt zuerst die Geraetesperre ab; bricht die Person ab oder
+ *              scheitert die Abfrage, wirft es und liest nichts. Dann liest
+ *              es unter dem neuen Namen. Steht dort nichts, liest es unter dem
+ *              alten Namen (ein Schluessel aus der Zeit mit Pflicht; dann
+ *              fragt das Geraet nach der Biometrie) und zieht ihn um
+ *              (umziehen). Steht auch dort nichts, gibt es null.
+ *   schreiben  loescht erst den Merker, dann die Eintraege unter beiden
+ *              Namen, und liest jeweils nach (geheimLoeschen); scheitert das,
+ *              wirft es und schreibt nichts. Dann legt es den Schluessel unter
+ *              dem neuen Namen ohne Pflicht ab. Schreiben ersetzt also den
+ *              Schluessel: Es darf nur aufgerufen werden, wenn keiner gebraucht
+ *              wird. So rufen es neuMit (nur ohne Zustand, also ohne
+ *              Bestellung und ohne Token) und stelleSchluesselHolen
+ *              (lib/quantenSStelle.ts, nur wenn das Lesen keinen Schluessel
+ *              ergab).
+ *   loeschen   loescht den Merker, dann die Eintraege unter beiden Namen, und
+ *              liest jeweils nach.
+ * Ohne jede Bildschirmsperre gibt es nichts abzufragen
  * (ensureDeviceAuthentication). Alle anderen Namen sind nicht geheim: ohne
  * Pflicht, ohne Abfrage, nur dieses Geraet, wie bisher.
  */
@@ -212,38 +221,62 @@ export function sicherSpeicher(): Speicher {
   return {
     lesen: async (key) => {
       if (!GEHEIM.has(key)) return SecureStore.getItemAsync(key);
-      const bio = SecureStore.canUseBiometricAuthentication();
-      if (!bio || !(await mitPflicht(key))) await ensureDeviceAuthentication(FREIGEBEN);
-      return SecureStore.getItemAsync(key, { requireAuthentication: bio, authenticationPrompt: FREIGEBEN });
+      await ensureDeviceAuthentication(FREIGEBEN);
+      const wert = await SecureStore.getItemAsync(ohnePflicht(key));
+      if (wert !== null) return wert;
+      return umziehen(key);
     },
     schreiben: async (key, wert, geheim) => {
       if (geheim !== GEHEIM.has(key)) fehler('Speicher: geheim nur unter den Namen der Schluessel');
       if (!geheim) return SecureStore.setItemAsync(key, wert, { keychainAccessible: SecureStore.WHEN_UNLOCKED_THIS_DEVICE_ONLY });
-      const bio = SecureStore.canUseBiometricAuthentication();
       await geraetLoeschen(merker(key));
       await geheimLoeschen(key);
-      await SecureStore.setItemAsync(key, wert, {
-        requireAuthentication: bio,
-        authenticationPrompt: SICHERN,
-        keychainAccessible: SecureStore.WHEN_UNLOCKED_THIS_DEVICE_ONLY,
-      });
-      if (bio) await geraetSchreiben(merker(key), '1');
+      await geheimLoeschen(ohnePflicht(key));
+      await SecureStore.setItemAsync(ohnePflicht(key), wert, { keychainAccessible: SecureStore.WHEN_UNLOCKED_THIS_DEVICE_ONLY });
     },
     loeschen: async (key) => {
       if (!GEHEIM.has(key)) return SecureStore.deleteItemAsync(key);
       await geraetLoeschen(merker(key));
       await geheimLoeschen(key);
+      await geheimLoeschen(ohnePflicht(key));
     },
   };
 }
 
-/** true nur, wenn der Merker genau "1" ist; false auch, wenn er sich nicht lesen laesst. */
-async function mitPflicht(key: string): Promise<boolean> {
+/**
+ * Liest einen geheimen Schluessel unter dem alten Namen und zieht ihn unter
+ * den neuen Namen ohne Pflicht um (sicherSpeicher). Nur nach der
+ * Geraetesperre und nur, wenn unter dem neuen Namen nichts steht. Der Eintrag
+ * unter dem alten Namen fragt, wenn er mit Pflicht liegt, selbst nach der
+ * Biometrie; bricht die Person ab, wirft es, und nichts aendert sich. Gibt es
+ * keinen alten Eintrag (oder hat das Geraet ihn ungueltig gemacht), gibt es
+ * null.
+ *
+ * Der Umzug: unter dem neuen Namen ablegen und nachlesen; erst wenn dort
+ * derselbe Wert steht, den Merker und den alten Eintrag loeschen. Scheitert
+ * ein Schritt, gibt es den Schluessel trotzdem zurueck, und der alte Eintrag
+ * bleibt lesbar; das naechste Lesen versucht den Umzug wieder (steht der neue
+ * Eintrag schon, liest es nur ihn). Bricht die App zwischen Ablegen und
+ * Loeschen ab, stehen beide Eintraege mit demselben Wert; gelesen wird der
+ * neue, und schreiben und loeschen entfernen beide. Das Loeschen unter dem
+ * alten Namen trifft den neuen Eintrag nicht, auch unter iOS nicht (anderer
+ * Name).
+ */
+async function umziehen(key: string): Promise<string | null> {
+  const alt = await SecureStore.getItemAsync(key, {
+    requireAuthentication: SecureStore.canUseBiometricAuthentication(),
+    authenticationPrompt: FREIGEBEN,
+  });
+  if (alt === null) return null;
   try {
-    return (await geraetLesen(merker(key))) === '1';
+    await SecureStore.setItemAsync(ohnePflicht(key), alt, { keychainAccessible: SecureStore.WHEN_UNLOCKED_THIS_DEVICE_ONLY });
+    if ((await SecureStore.getItemAsync(ohnePflicht(key))) !== alt) return alt;
+    await geraetLoeschen(merker(key));
+    await SecureStore.deleteItemAsync(key);
   } catch {
-    return false;
+    // Der alte Eintrag bleibt lesbar; das naechste Lesen versucht es wieder.
   }
+  return alt;
 }
 
 /**
