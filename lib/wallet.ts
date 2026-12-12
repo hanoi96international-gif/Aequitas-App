@@ -270,42 +270,46 @@ function pqSpaeterMerken(phrase: string, address: string) {
 export const KEINE_WALLET = 'Keine Wallet auf diesem Gerät gefunden';
 /** Meldung von unlockWallet, wenn der Schluessel auf dem Geraet nicht zur gespeicherten Adresse gehoert. */
 export const SCHLUESSEL_FREMD = 'Schluessel auf dem Geraet gehoert nicht zur Wallet';
+/** Meldung von unlockWallet, wenn der Eintrag kein privater Schluessel ist; nennt den Eintrag nicht. */
+export const SCHLUESSEL_UNLESBAR = 'Gespeicherter Schluessel der Wallet ist kein Schluessel';
+const SCHLUESSEL = /^(0x)?[0-9a-fA-F]{64}$/;
 
 /**
- * Entsperrt die Wallet. Kann das Geraet Biometrie, liest die Funktion zuerst
- * WALLET_SECRET_BIO_KEY; der Eintrag liegt nur mit Biometrie-Pflicht da, und
- * das Lesen fragt selbst. Bricht die Person dort ab, wirft die Funktion und
- * liest nichts weiter. Fehlt der Eintrag (oder kann das Geraet keine
- * Biometrie), fragt sie erst die Geraetesperre ab (ensureDeviceAuthentication,
- * Biometrie oder Code) und liest dann WALLET_SECRET_KEY: Dort kann der
- * Schluessel ohne Pflicht liegen, und das Lesen fragte sonst nichts.
+ * Entsperrt die Wallet. Zuerst liest die Funktion WALLET_SECRET_BIO_KEY, auch
+ * wenn das Geraet gerade keine Biometrie kann: Der Eintrag liegt nur mit
+ * Biometrie-Pflicht da, und das Lesen fragt selbst; geht die Biometrie gerade
+ * nicht, scheitert es. Bricht die Person dort ab oder scheitert das Lesen,
+ * wirft die Funktion und liest nichts weiter; sie meldet dann nicht
+ * KEINE_WALLET, denn die Wallet liegt ja da. Fehlt der Eintrag, fragt sie erst
+ * die Geraetesperre ab (ensureDeviceAuthentication, Biometrie oder Code) und
+ * liest dann WALLET_SECRET_KEY: Dort kann der Schluessel ohne Pflicht liegen,
+ * und das Lesen fragte sonst nichts.
  *
- * Der Schluessel muss zur gespeicherten Adresse gehoeren, sonst wirft die
- * Funktion (SCHLUESSEL_FREMD) und entsperrt nichts. Kam er vom alten Namen und
- * kann das Geraet Biometrie, zieht sie ihn danach um (schluesselUmziehen);
- * ab dann fragt das Entsperren nur noch einmal.
+ * Der Eintrag muss ein privater Schluessel sein (sonst SCHLUESSEL_UNLESBAR; die
+ * Meldung nennt den Eintrag nicht, anders als die von ethers) und zur
+ * gespeicherten Adresse gehoeren (sonst SCHLUESSEL_FREMD); sonst entsperrt die
+ * Funktion nichts. Kam er vom alten Namen und kann das Geraet Biometrie, zieht
+ * sie ihn danach um (schluesselUmziehen); ab dann fragt das Entsperren nur noch
+ * einmal.
  */
 export async function unlockWallet(): Promise<LocalSigner> {
   if (cachedSigner) return cachedSigner;
   const adresse = await getStoredAddress();
   if (adresse === null) throw new Error(KEINE_WALLET);
-  const canBiometric = SecureStore.canUseBiometricAuthentication();
-  let privateKey: string | null = null;
-  if (canBiometric) {
-    privateKey = await SecureStore.getItemAsync(WALLET_SECRET_BIO_KEY, { authenticationPrompt: ENTSPERREN });
-  }
+  let privateKey = await SecureStore.getItemAsync(WALLET_SECRET_BIO_KEY, { authenticationPrompt: ENTSPERREN });
   const vomAltenNamen = privateKey === null;
-  if (vomAltenNamen) {
+  if (privateKey === null) {
     // Ohne diese Abfrage kaeme ein Schluessel ohne Biometrie-Pflicht (Geraet
     // ohne Biometrie beim Anlegen, oder eine Version vor WALLET_SECRET_BIO_KEY)
     // ohne jede Frage heraus; siehe ensureDeviceAuthentication.
     await ensureDeviceAuthentication(ENTSPERREN);
     privateKey = await SecureStore.getItemAsync(WALLET_SECRET_KEY, { authenticationPrompt: ENTSPERREN });
-    if (!privateKey) throw new Error(KEINE_WALLET);
+    if (privateKey === null) throw new Error(KEINE_WALLET);
   }
-  const wallet = new ethers.Wallet(privateKey as string);
+  if (!SCHLUESSEL.test(privateKey)) throw new Error(SCHLUESSEL_UNLESBAR);
+  const wallet = new ethers.Wallet(privateKey);
   if (wallet.address.toLowerCase() !== adresse.toLowerCase()) throw new Error(SCHLUESSEL_FREMD);
-  if (vomAltenNamen && canBiometric) await schluesselUmziehen(wallet.privateKey);
+  if (vomAltenNamen && SecureStore.canUseBiometricAuthentication()) await schluesselUmziehen(wallet.privateKey);
   cachedSigner = wallet;
   return wallet;
 }

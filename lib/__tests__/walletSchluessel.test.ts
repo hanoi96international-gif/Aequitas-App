@@ -7,7 +7,8 @@
  * Der Ersatz unten bildet das nach, wie unter iOS: je Name ein Eintrag mit
  * und einer ohne Biometrie-Pflicht. getItemAsync sucht zuerst den ohne
  * Pflicht und gibt ihn ohne Frage heraus, dann den mit Pflicht (mit Frage),
- * gleich mit welchen Optionen. setItemAsync legt unter dem Ziel an und
+ * gleich mit welchen Optionen. Kann das Geraet gerade keine Biometrie,
+ * scheitert die Frage (wie unter iOS und Android). setItemAsync legt unter dem Ziel an und
  * loescht dann den anderen; gibt es das Ziel schon, aendert es nur das Ziel.
  * deleteItemAsync loescht beide und meldet keinen Fehler (unter iOS auch
  * dann nicht, wenn es scheitert: mockKlemmt).
@@ -27,6 +28,7 @@ jest.mock('expo-secure-store', () => ({
     if (mockOhne.has(k)) return mockOhne.get(k);
     if (!mockMit.has(k)) return null;
     mockLog.push('frage:' + k);
+    if (!mockZustand.kannBio) throw new Error('Biometrie nicht verfuegbar');
     if (mockZustand.abbruchBeiFrage) throw new Error('User canceled the authentication');
     return mockMit.get(k);
   }),
@@ -73,6 +75,7 @@ import {
   lockWallet,
   persistMnemonic,
   SCHLUESSEL_FREMD,
+  SCHLUESSEL_UNLESBAR,
   unlockWallet,
 } from '../wallet';
 
@@ -121,14 +124,17 @@ describe('Anlegen', () => {
     expect(schritte()).toEqual(['lesen:' + BIO, 'frage:' + BIO]);
   });
 
-  it('ohne Biometrie: erst die Geraetesperre, dann unter dem alten Namen ohne Pflicht; Entsperren fragt erst die Geraetesperre', async () => {
+  it('ohne Biometrie: erst die Geraetesperre, dann unter dem alten Namen ohne Pflicht; Entsperren: neuer Name leer, Geraetesperre, alter Name, kein Umzug', async () => {
     await persistMnemonic(PHRASE);
     expect(schritte()).toEqual(['sperre', 'lesen:' + BIO, 'lesen:' + ALT]);
     expect(mockOhne.get(ALT)).toBe(W.privateKey);
     expect(mockMit.has(BIO) || mockMit.has(ALT)).toBe(false);
     neuStarten();
     expect((await unlockWallet()).address).toBe(W.address);
-    expect(schritte()).toEqual(['sperre', 'lesen:' + ALT]);
+    expect(schritte()).toEqual(['lesen:' + BIO, 'sperre', 'lesen:' + ALT]);
+    // Ohne Biometrie kein Umzug: ein Eintrag mit Pflicht waere nicht lesbar.
+    expect(setzeAufrufe(BIO)).toHaveLength(0);
+    expect(mockOhne.get(ALT)).toBe(W.privateKey);
   });
 
   it('raeumt Reste unter beiden Namen weg, bevor es schreibt', async () => {
@@ -138,6 +144,16 @@ describe('Anlegen', () => {
     await persistMnemonic(PHRASE);
     expect(mockMit.get(BIO)).toBe(W.privateKey);
     expect(mockOhne.has(ALT) || mockMit.has(ALT)).toBe(false);
+  });
+
+  it('Missbrauch: ohne Biometrie loescht es einen Rest mit Pflicht unter dem neuen Namen; sonst kaeme beim Entsperren der Rest zuerst', async () => {
+    mockMit.set(BIO, FREMD.privateKey);
+    await persistMnemonic(PHRASE);
+    expect(mockMit.has(BIO) || mockOhne.has(BIO)).toBe(false);
+    expect(mockOhne.get(ALT)).toBe(W.privateKey);
+    neuStarten();
+    expect((await unlockWallet()).address).toBe(W.address);
+    expect(schritte()).toEqual(['lesen:' + BIO, 'sperre', 'lesen:' + ALT]);
   });
 
   it('Missbrauch: scheitert das Loeschen eines Rests still (iOS), wirft es und schreibt weder Schluessel noch Adresse', async () => {
@@ -281,7 +297,40 @@ describe('Entsperren: Missbrauch und Fehler', () => {
   it('Adresse, aber kein Schluessel: KEINE_WALLET nach der Geraetesperre', async () => {
     mockOhne.set(ADRESSE, W.address);
     await expect(unlockWallet()).rejects.toThrow(new Error(KEINE_WALLET));
-    expect(schritte()).toEqual(['sperre', 'lesen:' + ALT]);
+    expect(schritte()).toEqual(['lesen:' + BIO, 'sperre', 'lesen:' + ALT]);
+  });
+
+  it('kann das Geraet gerade keine Biometrie, der Schluessel liegt aber unter dem neuen Namen: das Lesen scheitert, kein KEINE_WALLET, keine Geraetesperre, der alte Name bleibt ungelesen', async () => {
+    mockZustand.kannBio = true;
+    await persistMnemonic(PHRASE);
+    mockOhne.set(ALT, W.privateKey);
+    neuStarten();
+    mockZustand.kannBio = false;
+    await expect(unlockWallet()).rejects.toThrow('Biometrie nicht verfuegbar');
+    expect(schritte()).toEqual(['lesen:' + BIO, 'frage:' + BIO]);
+    expect(entsperrterSchluessel()).toBeNull();
+    // Die Wallet liegt weiter da.
+    expect(mockMit.get(BIO)).toBe(W.privateKey);
+  });
+
+  it.each([
+    ['neuen Namen (mit Pflicht)', BIO, true],
+    ['alten Namen (ohne Pflicht)', ALT, false],
+  ])('Missbrauch: kein Schluessel unter dem %s: SCHLUESSEL_UNLESBAR, die Meldung nennt den Eintrag nicht, nichts entsperrt, nichts umgezogen', async (_name, name, mitPflicht) => {
+    const KAPUTT = 'geheim-0123-kein-schluessel';
+    (mitPflicht ? mockMit : mockOhne).set(name, KAPUTT);
+    mockOhne.set(ADRESSE, W.address);
+    mockZustand.kannBio = true;
+    let fehler: unknown;
+    try {
+      await unlockWallet();
+    } catch (e) {
+      fehler = e;
+    }
+    expect(fehler).toEqual(new Error(SCHLUESSEL_UNLESBAR));
+    expect(String(fehler)).not.toContain('geheim');
+    expect(entsperrterSchluessel()).toBeNull();
+    expect(setzeAufrufe(BIO)).toHaveLength(0);
   });
 });
 
@@ -297,9 +346,12 @@ describe('Wallet entfernen', () => {
     mockZustand.kannBio = true;
     await persistMnemonic(PHRASE);
     expect(entsperrterSchluessel()).not.toBeNull();
+    // Ein Rest unter dem alten Namen, etwa von einem gescheiterten Umzug.
+    mockOhne.set(ALT, W.privateKey);
     mockKlemmt.add(BIO);
     await expect(deleteWallet()).rejects.toThrow('Schluessel der Wallet nicht geloescht');
     expect(mockOhne.get(ADRESSE)).toBe(W.address);
+    expect(mockOhne.get(ALT)).toBe(W.privateKey);
     expect(entsperrterSchluessel()).toBeNull();
   });
 
