@@ -68,9 +68,12 @@ function deriveBioHash(input: string): bigint {
  * einen moeglichen Rest des Eintrags, und liest nach (geheimnisLoeschen).
  * Dann schreibt sie das neue Geheimnis, mit Biometrie-Pflicht, wenn das
  * Geraet Biometrie kann, und nur dann setzt sie danach den Merker. Scheitert
- * ein Loeschen, wirft sie und schreibt nichts. Bricht ein Schritt danach ab,
- * fehlt schlimmstenfalls der Merker, und das naechste Lesen fragt vorher die
- * Geraetesperre ab.
+ * ein Loeschen, wirft sie und schreibt nichts. Scheitert das Ablegen (etwa
+ * wenn die Person unter Android die Biometrie abbricht), wirft sie; dann ist
+ * kein Geheimnis zu lesen und kein Merker gesetzt, und der naechste Aufruf
+ * legt ein neues an. Verloren geht dabei kein lesbares Geheimnis: Angelegt
+ * wird nur, wenn das Lesen keines ergab. Scheitert nur das Setzen des
+ * Merkers, fehlt er, und das naechste Lesen fragt vorher die Geraetesperre ab.
  */
 async function ensureDeviceSecret(): Promise<string> {
   const kannBio = SecureStore.canUseBiometricAuthentication();

@@ -285,6 +285,13 @@ describe('Anlegen des Geraetegeheimnisses', () => {
     expect(mockMit.has(NAME)).toBe(false);
     expect(mockOhne.has(NAME)).toBe(false);
     expect(mockOhne.has(MERK)).toBe(false);
+    // Der naechste Aufruf fragt wieder die Geraetesperre ab und legt ein neues an.
+    mockZustand.schreibenMitPflichtWirft = false;
+    mockLog.length = 0;
+    await expect(getDeviceIdentity()).resolves.toEqual(identitaet(NEU));
+    expect(mockMit.get(NAME)).toBe(NEU);
+    expect(mockOhne.get(MERK)).toBe('1');
+    expect(schritte()).toEqual(['sperre', 'lesen:' + NAME, 'loeschen:' + NAME, 'lesen:' + NAME, 'setzen:' + NAME]);
   });
 });
 
