@@ -50,19 +50,22 @@ function nacheinander<T>(schritt: () => Promise<T>): Promise<T> {
 }
 
 // Woran ein Entsperren oder Anlegen merkt, dass waehrenddessen entfernt oder
-// gesperrt wurde. deleteWallet zaehlt `entfernt` sofort beim Aufruf hoch, auch
-// wenn es noch in der Reihe wartet; ein Entsperren, das vorher aufgerufen
-// wurde, wirft dann (WALLET_ENTFERNT), ein Anlegen behaelt den Schluessel
-// nicht im Speicher. lockWallet zaehlt `gesperrt` hoch, ausser waehrend einer
-// Abfrage an die Person: Die Abfrage schickt die App selbst kurz aus dem
-// Vordergrund (iOS meldet dann 'inactive'; Android vor Version 11 oeffnet fuer
-// die Geraetesperre eine eigene Ansicht und meldet 'background'), AppState
-// ruft dann lockWallet, und die Person antwortet erst danach. Wurde waehrend
-// eines Schritts sonst gesperrt, behaelt das Entsperren oder Anlegen den
-// Schluessel nicht im Speicher; unlockWallet gibt die Wallet fuer den
-// laufenden Vorgang trotzdem zurueck, und das naechste Entsperren fragt
-// wieder. Kommt die Meldung einer Abfrage erst nach deren Ende an, gilt
-// dasselbe.
+// gesperrt wurde.
+// - deleteWallet vergisst den entsperrten Schluessel und zaehlt `entfernt`
+//   sofort beim Aufruf hoch, auch wenn es noch in der Reihe wartet. Ein
+//   Entsperren, das vorher aufgerufen wurde, wirft dann (WALLET_ENTFERNT), ein
+//   Anlegen behaelt den Schluessel nicht im Speicher. Nur diese beiden setzen
+//   den entsperrten Schluessel, und was nach deleteWallet aufgerufen wird,
+//   laeuft erst nach dem Loeschen. Bis dahin bleibt er also vergessen.
+// - lockWallet zaehlt `gesperrt` hoch, ausser waehrend einer Abfrage an die
+//   Person: Die Abfrage schickt die App selbst kurz aus dem Vordergrund (iOS
+//   meldet dann 'inactive'; Android vor Version 11 oeffnet fuer die
+//   Geraetesperre eine eigene Ansicht und meldet 'background'), AppState ruft
+//   dann lockWallet, und die Person antwortet erst danach. Wurde waehrend eines
+//   Schritts sonst gesperrt, behaelt das Entsperren oder Anlegen den Schluessel
+//   nicht im Speicher; unlockWallet gibt die Wallet fuer den laufenden Vorgang
+//   trotzdem zurueck, und das naechste Entsperren fragt wieder. Kommt die
+//   Meldung einer Abfrage erst nach deren Ende an, gilt dasselbe.
 let entfernt = 0;
 let gesperrt = 0;
 let offeneAbfragen = 0;
@@ -370,7 +373,6 @@ async function entsperren(entferntVorher: number): Promise<LocalSigner> {
   const nochDa = () => {
     if (entfernt !== entferntVorher) throw new Error(WALLET_ENTFERNT);
   };
-  nochDa();
   if (cachedSigner) return cachedSigner;
   const gesperrtVorher = gesperrt;
   const adresse = await getStoredAddress();
@@ -465,21 +467,18 @@ AppState.addEventListener('change', (nextState) => {
 // unter iOS meldet expo-secure-store ein gescheitertes Loeschen sonst nicht).
 // Scheitert ein Loeschen, wirft die Funktion, und die Wallet bleibt angezeigt,
 // damit die Person es noch einmal versuchen kann. Den entsperrten Schluessel
-// vergisst die Funktion sofort beim Aufruf und noch einmal am Ende, in jedem
-// Fall. Sie zaehlt `entfernt` sofort hoch (ein laufendes Entsperren wirft
-// dann WALLET_ENTFERNT) und loescht in der Reihe, also erst nach einem
-// laufenden Entsperren samt Umzug oder Anlegen (Zaehler und Reihe oben).
+// vergisst die Funktion sofort beim Aufruf, in jedem Fall; bis zum Loeschen
+// setzt ihn nichts wieder (Zaehler oben). Sie zaehlt `entfernt` sofort hoch
+// (ein laufendes Entsperren wirft dann WALLET_ENTFERNT) und loescht in der
+// Reihe, also erst nach einem laufenden Entsperren samt Umzug oder Anlegen
+// (Zaehler und Reihe oben).
 export async function deleteWallet(): Promise<void> {
   cachedSigner = null;
   entfernt++;
   await nacheinander(async () => {
-    try {
-      await schluesselLoeschen(WALLET_SECRET_BIO_KEY);
-      await schluesselLoeschen(WALLET_SECRET_KEY);
-      await geraetLoeschen(WALLET_ADDRESS_KEY);
-    } finally {
-      cachedSigner = null;
-    }
+    await schluesselLoeschen(WALLET_SECRET_BIO_KEY);
+    await schluesselLoeschen(WALLET_SECRET_KEY);
+    await geraetLoeschen(WALLET_ADDRESS_KEY);
   });
 }
 
