@@ -1179,7 +1179,7 @@ const fr: Translations = {
     schonDa: "La protection quantique est déjà enregistrée pour ce portefeuille. Elle ne peut pas être modifiée.",
     nurMensch: "Réservé aux humains enregistrés.",
     fehler: "Échec : {grund}",
-    karteText: "Protège ton portefeuille contre les futurs ordinateurs quantiques. Les nouveaux portefeuilles sont protégés automatiquement ; les plus anciens et ceux utilisés via MetaMask ont besoin de la phrase une fois.",
+    karteText: "Protège ton portefeuille contre les futurs ordinateurs quantiques. Les nouveaux portefeuilles sont protégés automatiquement ; les plus anciens et ceux utilisés via MetaMask ont besoin de la phrase de récupération une fois.",
     karteLink: "Configurer la protection quantique",
     autoLaeuft: "Protection quantique en cours d'activation… tu n'as rien à faire.",
     fremd: "Attention : une autre clé quantique que celle de ta phrase de récupération est enregistrée pour ce portefeuille. Quelqu'un d'autre avait la clé de ton portefeuille. Transfère ton statut de personne vers un nouveau portefeuille avec ton visage et ton code de récupération.",
