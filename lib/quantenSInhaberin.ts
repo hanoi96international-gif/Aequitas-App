@@ -26,6 +26,8 @@ import { gcm } from '@noble/ciphers/aes.js';
 import { ethers } from 'ethers';
 import { API_BASE } from './config';
 import { eigeneAblage } from './eigeneAblage';
+import { ensureDeviceAuthentication } from './geraetesperre';
+import { geraetLesen, geraetLoeschen, geraetSchreiben } from './geraetSpeicher';
 import {
   abschnitt,
   adresseVon,
@@ -157,26 +159,98 @@ export function zufallInStuecken(n: number, quelle: (m: number) => Uint8Array): 
   return aus;
 }
 
+// Die beiden geheimen Schluessel: der der Inhaberin und der der Annahmestelle
+// (quantenSStelle.ts). Nur unter diesen Namen schreibt sicherSpeicher geheim.
+const GEHEIM = new Set<string>([SCHLUESSEL, STELLE_SCHLUESSEL]);
+/** Merker je geheimem Namen (Name + BIO_MERK): "1" = mit Biometrie-Pflicht abgelegt. */
+export const BIO_MERK = '.bio';
+const FREIGEBEN = 'Quantengeld: Schlüssel freigeben';
+const SICHERN = 'Quantengeld: Schlüssel sichern';
+
+/**
+ * Der sichere Speicher der Inhaberin und der Annahmestelle (standardUmgebung).
+ * expo-secure-store wertet requireAuthentication beim Lesen nicht aus: Ob das
+ * Lesen nach der Biometrie fragt, haengt allein daran, wie der Eintrag
+ * abgelegt wurde (iOS: get sucht zuerst einen Eintrag ohne Pflicht und gibt
+ * ihn ohne Frage heraus; Android: die Pflicht steht im Eintrag). Darum gilt
+ * fuer die beiden geheimen Namen (GEHEIM), wie beim Seed des Tresors
+ * (lib/tresor.ts):
+ *   schreiben  loescht erst den Merker (Name + BIO_MERK), dann den Eintrag,
+ *              und liest nach (geheimLoeschen); scheitert das, wirft es und
+ *              schreibt nichts. Dann legt es den Schluessel ab, mit
+ *              Biometrie-Pflicht, wenn das Geraet Biometrie kann, und setzt
+ *              nur dann danach den Merker. Den alten Eintrag loescht es
+ *              vorher, weil iOS beim Schreiben mit Pflicht einen Eintrag ohne
+ *              Pflicht nur entfernt, wenn es den mit Pflicht neu anlegt.
+ *   lesen      fragt vorher die Geraetesperre ab (ensureDeviceAuthentication,
+ *              Biometrie oder Code), ausser das Geraet kann Biometrie und der
+ *              Merker ist genau "1"; dann fragt der sichere Speicher selbst.
+ *              Fehlt der Merker, hat er einen anderen Wert oder laesst er sich
+ *              nicht lesen, fragt es ebenfalls vorher: etwa fuer einen
+ *              Schluessel, der ohne Biometrie abgelegt wurde, bevor die Person
+ *              sie einrichtete, und fuer einen aus einer Version vor dem
+ *              Merker. Bricht die Person ab oder scheitert die Abfrage, wirft
+ *              es und liest den Eintrag nicht.
+ *   loeschen   loescht den Merker, dann den Eintrag, und liest nach.
+ * Bricht ein Schritt ab, fehlt schlimmstenfalls der Merker, und das naechste
+ * Lesen fragt vorher. Ohne jede Bildschirmsperre gibt es nichts abzufragen
+ * (ensureDeviceAuthentication). Alle anderen Namen sind nicht geheim: ohne
+ * Pflicht, ohne Abfrage, nur dieses Geraet, wie bisher.
+ */
+export function sicherSpeicher(): Speicher {
+  return {
+    lesen: async (key) => {
+      if (!GEHEIM.has(key)) return SecureStore.getItemAsync(key);
+      const bio = SecureStore.canUseBiometricAuthentication();
+      if (!bio || !(await mitPflicht(key))) await ensureDeviceAuthentication(FREIGEBEN);
+      return SecureStore.getItemAsync(key, { requireAuthentication: bio, authenticationPrompt: FREIGEBEN });
+    },
+    schreiben: async (key, wert, geheim) => {
+      if (geheim !== GEHEIM.has(key)) fehler('Speicher: geheim nur unter den Namen der Schluessel');
+      if (!geheim) return SecureStore.setItemAsync(key, wert, { keychainAccessible: SecureStore.WHEN_UNLOCKED_THIS_DEVICE_ONLY });
+      const bio = SecureStore.canUseBiometricAuthentication();
+      await geraetLoeschen(key + BIO_MERK);
+      await geheimLoeschen(key);
+      await SecureStore.setItemAsync(key, wert, {
+        requireAuthentication: bio,
+        authenticationPrompt: SICHERN,
+        keychainAccessible: SecureStore.WHEN_UNLOCKED_THIS_DEVICE_ONLY,
+      });
+      if (bio) await geraetSchreiben(key + BIO_MERK, '1');
+    },
+    loeschen: async (key) => {
+      if (!GEHEIM.has(key)) return SecureStore.deleteItemAsync(key);
+      await geraetLoeschen(key + BIO_MERK);
+      await geheimLoeschen(key);
+    },
+  };
+}
+
+/** true nur, wenn der Merker genau "1" ist; false auch, wenn er sich nicht lesen laesst. */
+async function mitPflicht(key: string): Promise<boolean> {
+  try {
+    return (await geraetLesen(key + BIO_MERK)) === '1';
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Loescht einen geheimen Eintrag und liest nach; ist er noch da, wirft sie
+ * (unter iOS meldet expo-secure-store ein gescheitertes Loeschen sonst nicht).
+ * Nach einem gelungenen Loeschen fragt das Nachlesen nichts ab. Ist ein
+ * Eintrag mit Pflicht geblieben, fragt das Geraet; die Funktion wirft dann in
+ * jedem Fall. Die Meldung nennt den Eintrag nicht.
+ */
+async function geheimLoeschen(key: string): Promise<void> {
+  await SecureStore.deleteItemAsync(key);
+  if ((await SecureStore.getItemAsync(key)) !== null) fehler('Schluessel im Geraet nicht geloescht');
+}
+
 export function standardUmgebung(): Umgebung {
   return {
     fetchFn: fetch,
-    speicher: {
-      lesen: (key) => {
-        const bio = SecureStore.canUseBiometricAuthentication();
-        return SecureStore.getItemAsync(key, key === SCHLUESSEL || key === STELLE_SCHLUESSEL ? { requireAuthentication: bio } : undefined);
-      },
-      schreiben: (key, wert, geheim) => {
-        const bio = SecureStore.canUseBiometricAuthentication();
-        return SecureStore.setItemAsync(
-          key,
-          wert,
-          geheim
-            ? { requireAuthentication: bio, keychainAccessible: SecureStore.WHEN_UNLOCKED_THIS_DEVICE_ONLY }
-            : { keychainAccessible: SecureStore.WHEN_UNLOCKED_THIS_DEVICE_ONLY },
-        );
-      },
-      loeschen: (key) => SecureStore.deleteItemAsync(key),
-    },
+    speicher: sicherSpeicher(),
     // AsyncStorage, nur mit Schluesseln, die mit "aequitas." beginnen (lib/eigeneAblage.ts).
     ablage: eigeneAblage(),
     zufall: (n) => zufallInStuecken(n, getRandomBytes),
