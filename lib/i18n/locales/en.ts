@@ -127,6 +127,7 @@ const en: Translations = {
     schluesselKnopf: "Restore",
     schluesselFertig: "The key is back on this device. The address is unchanged.",
     schluesselFremd: "This seed phrase or private key does not belong to this wallet. Nothing was changed.",
+    schluesselWeg: "Wallet key can no longer be read (e.g. after a biometric change). Wallet → “Restore key” with your seed phrase.",
     disconnectTitle: 'Disconnect',
     disconnectDesc: 'Disconnect the WalletConnect connection? The entire local session will be cleared — this also fixes stuck signature requests.',
     cancel: 'Cancel',

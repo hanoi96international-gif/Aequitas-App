@@ -127,6 +127,7 @@ const de: Translations = {
     schluesselKnopf: "Wiederherstellen",
     schluesselFertig: "Der Schlüssel ist wieder auf diesem Gerät. Die Adresse ist unverändert.",
     schluesselFremd: "Diese Seed-Phrase oder dieser Private Key gehört nicht zu dieser Wallet. Es wurde nichts geändert.",
+    schluesselWeg: "Wallet-Schlüssel nicht mehr lesbar (etwa nach neuer Biometrie). Wallet → „Schlüssel wiederherstellen“, mit Seed-Phrase.",
     disconnectTitle: 'Trennen',
     disconnectDesc: 'WalletConnect-Verbindung trennen? Die gesamte lokale Sitzung wird gelöscht — das behebt auch hängende Signatur-Anfragen.',
     cancel: 'Abbrechen',

@@ -1,6 +1,6 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
 import { geraetLesen, geraetSchreiben } from '@/lib/geraetSpeicher';
-import { RESOURCES, LOCALES, type Locale, type Translations } from '@/lib/i18n';
+import { RESOURCES, LOCALES, spracheMerken, type Locale, type Translations } from '@/lib/i18n';
 
 const LANG_KEY = 'aequitas_language';
 const DEFAULT_LOCALE: Locale = 'de';
@@ -42,6 +42,11 @@ export function LanguageProvider({ children }: { children: React.ReactNode }) {
       }
     })();
   }, []);
+
+  // Texte ausserhalb von React (gewaehlteTexte in lib/i18n) folgen der Sprache.
+  useEffect(() => {
+    spracheMerken(lang);
+  }, [lang]);
 
   const setLang = useCallback((l: Locale) => {
     setLangState(l);

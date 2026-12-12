@@ -127,6 +127,7 @@ const it: Translations = {
     schluesselKnopf: "Ripristina",
     schluesselFertig: "La chiave è di nuovo su questo dispositivo. L'indirizzo non è cambiato.",
     schluesselFremd: "Questa frase seme o chiave privata non appartiene a questo portafoglio. Non è stato cambiato nulla.",
+    schluesselWeg: "Chiave del portafoglio illeggibile (es. biometria cambiata). Portafoglio → «Ripristina chiave» con la tua frase seme.",
     disconnectTitle: 'Disconnetti',
     disconnectDesc: 'Disconnettere la connessione WalletConnect? L\'intera sessione locale verrà cancellata — questo risolve anche le richieste di firma bloccate.',
     cancel: 'Annulla',
