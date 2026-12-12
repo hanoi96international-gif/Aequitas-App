@@ -405,6 +405,17 @@ export default function Wallet() {
               <Text style={S.einstiegText}>{t('tresor.link')}</Text>
             </TouchableOpacity>
           ) : null}
+          {/* Schluessel nicht mehr lesbar, etwa nach einer Aenderung der Biometrie (app/schluessel-wiederherstellen.tsx). */}
+          {mode === 'local' ? (
+            <TouchableOpacity
+              style={S.einstieg}
+              onPress={() => router.push('/schluessel-wiederherstellen')}
+              activeOpacity={0.85}
+              testID="einstieg-schluessel"
+            >
+              <Text style={S.einstiegText}>{t('wallet.schluesselTitel')}</Text>
+            </TouchableOpacity>
+          ) : null}
         </View>
 
         <TouchableOpacity style={S.btnDanger} onPress={confirmDisconnect} activeOpacity={0.8} testID="wallet-entfernen">

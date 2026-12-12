@@ -64,6 +64,7 @@ function Navigation() {
         <Stack.Screen name="wiederherstellungscode" options={{ headerShown: false }} />
         <Stack.Screen name="quantenschutz" options={{ headerShown: false }} />
         <Stack.Screen name="tresor" options={{ headerShown: false }} />
+        <Stack.Screen name="schluessel-wiederherstellen" options={{ headerShown: false }} />
         <Stack.Screen name="unternehmen" options={{ headerShown: false }} />
         <Stack.Screen name="verzeichnis" options={{ headerShown: false }} />
         <Stack.Screen name="mitbestimmung" options={{ headerShown: false }} />

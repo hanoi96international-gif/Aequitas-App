@@ -25,6 +25,8 @@ const NENNT_PHRASE = [
   'onboarding.importPlaceholder',
   'onboarding.invalidSeed',
   'wallet.removeWalletDesc',
+  'wallet.schluesselText',
+  'wallet.schluesselFremd',
   'node.dienstPQDesc',
   'pq.nichtsNeues',
   'pq.phraseHinweis',
