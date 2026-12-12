@@ -7,7 +7,8 @@
  *   - Tresor (?ziel=tresor): Es unterschreibt der Tresor dieser Wallet. Liegt
  *     auf dem Geraet der Seed des Tresors einer anderen Wallet, wird nichts
  *     hinterlegt.
- * lib/tresor.ts laeuft echt; nachgebildet ist nur der sichere Speicher.
+ * lib/tresor.ts laeuft echt; nachgebildet sind nur der sichere Speicher und
+ * die Geraetesperre.
  */
 import React from 'react';
 import { ethers } from 'ethers';
@@ -25,6 +26,13 @@ jest.mock('expo-secure-store', () => {
     __speicher: m,
   };
 });
+// Ohne Biometrie fragt seedLaden vor dem Seed die Geraetesperre ab
+// (ensureDeviceAuthentication, lib/wallet.ts); hier ist sie bestaetigt.
+jest.mock('expo-local-authentication', () => ({
+  getEnrolledLevelAsync: jest.fn(async () => 1),
+  authenticateAsync: jest.fn(async () => ({ success: true })),
+  SecurityLevel: { NONE: 0, SECRET: 1, BIOMETRIC_WEAK: 2, BIOMETRIC_STRONG: 3 },
+}));
 
 let mockSigner: { address: string } | null = null;
 let mockZiel: string | undefined;
