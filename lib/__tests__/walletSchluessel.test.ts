@@ -628,4 +628,39 @@ describe('Gleichzeitig: Entsperren, Anlegen, Sperren, Entfernen', () => {
     expect([...mockMit.keys(), ...mockOhne.keys()]).toEqual([]);
     expect(entsperrterSchluessel()).toBeNull();
   });
+
+  it('Missbrauch: Entsperren wartet in der Reihe, dann entfernt: beide Entsperren werfen, nichts im Speicher, danach alles geloescht', async () => {
+    bestand(false);
+    mockZustand.kannBio = true;
+    const sperre = sperreOffen();
+    const erstes = unlockWallet();
+    await bis(sperre.offen);
+    const zweites = unlockWallet();
+    const entfernen = deleteWallet();
+    sperre.antworten(true);
+    await expect(erstes).rejects.toThrow(new Error(WALLET_ENTFERNT));
+    await expect(zweites).rejects.toThrow(new Error(WALLET_ENTFERNT));
+    await entfernen;
+    expect(entsperrterSchluessel()).toBeNull();
+    expect([...mockMit.keys(), ...mockOhne.keys()]).toEqual([]);
+  });
+
+  it('Missbrauch: Anlegen wartet in der Reihe, dann entfernt: kein Schluessel im Speicher, danach alles geloescht', async () => {
+    bestand(false);
+    const sperre = sperreOffen();
+    const erstes = unlockWallet();
+    await bis(sperre.offen);
+    mockOhne.clear(); // Adresse und alter Schluessel weg, damit das Anlegen schreiben darf
+    const anlegen = persistMnemonic(PHRASE);
+    const entfernen = deleteWallet();
+    sperre.antworten(true);
+    await expect(erstes).rejects.toThrow(new Error(WALLET_ENTFERNT));
+    await anlegen;
+    // Das Entfernen laeuft erst danach; das Anlegen hat den Schluessel nicht
+    // in den Speicher gelegt (nicht erst das Entfernen hat ihn vergessen).
+    expect(entsperrterSchluessel()).toBeNull();
+    await entfernen;
+    expect(entsperrterSchluessel()).toBeNull();
+    expect([...mockMit.keys(), ...mockOhne.keys()]).toEqual([]);
+  });
 });

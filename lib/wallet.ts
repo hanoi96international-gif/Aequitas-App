@@ -56,7 +56,10 @@ function nacheinander<T>(schritt: () => Promise<T>): Promise<T> {
 //   Entsperren, das vorher aufgerufen wurde, wirft dann (WALLET_ENTFERNT), ein
 //   Anlegen behaelt den Schluessel nicht im Speicher. Nur diese beiden setzen
 //   den entsperrten Schluessel, und was nach deleteWallet aufgerufen wird,
-//   laeuft erst nach dem Loeschen. Bis dahin bleibt er also vergessen.
+//   laeuft erst nach dem Loeschen. Bis dahin bleibt er also vergessen. Das
+//   gilt auch fuer ein Entsperren oder Anlegen, das beim Aufruf von
+//   deleteWallet noch in der Reihe wartet: Beide merken sich `entfernt` beim
+//   eigenen Aufruf, nicht erst, wenn ihr Schritt an der Reihe ist.
 // - lockWallet zaehlt `gesperrt` hoch, ausser waehrend einer Abfrage an die
 //   Person: Die Abfrage schickt die App selbst kurz aus dem Vordergrund (iOS
 //   meldet dann 'inactive'; Android vor Version 11 oeffnet fuer die
@@ -468,17 +471,24 @@ AppState.addEventListener('change', (nextState) => {
 // Scheitert ein Loeschen, wirft die Funktion, und die Wallet bleibt angezeigt,
 // damit die Person es noch einmal versuchen kann. Den entsperrten Schluessel
 // vergisst die Funktion sofort beim Aufruf, in jedem Fall; bis zum Loeschen
-// setzt ihn nichts wieder (Zaehler oben). Sie zaehlt `entfernt` sofort hoch
-// (ein laufendes Entsperren wirft dann WALLET_ENTFERNT) und loescht in der
-// Reihe, also erst nach einem laufenden Entsperren samt Umzug oder Anlegen
-// (Zaehler und Reihe oben).
+// setzt ihn nichts wieder (Zaehler oben). Nach dem Loeschen, auch einem
+// gescheiterten, vergisst sie ihn noch einmal. Das ist nur eine zweite
+// Sicherung; die Zaehler sorgen schon dafuer, dass nichts ihn bis dahin
+// setzt. Sie zaehlt `entfernt` sofort hoch (ein laufendes oder in der Reihe
+// wartendes Entsperren wirft dann WALLET_ENTFERNT) und loescht in der Reihe,
+// also erst nach einem laufenden Entsperren samt Umzug oder Anlegen (Zaehler
+// und Reihe oben).
 export async function deleteWallet(): Promise<void> {
   cachedSigner = null;
   entfernt++;
   await nacheinander(async () => {
-    await schluesselLoeschen(WALLET_SECRET_BIO_KEY);
-    await schluesselLoeschen(WALLET_SECRET_KEY);
-    await geraetLoeschen(WALLET_ADDRESS_KEY);
+    try {
+      await schluesselLoeschen(WALLET_SECRET_BIO_KEY);
+      await schluesselLoeschen(WALLET_SECRET_KEY);
+      await geraetLoeschen(WALLET_ADDRESS_KEY);
+    } finally {
+      cachedSigner = null;
+    }
   });
 }
 
