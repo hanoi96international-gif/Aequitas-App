@@ -166,14 +166,23 @@ export const WALLET_VORHANDEN = 'Auf dem Geraet steht schon eine Wallet';
 // die App zwischen Schluessel und Adresse endete (Absturz, leerer Akku, vom
 // System oder der Person beendet); die Adresse dieser Wallet hat die App dann
 // nie gezeigt. Darum loescht persistWallet vor dem Schreiben den Schluessel
-// unter beiden Namen und liest nach (schluesselLoeschen); scheitert das,
-// wirft es und schreibt nichts. Mit Biometrie legt es den neuen Schluessel
-// unter WALLET_SECRET_BIO_KEY mit Pflicht ab, ohne Biometrie nach der
-// Geraetesperre unter WALLET_SECRET_KEY. Die Adresse schreibt es zuletzt:
+// unter beiden Namen (schluesselAblegen). Die Adresse schreibt es zuletzt:
 // Scheitert das Ablegen des Schluessels (etwa, weil die Person unter Android
 // die Biometrie abbricht), steht keine Adresse ohne Schluessel da.
 async function persistWallet(privateKey: string, address: string) {
   if ((await geraetLesen(WALLET_ADDRESS_KEY)) !== null) throw new Error(WALLET_VORHANDEN);
+  await schluesselAblegen(privateKey);
+  await geraetSchreiben(WALLET_ADDRESS_KEY, address);
+}
+
+/**
+ * Legt den Schluessel ab, die Adresse nicht. Ohne Biometrie fragt es zuerst
+ * die Geraetesperre ab. Dann loescht es den Schluessel unter beiden Namen und
+ * liest nach (schluesselLoeschen); scheitert das, wirft es und schreibt
+ * nichts. Mit Biometrie legt es den Schluessel unter WALLET_SECRET_BIO_KEY
+ * mit Pflicht ab, ohne Biometrie unter WALLET_SECRET_KEY.
+ */
+async function schluesselAblegen(privateKey: string): Promise<void> {
   const canBiometric = SecureStore.canUseBiometricAuthentication();
   if (!canBiometric) {
     await abfrage(() => ensureDeviceAuthentication(SICHERN));
@@ -188,7 +197,6 @@ async function persistWallet(privateKey: string, address: string) {
       keychainAccessible: SecureStore.WHEN_UNLOCKED_THIS_DEVICE_ONLY,
     });
   }
-  await geraetSchreiben(WALLET_ADDRESS_KEY, address);
 }
 
 /** Legt den Schluessel unter WALLET_SECRET_BIO_KEY mit Biometrie-Pflicht ab
@@ -252,23 +260,61 @@ export async function createWallet(): Promise<WalletInfo> {
 /** Meldung von importWallet, wenn die Eingabe weder Phrase noch privater Schluessel ist. */
 export const EINGABE_UNGUELTIG = 'Eingabe ist weder Phrase noch privater Schluessel';
 
+/** Die Wallet zur Eingabe (Phrase oder privater Schluessel) und die Phrase, falls es eine ist. */
+function ausEingabe(secret: string): { wallet: LocalSigner; phrase: string | null } {
+  const trimmed = secret.trim();
+  const looksLikeMnemonic = trimmed.split(/\s+/).length >= 12;
+  try {
+    return looksLikeMnemonic
+      ? { wallet: ethers.Wallet.fromPhrase(trimmed.toLowerCase()), phrase: trimmed }
+      : { wallet: new ethers.Wallet(trimmed.startsWith('0x') ? trimmed : '0x' + trimmed), phrase: null };
+  } catch {
+    throw new Error(EINGABE_UNGUELTIG);
+  }
+}
+
 // Ist die Eingabe weder Phrase noch privater Schluessel, wirft importWallet
 // einen Fehler mit EINGABE_UNGUELTIG und speichert nichts; die Meldung von
 // ethers geht nicht weiter. Jeder andere Fehler (etwa beim Speichern auf dem
 // Geraet) kommt unveraendert beim Aufrufer an.
 export async function importWallet(secret: string): Promise<WalletInfo> {
-  const trimmed = secret.trim();
-  const looksLikeMnemonic = trimmed.split(/\s+/).length >= 12;
-  let wallet: ethers.Wallet | ethers.HDNodeWallet;
-  try {
-    wallet = looksLikeMnemonic
-      ? ethers.Wallet.fromPhrase(trimmed.toLowerCase())
-      : new ethers.Wallet(trimmed.startsWith('0x') ? trimmed : '0x' + trimmed);
-  } catch {
-    throw new Error(EINGABE_UNGUELTIG);
-  }
+  const { wallet, phrase } = ausEingabe(secret);
   await ablegen(wallet);
-  if (looksLikeMnemonic) pqSpaeterMerken(trimmed, wallet.address);
+  if (phrase !== null) pqSpaeterMerken(phrase, wallet.address);
+  return { address: wallet.address };
+}
+
+/** Meldung von schluesselWiederherstellen, wenn die Eingabe zu einer anderen Wallet gehoert. */
+export const EINGABE_FREMD = 'Eingabe gehoert nicht zur Wallet auf diesem Geraet';
+
+/**
+ * Legt den Schluessel der Wallet auf diesem Geraet neu ab, aus der Phrase
+ * oder dem privaten Schluessel; die gespeicherte Adresse bleibt. Das ist der
+ * Weg nach SCHLUESSEL_WEG (etwa nach einer Aenderung der Biometrie).
+ *
+ * Es laeuft in der Reihe (nacheinander). Steht keine Adresse auf dem Geraet,
+ * wirft es KEINE_WALLET, gehoert die Eingabe zu einer anderen Adresse,
+ * EINGABE_FREMD; beides vor jedem Schreiben. Wurde nach dem Aufruf die
+ * Wallet entfernt (deleteWallet), wirft es WALLET_ENTFERNT, ebenfalls vor
+ * jedem Schreiben. Sonst legt es den Schluessel ab wie das Anlegen
+ * (schluesselAblegen: alter Eintrag unter beiden Namen weg, neuer Eintrag).
+ * Scheitert das Ablegen nach dem Loeschen, ist kein Schluessel mehr da; die
+ * Person kann es mit derselben Eingabe wiederholen. Den Schluessel behaelt es
+ * im Speicher wie ablegen.
+ */
+export async function schluesselWiederherstellen(secret: string): Promise<WalletInfo> {
+  const { wallet, phrase } = ausEingabe(secret);
+  const entferntVorher = entfernt;
+  await nacheinander(async () => {
+    const gesperrtVorher = gesperrt;
+    const adresse = await getStoredAddress();
+    if (adresse === null) throw new Error(KEINE_WALLET);
+    if (adresse.toLowerCase() !== wallet.address.toLowerCase()) throw new Error(EINGABE_FREMD);
+    if (entfernt !== entferntVorher) throw new Error(WALLET_ENTFERNT);
+    await schluesselAblegen(wallet.privateKey);
+    if (entfernt === entferntVorher && gesperrt === gesperrtVorher) cachedSigner = wallet;
+  });
+  if (phrase !== null) pqSpaeterMerken(phrase, wallet.address);
   return { address: wallet.address };
 }
 
@@ -282,8 +328,17 @@ function pqSpaeterMerken(phrase: string, address: string) {
   }, 0);
 }
 
-/** Meldung von unlockWallet, wenn auf dem Geraet keine Wallet (Adresse oder Schluessel) steht. */
+/** Meldung von unlockWallet und schluesselWiederherstellen, wenn auf dem Geraet keine Adresse einer Wallet steht. */
 export const KEINE_WALLET = 'Keine Wallet auf diesem Gerät gefunden';
+/**
+ * Meldung von unlockWallet, wenn die Adresse da ist, aber unter keinem der
+ * beiden Namen ein Schluessel zu lesen ist. Das Geraet macht einen Schluessel
+ * mit Biometrie-Pflicht ungueltig, wenn sich die Biometrie aendert; das Lesen
+ * gibt dann nichts zurueck. Die Meldung sagt der Person, was zu tun ist, weil
+ * viele Seiten den Text des Fehlers zeigen.
+ */
+export const SCHLUESSEL_WEG =
+  'Schlüssel der Wallet auf diesem Gerät nicht mehr lesbar (etwa nach einer Änderung der Biometrie). Wiederherstellen unter Wallet, mit der Seed-Phrase.';
 /** Meldung von unlockWallet, wenn der Schluessel auf dem Geraet nicht zur gespeicherten Adresse gehoert. */
 export const SCHLUESSEL_FREMD = 'Schluessel auf dem Geraet gehoert nicht zur Wallet';
 /** Meldung von unlockWallet, wenn der Eintrag kein privater Schluessel ist; nennt den Eintrag nicht. */
@@ -299,7 +354,10 @@ const SCHLUESSEL = /^(0x)?[0-9a-fA-F]{64}$/;
  * KEINE_WALLET, denn die Wallet liegt ja da. Fehlt der Eintrag, fragt sie erst
  * die Geraetesperre ab (ensureDeviceAuthentication, Biometrie oder Code) und
  * liest dann WALLET_SECRET_KEY: Dort kann der Schluessel ohne Pflicht liegen,
- * und das Lesen fragte sonst nichts.
+ * und das Lesen fragte sonst nichts. Fehlt auch dieser Eintrag, wirft sie
+ * SCHLUESSEL_WEG (die Adresse steht ja da) und legt nichts neu an; den
+ * Schluessel legt nur schluesselWiederherstellen mit der Eingabe der Person
+ * neu ab.
  *
  * Der Eintrag muss ein privater Schluessel sein (sonst SCHLUESSEL_UNLESBAR; die
  * Meldung nennt den Eintrag nicht, anders als die von ethers) und zur
@@ -321,7 +379,7 @@ export function unlockWallet(): Promise<LocalSigner> {
   return nacheinander(() => entsperren(entferntVorher));
 }
 
-/** Meldung von unlockWallet, wenn die Wallet nach dem Aufruf entfernt wurde. */
+/** Meldung von unlockWallet und schluesselWiederherstellen, wenn die Wallet nach dem Aufruf entfernt wurde. */
 export const WALLET_ENTFERNT = 'Wallet wurde waehrenddessen entfernt';
 
 async function entsperren(entferntVorher: number): Promise<LocalSigner> {
@@ -343,7 +401,7 @@ async function entsperren(entferntVorher: number): Promise<LocalSigner> {
     await abfrage(() => ensureDeviceAuthentication(ENTSPERREN));
     nochDa();
     privateKey = await abfrage(() => SecureStore.getItemAsync(WALLET_SECRET_KEY, { authenticationPrompt: ENTSPERREN }));
-    if (privateKey === null) throw new Error(KEINE_WALLET);
+    if (privateKey === null) throw new Error(SCHLUESSEL_WEG);
   }
   if (!SCHLUESSEL.test(privateKey)) throw new Error(SCHLUESSEL_UNLESBAR);
   const wallet = new ethers.Wallet(privateKey);

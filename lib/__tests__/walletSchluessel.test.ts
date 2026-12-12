@@ -12,9 +12,15 @@
  * loescht dann den anderen; gibt es das Ziel schon, aendert es nur das Ziel.
  * deleteItemAsync loescht beide und meldet keinen Fehler (unter iOS auch
  * dann nicht, wenn es scheitert: mockKlemmt).
+ *
+ * mockUngueltig bildet eine Aenderung der Biometrie nach: Ein Eintrag mit
+ * Pflicht bleibt stehen, das Lesen gibt ohne Frage null zurueck (Android:
+ * KeyPermanentlyInvalidatedException; iOS: .biometryCurrentSet). Schreiben
+ * und Loeschen gehen wieder.
  */
 const mockMit = new Map<string, string>();
 const mockOhne = new Map<string, string>();
+const mockUngueltig = new Set<string>();
 // Was geschah, in der Reihenfolge: 'sperre' (Abfrage der Geraetesperre),
 // 'frage:<Name>' (das Lesen fragte nach der Biometrie), 'lesen:<Name>'.
 const mockLog: string[] = [];
@@ -27,6 +33,7 @@ jest.mock('expo-secure-store', () => ({
     mockLog.push('lesen:' + k);
     if (mockOhne.has(k)) return mockOhne.get(k);
     if (!mockMit.has(k)) return null;
+    if (mockUngueltig.has(k)) return null;
     mockLog.push('frage:' + k);
     if (!mockZustand.kannBio) throw new Error('Biometrie nicht verfuegbar');
     if (mockZustand.abbruchBeiFrage) throw new Error('User canceled the authentication');
@@ -40,10 +47,12 @@ jest.mock('expo-secure-store', () => ({
     const [ziel, anderer] = o?.requireAuthentication ? [mockMit, mockOhne] : [mockOhne, mockMit];
     const neu = !ziel.has(k);
     ziel.set(k, v);
+    mockUngueltig.delete(k);
     if (neu) anderer.delete(k);
   }),
   deleteItemAsync: jest.fn(async (k: string) => {
     if (mockKlemmt.has(k)) return;
+    mockUngueltig.delete(k);
     mockMit.delete(k);
     mockOhne.delete(k);
   }),
@@ -71,12 +80,16 @@ import * as SecureStore from 'expo-secure-store';
 import { ethers } from 'ethers';
 import {
   deleteWallet,
+  EINGABE_FREMD,
+  EINGABE_UNGUELTIG,
   entsperrterSchluessel,
   KEINE_WALLET,
   lockWallet,
   persistMnemonic,
   SCHLUESSEL_FREMD,
   SCHLUESSEL_UNLESBAR,
+  SCHLUESSEL_WEG,
+  schluesselWiederherstellen,
   unlockWallet,
   WALLET_ENTFERNT,
 } from '../wallet';
@@ -153,6 +166,7 @@ beforeEach(() => {
   (LocalAuthentication.authenticateAsync as jest.Mock).mockImplementation(ECHT.sperre);
   mockMit.clear();
   mockOhne.clear();
+  mockUngueltig.clear();
   mockKlemmt.clear();
   Object.assign(mockZustand, { kannBio: false, sperreOk: true, abbruchBeiFrage: false, schreibenMitPflichtWirft: false });
   neuStarten();
@@ -361,9 +375,9 @@ describe('Entsperren: Missbrauch und Fehler', () => {
     expect(schritte()).toEqual([]);
   });
 
-  it('Adresse, aber kein Schluessel: KEINE_WALLET nach der Geraetesperre', async () => {
+  it('Adresse, aber kein Schluessel: SCHLUESSEL_WEG nach der Geraetesperre', async () => {
     mockOhne.set(ADRESSE, W.address);
-    await expect(unlockWallet()).rejects.toThrow(new Error(KEINE_WALLET));
+    await expect(unlockWallet()).rejects.toThrow(new Error(SCHLUESSEL_WEG));
     expect(schritte()).toEqual(['lesen:' + BIO, 'sperre', 'lesen:' + ALT]);
   });
 
@@ -403,6 +417,116 @@ describe('Entsperren: Missbrauch und Fehler', () => {
     expect(String(fehler)).not.toContain('1111');
     expect(entsperrterSchluessel()).toBeNull();
     expect(setzeAufrufe(BIO)).toHaveLength(0);
+  });
+});
+
+describe('Nach einer Aenderung der Biometrie: SCHLUESSEL_WEG und Wiederherstellen', () => {
+  /** Eine Wallet mit Biometrie, deren Eintrag danach ungueltig wurde. */
+  async function ungueltig() {
+    mockZustand.kannBio = true;
+    await persistMnemonic(PHRASE);
+    mockUngueltig.add(BIO);
+    neuStarten();
+  }
+  function geschrieben() {
+    return (SecureStore.setItemAsync as jest.Mock).mock.calls.length + (SecureStore.deleteItemAsync as jest.Mock).mock.calls.length;
+  }
+
+  it('Entsperren meldet SCHLUESSEL_WEG, nicht KEINE_WALLET; es legt nichts neu an und loescht nichts', async () => {
+    await ungueltig();
+    await expect(unlockWallet()).rejects.toThrow(new Error(SCHLUESSEL_WEG));
+    expect(schritte()).toEqual(['lesen:' + BIO, 'sperre', 'lesen:' + ALT]);
+    expect(geschrieben()).toBe(0);
+    expect(mockMit.has(BIO)).toBe(true);
+    expect(mockOhne.get(ADRESSE)).toBe(W.address);
+    expect(entsperrterSchluessel()).toBeNull();
+  });
+
+  it('mit der Phrase: Schluessel neu unter dem neuen Namen mit Pflicht, Adresse unveraendert; das Entsperren fragt danach einmal', async () => {
+    await ungueltig();
+    expect((await schluesselWiederherstellen('  ' + PHRASE.toUpperCase() + ' ')).address).toBe(W.address);
+    expect(mockMit.get(BIO)).toBe(W.privateKey);
+    expect(mockUngueltig.has(BIO)).toBe(false);
+    expect(mockMit.has(ALT) || mockOhne.has(ALT)).toBe(false);
+    expect(mockOhne.get(ADRESSE)).toBe(W.address);
+    expect(setzeAufrufe(ADRESSE)).toHaveLength(0);
+    neuStarten();
+    expect((await unlockWallet()).address).toBe(W.address);
+    expect(schritte()).toEqual(['lesen:' + BIO, 'frage:' + BIO]);
+  });
+
+  it('mit dem privaten Schluessel (ohne 0x) geht es ebenso', async () => {
+    await ungueltig();
+    await schluesselWiederherstellen(W.privateKey.slice(2));
+    expect(mockMit.get(BIO)).toBe(W.privateKey);
+  });
+
+  it('ohne Biometrie: erst die Geraetesperre, dann unter dem alten Namen ohne Pflicht', async () => {
+    mockOhne.set(ADRESSE, W.address);
+    await schluesselWiederherstellen(PHRASE);
+    expect(schritte()[0]).toBe('sperre');
+    expect(mockOhne.get(ALT)).toBe(W.privateKey);
+    expect(mockMit.has(BIO) || mockOhne.has(BIO)).toBe(false);
+  });
+
+  it('Missbrauch: Phrase einer anderen Wallet: EINGABE_FREMD, nichts geloescht oder geschrieben, keine Abfrage', async () => {
+    await ungueltig();
+    await expect(schluesselWiederherstellen(FREMD.mnemonic!.phrase)).rejects.toThrow(new Error(EINGABE_FREMD));
+    await expect(schluesselWiederherstellen(FREMD.privateKey)).rejects.toThrow(new Error(EINGABE_FREMD));
+    expect(geschrieben()).toBe(0);
+    expect(schritte()).toEqual([]);
+    expect(mockMit.has(BIO)).toBe(true);
+    expect(entsperrterSchluessel()).toBeNull();
+  });
+
+  it('Missbrauch: ohne Adresse auf dem Geraet: KEINE_WALLET; es legt keine Wallet an', async () => {
+    mockOhne.set(ALT, FREMD.privateKey);
+    await expect(schluesselWiederherstellen(PHRASE)).rejects.toThrow(new Error(KEINE_WALLET));
+    expect(geschrieben()).toBe(0);
+    expect(mockOhne.get(ALT)).toBe(FREMD.privateKey);
+  });
+
+  it('Missbrauch: weder Phrase noch Schluessel: EINGABE_UNGUELTIG, nichts gelesen oder geschrieben', async () => {
+    await ungueltig();
+    await expect(schluesselWiederherstellen('kein schluessel')).rejects.toThrow(new Error(EINGABE_UNGUELTIG));
+    expect(mockLog).toEqual([]);
+    expect(geschrieben()).toBe(0);
+  });
+
+  it('Missbrauch: abgelehnte Geraetesperre (ohne Biometrie): wirft, nichts geloescht oder geschrieben', async () => {
+    bestand(false);
+    mockZustand.sperreOk = false;
+    await expect(schluesselWiederherstellen(PHRASE)).rejects.toThrow();
+    expect(geschrieben()).toBe(0);
+    expect(mockOhne.get(ALT)).toBe(W.privateKey);
+  });
+
+  it('bricht die Person beim Ablegen ab (Android fragt beim Schreiben mit Pflicht): wirft; mit derselben Phrase geht es danach', async () => {
+    await ungueltig();
+    mockZustand.schreibenMitPflichtWirft = true;
+    await expect(schluesselWiederherstellen(PHRASE)).rejects.toThrow('User canceled the authentication');
+    expect(mockOhne.get(ADRESSE)).toBe(W.address);
+    expect(entsperrterSchluessel()).toBeNull();
+    mockZustand.schreibenMitPflichtWirft = false;
+    await schluesselWiederherstellen(PHRASE);
+    expect(mockMit.get(BIO)).toBe(W.privateKey);
+  });
+
+  it('Missbrauch: Wallet entfernt, waehrend das Wiederherstellen in der Reihe wartet: WALLET_ENTFERNT, nichts geschrieben, danach alles geloescht', async () => {
+    bestand(false);
+    const sperre = sperreOffen();
+    const erstes = unlockWallet();
+    await bis(sperre.offen);
+    const wieder = schluesselWiederherstellen(PHRASE);
+    const entfernen = deleteWallet();
+    sperre.antworten(true);
+    await expect(erstes).rejects.toThrow(new Error(WALLET_ENTFERNT));
+    await expect(wieder).rejects.toThrow(new Error(WALLET_ENTFERNT));
+    expect(setzeAufrufe(ALT)).toHaveLength(0);
+    expect(setzeAufrufe(BIO)).toHaveLength(0);
+    await entfernen;
+    expect(entsperrterSchluessel()).toBeNull();
+    expect([...mockMit.keys(), ...mockOhne.keys()]).toEqual([]);
   });
 });
 

@@ -123,6 +123,11 @@ export interface Translations {
     removeWallet: string;
     disconnect: string;
     removeWalletTitle: string;
+    /** Seite app/schluessel-wiederherstellen.tsx: Schluessel der Wallet nach einer Aenderung der Biometrie neu ablegen. */
+    schluesselTitel: string;
+    schluesselText: string;
+    schluesselKnopf: string;
+    schluesselFertig: string;
     removeWalletDesc: string;
     disconnectTitle: string;
     disconnectDesc: string;
