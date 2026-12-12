@@ -10,7 +10,7 @@
 // Grundeinkommen -- kann in den Tresor umziehen (Gesicht, mit Code sofort).
 // Liegt es dort, macht der Tresor auch Lebensnachweis und Code.
 import React, { useCallback, useRef, useState } from 'react';
-import { ActivityIndicator, Alert, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
+import { ActivityIndicator, Alert, AppState, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View, type AppStateStatus } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import * as Clipboard from 'expo-clipboard';
 import { router, useFocusEffect } from 'expo-router';
@@ -59,23 +59,30 @@ export default function Tresor() {
   const [meldung, setMeldung] = useState<{ ok: boolean; text: string } | null>(null);
   const [mensch, setMensch] = useState<MenschStand | null>(null);
 
-  // Ob die Seite zu sehen ist (im Vordergrund der Navigation). Kommt das
-  // Ergebnis eines Sendens, waehrend ein anderer Bildschirm sie verdeckt,
-  // wartet sein erledigt() hier, bis sie wieder zu sehen ist. Wird sie vorher
-  // geschlossen, ruft es niemand: Das offene Senden bleibt gemerkt
-  // (lib/tresor.ts).
-  const zuSehen = useRef(false);
+  // Zu sehen ist die Seite, solange sie den Fokus der Navigation hat und die
+  // App im Vordergrund ist (AppState 'active'). Kommt das Ergebnis eines
+  // Sendens, waehrend ein anderer Bildschirm die Seite verdeckt oder die App
+  // im Hintergrund ist, wartet sein erledigt() hier, bis beides wieder gilt.
+  // Wird die Seite vorher geschlossen, ruft es niemand: Das offene Senden
+  // bleibt gemerkt (lib/tresor.ts).
+  const fokus = useRef(false);
   const wartet = useRef<(() => Promise<void>) | null>(null);
+  const nachholen = useCallback((app: AppStateStatus) => {
+    if (!fokus.current || app !== 'active') return;
+    const erledigt = wartet.current;
+    wartet.current = null;
+    if (erledigt) void erledigt();
+  }, []);
   useFocusEffect(
     useCallback(() => {
-      zuSehen.current = true;
-      const erledigt = wartet.current;
-      wartet.current = null;
-      if (erledigt) void erledigt();
+      fokus.current = true;
+      nachholen(AppState.currentState);
+      const abo = AppState.addEventListener('change', nachholen);
       return () => {
-        zuSehen.current = false;
+        fokus.current = false;
+        abo.remove();
       };
-    }, []),
+    }, [nachholen]),
   );
 
   const laden = useCallback(() => {
@@ -187,11 +194,11 @@ export default function Tresor() {
                 if (r.meldung === 'offen_gebucht') laden();
               }
               // Erst jetzt, da die Seite das Ergebnis zeigt, ist nichts mehr
-              // offen. Verdeckt ein anderer Bildschirm sie, wartet erledigt()
-              // (oben). Hoechstens FRIST_MS; bleibt der Eintrag, zahlt das
-              // naechste Senden trotzdem nicht doppelt.
+              // offen. Ist die Seite nicht zu sehen, wartet erledigt() (oben).
+              // Hoechstens FRIST_MS; bleibt der Eintrag, zahlt das naechste
+              // Senden trotzdem nicht doppelt.
               if (r.erledigt) {
-                if (zuSehen.current) await withTimeout(r.erledigt(), FRIST_MS, 'speicher').catch(() => undefined);
+                if (fokus.current && AppState.currentState === 'active') await withTimeout(r.erledigt(), FRIST_MS, 'speicher').catch(() => undefined);
                 else wartet.current = r.erledigt;
               }
             } catch {

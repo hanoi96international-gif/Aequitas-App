@@ -3,11 +3,11 @@
  * Frist (bis) mit, meldet "unklar", wenn ihre eigene Frist um ist, und laedt
  * neu, wenn ein frueheres Senden ohne sichere Antwort gebucht ist
  * ('offen_gebucht'). erledigt() ruft sie nur, wenn sie das Ergebnis zeigt:
- * nicht nach ihrer Frist, nicht nach dem Schliessen, und verdeckt erst, wenn
- * sie wieder zu sehen ist.
+ * nicht nach ihrer Frist, nicht nach dem Schliessen, und verdeckt oder mit
+ * der App im Hintergrund erst, wenn sie wieder zu sehen ist.
  */
 import React from 'react';
-import { Alert } from 'react-native';
+import { Alert, AppState } from 'react-native';
 const TestRenderer: any = require('react-test-renderer');
 const { act } = TestRenderer;
 
@@ -48,6 +48,21 @@ jest.mock('@/lib/tresor', () => ({
 }));
 
 import Tresor from '../../app/tresor';
+
+// AppState wie in React Native: erst currentState, dann die Hoerer von
+// 'change'. mockApp('background') schickt die App in den Hintergrund,
+// mockApp('active') holt sie zurueck.
+let mockAppZustand = 'active';
+const mockAppHoerer = new Set<(s: string) => void>();
+Object.defineProperty(AppState, 'currentState', { configurable: true, get: () => mockAppZustand });
+(AppState as any).addEventListener = (_typ: string, h: (s: string) => void) => {
+  mockAppHoerer.add(h);
+  return { remove: () => void mockAppHoerer.delete(h) };
+};
+function mockApp(s: string) {
+  mockAppZustand = s;
+  mockAppHoerer.forEach((h) => h(s));
+}
 
 const mitId = (r: any, id: string) => r.root.findAll((n: any) => n.props?.testID === id && typeof n.type !== 'string');
 // Laesst alle offenen Antworten (Promise-Ketten von laden) innerhalb von act ankommen.
@@ -101,6 +116,8 @@ describe('Tresor-Seite: Senden', () => {
   afterEach(() => {
     act(() => offen?.unmount());
     offen = null;
+    mockAppZustand = 'active';
+    mockAppHoerer.clear();
     jest.clearAllTimers();
     jest.useRealTimers();
     jest.restoreAllMocks();
@@ -236,6 +253,55 @@ describe('Tresor-Seite: Senden', () => {
     offen = null;
     await fertig();
     expect(erledigt).not.toHaveBeenCalled();
+  });
+
+  it('App im Hintergrund, dann kommt die Bestaetigung: erledigt() erst, wenn sie wieder vorn ist, und nur einmal', async () => {
+    const erledigt = jest.fn(async () => undefined);
+    const e = spaeter();
+    mockSenden.mockImplementation(() => e.p);
+    const r = await seite();
+    const { lauf } = await senden(r);
+    act(() => mockApp('background'));
+    await act(async () => {
+      e.schicke({ ...GEBUCHT, erledigt });
+      await lauf;
+    });
+    await fertig();
+    expect(text(r)).toContain('tresor.fertig');
+    expect(erledigt).not.toHaveBeenCalled();
+    act(() => mockApp('inactive'));
+    expect(erledigt).not.toHaveBeenCalled();
+    act(() => mockApp('active'));
+    await fertig();
+    expect(erledigt).toHaveBeenCalledTimes(1);
+    act(() => mockApp('background'));
+    act(() => mockApp('active'));
+    await fertig();
+    expect(erledigt).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    ['erst die App, dann die Seite', 'app'],
+    ['erst die Seite, dann die App', 'seite'],
+  ])('verdeckt und im Hintergrund: erledigt() erst, wenn beides wieder gilt (%s)', async (_name, zuerst) => {
+    const erledigt = jest.fn(async () => undefined);
+    const e = spaeter();
+    mockSenden.mockImplementation(() => e.p);
+    const r = await seite();
+    const { lauf } = await senden(r);
+    await act(async () => mockFokus(false));
+    act(() => mockApp('background'));
+    await act(async () => {
+      e.schicke({ ...GEBUCHT, erledigt });
+      await lauf;
+    });
+    await fertig();
+    await act(async () => (zuerst === 'app' ? mockApp('active') : mockFokus(true)));
+    await fertig();
+    expect(erledigt).not.toHaveBeenCalled();
+    await act(async () => (zuerst === 'app' ? mockFokus(true) : mockApp('active')));
+    await fertig();
+    expect(erledigt).toHaveBeenCalledTimes(1);
   });
 
   it('erledigt() haengt: nach 20 s ist die Seite wieder frei, "Erledigt" bleibt', async () => {
