@@ -12,8 +12,10 @@
 //     Tresor nicht heran.
 //
 // Der ML-DSA-Seed liegt wie der Wallet-Schluessel im sicheren Speicher des
-// Geraets, nur mit Biometrie/Geraetesperre lesbar. Er entsteht, wenn die
-// Seed-Phrase ohnehin da ist (Anlegen, Import) oder sie einmal eingegeben wird.
+// Geraets, nur mit Biometrie oder Geraetesperre lesbar (seedLaden). Er
+// entsteht, wenn die Person auf der Tresor-Seite die Seed-Phrase ihrer Wallet
+// eingibt (tresorEinrichten), und gilt fuer das ganze Geraet. Entfernt die
+// Person die lokale Wallet, loescht die App ihn (tresorVergessen).
 import * as SecureStore from 'expo-secure-store';
 import { ml_dsa65 } from '@noble/post-quantum/ml-dsa.js';
 import { ethers } from 'ethers';
@@ -21,6 +23,7 @@ import { API_BASE } from './config';
 import { fetchMitFrist, FRIST_MS } from './frist';
 import { geraetLesen, geraetLoeschen, geraetSchreiben } from './geraetSpeicher';
 import { pqSeed, pqStand } from './pq';
+import { ensureDeviceAuthentication } from './wallet';
 
 /** Jede Anfrage des Tresors hat eine Frist (lib/frist.ts, 20 s): Ein Knoten,
  *  der nicht antwortet, haelt das Senden nicht ohne Ende auf. */
@@ -108,12 +111,43 @@ export async function tresorAdresse(wallet: string): Promise<string | null> {
   }
 }
 
+/**
+ * Der Seed aus dem sicheren Speicher, null ohne Seed. Kann das Geraet
+ * Biometrie, fragt der sichere Speicher selbst (requireAuthentication). Ohne
+ * Biometrie hat tresorEinrichten den Seed ohne diese Pflicht abgelegt; dann
+ * fragt die Funktion vorher die Geraetesperre ab (ensureDeviceAuthentication,
+ * wie unlockWallet fuer den Schluessel der Wallet). Bricht die Person ab oder
+ * scheitert die Abfrage, wirft die Funktion und liest den Seed nicht. Ohne
+ * jede Bildschirmsperre gibt es nichts abzufragen (ensureDeviceAuthentication).
+ */
 export async function seedLaden(): Promise<Uint8Array | null> {
+  const kannBio = SecureStore.canUseBiometricAuthentication();
+  if (!kannBio) await ensureDeviceAuthentication('Aus dem Tresor senden');
   const roh = await SecureStore.getItemAsync(SEED_SCHLUESSEL, {
-    requireAuthentication: SecureStore.canUseBiometricAuthentication(),
+    requireAuthentication: kannBio,
     authenticationPrompt: 'Aus dem Tresor senden',
   });
   return roh && SEED_HEX.test(roh) ? ethers.getBytes('0x' + roh) : null;
+}
+
+/**
+ * Beim Entfernen der lokalen Wallet (WalletContext, disconnectWallet):
+ * loescht erst den Seed des Tresors, dann die gemerkte Tresor-Adresse dieser
+ * Wallet. Den Seed loescht die Funktion auch dann, wenn ihn zuletzt eine
+ * andere Wallet eingerichtet hat (etwa eine per WalletConnect verbundene);
+ * diese richtet ihren Tresor mit ihrer Seed-Phrase neu ein. Den Merker eines
+ * offenen Sendens (ausTresorSenden) loescht sie nicht: Er haelt nur eine
+ * Nonce, kein Geheimnis, und richtet die Person die Wallet und ihren Tresor
+ * wieder ein, zahlt das naechste Senden so nicht doppelt. Wirft, wenn ein
+ * Loeschen einen Fehler meldet. Auf iOS meldet das Loeschen des Seeds selbst
+ * keinen Fehler (wie beim Schluessel der Wallet, deleteWallet), nur das der
+ * Adresse (geraetLoeschen). Beim Trennen von WalletConnect ruft der Kontext
+ * die Funktion nicht auf; Seed und Adresse bleiben dann.
+ */
+export async function tresorVergessen(wallet: string | null): Promise<void> {
+  await SecureStore.deleteItemAsync(SEED_SCHLUESSEL);
+  const w = String(wallet ?? '').trim().toLowerCase();
+  if (w) await geraetLoeschen(ADRESSE_MERK + w);
 }
 
 export interface TresorStand {
