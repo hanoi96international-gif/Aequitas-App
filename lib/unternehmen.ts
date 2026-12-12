@@ -15,7 +15,8 @@ import * as SecureStore from 'expo-secure-store';
 import { geraetLesen, geraetSchreiben } from './geraetSpeicher';
 import { ethers } from 'ethers';
 import { istAequitasChainId } from './kette';
-import { ensureDeviceAuthentication, sendeUeberweisung } from './wallet';
+import { ensureDeviceAuthentication } from './geraetesperre';
+import { sendeUeberweisung } from './wallet';
 
 // Wie unternehmenKategorien in wirtschaft.go -- eine andere lehnt die Kette ab.
 export const KATEGORIEN = [

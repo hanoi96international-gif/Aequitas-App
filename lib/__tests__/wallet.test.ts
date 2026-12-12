@@ -15,15 +15,15 @@ jest.mock('expo-secure-store', () => ({
   WHEN_UNLOCKED_THIS_DEVICE_ONLY: 'WHEN_UNLOCKED_THIS_DEVICE_ONLY',
 }));
 
-// wallet.ts gained ensureDeviceAuthentication() as a supplementary gate for
-// the case where SecureStore's own biometric prompt is unavailable -- which
-// is exactly the case the mock above sets up (canUseBiometricAuthentication
-// returns false), so every test here runs through it. Unmocked, the real
-// module has no native backing under Jest: getEnrolledLevelAsync() resolves
-// to undefined, which does not equal SecurityLevel.NONE, so the gate keeps
-// going and authenticateAsync() -- also undefined -- is dereferenced for
-// .success. That is what failed five tests, in wallet.ts rather than in
-// anything they assert.
+// wallet.ts uses ensureDeviceAuthentication() (lib/geraetesperre.ts) as a
+// supplementary gate for the case where SecureStore's own biometric prompt
+// is unavailable -- which is exactly the case the mock above sets up
+// (canUseBiometricAuthentication returns false), so every test here runs
+// through it. Unmocked, the real module has no native backing under Jest:
+// getEnrolledLevelAsync() resolves to undefined, which does not equal
+// SecurityLevel.NONE, so the gate keeps going and authenticateAsync() --
+// also undefined -- is dereferenced for .success. That is what failed five
+// tests, in the gate rather than in anything they assert.
 //
 // Enrolled + successful is the right default: it is the path where the gate
 // lets the caller through, leaving each test to exercise the key handling it

@@ -27,7 +27,7 @@ jest.mock('expo-secure-store', () => {
   };
 });
 // Ohne Biometrie fragt seedLaden vor dem Seed die Geraetesperre ab
-// (ensureDeviceAuthentication, lib/wallet.ts); hier ist sie bestaetigt.
+// (ensureDeviceAuthentication, lib/geraetesperre.ts); hier ist sie bestaetigt.
 jest.mock('expo-local-authentication', () => ({
   getEnrolledLevelAsync: jest.fn(async () => 1),
   authenticateAsync: jest.fn(async () => ({ success: true })),
