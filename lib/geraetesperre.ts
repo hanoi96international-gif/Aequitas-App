@@ -13,10 +13,11 @@ import * as LocalAuthentication from 'expo-local-authentication';
 // passcode-only device (no biometric hardware/enrollment),
 // canUseBiometricAuthentication() is false, and an entry written with
 // `requireAuthentication: canUseBiometricAuthentication()` (as the wallet key
-// once was) is handed back with NO prompt of any kind. Simply forcing `requireAuthentication: true`
-// unconditionally is NOT the fix: on those same passcode-only devices it
-// would make SecureStore itself throw (key generation/read requires
-// biometrics to exist at all), breaking wallet creation/unlock entirely.
+// once was) is handed back with NO prompt of any kind. Simply forcing
+// `requireAuthentication: true` unconditionally is NOT the fix: on those same
+// passcode-only devices it would make SecureStore itself throw (key
+// generation/read requires biometrics to exist at all), breaking wallet
+// creation/unlock entirely.
 // Instead, close the gap with expo-local-authentication (already a project
 // dependency, already configured via the `expo-local-authentication` app.json
 // plugin + USE_BIOMETRIC/USE_FINGERPRINT permissions), whose
@@ -26,11 +27,12 @@ import * as LocalAuthentication from 'expo-local-authentication';
 // when biometry unavailable/unenrolled) and Android's allowedAuthenticators
 // includes BiometricManager.Authenticators.DEVICE_CREDENTIAL (see
 // node_modules/expo-local-authentication/android/.../LocalAuthenticationModule.kt).
-// Used as the gate wherever reading an entry would not prompt by itself:
+// Used as the gate wherever the secure store would not prompt by itself:
 // expo-secure-store ignores requireAuthentication on read, so only an entry
 // stored WITH the biometric obligation prompts. unlockWallet (lib/wallet.ts)
 // calls this before reading WALLET_SECRET_KEY (no biometrics, or a key from
-// before WALLET_SECRET_BIO_KEY), seedLaden (lib/tresor.ts) before a seed
+// before WALLET_SECRET_BIO_KEY), persistWallet (lib/wallet.ts) before storing
+// a new key without biometrics, seedLaden (lib/tresor.ts) before a seed
 // without its marker, sicherSpeicher (lib/quantenSInhaberin.ts) before a key
 // of the holder or the acceptance point without its marker. Also used by
 // lib/unternehmen.ts. This file imports nothing but

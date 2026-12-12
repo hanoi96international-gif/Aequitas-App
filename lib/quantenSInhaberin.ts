@@ -196,8 +196,15 @@ const SICHERN = 'Quantengeld: Schlüssel sichern';
  *              Merker. Bricht die Person ab oder scheitert die Abfrage, wirft
  *              es und liest den Eintrag nicht.
  *   loeschen   loescht den Merker, dann den Eintrag, und liest nach.
- * Bricht ein Schritt ab, fehlt schlimmstenfalls der Merker, und das naechste
- * Lesen fragt vorher. Ohne jede Bildschirmsperre gibt es nichts abzufragen
+ * Scheitert beim Schreiben das Ablegen nach dem Loeschen (etwa wenn die Person
+ * unter Android die Biometrie abbricht), steht unter dem Namen kein Schluessel
+ * mehr, und der Merker fehlt. Bricht ein anderer Schritt ab, fehlt
+ * schlimmstenfalls der Merker, und das naechste Lesen fragt vorher. Schreiben
+ * ersetzt also den Schluessel unter dem Namen: Es darf nur aufgerufen werden,
+ * wenn dort keiner gebraucht wird. So rufen es neuMit (nur ohne Zustand, also
+ * ohne Bestellung und ohne Token) und stelleSchluesselHolen
+ * (lib/quantenSStelle.ts, nur wenn das Lesen keinen Schluessel ergab). Ohne
+ * jede Bildschirmsperre gibt es nichts abzufragen
  * (ensureDeviceAuthentication). Alle anderen Namen sind nicht geheim: ohne
  * Pflicht, ohne Abfrage, nur dieses Geraet, wie bisher.
  */
