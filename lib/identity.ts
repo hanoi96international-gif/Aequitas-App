@@ -125,8 +125,24 @@ export interface DeviceIdentity {
   salt: string;
 }
 
+// Aufrufe von getDeviceIdentity laufen nacheinander, nie verschraenkt (etwa
+// bei einem doppelten Tipp auf den Nachweis). Sonst saehen zwei Aufrufe
+// zugleich kein Geheimnis, beide legten eines an, und der erste gaebe eine
+// Identitaet zurueck, deren Geheimnis der zweite schon ersetzt hat. Jeder
+// Aufruf fragt selbst ab, wie ensureDeviceSecret es beschreibt. Wirft ein
+// Aufruf, laeuft der naechste trotzdem. Jeder Schritt endet: Die Aufrufe von
+// expo-secure-store und expo-local-authentication enden mit einem Ergebnis
+// oder einem Fehler, eine Abfrage, sobald die Person antwortet oder das System
+// sie abbricht.
+let reihe: Promise<unknown> = Promise.resolve();
+function nacheinander<T>(schritt: () => Promise<T>): Promise<T> {
+  const ergebnis = reihe.then(schritt);
+  reihe = ergebnis.catch(() => undefined);
+  return ergebnis;
+}
+
 export async function getDeviceIdentity(): Promise<DeviceIdentity> {
-  const secret = await ensureDeviceSecret();
+  const secret = await nacheinander(ensureDeviceSecret);
   const bio = deriveBioHash(secret);
   // Deterministic per-device blinding factor — same derivation the existing
   // 2-factor prototype (AequitasAndroid2) used, kept for compatibility with
