@@ -69,7 +69,9 @@ function deriveBioHash(input: string): bigint {
  * der Aufrufer verlangt es (neuAnlegen genau true, nach einer Rueckfrage bei
  * der Person). Dann lag das Geheimnis mit Biometrie-Pflicht, und das Geraet
  * hat es ungueltig gemacht, etwa nach einer Aenderung der Biometrie (das
- * Lesen gibt dann nichts zurueck), oder es wurde geloescht. Ein neues
+ * Lesen gibt dann nichts zurueck; belegt fuer Android, unter iOS ungeprueft),
+ * oder es wurde geloescht. Wirft das Lesen statt dessen, geht der Fehler nach
+ * oben, und die Funktion legt nichts an, auch nicht mit neuAnlegen. Ein neues
  * Geheimnis gaebe dem Geraet still eine neue Identitaet. Laesst sich der
  * Merker hier nicht lesen, wirft sie ebenfalls und legt nichts an. Mit
  * neuAnlegen fragt sie vor dem Anlegen die Geraetesperre ab, wenn das nicht
