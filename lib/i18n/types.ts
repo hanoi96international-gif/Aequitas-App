@@ -166,6 +166,8 @@ export interface Translations {
     err_freieAdresseVoll: string;
     err_nichtAngenommen: string;
     err_netz: string;
+    /** Senden aus dem Tresor ohne sichere Antwort: kann angekommen sein (lib/tresorSenden.ts). */
+    unklar: string;
   };
   network: {
     settingUpTitle: string;
@@ -1232,6 +1234,10 @@ export interface Translations {
     fehler: string;
     link: string;
     keinTresor: string;
+    /** Senden aus dem Tresor: seit einem Senden ohne bestaetigte Buchung ist eine fruehere Ueberweisung gebucht, dieses wurde nicht gesendet (lib/tresor.ts). */
+    offenGebucht: string;
+    /** Senden aus dem Tresor: ein frueheres Senden ohne bestaetigte Buchung ist gemerkt, seine Nonce aber nicht lesbar; es kann gebucht sein, dieses wurde nicht gesendet (lib/tresor.ts). */
+    offenUnklar: string;
     menschTitel: string;
     menschText: string;
     menschKnopf: string;

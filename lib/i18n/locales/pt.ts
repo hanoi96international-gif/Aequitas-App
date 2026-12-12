@@ -164,6 +164,7 @@ const pt: Translations = {
     err_freieAdresseVoll: 'O destinatário é um endereço livre (nem pessoa nem empresa) e não pode receber mais. Para valores maiores ele precisa de uma conta empresarial.',
     err_nichtAngenommen: 'O nó alcançado não está aceitando transferências agora. Tente novamente em instantes.',
     err_netz: 'Sem conexão com a rede. Verifique sua conexão com a internet.',
+    unklar: "Sem resposta confiável da rede. A transferência pode ter chegado. Se enviar de novo deste telefone, o app verifica primeiro se ela foi registrada e não paga duas vezes.",
   },
   network: {
     settingUpTitle: 'CONFIGURANDO REDE',
@@ -1212,6 +1213,8 @@ const pt: Translations = {
     fehler: "Não funcionou: {grund}",
     link: "Cofre quântico",
     keinTresor: "O cofre não está configurado neste telefone.",
+    offenGebucht: "Uma transferência anterior do seu cofre já foi registrada. Para não pagar duas vezes, esta não foi enviada. Confira o seu saldo no cofre. Se quiser mesmo pagar de novo, envie-a outra vez.",
+    offenUnklar: "Não está claro se uma transferência anterior do seu cofre foi registrada. Para não pagar duas vezes, esta não foi enviada. Confira o seu saldo no cofre. Envie-a de novo só se a anterior não tiver sido debitada.",
     menschTitel: "O teu estatuto de pessoa no cofre",
     menschText: "O teu estatuto de pessoa e o teu rendimento básico podem mudar para o cofre. Até lá, o cofre conta como endereço comum e tem no máximo 250 AEQ. Para mudar, mostras o rosto uma vez; com o código de recuperação é imediato, senão após 14 dias. O teu saldo fica na carteira – passa-o tu depois para o cofre. Hoje a mudança não é necessária: nenhum computador quântico consegue ainda quebrar chaves de carteiras.",
     menschKnopf: "Passar o estatuto de pessoa para o cofre",

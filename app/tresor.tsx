@@ -9,18 +9,21 @@
 // Stufe 3.6 (Kette: umzug_pq.go): das Menschsein -- und mit ihm das
 // Grundeinkommen -- kann in den Tresor umziehen (Gesicht, mit Code sofort).
 // Liegt es dort, macht der Tresor auch Lebensnachweis und Code.
-import React, { useCallback, useState } from 'react';
-import { ActivityIndicator, Alert, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
+import React, { useCallback, useRef, useState } from 'react';
+import { ActivityIndicator, Alert, AppState, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View, type AppStateStatus } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import * as Clipboard from 'expo-clipboard';
 import { router, useFocusEffect } from 'expo-router';
 import { useLanguage } from '@/contexts/LanguageContext';
 import { useWallet } from '@/contexts/WalletContext';
 import { theme } from '@/constants/aequitas-theme';
-import { isValidAddress, parseAEQToWei } from '@/lib/format';
+import { formatWeiToAEQ, parseAEQToWei } from '@/lib/format';
+import { FRIST_MS } from '@/lib/frist';
 import { withTimeout } from '@/lib/signer';
 import { ausTresorSenden, tresorAdresse, tresorEinrichten, tresorStand, type TresorStand } from '@/lib/tresor';
-import { getBalance } from '@/lib/api';
+import { pruefeSenden, SENDE_FEHLER_TEXT, tresorFehler } from '@/lib/tresorSenden';
+import { betragText, type WirtschaftKonto } from '@/lib/ueberweisung';
+import { getBalance, getWirtschaftKonto } from '@/lib/api';
 import { umzugStand } from '@/lib/umzug';
 
 /** Wo das Menschsein steht und ob der Umzug in den Tresor moeglich ist. */
@@ -33,13 +36,21 @@ interface MenschStand {
   tresorCode: boolean;
 }
 
+// Senden: Biometrie, Nonce, Unterschrift und Einreichen. Nach dieser Frist
+// reicht ausTresorSenden nichts mehr ein.
 const TIMEOUT_MS = 120_000;
+// So lange wartet die Seite auf das Ergebnis: bis TIMEOUT_MS wird
+// eingereicht, danach wartet ausTresorSenden hoechstens FRIST_MS auf die
+// Kopfzeilen und FRIST_MS auf den Koerper der Antwort (lib/tresor.ts), dazu
+// 5 s Spielraum. Danach ist der Ausgang unklar.
+const SEITE_MS = TIMEOUT_MS + 2 * FRIST_MS + 5_000;
 
 export default function Tresor() {
   const { t } = useLanguage();
   const { signer } = useWallet();
   const [adresse, setAdresse] = useState<string | null>(null);
   const [stand, setStand] = useState<TresorStand | null>(null);
+  const [konto, setKonto] = useState<WirtschaftKonto | null>(null);
   const [phrase, setPhrase] = useState('');
   const [einzahlen, setEinzahlen] = useState('');
   const [an, setAn] = useState('');
@@ -48,12 +59,40 @@ export default function Tresor() {
   const [meldung, setMeldung] = useState<{ ok: boolean; text: string } | null>(null);
   const [mensch, setMensch] = useState<MenschStand | null>(null);
 
+  // Zu sehen ist die Seite, solange sie den Fokus der Navigation hat und die
+  // App im Vordergrund ist (AppState 'active'). Kommt das Ergebnis eines
+  // Sendens, waehrend ein anderer Bildschirm die Seite verdeckt oder die App
+  // im Hintergrund ist, wartet sein erledigt() hier, bis beides wieder gilt.
+  // Wird die Seite vorher geschlossen, ruft es niemand: Das offene Senden
+  // bleibt gemerkt (lib/tresor.ts).
+  const fokus = useRef(false);
+  const wartet = useRef<(() => Promise<void>) | null>(null);
+  const nachholen = useCallback((app: AppStateStatus) => {
+    if (!fokus.current || app !== 'active') return;
+    const erledigt = wartet.current;
+    wartet.current = null;
+    if (erledigt) void erledigt();
+  }, []);
+  useFocusEffect(
+    useCallback(() => {
+      fokus.current = true;
+      nachholen(AppState.currentState);
+      const abo = AppState.addEventListener('change', nachholen);
+      return () => {
+        fokus.current = false;
+        abo.remove();
+      };
+    }, [nachholen]),
+  );
+
   const laden = useCallback(() => {
     if (!signer) return;
     tresorAdresse(signer.address).then((a) => {
       setAdresse(a);
       if (!a) return;
       tresorStand(a).then(setStand);
+      // Fuer die Gebuehr in der Bestaetigung; ohne Auskunft die volle Gebuehr.
+      getWirtschaftKonto(a).then(setKonto, () => setKonto(null));
       Promise.all([
         getBalance(signer.address).catch(() => null),
         getBalance(a).catch(() => null),
@@ -126,41 +165,56 @@ export default function Tresor() {
   }
 
   function heraus() {
-    const ziel = an.trim();
-    const wei = parseAEQToWei(betrag.replace(',', '.'));
-    if (!isValidAddress(ziel)) {
-      setMeldung({ ok: false, text: t('wallet.invalidRecipient') });
+    const p = pruefeSenden({ an, betrag, eigene: [signer?.address, adresse], guthaben: stand ? stand.guthaben : null, konto });
+    if (!p.ok) {
+      setMeldung({ ok: false, text: t(SENDE_FEHLER_TEXT[p.fehler]) });
       return;
     }
-    if (wei === null || wei <= 0n) {
-      setMeldung({ ok: false, text: t('wallet.enterAmount') });
-      return;
-    }
-    Alert.alert(t('tresor.senden'), t('tresor.bestaetigen').replace('{betrag}', betrag).replace('{an}', ziel), [
-      { text: t('common.cancel'), style: 'cancel' },
-      {
-        text: t('tresor.sendenKnopf'),
-        onPress: async () => {
-          setLaeuft(true);
-          setMeldung(null);
-          try {
-            const r = await withTimeout(ausTresorSenden(ziel, wei), TIMEOUT_MS, t('trade.signTimeout'));
-            if (r.ok) {
-              setAn('');
-              setBetrag('');
-              setMeldung({ ok: true, text: t('tresor.fertig') });
-              setTimeout(laden, 3000);
-            } else {
-              fehler(r.meldung ?? '');
+    Alert.alert(
+      t('tresor.senden'),
+      t('wallet.confirmSendDetail', { amount: formatWeiToAEQ(p.wei, 18), fee: betragText(p.gebuehr), total: betragText(p.betrag + p.gebuehr), address: p.an }),
+      [
+        { text: t('common.cancel'), style: 'cancel' },
+        {
+          text: t('tresor.sendenKnopf'),
+          onPress: async () => {
+            setLaeuft(true);
+            setMeldung(null);
+            try {
+              const r = await withTimeout(ausTresorSenden(p.an, p.wei, { bis: Date.now() + TIMEOUT_MS }), SEITE_MS, 'frist');
+              if (r.ok) {
+                setAn('');
+                setBetrag('');
+                setMeldung({ ok: true, text: t('tresor.fertig') });
+                setTimeout(laden, 3000);
+              } else {
+                const f = tresorFehler(r);
+                setMeldung({ ok: false, text: t(f.key, f.grund !== undefined ? { grund: f.grund } : undefined) });
+                // Ein frueheres Senden ist oder kann gebucht sein: Guthaben
+                // neu laden, damit die Person es pruefen kann.
+                if (r.meldung === 'offen_gebucht' || r.meldung === 'offen_unklar') laden();
+              }
+              // Erst jetzt, da die Seite das Ergebnis zeigt, ist nichts mehr
+              // offen. Ist die Seite nicht zu sehen, wartet erledigt() (oben).
+              // Hoechstens FRIST_MS; bleibt der Eintrag, zahlt das naechste
+              // Senden trotzdem nicht doppelt.
+              if (r.erledigt) {
+                if (fokus.current && AppState.currentState === 'active') await withTimeout(r.erledigt(), FRIST_MS, 'speicher').catch(() => undefined);
+                else wartet.current = r.erledigt;
+              }
+            } catch {
+              // Die Frist der Seite ist um, oder etwas Unerwartetes ist
+              // geschehen: Eingereicht sein kann die Ueberweisung trotzdem.
+              // Ein spaeteres Ergebnis verwirft die Seite und ruft sein
+              // erledigt() nie; das offene Senden bleibt gemerkt.
+              setMeldung({ ok: false, text: t('wallet.unklar') });
+            } finally {
+              setLaeuft(false);
             }
-          } catch (e: any) {
-            fehler(e?.message ?? '');
-          } finally {
-            setLaeuft(false);
-          }
+          },
         },
-      },
-    ]);
+      ]
+    );
   }
 
   const bereitZumSenden = !laeuft && (stand?.guthaben ?? 0) > 0;
@@ -274,6 +328,7 @@ export default function Tresor() {
                   placeholderTextColor={theme.muted}
                   autoCapitalize="none"
                   autoCorrect={false}
+                  testID="tresor-an"
                 />
                 <TextInput
                   style={S.feld}
@@ -282,8 +337,15 @@ export default function Tresor() {
                   placeholder={t('tresor.betrag')}
                   placeholderTextColor={theme.muted}
                   keyboardType="decimal-pad"
+                  testID="tresor-betrag"
                 />
-                <TouchableOpacity style={[S.knopf, !bereitZumSenden && S.aus]} disabled={!bereitZumSenden} onPress={heraus} accessibilityRole="button">
+                <TouchableOpacity
+                  style={[S.knopf, !bereitZumSenden && S.aus]}
+                  disabled={!bereitZumSenden}
+                  onPress={heraus}
+                  accessibilityRole="button"
+                  testID="tresor-senden"
+                >
                   <Text style={S.knopfText}>{t('tresor.sendenKnopf')}</Text>
                 </TouchableOpacity>
               </View>

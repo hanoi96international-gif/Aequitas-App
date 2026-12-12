@@ -164,6 +164,7 @@ const id: Translations = {
     err_freieAdresseVoll: 'Penerima adalah alamat bebas (bukan orang maupun usaha) dan tidak dapat menerima lagi. Untuk jumlah lebih besar ia butuh akun usaha.',
     err_nichtAngenommen: 'Node yang terhubung sedang tidak menerima transfer. Coba lagi sebentar lagi.',
     err_netz: 'Tidak ada koneksi ke jaringan. Periksa koneksi internetmu.',
+    unklar: "Tidak ada jawaban pasti dari jaringan. Transfer mungkin sudah sampai. Jika kamu mengirim lagi dari ponsel ini, aplikasi memeriksa dulu apakah sudah tercatat dan tidak membayar dua kali.",
   },
   network: {
     settingUpTitle: 'MENYIAPKAN JARINGAN',
@@ -1212,6 +1213,8 @@ const id: Translations = {
     fehler: "Gagal: {grund}",
     link: "Brankas kuantum",
     keinTresor: "Brankas belum disiapkan di ponsel ini.",
+    offenGebucht: "Transfer sebelumnya dari brankasmu sudah tercatat. Agar tidak membayar dua kali, transfer ini tidak dikirim. Periksa saldo di brankasmu. Jika kamu memang ingin membayar lagi, kirim sekali lagi.",
+    offenUnklar: "Belum jelas apakah transfer sebelumnya dari brankasmu sudah tercatat. Agar tidak membayar dua kali, transfer ini tidak dikirim. Periksa saldo di brankasmu. Kirim lagi hanya jika transfer sebelumnya tidak terpotong.",
     menschTitel: "Status manusiamu di brankas",
     menschText: "Status manusiamu dan pendapatan dasarmu bisa pindah ke brankas. Sebelum itu, brankas dihitung sebagai alamat biasa dan paling banyak menyimpan 250 AEQ. Untuk pindah, kamu menunjukkan wajah sekali; dengan kode pemulihan langsung, kalau tidak setelah 14 hari. Saldomu tetap di dompet – pindahkan sendiri ke brankas setelahnya. Hari ini belum perlu: belum ada komputer kuantum yang bisa membobol kunci dompet.",
     menschKnopf: "Pindahkan status manusia ke brankas",

@@ -164,6 +164,7 @@ const de: Translations = {
     err_freieAdresseVoll: 'Der Empfänger ist eine freie Adresse (weder Mensch noch Unternehmen) und kann nicht mehr annehmen. Für größere Beträge braucht er ein Unternehmenskonto.',
     err_nichtAngenommen: 'Der erreichte Knoten nimmt gerade keine Überweisungen an. Bitte gleich erneut versuchen.',
     err_netz: 'Keine Verbindung zum Netzwerk. Bitte die Internetverbindung prüfen.',
+    unklar: "Keine sichere Antwort vom Netzwerk. Die Überweisung kann angekommen sein. Sendest du von diesem Telefon erneut, prüft die App zuerst, ob sie gebucht ist, und zahlt dann nicht doppelt.",
   },
   network: {
     settingUpTitle: 'NETZWERK WIRD EINGERICHTET',
@@ -1212,6 +1213,8 @@ const de: Translations = {
     fehler: "Nicht geklappt: {grund}",
     link: "Quantensicherer Tresor",
     keinTresor: "Der Tresor ist auf diesem Telefon nicht eingerichtet.",
+    offenGebucht: "Eine frühere Überweisung aus deinem Tresor ist inzwischen gebucht. Damit nichts doppelt gezahlt wird, wurde diese nicht gesendet. Prüfe dein Guthaben im Tresor. Willst du wirklich noch einmal zahlen, sende sie erneut.",
+    offenUnklar: "Bei einer früheren Überweisung aus deinem Tresor ist unklar, ob sie gebucht ist. Damit nichts doppelt gezahlt wird, wurde diese nicht gesendet. Prüfe dein Guthaben im Tresor. Sende sie erneut nur, wenn die frühere nicht abgebucht ist.",
     menschTitel: "Menschsein im Tresor",
     menschText: "Dein Menschsein und dein Grundeinkommen können in den Tresor umziehen. Solange das nicht geschehen ist, gilt der Tresor als gewöhnliche Adresse und hält höchstens 250 AEQ. Für den Umzug zeigst du einmal dein Gesicht; mit deinem Wiederherstellungscode geht es sofort, sonst nach 14 Tagen. Dein Guthaben bleibt in der Wallet – leg es danach selbst in den Tresor. Heute ist der Umzug nicht nötig: Noch kann kein Quantencomputer Wallet-Schlüssel knacken.",
     menschKnopf: "Menschsein in den Tresor umziehen",
