@@ -86,11 +86,19 @@ export function tresorTxHash(nachricht: string): string {
  *
  * Kann das Geraet Biometrie, liegt der Seed mit Biometrie-Pflicht, sonst ohne.
  * Der Merker SEED_BIO_MERK haelt fest, welcher Fall gilt (seedLaden): Erst
- * loescht die Funktion ihn, dann schreibt sie den Seed, und nur mit
- * Biometrie-Pflicht setzt sie ihn danach. Bricht ein Schritt ab, fehlt der
- * Merker schlimmstenfalls, und seedLaden fragt vorher die Geraetesperre ab.
- * Scheitert schon das Loeschen des Merkers, wirft die Funktion und schreibt
- * keinen Seed.
+ * loescht die Funktion ihn, dann den alten Seed, dann schreibt sie den neuen,
+ * und nur mit Biometrie-Pflicht setzt sie den Merker danach. Den alten Seed
+ * loescht sie vorher, weil iOS (expo-secure-store 15) beim Schreiben mit
+ * Biometrie-Pflicht einen Eintrag ohne Pflicht nur dann entfernt, wenn es den
+ * Eintrag mit Pflicht neu anlegt. Gibt es den schon, aendert es nur ihn, und
+ * der Eintrag ohne Pflicht kaeme beim Lesen weiter zuerst, ohne Frage. Beide
+ * Eintraege liegen da, wenn die App mitten in einem frueheren Schreiben
+ * endete. Bricht ein Schritt ab, fehlt der Merker schlimmstenfalls, und
+ * seedLaden fragt vorher die Geraetesperre ab. Scheitert das Schreiben, liegt
+ * kein Seed mehr da; die Person richtet den Tresor mit ihrer Phrase neu ein.
+ * Meldet schon das Loeschen des Merkers oder des alten Seeds einen Fehler,
+ * wirft die Funktion und schreibt keinen Seed. Auf iOS meldet das Loeschen
+ * des Seeds selbst keinen Fehler (tresorVergessen).
  */
 export async function tresorEinrichten(phrase: string, wallet: string): Promise<string | null> {
   let w: ethers.HDNodeWallet;
@@ -104,6 +112,7 @@ export async function tresorEinrichten(phrase: string, wallet: string): Promise<
   const adresse = tresorAdresseAusSchluessel(tresorSchluessel(seed).publicKey);
   const kannBio = SecureStore.canUseBiometricAuthentication();
   await geraetLoeschen(SEED_BIO_MERK);
+  await SecureStore.deleteItemAsync(SEED_SCHLUESSEL);
   await SecureStore.setItemAsync(SEED_SCHLUESSEL, ethers.hexlify(seed).slice(2), {
     requireAuthentication: kannBio,
     authenticationPrompt: 'Quantensicheren Tresor sichern',

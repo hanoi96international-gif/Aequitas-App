@@ -4,7 +4,8 @@
 // an sich selbst, Fehlantwort, doppeltes Zahlen nach "unklar", ein Seed auf
 // dem Geraet, der zu einem anderen Tresor gehoert als dem angezeigten, der
 // Seed ohne Geraetesperre (ohne Biometrie, ohne Biometrie abgelegt, ohne
-// gueltigen Merker), das Entfernen der Wallet.
+// gueltigen Merker, unter iOS ein alter Eintrag ohne Biometrie-Pflicht neben
+// dem neuen), das Entfernen der Wallet.
 jest.mock('expo-secure-store', () => {
   const m = new Map<string, string>();
   return {
@@ -578,6 +579,7 @@ describe('Seed auf dem Geraet: Geraetesperre und Wallet entfernen', () => {
 
   beforeEach(() => {
     SecureStore.canUseBiometricAuthentication.mockImplementation(() => false);
+    SecureStore.setItemAsync.mockImplementation(async (k: string, v: string) => void SecureStore.__speicher.set(k, v));
     SecureStore.getItemAsync.mockClear();
     SecureStore.getItemAsync.mockImplementation(async (k: string) => SecureStore.__speicher.get(k) ?? null);
     SecureStore.deleteItemAsync.mockImplementation(async (k: string) => void SecureStore.__speicher.delete(k));
@@ -731,6 +733,80 @@ describe('Seed auf dem Geraet: Geraetesperre und Wallet entfernen', () => {
     expect(SecureStore.setItemAsync.mock.calls.filter(([k]: [string]) => k === SEED_NAME)).toHaveLength(0);
     expect(SecureStore.__speicher.get(SEED_NAME)).toBe(vorher);
     expect(await geraetLesen(MERK_NAME)).toBe('1');
+  });
+
+  // Nachbildung von expo-secure-store 15 unter iOS (ios/SecureStoreModule.swift,
+  // get und set): je Name ein Eintrag mit und einer ohne Biometrie-Pflicht.
+  // Lesen nimmt zuerst den ohne Pflicht und fragt dafuer nicht, dann den mit
+  // Pflicht; dafuer fragt das Geraet. Schreiben legt den Eintrag der
+  // verlangten Art an und loescht danach den anderen; gibt es den Eintrag der
+  // verlangten Art schon, aendert es nur ihn. Loeschen entfernt beide.
+  function iosSchluesselbund() {
+    const mit = new Map<string, string>();
+    const ohne = new Map<string, string>();
+    const gefragt: string[] = [];
+    SecureStore.setItemAsync.mockImplementation(async (k: string, v: string, o?: { requireAuthentication?: boolean }) => {
+      const [ziel, anderer] = o?.requireAuthentication ? [mit, ohne] : [ohne, mit];
+      const neu = !ziel.has(k);
+      ziel.set(k, v);
+      if (neu) anderer.delete(k);
+    });
+    SecureStore.getItemAsync.mockImplementation(async (k: string) => {
+      if (ohne.has(k)) return ohne.get(k);
+      if (!mit.has(k)) return null;
+      gefragt.push(k);
+      return mit.get(k);
+    });
+    SecureStore.deleteItemAsync.mockImplementation(async (k: string) => {
+      mit.delete(k);
+      ohne.delete(k);
+    });
+    return { mit, ohne, gefragt };
+  }
+
+  it('Missbrauch: liegt der Seed unter iOS mit und ohne Biometrie-Pflicht (App mitten im Schreiben beendet), liest seedLaden ihn nach neuem Einrichten nur mit Frage', async () => {
+    const bund = iosSchluesselbund();
+    const alt = ethers.hexlify(pqSeed(PHRASE)).slice(2);
+    bund.ohne.set(SEED_NAME, alt);
+    bund.mit.set(SEED_NAME, alt);
+    SecureStore.canUseBiometricAuthentication.mockImplementation(() => true);
+    const adresse = await tresorEinrichten(PHRASE, WALLET);
+    expect(await geraetLesen(MERK_NAME)).toBe('1');
+    expect(bund.ohne.has(SEED_NAME)).toBe(false);
+    expect((await tresorUnterzeichner(adresse))?.address).toBe(adresse);
+    // Ohne Abfrage der Geraetesperre kam der Seed aus dem Eintrag mit Pflicht.
+    expect(Sperre.authenticateAsync).not.toHaveBeenCalled();
+    expect(bund.gefragt).toEqual([SEED_NAME]);
+  });
+
+  it('Missbrauch: meldet beim Einrichten das Loeschen des alten Seeds einen Fehler, schreibt es keinen neuen und setzt keinen Merker', async () => {
+    await tresorEinrichten(PHRASE, WALLET);
+    const vorher = SecureStore.__speicher.get(SEED_NAME);
+    SecureStore.canUseBiometricAuthentication.mockImplementation(() => true);
+    SecureStore.deleteItemAsync.mockImplementation(async (k: string) => {
+      if (k === SEED_NAME) throw new Error('Could not delete');
+      SecureStore.__speicher.delete(k);
+    });
+    SecureStore.setItemAsync.mockClear();
+    const andere = 'abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about';
+    await expect(tresorEinrichten(andere, ethers.Wallet.fromPhrase(andere).address)).rejects.toThrow('Could not delete');
+    expect(SecureStore.setItemAsync.mock.calls.filter(([k]: [string]) => k === SEED_NAME)).toHaveLength(0);
+    expect(SecureStore.__speicher.get(SEED_NAME)).toBe(vorher);
+    expect(await geraetLesen(MERK_NAME)).toBeNull();
+  });
+
+  it('scheitert beim Einrichten das Schreiben, liegt kein Seed und kein Merker mehr da', async () => {
+    SecureStore.canUseBiometricAuthentication.mockImplementation(() => true);
+    const adresse = (await tresorEinrichten(PHRASE, WALLET))!;
+    expect(await geraetLesen(MERK_NAME)).toBe('1');
+    SecureStore.setItemAsync.mockImplementation(async (k: string, v: string) => {
+      if (k === SEED_NAME) throw new Error('Could not encrypt');
+      SecureStore.__speicher.set(k, v);
+    });
+    await expect(tresorEinrichten(PHRASE, WALLET)).rejects.toThrow('Could not encrypt');
+    expect(SecureStore.__speicher.has(SEED_NAME)).toBe(false);
+    expect(await geraetLesen(MERK_NAME)).toBeNull();
+    expect(await tresorUnterzeichner(adresse)).toBeNull();
   });
 
   it('Wallet entfernen: Seed, sein Merker und gemerkte Adresse sind weg, der Merker des offenen Sendens bleibt', async () => {
