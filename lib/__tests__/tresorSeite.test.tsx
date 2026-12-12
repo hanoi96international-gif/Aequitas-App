@@ -1,10 +1,12 @@
 /**
  * app/tresor.tsx, Senden aus dem Tresor: Die Seite gibt ausTresorSenden die
  * Frist (bis) mit, meldet "unklar", wenn ihre eigene Frist um ist, und laedt
- * neu, wenn ein frueheres Senden ohne sichere Antwort gebucht ist
- * ('offen_gebucht'). erledigt() ruft sie nur, wenn sie das Ergebnis zeigt:
- * nicht nach ihrer Frist, nicht nach dem Schliessen, und verdeckt oder mit
- * der App im Hintergrund erst, wenn sie wieder zu sehen ist.
+ * neu, wenn ein frueheres Senden ohne sichere Antwort gebucht ist oder sein
+ * kann ('offen_gebucht', 'offen_unklar'). Die Ablehnung des Knotens zeigt sie
+ * als seine Ablehnung, auch wenn sein Text einer Meldung der App gleicht.
+ * erledigt() ruft sie nur, wenn sie das Ergebnis zeigt: nicht nach ihrer
+ * Frist, nicht nach dem Schliessen, und verdeckt oder mit der App im
+ * Hintergrund erst, wenn sie wieder zu sehen ist.
  */
 import React from 'react';
 import { Alert, AppState } from 'react-native';
@@ -156,9 +158,12 @@ describe('Tresor-Seite: Senden', () => {
     expect(text(r)).toContain('wallet.unklar');
   });
 
-  it('ein frueheres Senden ist gebucht: Meldung, neu laden, erledigt, nichts gesendet', async () => {
+  it.each([
+    ['gebucht', 'offen_gebucht', 'tresor.offenGebucht'],
+    ['vielleicht gebucht', 'offen_unklar', 'tresor.offenUnklar'],
+  ])('ein frueheres Senden ist %s: Meldung, neu laden, erledigt, nichts gesendet', async (_name, meldung, key) => {
     const erledigt = jest.fn(async () => undefined);
-    mockSenden.mockResolvedValue({ ok: false, meldung: 'offen_gebucht', erledigt });
+    mockSenden.mockResolvedValue({ ok: false, meldung, erledigt });
     const r = await seite();
     expect(mockAdresse).toHaveBeenCalledTimes(1);
     const { lauf } = await senden(r);
@@ -166,10 +171,28 @@ describe('Tresor-Seite: Senden', () => {
       await lauf;
     });
     await fertig();
-    expect(text(r)).toContain('tresor.offenGebucht');
+    expect(text(r)).toContain(key);
     expect(mockAdresse).toHaveBeenCalledTimes(2);
     expect(erledigt).toHaveBeenCalledTimes(1);
   });
+
+  it.each(['offen_gebucht', 'offen_unklar', 'unklar', 'abgebrochen'])(
+    'Missbrauch: der Knoten lehnt mit dem Text %j ab: seine Ablehnung, kein Neuladen',
+    async (grund) => {
+      mockSenden.mockResolvedValue({ ok: false, meldung: 'abgelehnt', grund });
+      const r = await seite();
+      const { lauf } = await senden(r);
+      await act(async () => {
+        await lauf;
+      });
+      await fertig();
+      expect(text(r)).toContain('tresor.fehler');
+      for (const key of ['tresor.offenGebucht', 'tresor.offenUnklar', 'wallet.unklar', 'wallet.err_abgebrochen']) {
+        expect(text(r)).not.toContain(key);
+      }
+      expect(mockAdresse).toHaveBeenCalledTimes(1);
+    },
+  );
 
   it('Buchung bestaetigt: "Erledigt", dann erledigt()', async () => {
     const erledigt = jest.fn(async () => undefined);

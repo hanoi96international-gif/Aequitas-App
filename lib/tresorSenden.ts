@@ -55,18 +55,24 @@ export const SENDE_FEHLER_TEXT: Record<SendeFehler, TranslationKey> = {
 };
 
 /**
- * Text zu einer Meldung von ausTresorSenden. Nur 'unklar' sagt, dass die
- * Ueberweisung angekommen sein kann; 'offen_gebucht' sagt, dass seit einem
- * Senden ohne bestaetigte Buchung eine Ueberweisung mit dessen Nonce gebucht
- * ist und dieses deshalb nicht gesendet wurde; jede andere Meldung kommt,
- * bevor etwas eingereicht wurde, oder ist die Ablehnung des Knotens.
+ * Text zu einem Ergebnis von ausTresorSenden, das nicht ok ist. Nur 'unklar'
+ * sagt, dass die Ueberweisung angekommen sein kann. 'offen_gebucht' sagt,
+ * dass seit einem Senden ohne bestaetigte Buchung eine Ueberweisung mit
+ * dessen Nonce gebucht ist, 'offen_unklar', dass ein solches Senden gebucht
+ * sein kann; dieses wurde deshalb nicht gesendet. 'abgelehnt' ist die
+ * Ablehnung des Knotens (sein Text in grund). Jede andere Meldung kommt,
+ * bevor etwas eingereicht wurde.
  */
-export function tresorFehler(meldung: string | undefined): { key: TranslationKey; grund?: string } {
-  switch (meldung) {
+export function tresorFehler(r: { meldung?: string; grund?: string }): { key: TranslationKey; grund?: string } {
+  switch (r.meldung) {
     case 'unklar':
       return { key: 'wallet.unklar' };
     case 'offen_gebucht':
       return { key: 'tresor.offenGebucht' };
+    case 'offen_unklar':
+      return { key: 'tresor.offenUnklar' };
+    case 'abgelehnt':
+      return ablehnung(r.grund);
     case 'speicher':
       return { key: 'wallet.errUnknown' };
     case 'zeit':
@@ -86,11 +92,20 @@ export function tresorFehler(meldung: string | undefined): { key: TranslationKey
     case 'unterschrift':
       return { key: 'wallet.errUnknown' };
   }
-  // Sonst ist es die Ablehnung des Knotens (sein Fehlertext). Die Texte zu
-  // "abgebrochen" und "zeitueberschreitung" sprechen von der Wallet und vom
-  // Menschen, nicht vom Knoten, und "netz" sagt "keine Verbindung", obwohl
-  // der Knoten geantwortet hat; sie passen hier nicht.
-  const grund = String(meldung ?? '').slice(0, 120);
+  // Andere Meldungen gibt ausTresorSenden nicht.
+  return { key: 'wallet.errUnknown' };
+}
+
+/**
+ * Die Ablehnung des Knotens: eine bekannte Art (fehlerArt) oder sein Text,
+ * gekuerzt. Die Texte zu "abgebrochen" und "zeitueberschreitung" sprechen von
+ * der Wallet und vom Menschen, nicht vom Knoten, und "netz" sagt "keine
+ * Verbindung", obwohl der Knoten geantwortet hat; sie passen hier nicht. Mit
+ * den Meldungen der App wird sein Text nie verglichen: Schreibt er
+ * "offen_gebucht", bekommt er nicht deren Text.
+ */
+function ablehnung(text: string | undefined): { key: TranslationKey; grund?: string } {
+  const grund = String(text ?? '').slice(0, 120);
   const art = fehlerArt({ message: grund });
   if (art !== 'unbekannt' && art !== 'abgebrochen' && art !== 'zeitueberschreitung' && art !== 'netz') {
     return { key: ('wallet.err_' + art) as TranslationKey };

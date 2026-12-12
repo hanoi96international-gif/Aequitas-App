@@ -164,7 +164,7 @@ const tr: Translations = {
     err_freieAdresseVoll: 'Alıcı serbest bir adres (ne kişi ne işletme) ve daha fazlasını kabul edemez. Daha büyük tutarlar için işletme hesabı gerekir.',
     err_nichtAngenommen: 'Bağlanılan düğüm şu anda transfer kabul etmiyor. Birazdan tekrar dene.',
     err_netz: 'Ağa bağlantı yok. Lütfen internet bağlantını kontrol et.',
-    unklar: "Ağdan güvenilir bir yanıt yok. Transfer ulaşmış olabilir. Tekrar gönderirsen uygulama önce işlenip işlenmediğini kontrol eder ve iki kez ödemez.",
+    unklar: "Ağdan güvenilir bir yanıt yok. Transfer ulaşmış olabilir. Bu telefondan tekrar gönderirsen uygulama önce işlenip işlenmediğini kontrol eder ve iki kez ödemez.",
   },
   network: {
     settingUpTitle: 'AĞ AYARLANIYOR',
@@ -1214,6 +1214,7 @@ const tr: Translations = {
     link: "Kuantum kasası",
     keinTresor: "Kasa bu telefonda kurulu değil.",
     offenGebucht: "Kasandan yapılan önceki bir transfer bu arada işlendi. İki kez ödeme yapılmasın diye bu transfer gönderilmedi. Kasadaki bakiyeni kontrol et. Gerçekten yeniden ödemek istiyorsan tekrar gönder.",
+    offenUnklar: "Kasandan yapılan önceki bir transferin işlenip işlenmediği belli değil. İki kez ödeme yapılmasın diye bu transfer gönderilmedi. Kasadaki bakiyeni kontrol et. Yalnızca önceki transfer düşülmemişse tekrar gönder.",
     menschTitel: "Kasadaki insan statün",
     menschText: "İnsan statün ve temel gelirin kasaya taşınabilir. O zamana kadar kasa sıradan bir adres sayılır ve en fazla 250 AEQ tutar. Taşımak için bir kez yüzünü gösterirsin; kurtarma koduyla hemen, yoksa 14 gün sonra. Bakiyen cüzdanda kalır – sonra kendin kasaya aktar. Bugün taşımaya gerek yok: henüz hiçbir kuantum bilgisayar cüzdan anahtarlarını kıramıyor.",
     menschKnopf: "İnsan statünü kasaya taşı",

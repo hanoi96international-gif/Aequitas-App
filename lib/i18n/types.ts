@@ -1236,6 +1236,8 @@ export interface Translations {
     keinTresor: string;
     /** Senden aus dem Tresor: seit einem Senden ohne bestaetigte Buchung ist eine fruehere Ueberweisung gebucht, dieses wurde nicht gesendet (lib/tresor.ts). */
     offenGebucht: string;
+    /** Senden aus dem Tresor: ein frueheres Senden ohne bestaetigte Buchung ist gemerkt, seine Nonce aber nicht lesbar; es kann gebucht sein, dieses wurde nicht gesendet (lib/tresor.ts). */
+    offenUnklar: string;
     menschTitel: string;
     menschText: string;
     menschKnopf: string;

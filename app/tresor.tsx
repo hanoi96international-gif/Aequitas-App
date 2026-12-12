@@ -188,10 +188,11 @@ export default function Tresor() {
                 setMeldung({ ok: true, text: t('tresor.fertig') });
                 setTimeout(laden, 3000);
               } else {
-                const f = tresorFehler(r.meldung);
+                const f = tresorFehler(r);
                 setMeldung({ ok: false, text: t(f.key, f.grund !== undefined ? { grund: f.grund } : undefined) });
-                // Ein frueheres Senden ist gebucht: Guthaben neu laden.
-                if (r.meldung === 'offen_gebucht') laden();
+                // Ein frueheres Senden ist oder kann gebucht sein: Guthaben
+                // neu laden, damit die Person es pruefen kann.
+                if (r.meldung === 'offen_gebucht' || r.meldung === 'offen_unklar') laden();
               }
               // Erst jetzt, da die Seite das Ergebnis zeigt, ist nichts mehr
               // offen. Ist die Seite nicht zu sehen, wartet erledigt() (oben).

@@ -46,27 +46,41 @@ describe('Pruefung vor dem Senden aus dem Tresor', () => {
 
 describe('Meldungen zum Senden aus dem Tresor', () => {
   it('nur "unklar" sagt, dass die Ueberweisung angekommen sein kann', () => {
-    expect(tresorFehler('unklar')).toEqual({ key: 'wallet.unklar' });
-    expect(tresorFehler('zeit')).toEqual({ key: 'wallet.err_zeitueberschreitung' });
-    expect(tresorFehler('abgebrochen')).toEqual({ key: 'wallet.err_abgebrochen' });
-    expect(tresorFehler('kein_tresor')).toEqual({ key: 'tresor.keinTresor' });
-    expect(tresorFehler('netz')).toEqual({ key: 'wallet.err_netz' });
-    expect(tresorFehler('offen_gebucht')).toEqual({ key: 'tresor.offenGebucht' });
-    expect(tresorFehler('speicher')).toEqual({ key: 'wallet.errUnknown' });
+    expect(tresorFehler({ meldung: 'unklar' })).toEqual({ key: 'wallet.unklar' });
+    expect(tresorFehler({ meldung: 'zeit' })).toEqual({ key: 'wallet.err_zeitueberschreitung' });
+    expect(tresorFehler({ meldung: 'abgebrochen' })).toEqual({ key: 'wallet.err_abgebrochen' });
+    expect(tresorFehler({ meldung: 'kein_tresor' })).toEqual({ key: 'tresor.keinTresor' });
+    expect(tresorFehler({ meldung: 'netz' })).toEqual({ key: 'wallet.err_netz' });
+    expect(tresorFehler({ meldung: 'offen_gebucht' })).toEqual({ key: 'tresor.offenGebucht' });
+    expect(tresorFehler({ meldung: 'offen_unklar' })).toEqual({ key: 'tresor.offenUnklar' });
+    expect(tresorFehler({ meldung: 'speicher' })).toEqual({ key: 'wallet.errUnknown' });
+  });
+  it('grund zaehlt nur bei "abgelehnt"; eine unbekannte Meldung ist ein unbekannter Fehler', () => {
+    expect(tresorFehler({ meldung: 'offen_gebucht', grund: 'transfer failed: insufficient balance' })).toEqual({ key: 'tresor.offenGebucht' });
+    expect(tresorFehler({ meldung: 'transfer failed: insufficient balance' })).toEqual({ key: 'wallet.errUnknown' });
+    expect(tresorFehler({})).toEqual({ key: 'wallet.errUnknown' });
   });
   it('Ablehnung des Knotens: bekannte Art oder sein Text, gekuerzt', () => {
-    expect(tresorFehler('transfer failed: insufficient balance')).toEqual({ key: 'wallet.err_guthaben' });
-    expect(tresorFehler('recipient is a free address')).toEqual({ key: 'wallet.err_freieAdresseVoll' });
-    expect(tresorFehler('pq transfers not active yet')).toEqual({ key: 'tresor.fehler', grund: 'pq transfers not active yet' });
-    expect(tresorFehler('x'.repeat(500)).grund).toHaveLength(120);
+    const ab = (grund: string) => tresorFehler({ meldung: 'abgelehnt', grund });
+    expect(ab('transfer failed: insufficient balance')).toEqual({ key: 'wallet.err_guthaben' });
+    expect(ab('recipient is a free address')).toEqual({ key: 'wallet.err_freieAdresseVoll' });
+    expect(ab('pq transfers not active yet')).toEqual({ key: 'tresor.fehler', grund: 'pq transfers not active yet' });
+    expect(ab('x'.repeat(500)).grund).toHaveLength(120);
+    expect(tresorFehler({ meldung: 'abgelehnt' })).toEqual({ key: 'tresor.fehler', grund: '' });
+  });
+  it('Missbrauch: ein Knoten, dessen Text einer Meldung der App gleicht, bekommt nicht deren Text', () => {
+    for (const grund of ['unklar', 'offen_gebucht', 'offen_unklar', 'abgebrochen', 'zeit', 'netz', 'speicher', 'kein_tresor', 'adresse', 'selbst', 'betrag', 'unterschrift', 'abgelehnt']) {
+      expect(tresorFehler({ meldung: 'abgelehnt', grund })).toEqual({ key: 'tresor.fehler', grund });
+    }
   });
   it('Missbrauch: ein Knoten, der "timeout" oder "user rejected" schreibt, bekommt nicht den Text "nichts gesendet" der Wallet', () => {
-    expect(tresorFehler('context deadline exceeded: timeout')).toEqual({ key: 'tresor.fehler', grund: 'context deadline exceeded: timeout' });
-    expect(tresorFehler('user rejected')).toEqual({ key: 'tresor.fehler', grund: 'user rejected' });
+    for (const grund of ['context deadline exceeded: timeout', 'user rejected']) {
+      expect(tresorFehler({ meldung: 'abgelehnt', grund })).toEqual({ key: 'tresor.fehler', grund });
+    }
   });
   it('Missbrauch: ein Knoten, der "network" oder "socket" schreibt, bekommt nicht "keine Verbindung" (er hat geantwortet)', () => {
     for (const grund of ['network unreachable for peer', 'socket hang up', 'ECONNRESET by upstream', 'failed to fetch state']) {
-      expect(tresorFehler(grund)).toEqual({ key: 'tresor.fehler', grund });
+      expect(tresorFehler({ meldung: 'abgelehnt', grund })).toEqual({ key: 'tresor.fehler', grund });
     }
   });
 });

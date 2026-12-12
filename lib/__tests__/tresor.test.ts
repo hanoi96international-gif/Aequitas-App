@@ -16,6 +16,7 @@ jest.mock('expo-secure-store', () => {
 import { ml_dsa65 } from '@noble/post-quantum/ml-dsa.js';
 import { ethers } from 'ethers';
 import { geraetLesen, geraetSchreiben } from '../geraetSpeicher';
+import { tresorFehler } from '../tresorSenden';
 import {
   ausTresorSenden,
   prueferPQNachricht,
@@ -88,7 +89,23 @@ describe('Senden', () => {
       url.includes('/pq/stand') ? antwort(200, { ueberweisung_ab: 1, nonce: '0', guthaben: 1 }) : antwort(409, { error: 'transfer failed: insufficient balance' }),
     );
     const r = await ausTresorSenden(AN, 10n ** 18n, { seed: SEED, fetchFn: f as any });
-    expect(r).toEqual({ ok: false, meldung: 'transfer failed: insufficient balance' });
+    expect(r).toEqual({ ok: false, meldung: 'abgelehnt', grund: 'transfer failed: insufficient balance' });
+  });
+  it('Missbrauch: lehnt der Knoten mit dem Text einer Meldung der App ab, bleibt es seine Ablehnung', async () => {
+    for (const text of ['offen_gebucht', 'offen_unklar', 'unklar', 'abgebrochen', 'zeit', 'netz']) {
+      const f = jest.fn(async (url: string) =>
+        url.includes('/pq/stand') ? antwort(200, { ueberweisung_ab: 1, nonce: '0', guthaben: 9 }) : antwort(400, { error: text }),
+      );
+      const r = await ausTresorSenden(AN, 10n ** 18n, { seed: SEED, fetchFn: f as any });
+      expect(r).toEqual({ ok: false, meldung: 'abgelehnt', grund: text });
+      expect(tresorFehler(r)).toEqual({ key: 'tresor.fehler', grund: text });
+    }
+    const ohneText = jest.fn(async (url: string) => (url.includes('/pq/stand') ? antwort(200, { ueberweisung_ab: 1, nonce: '0', guthaben: 9 }) : antwort(400, null)));
+    expect(await ausTresorSenden(AN, 10n ** 18n, { seed: SEED, fetchFn: ohneText as any })).toEqual({ ok: false, meldung: 'abgelehnt', grund: 'HTTP 400' });
+    const lang = jest.fn(async (url: string) =>
+      url.includes('/pq/stand') ? antwort(200, { ueberweisung_ab: 1, nonce: '0', guthaben: 9 }) : antwort(400, { error: 'y'.repeat(5000) }),
+    );
+    expect((await ausTresorSenden(AN, 10n ** 18n, { seed: SEED, fetchFn: lang as any })).grund).toHaveLength(200);
   });
   it('Frist vorbei: nach Biometrie und Unterschrift wird nichts mehr eingereicht', async () => {
     const f = jest.fn(async () => antwort(200, { ueberweisung_ab: 1, nonce: '0', guthaben: 9 }));
@@ -185,6 +202,7 @@ describe('kein doppeltes Zahlen nach "unklar"', () => {
   }
   const sende = (fetchFn: any) => ausTresorSenden(AN, 10n ** 18n, { seed: SEED, fetchFn });
   const OFFEN_GEBUCHT = { ok: false, meldung: 'offen_gebucht', erledigt: expect.any(Function) };
+  const OFFEN_UNKLAR = { ok: false, meldung: 'offen_unklar', erledigt: expect.any(Function) };
   const EINTRAG = 'aequitas_pq_offen_' + ADRESSE;
 
   it('gebucht, aber die Antwort ging verloren: das zweite Senden reicht nichts ein', async () => {
@@ -216,7 +234,7 @@ describe('kein doppeltes Zahlen nach "unklar"', () => {
   it('abgelehnt, obwohl gebucht ist: der Eintrag bleibt, das zweite Senden reicht nichts ein', async () => {
     const { k, fetchFn } = knoten(4);
     k.antwort = 'fehler';
-    expect((await sende(fetchFn)).meldung).toBe('Leiter nicht erreichbar');
+    expect(await sende(fetchFn)).toEqual({ ok: false, meldung: 'abgelehnt', grund: 'Leiter nicht erreichbar' });
     k.antwort = 'ok';
     expect(await sende(fetchFn)).toEqual(OFFEN_GEBUCHT);
     expect(k.posts).toHaveLength(1);
@@ -293,8 +311,9 @@ describe('kein doppeltes Zahlen nach "unklar"', () => {
     const f = jest.fn(async (url: string) =>
       url.includes('/pq/stand') ? antwort(200, { ueberweisung_ab: 1, nonce: '2', guthaben: 1 }) : antwort(409, { error: 'transfer failed: insufficient balance' }),
     );
-    expect((await sende(f)).meldung).toBe('transfer failed: insufficient balance');
-    expect((await sende(f)).meldung).toBe('transfer failed: insufficient balance');
+    const abgelehnt = { ok: false, meldung: 'abgelehnt', grund: 'transfer failed: insufficient balance' };
+    expect(await sende(f)).toEqual(abgelehnt);
+    expect(await sende(f)).toEqual(abgelehnt);
     expect(f.mock.calls.filter(([u]) => String(u).includes('/pq/ueberweisung'))).toHaveLength(2);
   });
 
@@ -311,13 +330,50 @@ describe('kein doppeltes Zahlen nach "unklar"', () => {
     expect(k.posts).toHaveLength(0);
   });
 
-  it('ein unlesbarer Eintrag wird geloescht, gesendet wird erst beim naechsten Mal', async () => {
-    const { k, fetchFn } = knoten(0);
-    expect(SecureStore.__speicher.size).toBe(0);
-    await SecureStore.setItemAsync('aequitas_pq_offen_' + ADRESSE, '{"nonce":"x"}');
-    expect(await sende(fetchFn)).toEqual({ ok: false, meldung: 'speicher' });
-    expect(k.posts).toHaveLength(0);
+  it('Missbrauch: gebucht, dann ist der Eintrag unlesbar: kein zweites Einreichen ohne erledigt()', async () => {
+    const { k, fetchFn } = knoten(4);
+    k.antwort = 'weg';
+    expect((await sende(fetchFn)).meldung).toBe('unklar');
+    expect(k.nonce).toBe(5);
+    await geraetSchreiben(EINTRAG, '{kaputt');
+    k.antwort = 'ok';
+    const aufrufe = fetchFn.mock.calls.length;
+    const r = await sende(fetchFn);
+    expect(r).toEqual(OFFEN_UNKLAR);
+    // Die Person hat es nicht gesehen (Seite zu): wieder nichts.
+    expect(await sende(fetchFn)).toEqual(OFFEN_UNKLAR);
+    expect(fetchFn.mock.calls.length).toBe(aufrufe);
+    expect(k.posts).toHaveLength(1);
+    // Hat sie es gesehen (erledigt) und will wirklich noch einmal zahlen,
+    // kann sie es.
+    await r.erledigt!();
+    expect(await geraetLesen(EINTRAG)).toBeNull();
     expect((await sende(fetchFn)).ok).toBe(true);
+    expect(k.posts.map((b) => b.nonce)).toEqual([4, 5]);
+  });
+
+  it.each(['{"nonce":"x"}', '{"nonce":5}', '{"nonce":"01"}', '{"nonce":"12345678901234567890"}', 'null', '[]', '{kaputt', ''])(
+    'unlesbarer Eintrag %j: offen_unklar, nichts eingereicht, der Eintrag bleibt bis erledigt()',
+    async (roh) => {
+      const { k, fetchFn } = knoten(0);
+      await geraetSchreiben(EINTRAG, roh);
+      expect(await sende(fetchFn)).toEqual(OFFEN_UNKLAR);
+      expect(k.posts).toHaveLength(0);
+      expect(await geraetLesen(EINTRAG)).toBe(roh);
+    },
+  );
+
+  it('erledigt von offen_unklar loescht nur genau den unlesbaren Eintrag', async () => {
+    const { fetchFn } = knoten(0);
+    await geraetSchreiben(EINTRAG, '{kaputt');
+    const r = await sende(fetchFn);
+    expect(r).toEqual(OFFEN_UNKLAR);
+    // Inzwischen steht ein anderer Eintrag da (lesbar oder nicht).
+    for (const anderer of ['{"nonce":"1"}', '{kaputt2']) {
+      await geraetSchreiben(EINTRAG, anderer);
+      await r.erledigt!();
+      expect(await geraetLesen(EINTRAG)).toBe(anderer);
+    }
   });
 
   it('Frist vorbei nach dem Merken: nichts eingereicht, der Eintrag stoert das naechste Senden nicht', async () => {
