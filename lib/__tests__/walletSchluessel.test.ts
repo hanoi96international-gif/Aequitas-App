@@ -220,7 +220,12 @@ describe('Anlegen', () => {
   });
 
   it('Missbrauch: scheitert ohne Biometrie das Schreiben des Schluessels, steht danach keine Adresse da', async () => {
-    (SecureStore.setItemAsync as jest.Mock).mockRejectedValueOnce(new Error('Schluesselbund voll'));
+    // Nur das Schreiben des Schluessels scheitert, nicht das der Adresse:
+    // Schriebe persistWallet die Adresse zuerst, stuende sie danach da.
+    (SecureStore.setItemAsync as jest.Mock).mockImplementation((k: string, ...rest: unknown[]) => {
+      if (k === ALT) return Promise.reject(new Error('Schluesselbund voll'));
+      return ECHT.schreiben(k, ...rest);
+    });
     await expect(persistMnemonic(PHRASE)).rejects.toThrow('Schluesselbund voll');
     expect(mockOhne.has(ADRESSE)).toBe(false);
     expect([...mockMit.keys(), ...mockOhne.keys()]).toEqual([]);
