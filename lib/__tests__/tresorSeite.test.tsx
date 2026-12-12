@@ -1,5 +1,10 @@
 /**
- * app/tresor.tsx, Senden aus dem Tresor: Die Seite gibt ausTresorSenden die
+ * app/tresor.tsx, Senden aus dem Tresor: Die Seite sendet nur aus dem Tresor,
+ * den sie zeigt (von an ausTresorSenden), und zeigt das Einrichten mit der
+ * Seed-Phrase wieder, wenn der Schluessel dieses Tresors nicht auf dem Geraet
+ * liegt ('kein_tresor'), bis die Person ihn mit der richtigen Phrase
+ * eingerichtet hat oder die Wallet wechselt; verdeckt und wieder frei bleibt
+ * es. Sie gibt ausTresorSenden die
  * Frist (bis) mit, meldet "unklar", wenn ihre eigene Frist um ist, und laedt
  * neu, wenn ein frueheres Senden ohne sichere Antwort gebucht ist oder sein
  * kann ('offen_gebucht', 'offen_unklar'). Die Ablehnung des Knotens zeigt sie
@@ -14,9 +19,11 @@ const TestRenderer: any = require('react-test-renderer');
 const { act } = TestRenderer;
 
 const AN = '0x' + 'ab'.repeat(20);
-const mockSigner = { address: '0x' + '11'.repeat(20) };
+const TRESOR = '0x' + '22'.repeat(20);
+const WALLET_A = { address: '0x' + '11'.repeat(20) };
+let mockSigner = WALLET_A;
 const mockSenden = jest.fn();
-const mockAdresse = jest.fn(async () => '0x' + '22'.repeat(20));
+const mockAdresse = jest.fn(async () => TRESOR);
 // useFocusEffect wie in expo-router: cb, wenn die Seite in den Vordergrund
 // kommt, sein Aufraeumen, wenn ein anderer Bildschirm sie verdeckt oder sie
 // schliesst. mockFokus(false/true) verdeckt die Seite und gibt sie wieder frei.
@@ -125,6 +132,8 @@ describe('Tresor-Seite: Senden', () => {
     jest.restoreAllMocks();
     mockSenden.mockReset();
     mockAdresse.mockClear();
+    mockAdresse.mockImplementation(async () => TRESOR);
+    mockSigner = WALLET_A;
   });
 
   it('gibt ausTresorSenden die Frist mit: 120 s ab dem Bestaetigen', async () => {
@@ -140,6 +149,121 @@ describe('Tresor-Seite: Senden', () => {
     expect(mockSenden.mock.calls[0][1]).toBe(10n ** 18n);
     expect(mockSenden.mock.calls[0][2].bis).toBe(vorher + 120_000);
     expect(text(r)).toContain('tresor.fertig');
+  });
+
+  it('sendet aus dem angezeigten Tresor (von)', async () => {
+    mockSenden.mockResolvedValue(GEBUCHT);
+    const r = await seite();
+    expect(mitId(r, 'tresor-phrase')).toHaveLength(0);
+    const { lauf } = await senden(r);
+    await act(async () => {
+      await lauf;
+    });
+    expect(mockSenden.mock.calls[0][2]).toEqual(expect.objectContaining({ von: TRESOR }));
+    expect(mitId(r, 'tresor-phrase')).toHaveLength(0);
+  });
+
+  it('Schluessel des Tresors fehlt auf dem Geraet: Einrichten erscheint wieder', async () => {
+    mockSenden.mockResolvedValue({ ok: false, meldung: 'kein_tresor' });
+    const r = await seite();
+    const { lauf } = await senden(r);
+    await act(async () => {
+      await lauf;
+    });
+    await fertig();
+    expect(mitId(r, 'tresor-phrase')).toHaveLength(1);
+    expect(text(r)).toContain('tresor.keinTresor');
+  });
+
+  it('nach dem Einrichten mit der Seed-Phrase zeigt die Seite wieder den Tresor', async () => {
+    const { tresorEinrichten } = require('@/lib/tresor');
+    const PHRASE = Array(12).fill('wort').join(' ');
+    mockSenden.mockResolvedValue({ ok: false, meldung: 'kein_tresor' });
+    tresorEinrichten.mockResolvedValueOnce(TRESOR);
+    const r = await seite();
+    const { lauf } = await senden(r);
+    await act(async () => {
+      await lauf;
+    });
+    await fertig();
+    await act(async () => {
+      mitId(r, 'tresor-phrase')[0].props.onChangeText(PHRASE);
+    });
+    await act(async () => {
+      mitId(r, 'tresor-einrichten')[0].props.onPress();
+    });
+    await fertig();
+    expect(tresorEinrichten).toHaveBeenCalledWith(PHRASE, mockSigner.address);
+    expect(mitId(r, 'tresor-phrase')).toHaveLength(0);
+    expect(mitId(r, 'tresor-senden').length).toBeGreaterThan(0);
+  });
+
+  // Senden meldet 'kein_tresor'; danach zeigt die Seite das Einrichten.
+  async function keinTresor() {
+    mockSenden.mockResolvedValue({ ok: false, meldung: 'kein_tresor' });
+    const r = await seite();
+    const { lauf } = await senden(r);
+    await act(async () => {
+      await lauf;
+    });
+    await fertig();
+    expect(mitId(r, 'tresor-phrase')).toHaveLength(1);
+    return r;
+  }
+
+  it('Wechsel der Wallet: das Einrichten der vorigen bleibt nicht stehen', async () => {
+    const r = await keinTresor();
+    // Eine andere Wallet; ihr Tresor ist eingerichtet.
+    mockSigner = { address: '0x' + '33'.repeat(20) };
+    mockAdresse.mockImplementation(async () => '0x' + '44'.repeat(20));
+    await act(async () => {
+      r.update(<Tresor />);
+    });
+    await fertig();
+    expect(mitId(r, 'tresor-phrase')).toHaveLength(0);
+    expect(mitId(r, 'tresor-senden').length).toBeGreaterThan(0);
+  });
+
+  it('verdeckt und wieder frei, dieselbe Wallet: das Einrichten bleibt', async () => {
+    const r = await keinTresor();
+    await act(async () => mockFokus(false));
+    await act(async () => mockFokus(true));
+    await fertig();
+    expect(mockAdresse.mock.calls.length).toBeGreaterThan(1);
+    expect(mitId(r, 'tresor-phrase')).toHaveLength(1);
+  });
+
+  it('falsche Seed-Phrase: das Einrichten bleibt', async () => {
+    const { tresorEinrichten } = require('@/lib/tresor');
+    mockSenden.mockResolvedValue({ ok: false, meldung: 'kein_tresor' });
+    tresorEinrichten.mockResolvedValueOnce(null);
+    const r = await seite();
+    const { lauf } = await senden(r);
+    await act(async () => {
+      await lauf;
+    });
+    await fertig();
+    await act(async () => {
+      mitId(r, 'tresor-phrase')[0].props.onChangeText(Array(12).fill('fremd').join(' '));
+    });
+    await act(async () => {
+      mitId(r, 'tresor-einrichten')[0].props.onPress();
+    });
+    await fertig();
+    expect(mitId(r, 'tresor-phrase')).toHaveLength(1);
+    expect(mitId(r, 'tresor-senden')).toHaveLength(0);
+    expect(text(r)).toContain('tresor.phraseFalsch');
+  });
+
+  it('andere Fehler zeigen kein Einrichten', async () => {
+    mockSenden.mockResolvedValue({ ok: false, meldung: 'netz' });
+    const r = await seite();
+    const { lauf } = await senden(r);
+    await act(async () => {
+      await lauf;
+    });
+    await fertig();
+    expect(mitId(r, 'tresor-phrase')).toHaveLength(0);
   });
 
   it('Frist der Seite um (165 s: 120 s, 2 x 20 s Antwort, 5 s): "unklar", nie "nicht gesendet"', async () => {

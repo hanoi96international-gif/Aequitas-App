@@ -9,7 +9,7 @@
 // Stufe 3.6 (Kette: umzug_pq.go): das Menschsein -- und mit ihm das
 // Grundeinkommen -- kann in den Tresor umziehen (Gesicht, mit Code sofort).
 // Liegt es dort, macht der Tresor auch Lebensnachweis und Code.
-import React, { useCallback, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Alert, AppState, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View, type AppStateStatus } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import * as Clipboard from 'expo-clipboard';
@@ -58,6 +58,16 @@ export default function Tresor() {
   const [laeuft, setLaeuft] = useState(false);
   const [meldung, setMeldung] = useState<{ ok: boolean; text: string } | null>(null);
   const [mensch, setMensch] = useState<MenschStand | null>(null);
+  // Der Schluessel des angezeigten Tresors liegt nicht auf diesem Geraet
+  // (Senden meldet 'kein_tresor'): dann zeigt die Seite das Einrichten mit
+  // der Seed-Phrase wieder, auch wenn die Tresor-Adresse bekannt ist. Das
+  // gilt fuer die Wallet, fuer die es kam, bis das Einrichten gelingt.
+  const [neuEinrichten, setNeuEinrichten] = useState(false);
+  // Wechselt die Wallet, zeigt die Seite das Einrichten nur, wenn ihre
+  // Tresor-Adresse fehlt oder ein Senden fuer sie 'kein_tresor' meldet.
+  useEffect(() => {
+    setNeuEinrichten(false);
+  }, [signer?.address]);
 
   // Zu sehen ist die Seite, solange sie den Fokus der Navigation hat und die
   // App im Vordergrund ist (AppState 'active'). Kommt das Ergebnis eines
@@ -127,7 +137,10 @@ export default function Tresor() {
     try {
       const a = await tresorEinrichten(p, signer.address);
       if (!a) setMeldung({ ok: false, text: t('tresor.phraseFalsch') });
-      else laden();
+      else {
+        setNeuEinrichten(false);
+        laden();
+      }
     } catch (e: any) {
       fehler(e?.message ?? '');
     } finally {
@@ -165,6 +178,8 @@ export default function Tresor() {
   }
 
   function heraus() {
+    if (!adresse) return;
+    const von = adresse;
     const p = pruefeSenden({ an, betrag, eigene: [signer?.address, adresse], guthaben: stand ? stand.guthaben : null, konto });
     if (!p.ok) {
       setMeldung({ ok: false, text: t(SENDE_FEHLER_TEXT[p.fehler]) });
@@ -181,13 +196,14 @@ export default function Tresor() {
             setLaeuft(true);
             setMeldung(null);
             try {
-              const r = await withTimeout(ausTresorSenden(p.an, p.wei, { bis: Date.now() + TIMEOUT_MS }), SEITE_MS, 'frist');
+              const r = await withTimeout(ausTresorSenden(p.an, p.wei, { von, bis: Date.now() + TIMEOUT_MS }), SEITE_MS, 'frist');
               if (r.ok) {
                 setAn('');
                 setBetrag('');
                 setMeldung({ ok: true, text: t('tresor.fertig') });
                 setTimeout(laden, 3000);
               } else {
+                if (r.meldung === 'kein_tresor') setNeuEinrichten(true);
                 const f = tresorFehler(r);
                 setMeldung({ ok: false, text: t(f.key, f.grund !== undefined ? { grund: f.grund } : undefined) });
                 // Ein frueheres Senden ist oder kann gebucht sein: Guthaben
@@ -228,7 +244,7 @@ export default function Tresor() {
         <Text style={S.titel}>{t('tresor.titel')}</Text>
         <Text style={S.text}>{t('tresor.warum')}</Text>
 
-        {!adresse ? (
+        {!adresse || neuEinrichten ? (
           <View>
             <Text style={S.hinweis}>{t('tresor.einrichtenHinweis')}</Text>
             <TextInput
@@ -250,6 +266,7 @@ export default function Tresor() {
               disabled={laeuft || !signer || phrase.trim().split(/\s+/).length < 12}
               onPress={einrichten}
               accessibilityRole="button"
+              testID="tresor-einrichten"
             >
               <Text style={S.knopfText}>{t('tresor.einrichtenKnopf')}</Text>
             </TouchableOpacity>

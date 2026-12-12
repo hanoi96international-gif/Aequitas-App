@@ -67,7 +67,7 @@ import { checkAlreadyRegistered, identityFromBioHash, proveAndRegister, registri
 import { withTimeout } from '@/lib/signer';
 import { lebensnachweisMeldung } from '@/lib/lebensnachweis';
 import { umzugErgebnisMerken } from '@/lib/umzug';
-import { tresorUnterzeichner } from '@/lib/tresor';
+import { tresorUnterzeichnerFuer } from '@/lib/tresor';
 import { AufnahmeDateien } from '@/lib/aufnahmeDateien';
 import {
   zwillingAblauf,
@@ -1801,8 +1801,9 @@ export default function BiometricCapture() {
     setSubmitError('');
     try {
       const deviceId = await getOrCreateDeviceId();
-      // Wer unterschreibt: die Wallet -- oder der Tresor (Biometrie/Geraetesperre).
-      const tresor = imTresor ? await tresorUnterzeichner() : null;
+      // Wer unterschreibt: die Wallet -- oder der Tresor dieser Wallet
+      // (Biometrie/Geraetesperre; der Seed muss genau ihn ergeben).
+      const tresor = imTresor ? await tresorUnterzeichnerFuer(address) : null;
       if (imTresor && !tresor) {
         setSubmitError(t('tresor.keinTresor'));
         setStep('result');

@@ -28,7 +28,8 @@ export default function Wiederherstellungscode() {
   const { signer } = useWallet();
   const { ziel } = useLocalSearchParams<{ ziel?: string }>();
   const imTresor = ziel === 'tresor';
-  // Fuer wen der Code gilt: die Wallet oder ihr Tresor (oeffentlich, ohne Biometrie).
+  // Fuer wen der Code gilt: die Wallet oder ihr Tresor (oeffentlich, ohne
+  // Biometrie), klein geschrieben. Hinterlegt wird nur fuer dieses Konto.
   const [konto, setKonto] = useState<string | null>(null);
   const [codeSeit, setCodeSeit] = useState(0);
   const [aktivAb, setAktivAb] = useState(0);
@@ -41,7 +42,7 @@ export default function Wiederherstellungscode() {
   useFocusEffect(
     useCallback(() => {
       if (!signer) return;
-      (imTresor ? tresorAdresse(signer.address) : Promise.resolve(signer.address)).then((k) => {
+      (imTresor ? tresorAdresse(signer.address) : Promise.resolve(signer.address.toLowerCase())).then((k) => {
         setKonto(k);
         if (!k) return;
         umzugStand(k).then((s) => {
@@ -78,7 +79,10 @@ export default function Wiederherstellungscode() {
     setMeldung(null);
     const vorher = codeSeit;
     try {
-      const wer: Unterzeichner | null = imTresor ? await tresorUnterzeichner() : signer;
+      // Es unterschreibt das Konto, dessen Stand die Seite zeigt: im Tresor nur
+      // der Unterzeichner genau dieses Tresors, sonst die Wallet, solange sie
+      // die ist, fuer die die Seite geladen hat.
+      const wer: Unterzeichner | null = imTresor ? await tresorUnterzeichner(konto) : signer;
       if (!wer || wer.address.toLowerCase() !== konto) {
         setMeldung({ ok: false, text: t('tresor.keinTresor') });
         return;

@@ -198,11 +198,12 @@ export interface TresorErgebnis {
    * hat sie abgelehnt (sein Text in grund). Jede andere Meldung heisst: diese
    * Ueberweisung ist nicht eingereicht ('zeit': die Frist des Aufrufers war
    * vor dem Einreichen um; 'abgebrochen': kein Zugriff auf den Schluessel;
-   * 'offen_gebucht': seit einem Senden ohne bestaetigte Buchung ist eine
-   * Ueberweisung mit dessen Nonce gebucht; welche der Ueberweisungen mit
-   * dieser Nonce, weiss die App nicht sicher, darum ohne txHash;
-   * 'offen_unklar': ein solches Senden ist gemerkt, aber seine Nonce ist
-   * nicht lesbar, es kann also gebucht sein; 'speicher': der sichere
+   * 'kein_tresor': der Schluessel des angezeigten Tresors liegt nicht auf
+   * diesem Geraet; 'offen_gebucht': seit einem Senden ohne bestaetigte
+   * Buchung ist eine Ueberweisung mit dessen Nonce gebucht; welche der
+   * Ueberweisungen mit dieser Nonce, weiss die App nicht sicher, darum ohne
+   * txHash; 'offen_unklar': ein solches Senden ist gemerkt, aber seine Nonce
+   * ist nicht lesbar, es kann also gebucht sein; 'speicher': der sichere
    * Speicher fuer das offene Senden ist nicht les- oder schreibbar; sonst
    * ein Fehler vor dem Einreichen).
    */
@@ -225,10 +226,18 @@ export interface TresorErgebnis {
 
 /**
  * Aus dem Tresor senden: Nonce holen, mit dem ML-DSA-Schluessel
- * unterschreiben, einreichen. bis: Zeitpunkt (ms wie Date.now), nach dem
- * nichts mehr eingereicht wird -- so bucht ein Senden, das der Aufrufer schon
- * als gescheitert gemeldet hat, nicht spaeter doch noch. seed, fetchFn und
- * jetzt nur fuer Tests von aussen.
+ * unterschreiben, einreichen.
+ *
+ * von: die Tresor-Adresse, die die App fuer diese Wallet zeigt. Der Seed im
+ * sicheren Speicher gilt fuer das ganze Geraet, die Tresor-Adresse je Wallet
+ * (tresorEinrichten): Richtet eine andere Wallet auf diesem Geraet ihren
+ * Tresor ein, ersetzt ihr Seed den bisherigen. Ergibt der Seed eine andere
+ * Adresse als von, sendet die Funktion nicht ('kein_tresor'), bevor sie den
+ * Merker des offenen Sendens liest, die Nonce holt oder unterschreibt.
+ *
+ * bis: Zeitpunkt (ms wie Date.now), nach dem nichts mehr eingereicht wird --
+ * so bucht ein Senden, das der Aufrufer schon als gescheitert gemeldet hat,
+ * nicht spaeter doch noch. seed, fetchFn und jetzt nur fuer Tests von aussen.
  *
  * Kein doppeltes Zahlen nach "unklar": Vor dem Einreichen merkt sich die
  * Funktion die Nonce im sicheren Speicher (je Tresor-Adresse). Steht beim
@@ -253,12 +262,15 @@ export interface TresorErgebnis {
 export async function ausTresorSenden(
   an: string,
   wei: bigint,
-  opts: { seed?: Uint8Array; fetchFn?: typeof fetch; bis?: number; jetzt?: () => number } = {},
+  opts: { von: string; seed?: Uint8Array; fetchFn?: typeof fetch; bis?: number; jetzt?: () => number },
 ): Promise<TresorErgebnis> {
   const fetchFn = opts.fetchFn ?? mitFrist;
+  const erwartet = String(opts.von ?? '').trim().toLowerCase();
+  if (!ADRESSE.test(erwartet)) return { ok: false, meldung: 'kein_tresor' };
   const ziel = an.trim().toLowerCase();
   if (!ADRESSE.test(ziel)) return { ok: false, meldung: 'adresse' };
   if (wei <= 0n || wei > WEI_MAX) return { ok: false, meldung: 'betrag' };
+  if (ziel === erwartet) return { ok: false, meldung: 'selbst' };
   let seed: Uint8Array | null;
   try {
     seed = opts.seed ?? (await seedLaden());
@@ -269,7 +281,7 @@ export async function ausTresorSenden(
   if (!seed) return { ok: false, meldung: 'kein_tresor' };
   const { publicKey, secretKey } = tresorSchluessel(seed);
   const von = tresorAdresseAusSchluessel(publicKey);
-  if (von === ziel) return { ok: false, meldung: 'selbst' };
+  if (von !== erwartet) return { ok: false, meldung: 'kein_tresor' };
   let roh: string | null;
   try {
     roh = await geraetLesen(OFFEN_MERK + von);
@@ -446,9 +458,26 @@ export function tresorUnterzeichnerAusSeed(seed: Uint8Array): TresorUnterzeichne
   };
 }
 
-/** Der Unterzeichner des eingerichteten Tresors (Biometrie/Geraetesperre) --
- *  null, wenn keiner eingerichtet ist. */
-export async function tresorUnterzeichner(): Promise<TresorUnterzeichner | null> {
+/** Der Unterzeichner des Tresors erwartet (Biometrie/Geraetesperre): die
+ *  Tresor-Adresse, die die App fuer diese Wallet zeigt (tresorAdresse). null,
+ *  wenn auf dem Geraet kein Seed liegt oder der Seed zu einer anderen
+ *  Tresor-Adresse gehoert (der Seed gilt fuer das ganze Geraet, die Adresse
+ *  je Wallet; ausTresorSenden). Ohne gueltige erwartete Adresse fragt die
+ *  Funktion den Seed gar nicht erst ab. */
+export async function tresorUnterzeichner(erwartet: string | null | undefined): Promise<TresorUnterzeichner | null> {
+  const soll = String(erwartet ?? '').trim().toLowerCase();
+  if (!ADRESSE.test(soll)) return null;
   const seed = await seedLaden();
-  return seed ? tresorUnterzeichnerAusSeed(seed) : null;
+  if (!seed) return null;
+  const u = tresorUnterzeichnerAusSeed(seed);
+  return u.address === soll ? u : null;
+}
+
+/** Der Unterzeichner des Tresors dieser Wallet: tresorUnterzeichner mit der
+ *  Tresor-Adresse, die das Geraet fuer die Wallet gemerkt hat (tresorAdresse).
+ *  null, wenn fuer die Wallet kein Tresor gemerkt ist oder das Lesen scheitert
+ *  (dann fragt die Funktion den Seed gar nicht erst ab), und wenn der Seed auf
+ *  dem Geraet zum Tresor einer anderen Wallet gehoert. */
+export async function tresorUnterzeichnerFuer(wallet: string): Promise<TresorUnterzeichner | null> {
+  return tresorUnterzeichner(await tresorAdresse(wallet));
 }
