@@ -129,28 +129,40 @@ export interface TresorErgebnis {
    * Warum nicht. 'unklar': eingereicht, aber ohne sichere Antwort -- die
    * Ueberweisung kann gebucht sein. Jede andere Meldung heisst: nicht gebucht
    * ('zeit': die Frist des Aufrufers war vor dem Einreichen um;
-   * 'abgebrochen': kein Zugriff auf den Schluessel; sonst ein Fehler vor dem
-   * Einreichen oder die Ablehnung des Knotens mit seinem Text).
+   * 'abgebrochen': kein Zugriff auf den Schluessel; 'kein_tresor': der
+   * Schluessel des angezeigten Tresors liegt nicht auf diesem Geraet; sonst
+   * ein Fehler vor dem Einreichen oder die Ablehnung des Knotens mit seinem
+   * Text).
    */
   meldung?: string;
 }
 
 /**
  * Aus dem Tresor senden: Nonce holen, mit dem ML-DSA-Schluessel
- * unterschreiben, einreichen. bis: Zeitpunkt (ms wie Date.now), nach dem
- * nichts mehr eingereicht wird -- so bucht ein Senden, das der Aufrufer schon
- * als gescheitert gemeldet hat, nicht spaeter doch noch. seed, fetchFn und
- * jetzt nur fuer Tests von aussen.
+ * unterschreiben, einreichen.
+ *
+ * von: die Tresor-Adresse, die die App fuer diese Wallet zeigt. Der Seed im
+ * sicheren Speicher gilt fuer das ganze Geraet, die Tresor-Adresse je Wallet
+ * (tresorEinrichten). Ergibt der Seed eine andere Adresse, etwa den Tresor
+ * einer frueher auf diesem Geraet eingerichteten Wallet, sendet die Funktion
+ * nicht ('kein_tresor'), bevor sie die Nonce holt oder unterschreibt.
+ *
+ * bis: Zeitpunkt (ms wie Date.now), nach dem nichts mehr eingereicht wird --
+ * so bucht ein Senden, das der Aufrufer schon als gescheitert gemeldet hat,
+ * nicht spaeter doch noch. seed, fetchFn und jetzt nur fuer Tests von aussen.
  */
 export async function ausTresorSenden(
   an: string,
   wei: bigint,
-  opts: { seed?: Uint8Array; fetchFn?: typeof fetch; bis?: number; jetzt?: () => number } = {},
+  opts: { von: string; seed?: Uint8Array; fetchFn?: typeof fetch; bis?: number; jetzt?: () => number },
 ): Promise<TresorErgebnis> {
   const fetchFn = opts.fetchFn ?? mitFrist;
+  const erwartet = String(opts.von ?? '').trim().toLowerCase();
+  if (!ADRESSE.test(erwartet)) return { ok: false, meldung: 'kein_tresor' };
   const ziel = an.trim().toLowerCase();
   if (!ADRESSE.test(ziel)) return { ok: false, meldung: 'adresse' };
   if (wei <= 0n || wei > WEI_MAX) return { ok: false, meldung: 'betrag' };
+  if (ziel === erwartet) return { ok: false, meldung: 'selbst' };
   let seed: Uint8Array | null;
   try {
     seed = opts.seed ?? (await seedLaden());
@@ -161,7 +173,7 @@ export async function ausTresorSenden(
   if (!seed) return { ok: false, meldung: 'kein_tresor' };
   const { publicKey, secretKey } = tresorSchluessel(seed);
   const von = tresorAdresseAusSchluessel(publicKey);
-  if (von === ziel) return { ok: false, meldung: 'selbst' };
+  if (von !== erwartet) return { ok: false, meldung: 'kein_tresor' };
   const stand = await tresorStand(von, fetchFn);
   if (!stand) return { ok: false, meldung: 'netz' };
   const w = wei.toString();
@@ -310,9 +322,17 @@ export function tresorUnterzeichnerAusSeed(seed: Uint8Array): TresorUnterzeichne
   };
 }
 
-/** Der Unterzeichner des eingerichteten Tresors (Biometrie/Geraetesperre) --
- *  null, wenn keiner eingerichtet ist. */
-export async function tresorUnterzeichner(): Promise<TresorUnterzeichner | null> {
+/** Der Unterzeichner des Tresors erwartet (Biometrie/Geraetesperre): die
+ *  Tresor-Adresse, die die App fuer diese Wallet zeigt (tresorAdresse). null,
+ *  wenn auf dem Geraet kein Seed liegt oder der Seed zu einer anderen
+ *  Tresor-Adresse gehoert (der Seed gilt fuer das ganze Geraet, die Adresse
+ *  je Wallet; ausTresorSenden). Ohne gueltige erwartete Adresse fragt die
+ *  Funktion den Seed gar nicht erst ab. */
+export async function tresorUnterzeichner(erwartet: string | null | undefined): Promise<TresorUnterzeichner | null> {
+  const soll = String(erwartet ?? '').trim().toLowerCase();
+  if (!ADRESSE.test(soll)) return null;
   const seed = await seedLaden();
-  return seed ? tresorUnterzeichnerAusSeed(seed) : null;
+  if (!seed) return null;
+  const u = tresorUnterzeichnerAusSeed(seed);
+  return u.address === soll ? u : null;
 }

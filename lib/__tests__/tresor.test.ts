@@ -1,7 +1,8 @@
 // Tresor (lib/tresor.ts): Adresse und Satz byte-gleich mit der Kette
 // (pq_ueberweisung_test.go), Senden mit genau dem, was die Kette prueft, und
 // die Missbrauchsfaelle: fremde Phrase, falsche Adresse, Betrag ausser Bereich,
-// an sich selbst, Fehlantwort.
+// an sich selbst, Fehlantwort, ein Seed auf dem Geraet, der zu einem anderen
+// Tresor gehoert als dem angezeigten.
 jest.mock('expo-secure-store', () => {
   const m = new Map<string, string>();
   return {
@@ -25,6 +26,7 @@ import {
   tresorSchluessel,
   tresorStand,
   tresorTxHash,
+  tresorUnterzeichner,
   verifierSatz,
 } from '../tresor';
 
@@ -57,7 +59,7 @@ describe('Senden', () => {
     const f = jest.fn(async (url: string) =>
       url.includes('/pq/stand') ? antwort(200, { ueberweisung_ab: 1794938400, nonce: '3', guthaben: 50 }) : antwort(200, { ok: true }),
     );
-    const r = await ausTresorSenden(AN, 2n * 10n ** 18n, { seed: SEED, fetchFn: f as any });
+    const r = await ausTresorSenden(AN, 2n * 10n ** 18n, { von: ADRESSE, seed: SEED, fetchFn: f as any });
     expect(r.ok).toBe(true);
     const [, init] = (f as jest.Mock).mock.calls[1];
     const b = JSON.parse(init.body);
@@ -71,27 +73,27 @@ describe('Senden', () => {
   });
   it('Unsinn wird nicht gesendet', async () => {
     const f = jest.fn();
-    expect((await ausTresorSenden('0x123', 1n, { seed: SEED, fetchFn: f as any })).meldung).toBe('adresse');
-    expect((await ausTresorSenden(AN, 0n, { seed: SEED, fetchFn: f as any })).meldung).toBe('betrag');
-    expect((await ausTresorSenden(AN, 10n ** 30n + 1n, { seed: SEED, fetchFn: f as any })).meldung).toBe('betrag');
-    expect((await ausTresorSenden(ADRESSE, 1n, { seed: SEED, fetchFn: f as any })).meldung).toBe('selbst');
+    expect((await ausTresorSenden('0x123', 1n, { von: ADRESSE, seed: SEED, fetchFn: f as any })).meldung).toBe('adresse');
+    expect((await ausTresorSenden(AN, 0n, { von: ADRESSE, seed: SEED, fetchFn: f as any })).meldung).toBe('betrag');
+    expect((await ausTresorSenden(AN, 10n ** 30n + 1n, { von: ADRESSE, seed: SEED, fetchFn: f as any })).meldung).toBe('betrag');
+    expect((await ausTresorSenden(ADRESSE, 1n, { von: ADRESSE, seed: SEED, fetchFn: f as any })).meldung).toBe('selbst');
     expect(f).not.toHaveBeenCalled();
   });
   it('Ablehnung der Kette kommt an', async () => {
     const f = jest.fn(async (url: string) =>
       url.includes('/pq/stand') ? antwort(200, { ueberweisung_ab: 1, nonce: '0', guthaben: 1 }) : antwort(409, { error: 'transfer failed: insufficient balance' }),
     );
-    const r = await ausTresorSenden(AN, 10n ** 18n, { seed: SEED, fetchFn: f as any });
+    const r = await ausTresorSenden(AN, 10n ** 18n, { von: ADRESSE, seed: SEED, fetchFn: f as any });
     expect(r).toEqual({ ok: false, meldung: 'transfer failed: insufficient balance' });
   });
   it('Frist vorbei: nach Biometrie und Unterschrift wird nichts mehr eingereicht', async () => {
     const f = jest.fn(async () => antwort(200, { ueberweisung_ab: 1, nonce: '0', guthaben: 9 }));
-    const r = await ausTresorSenden(AN, 10n ** 18n, { seed: SEED, fetchFn: f as any, bis: 1000, jetzt: () => 1001 });
+    const r = await ausTresorSenden(AN, 10n ** 18n, { von: ADRESSE, seed: SEED, fetchFn: f as any, bis: 1000, jetzt: () => 1001 });
     expect(r).toEqual({ ok: false, meldung: 'zeit' });
     expect(f).toHaveBeenCalledTimes(1);
     expect(String((f as jest.Mock).mock.calls[0][0])).toContain('/pq/stand');
     const g = jest.fn(async (url: string) => (url.includes('/pq/stand') ? antwort(200, { ueberweisung_ab: 1, nonce: '0', guthaben: 9 }) : antwort(200, { ok: true })));
-    expect((await ausTresorSenden(AN, 10n ** 18n, { seed: SEED, fetchFn: g as any, bis: 1000, jetzt: () => 1000 })).ok).toBe(true);
+    expect((await ausTresorSenden(AN, 10n ** 18n, { von: ADRESSE, seed: SEED, fetchFn: g as any, bis: 1000, jetzt: () => 1000 })).ok).toBe(true);
   });
   it('ohne sichere Antwort heisst es unklar, nie "nicht gesendet"', async () => {
     const text = tresorNachricht(ADRESSE, AN, '1000000000000000000', '4');
@@ -101,14 +103,14 @@ describe('Senden', () => {
     const netzfehler = mit(async () => {
       throw new Error('Network request failed');
     });
-    expect(await ausTresorSenden(AN, 10n ** 18n, { seed: SEED, fetchFn: netzfehler as any })).toEqual(unklar);
+    expect(await ausTresorSenden(AN, 10n ** 18n, { von: ADRESSE, seed: SEED, fetchFn: netzfehler as any })).toEqual(unklar);
     for (const status of [502, 504]) {
       const f = mit(async () => antwort(status, { error: 'upstream timed out' }));
-      expect(await ausTresorSenden(AN, 10n ** 18n, { seed: SEED, fetchFn: f as any })).toEqual(unklar);
+      expect(await ausTresorSenden(AN, 10n ** 18n, { von: ADRESSE, seed: SEED, fetchFn: f as any })).toEqual(unklar);
     }
     for (const body of [{}, { ok: 'true' }, null]) {
       const f = mit(async () => antwort(200, body));
-      expect(await ausTresorSenden(AN, 10n ** 18n, { seed: SEED, fetchFn: f as any })).toEqual(unklar);
+      expect(await ausTresorSenden(AN, 10n ** 18n, { von: ADRESSE, seed: SEED, fetchFn: f as any })).toEqual(unklar);
     }
   });
   it('Biometrie abgebrochen: nichts gesendet', async () => {
@@ -117,7 +119,7 @@ describe('Senden', () => {
       throw new Error('User canceled the authentication');
     });
     const f = jest.fn();
-    expect(await ausTresorSenden(AN, 10n ** 18n, { fetchFn: f as any })).toEqual({ ok: false, meldung: 'abgebrochen' });
+    expect(await ausTresorSenden(AN, 10n ** 18n, { von: ADRESSE, fetchFn: f as any })).toEqual({ ok: false, meldung: 'abgebrochen' });
     expect(f).not.toHaveBeenCalled();
   });
   it('Stand: Unsinn wird zu Null', async () => {
@@ -138,6 +140,55 @@ describe('Einrichten', () => {
     const a = await tresorEinrichten(PHRASE, WALLET);
     expect(a).toMatch(/^0x[0-9a-f]{40}$/);
     expect(await tresorAdresse(WALLET)).toBe(a);
+  });
+});
+
+// Der Seed gilt fuer das ganze Geraet, die Tresor-Adresse je Wallet. Nach
+// Entfernen und neuem Import einer Wallet kann der Seed einer anderen Wallet
+// auf dem Geraet liegen: dann wird weder gesendet noch unterschrieben.
+describe('nur der Tresor, den die App zeigt', () => {
+  const ANDERER = '0x' + '77'.repeat(20);
+  const SecureStore = require('expo-secure-store');
+
+  it('Senden: Seed ergibt einen anderen Tresor -- keine Nonce, keine Unterschrift, kein Einreichen', async () => {
+    const f = jest.fn(async () => antwort(200, { ueberweisung_ab: 1, nonce: '0', guthaben: 9, ok: true }));
+    expect(await ausTresorSenden(AN, 10n ** 18n, { von: ANDERER, seed: SEED, fetchFn: f as any })).toEqual({ ok: false, meldung: 'kein_tresor' });
+    expect(f).not.toHaveBeenCalled();
+  });
+
+  it('Senden: ohne gueltige Tresor-Adresse wird der Seed gar nicht erst abgefragt', async () => {
+    const f = jest.fn();
+    SecureStore.getItemAsync.mockClear();
+    for (const von of ['', '0x123', 'kaputt', null, undefined]) {
+      expect(await ausTresorSenden(AN, 10n ** 18n, { von: von as any, fetchFn: f as any })).toEqual({ ok: false, meldung: 'kein_tresor' });
+    }
+    // An den eigenen Tresor: abgelehnt, bevor die Biometrie fragt.
+    expect(await ausTresorSenden(ADRESSE.toUpperCase().replace('0X', '0x'), 1n, { von: ADRESSE, fetchFn: f as any })).toEqual({ ok: false, meldung: 'selbst' });
+    expect(SecureStore.getItemAsync).not.toHaveBeenCalled();
+    expect(f).not.toHaveBeenCalled();
+  });
+
+  it('Senden: Gross- und Kleinschreibung und Leerzeichen der Tresor-Adresse zaehlen nicht', async () => {
+    const f = jest.fn(async (url: string) => (url.includes('/pq/stand') ? antwort(200, { ueberweisung_ab: 1, nonce: '0', guthaben: 9 }) : antwort(200, { ok: true })));
+    const r = await ausTresorSenden(AN, 10n ** 18n, { von: '  ' + ADRESSE.toUpperCase().replace('0X', '0x') + ' ', seed: SEED, fetchFn: f as any });
+    expect(r.ok).toBe(true);
+    expect(JSON.parse((f as jest.Mock).mock.calls[1][1].body).von).toBe(ADRESSE);
+  });
+
+  it('Unterzeichner (Umzug, Code, Lebensnachweis im Tresor): nur fuer den erwarteten Tresor', async () => {
+    const a = await tresorEinrichten(PHRASE, WALLET);
+    expect(a).toMatch(/^0x[0-9a-f]{40}$/);
+    const u = await tresorUnterzeichner(a);
+    expect(u?.address).toBe(a);
+    expect(await tresorUnterzeichner(ANDERER)).toBeNull();
+    SecureStore.getItemAsync.mockClear();
+    for (const x of [null, undefined, '', '0x123']) expect(await tresorUnterzeichner(x)).toBeNull();
+    expect(SecureStore.getItemAsync).not.toHaveBeenCalled();
+  });
+
+  it('Unterzeichner: ohne Seed auf dem Geraet keiner', async () => {
+    SecureStore.getItemAsync.mockImplementationOnce(async () => null);
+    expect(await tresorUnterzeichner(ADRESSE)).toBeNull();
   });
 });
 

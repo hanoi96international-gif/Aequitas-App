@@ -53,6 +53,10 @@ export default function Tresor() {
   const [laeuft, setLaeuft] = useState(false);
   const [meldung, setMeldung] = useState<{ ok: boolean; text: string } | null>(null);
   const [mensch, setMensch] = useState<MenschStand | null>(null);
+  // Der Schluessel des angezeigten Tresors liegt nicht auf diesem Geraet
+  // (Senden meldet 'kein_tresor'): dann zeigt die Seite das Einrichten mit
+  // der Seed-Phrase wieder, auch wenn die Tresor-Adresse bekannt ist.
+  const [neuEinrichten, setNeuEinrichten] = useState(false);
 
   const laden = useCallback(() => {
     if (!signer) return;
@@ -96,7 +100,10 @@ export default function Tresor() {
     try {
       const a = await tresorEinrichten(p, signer.address);
       if (!a) setMeldung({ ok: false, text: t('tresor.phraseFalsch') });
-      else laden();
+      else {
+        setNeuEinrichten(false);
+        laden();
+      }
     } catch (e: any) {
       fehler(e?.message ?? '');
     } finally {
@@ -134,6 +141,8 @@ export default function Tresor() {
   }
 
   function heraus() {
+    if (!adresse) return;
+    const von = adresse;
     const p = pruefeSenden({ an, betrag, eigene: [signer?.address, adresse], guthaben: stand ? stand.guthaben : null, konto });
     if (!p.ok) {
       setMeldung({ ok: false, text: t(SENDE_FEHLER_TEXT[p.fehler]) });
@@ -150,13 +159,14 @@ export default function Tresor() {
             setLaeuft(true);
             setMeldung(null);
             try {
-              const r = await withTimeout(ausTresorSenden(p.an, p.wei, { bis: Date.now() + TIMEOUT_MS }), TIMEOUT_MS + 30_000, 'frist');
+              const r = await withTimeout(ausTresorSenden(p.an, p.wei, { von, bis: Date.now() + TIMEOUT_MS }), TIMEOUT_MS + 30_000, 'frist');
               if (r.ok) {
                 setAn('');
                 setBetrag('');
                 setMeldung({ ok: true, text: t('tresor.fertig') });
                 setTimeout(laden, 3000);
               } else {
+                if (r.meldung === 'kein_tresor') setNeuEinrichten(true);
                 const f = tresorFehler(r.meldung);
                 setMeldung({ ok: false, text: t(f.key, f.grund !== undefined ? { grund: f.grund } : undefined) });
               }
@@ -184,7 +194,7 @@ export default function Tresor() {
         <Text style={S.titel}>{t('tresor.titel')}</Text>
         <Text style={S.text}>{t('tresor.warum')}</Text>
 
-        {!adresse ? (
+        {!adresse || neuEinrichten ? (
           <View>
             <Text style={S.hinweis}>{t('tresor.einrichtenHinweis')}</Text>
             <TextInput
@@ -284,6 +294,7 @@ export default function Tresor() {
                   placeholderTextColor={theme.muted}
                   autoCapitalize="none"
                   autoCorrect={false}
+                  testID="tresor-an"
                 />
                 <TextInput
                   style={S.feld}
@@ -292,8 +303,15 @@ export default function Tresor() {
                   placeholder={t('tresor.betrag')}
                   placeholderTextColor={theme.muted}
                   keyboardType="decimal-pad"
+                  testID="tresor-betrag"
                 />
-                <TouchableOpacity style={[S.knopf, !bereitZumSenden && S.aus]} disabled={!bereitZumSenden} onPress={heraus} accessibilityRole="button">
+                <TouchableOpacity
+                  style={[S.knopf, !bereitZumSenden && S.aus]}
+                  disabled={!bereitZumSenden}
+                  onPress={heraus}
+                  accessibilityRole="button"
+                  testID="tresor-senden"
+                >
                   <Text style={S.knopfText}>{t('tresor.sendenKnopf')}</Text>
                 </TouchableOpacity>
               </View>
