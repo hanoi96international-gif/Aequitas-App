@@ -21,7 +21,7 @@ import {
   umzugStand,
   type UmzugBescheinigung,
 } from '@/lib/umzug';
-import { tresorAdresse, tresorUnterzeichner } from '@/lib/tresor';
+import { tresorUnterzeichnerFuer } from '@/lib/tresor';
 
 const TIMEOUT_MS = 120_000;
 
@@ -87,8 +87,8 @@ export default function Umzug() {
     setLaeuft(true);
     setMeldung(null);
     try {
-      // In den Tresor dieser Wallet: der Seed auf dem Geraet muss genau ihn ergeben (tresorUnterzeichner).
-      const wer = inDenTresor ? await tresorUnterzeichner(await tresorAdresse(signer.address)) : signer;
+      // In den Tresor dieser Wallet: der Seed auf dem Geraet muss genau ihn ergeben (tresorUnterzeichnerFuer).
+      const wer = inDenTresor ? await tresorUnterzeichnerFuer(signer.address) : signer;
       if (!wer) {
         setMeldung({ ok: false, text: t('tresor.keinTresor') });
         return;

@@ -1,9 +1,10 @@
 /**
  * app/umzug.tsx mit ?ziel=tresor: Das Menschsein zieht nur in den Tresor
  * dieser Wallet. Den Antrag unterschreibt der Unterzeichner, den
- * tresorUnterzeichner fuer die Tresor-Adresse dieser Wallet gibt
- * (tresorAdresse). Gehoert der Seed auf dem Geraet zu einem anderen Tresor,
- * gibt es keinen Unterzeichner, und die Seite reicht nichts ein.
+ * tresorUnterzeichnerFuer fuer diese Wallet gibt (lib/tresor.ts; dort ist
+ * getestet, dass er nur zu ihrem Tresor gehoert). Gibt es keinen, etwa weil
+ * der Seed auf dem Geraet zu einem anderen Tresor gehoert, reicht die Seite
+ * nichts ein.
  */
 import React from 'react';
 const TestRenderer: any = require('react-test-renderer');
@@ -14,7 +15,7 @@ const mockTresor = '0x' + 'b'.repeat(40);
 const mockWallet = { signer: { address: mockIch } };
 const mockUnterzeichner = { address: mockTresor };
 const mockEinreichen = jest.fn();
-const mockTresorUnterzeichner = jest.fn();
+const mockTresorUnterzeichnerFuer = jest.fn();
 
 jest.mock('expo-router', () => {
   const R = require('react');
@@ -34,8 +35,7 @@ jest.mock('@/lib/umzug', () => ({
   antragEinreichen: (...a: unknown[]) => mockEinreichen(...a),
 }));
 jest.mock('@/lib/tresor', () => ({
-  tresorAdresse: async (w: string) => (w === mockIch ? mockTresor : null),
-  tresorUnterzeichner: (erwartet: string | null) => mockTresorUnterzeichner(erwartet),
+  tresorUnterzeichnerFuer: (wallet: string) => mockTresorUnterzeichnerFuer(wallet),
 }));
 
 import Umzug from '../../app/umzug';
@@ -69,14 +69,14 @@ async function ohneCode() {
 describe('Umzug in den Tresor', () => {
   afterEach(() => {
     mockEinreichen.mockReset();
-    mockTresorUnterzeichner.mockReset();
+    mockTresorUnterzeichnerFuer.mockReset();
   });
 
   it('unterschreibt mit dem Tresor dieser Wallet', async () => {
-    mockTresorUnterzeichner.mockImplementation(async (e: string | null) => (e === mockTresor ? mockUnterzeichner : null));
+    mockTresorUnterzeichnerFuer.mockImplementation(async (w: string) => (w === mockIch ? mockUnterzeichner : null));
     mockEinreichen.mockResolvedValue({ ok: true, sofort: true });
     const r = await ohneCode();
-    expect(mockTresorUnterzeichner).toHaveBeenCalledWith(mockTresor);
+    expect(mockTresorUnterzeichnerFuer).toHaveBeenCalledWith(mockIch);
     expect(mockEinreichen).toHaveBeenCalledTimes(1);
     expect(mockEinreichen.mock.calls[0][0]).toBe(mockUnterzeichner);
     expect(mockEinreichen.mock.calls[0][1]).toBe(BESCHEINIGUNG);
@@ -85,9 +85,9 @@ describe('Umzug in den Tresor', () => {
   });
 
   it('Missbrauch: der Seed auf dem Geraet gehoert zu einem anderen Tresor -- kein Antrag', async () => {
-    mockTresorUnterzeichner.mockResolvedValue(null);
+    mockTresorUnterzeichnerFuer.mockResolvedValue(null);
     const r = await ohneCode();
-    expect(mockTresorUnterzeichner).toHaveBeenCalledWith(mockTresor);
+    expect(mockTresorUnterzeichnerFuer).toHaveBeenCalledWith(mockIch);
     expect(mockEinreichen).not.toHaveBeenCalled();
     expect(texte(r)).toContain('tresor.keinTresor');
     act(() => r.unmount());

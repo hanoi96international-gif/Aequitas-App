@@ -472,3 +472,12 @@ export async function tresorUnterzeichner(erwartet: string | null | undefined): 
   const u = tresorUnterzeichnerAusSeed(seed);
   return u.address === soll ? u : null;
 }
+
+/** Der Unterzeichner des Tresors dieser Wallet: tresorUnterzeichner mit der
+ *  Tresor-Adresse, die das Geraet fuer die Wallet gemerkt hat (tresorAdresse).
+ *  null, wenn fuer die Wallet kein Tresor gemerkt ist oder das Lesen scheitert
+ *  (dann fragt die Funktion den Seed gar nicht erst ab), und wenn der Seed auf
+ *  dem Geraet zum Tresor einer anderen Wallet gehoert. */
+export async function tresorUnterzeichnerFuer(wallet: string): Promise<TresorUnterzeichner | null> {
+  return tresorUnterzeichner(await tresorAdresse(wallet));
+}

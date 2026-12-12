@@ -3,7 +3,8 @@
  * den sie zeigt (von an ausTresorSenden), und zeigt das Einrichten mit der
  * Seed-Phrase wieder, wenn der Schluessel dieses Tresors nicht auf dem Geraet
  * liegt ('kein_tresor'), bis die Person ihn mit der richtigen Phrase
- * eingerichtet hat. Sie gibt ausTresorSenden die
+ * eingerichtet hat oder die Wallet wechselt; verdeckt und wieder frei bleibt
+ * es. Sie gibt ausTresorSenden die
  * Frist (bis) mit, meldet "unklar", wenn ihre eigene Frist um ist, und laedt
  * neu, wenn ein frueheres Senden ohne sichere Antwort gebucht ist oder sein
  * kann ('offen_gebucht', 'offen_unklar'). Die Ablehnung des Knotens zeigt sie
@@ -19,7 +20,8 @@ const { act } = TestRenderer;
 
 const AN = '0x' + 'ab'.repeat(20);
 const TRESOR = '0x' + '22'.repeat(20);
-const mockSigner = { address: '0x' + '11'.repeat(20) };
+const WALLET_A = { address: '0x' + '11'.repeat(20) };
+let mockSigner = WALLET_A;
 const mockSenden = jest.fn();
 const mockAdresse = jest.fn(async () => TRESOR);
 // useFocusEffect wie in expo-router: cb, wenn die Seite in den Vordergrund
@@ -130,6 +132,8 @@ describe('Tresor-Seite: Senden', () => {
     jest.restoreAllMocks();
     mockSenden.mockReset();
     mockAdresse.mockClear();
+    mockAdresse.mockImplementation(async () => TRESOR);
+    mockSigner = WALLET_A;
   });
 
   it('gibt ausTresorSenden die Frist mit: 120 s ab dem Bestaetigen', async () => {
@@ -192,6 +196,41 @@ describe('Tresor-Seite: Senden', () => {
     expect(tresorEinrichten).toHaveBeenCalledWith(PHRASE, mockSigner.address);
     expect(mitId(r, 'tresor-phrase')).toHaveLength(0);
     expect(mitId(r, 'tresor-senden').length).toBeGreaterThan(0);
+  });
+
+  // Senden meldet 'kein_tresor'; danach zeigt die Seite das Einrichten.
+  async function keinTresor() {
+    mockSenden.mockResolvedValue({ ok: false, meldung: 'kein_tresor' });
+    const r = await seite();
+    const { lauf } = await senden(r);
+    await act(async () => {
+      await lauf;
+    });
+    await fertig();
+    expect(mitId(r, 'tresor-phrase')).toHaveLength(1);
+    return r;
+  }
+
+  it('Wechsel der Wallet: das Einrichten der vorigen bleibt nicht stehen', async () => {
+    const r = await keinTresor();
+    // Eine andere Wallet; ihr Tresor ist eingerichtet.
+    mockSigner = { address: '0x' + '33'.repeat(20) };
+    mockAdresse.mockImplementation(async () => '0x' + '44'.repeat(20));
+    await act(async () => {
+      r.update(<Tresor />);
+    });
+    await fertig();
+    expect(mitId(r, 'tresor-phrase')).toHaveLength(0);
+    expect(mitId(r, 'tresor-senden').length).toBeGreaterThan(0);
+  });
+
+  it('verdeckt und wieder frei, dieselbe Wallet: das Einrichten bleibt', async () => {
+    const r = await keinTresor();
+    await act(async () => mockFokus(false));
+    await act(async () => mockFokus(true));
+    await fertig();
+    expect(mockAdresse.mock.calls.length).toBeGreaterThan(1);
+    expect(mitId(r, 'tresor-phrase')).toHaveLength(1);
   });
 
   it('falsche Seed-Phrase: das Einrichten bleibt', async () => {

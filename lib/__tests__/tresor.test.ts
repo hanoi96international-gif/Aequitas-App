@@ -30,6 +30,7 @@ import {
   tresorStand,
   tresorTxHash,
   tresorUnterzeichner,
+  tresorUnterzeichnerFuer,
   verifierSatz,
 } from '../tresor';
 
@@ -474,6 +475,43 @@ describe('nur der Tresor, den die App zeigt', () => {
   it('Unterzeichner: ohne Seed auf dem Geraet keiner', async () => {
     SecureStore.getItemAsync.mockImplementationOnce(async () => null);
     expect(await tresorUnterzeichner(ADRESSE)).toBeNull();
+  });
+
+  // Die Schluessel, die getItemAsync seit dem letzten mockClear gelesen hat.
+  const gelesen = () => SecureStore.getItemAsync.mock.calls.map((c: unknown[]) => c[0]);
+
+  it('Unterzeichner fuer eine Wallet (Umzug, Aufnahme im Tresor): der Tresor dieser Wallet', async () => {
+    const a = await tresorEinrichten(PHRASE, WALLET);
+    expect(a).toMatch(/^0x[0-9a-f]{40}$/);
+    expect((await tresorUnterzeichnerFuer(WALLET))?.address).toBe(a);
+    // Die App kennt die Wallet in der Pruefsummen-Schreibweise.
+    expect((await tresorUnterzeichnerFuer(ethers.getAddress(WALLET)))?.address).toBe(a);
+  });
+
+  it('Missbrauch: der Seed auf dem Geraet gehoert zum Tresor einer anderen Wallet -- kein Unterzeichner', async () => {
+    const PHRASE_B = 'abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about';
+    const WALLET_B = ethers.Wallet.fromPhrase(PHRASE_B).address;
+    const a = await tresorEinrichten(PHRASE, WALLET);
+    const b = await tresorEinrichten(PHRASE_B, WALLET_B);
+    expect(b).not.toBe(a);
+    // Fuer die erste Wallet ist ihr Tresor gemerkt, auf dem Geraet liegt der Seed der zweiten.
+    expect(await tresorAdresse(WALLET)).toBe(a);
+    SecureStore.getItemAsync.mockClear();
+    expect(await tresorUnterzeichnerFuer(WALLET)).toBeNull();
+    expect(gelesen()).toContain('aequitas_pq_seed_v1');
+    expect((await tresorUnterzeichnerFuer(WALLET_B))?.address).toBe(b);
+  });
+
+  it('Unterzeichner fuer eine Wallet ohne gemerkten Tresor: keiner, der Seed wird nicht abgefragt', async () => {
+    await tresorEinrichten(PHRASE, WALLET);
+    SecureStore.getItemAsync.mockClear();
+    expect(await tresorUnterzeichnerFuer(ANDERER)).toBeNull();
+    // Das Lesen der Tresor-Adresse scheitert: ebenso.
+    SecureStore.getItemAsync.mockImplementationOnce(async () => {
+      throw new Error('Speicher gesperrt');
+    });
+    expect(await tresorUnterzeichnerFuer(WALLET)).toBeNull();
+    expect(gelesen()).not.toContain('aequitas_pq_seed_v1');
   });
 });
 

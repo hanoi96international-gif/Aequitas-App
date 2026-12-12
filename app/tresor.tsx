@@ -9,7 +9,7 @@
 // Stufe 3.6 (Kette: umzug_pq.go): das Menschsein -- und mit ihm das
 // Grundeinkommen -- kann in den Tresor umziehen (Gesicht, mit Code sofort).
 // Liegt es dort, macht der Tresor auch Lebensnachweis und Code.
-import React, { useCallback, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Alert, AppState, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View, type AppStateStatus } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import * as Clipboard from 'expo-clipboard';
@@ -60,8 +60,14 @@ export default function Tresor() {
   const [mensch, setMensch] = useState<MenschStand | null>(null);
   // Der Schluessel des angezeigten Tresors liegt nicht auf diesem Geraet
   // (Senden meldet 'kein_tresor'): dann zeigt die Seite das Einrichten mit
-  // der Seed-Phrase wieder, auch wenn die Tresor-Adresse bekannt ist.
+  // der Seed-Phrase wieder, auch wenn die Tresor-Adresse bekannt ist. Das
+  // gilt fuer die Wallet, fuer die es kam, bis das Einrichten gelingt.
   const [neuEinrichten, setNeuEinrichten] = useState(false);
+  // Wechselt die Wallet, zeigt die Seite das Einrichten nur, wenn ihre
+  // Tresor-Adresse fehlt oder ein Senden fuer sie 'kein_tresor' meldet.
+  useEffect(() => {
+    setNeuEinrichten(false);
+  }, [signer?.address]);
 
   // Zu sehen ist die Seite, solange sie den Fokus der Navigation hat und die
   // App im Vordergrund ist (AppState 'active'). Kommt das Ergebnis eines
