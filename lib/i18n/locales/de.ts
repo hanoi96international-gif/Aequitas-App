@@ -121,7 +121,7 @@ const de: Translations = {
     removeWallet: 'WALLET ENTFERNEN',
     disconnect: 'TRENNEN',
     removeWalletTitle: 'Wallet entfernen',
-    removeWalletDesc: 'Die Wallet und der Tresor-Schlüssel werden von diesem Gerät entfernt. Ohne gespeicherte Seed-Phrase ist der Zugriff auf beide dann unwiderruflich verloren.',
+    removeWalletDesc: 'Die Wallet und, falls eingerichtet, der Tresor-Schlüssel werden von diesem Gerät entfernt. Ohne gespeicherte Seed-Phrase ist der Zugriff dann unwiderruflich verloren.',
     disconnectTitle: 'Trennen',
     disconnectDesc: 'WalletConnect-Verbindung trennen? Die gesamte lokale Sitzung wird gelöscht — das behebt auch hängende Signatur-Anfragen.',
     cancel: 'Abbrechen',

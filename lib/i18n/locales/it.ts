@@ -121,7 +121,7 @@ const it: Translations = {
     removeWallet: 'RIMUOVI PORTAFOGLIO',
     disconnect: 'DISCONNETTI',
     removeWalletTitle: 'Rimuovi portafoglio',
-    removeWalletDesc: 'Il portafoglio e la chiave della cassaforte verranno rimossi da questo dispositivo. Senza una frase seme salvata, l\'accesso a entrambi andrà perso definitivamente.',
+    removeWalletDesc: 'Il portafoglio e, se configurata, la chiave della cassaforte verranno rimossi da questo dispositivo. Senza una frase seme salvata, l\'accesso andrà perso definitivamente.',
     disconnectTitle: 'Disconnetti',
     disconnectDesc: 'Disconnettere la connessione WalletConnect? L\'intera sessione locale verrà cancellata — questo risolve anche le richieste di firma bloccate.',
     cancel: 'Annulla',

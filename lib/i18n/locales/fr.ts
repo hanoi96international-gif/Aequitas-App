@@ -121,7 +121,7 @@ const fr: Translations = {
     removeWallet: 'SUPPRIMER LE PORTEFEUILLE',
     disconnect: 'DÉCONNECTER',
     removeWalletTitle: 'Supprimer le portefeuille',
-    removeWalletDesc: "Le portefeuille et la clé du coffre seront supprimés de cet appareil. Sans phrase de récupération sauvegardée, l'accès aux deux sera alors définitivement perdu.",
+    removeWalletDesc: "Le portefeuille et, le cas échéant, la clé du coffre seront supprimés de cet appareil. Sans phrase de récupération sauvegardée, l'accès sera alors définitivement perdu.",
     disconnectTitle: 'Déconnecter',
     disconnectDesc: 'Déconnecter WalletConnect ? Toute la session locale sera effacée — cela corrige aussi les demandes de signature bloquées.',
     cancel: 'Annuler',
