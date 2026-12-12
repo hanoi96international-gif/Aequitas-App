@@ -121,7 +121,7 @@ const tr: Translations = {
     removeWallet: 'CÜZDANI KALDIR',
     disconnect: 'BAĞLANTIYI KES',
     removeWalletTitle: 'Cüzdanı kaldır',
-    removeWalletDesc: 'Cüzdan bu cihazdan kaldırılacak. Kaydedilmiş bir kurtarma ifadesi olmadan erişim kalıcı olarak kaybolur.',
+    removeWalletDesc: 'Cüzdan ve kasa anahtarı bu cihazdan kaldırılacak. Kaydedilmiş bir kurtarma ifadesi olmadan ikisine de erişim kalıcı olarak kaybolur.',
     disconnectTitle: 'Bağlantıyı kes',
     disconnectDesc: 'WalletConnect bağlantısı kesilsin mi? Tüm yerel oturum silinecek — bu ayrıca takılı kalan imza isteklerini de düzeltir.',
     cancel: 'İptal',

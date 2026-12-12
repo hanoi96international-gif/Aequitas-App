@@ -121,7 +121,7 @@ const en: Translations = {
     removeWallet: 'REMOVE WALLET',
     disconnect: 'DISCONNECT',
     removeWalletTitle: 'Remove wallet',
-    removeWalletDesc: 'The wallet will be removed from this device. Without a saved seed phrase, access is then permanently lost.',
+    removeWalletDesc: 'The wallet and the vault key will be removed from this device. Without a saved seed phrase, access to both is then permanently lost.',
     disconnectTitle: 'Disconnect',
     disconnectDesc: 'Disconnect the WalletConnect connection? The entire local session will be cleared — this also fixes stuck signature requests.',
     cancel: 'Cancel',

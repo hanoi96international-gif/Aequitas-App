@@ -121,7 +121,7 @@ const es: Translations = {
     removeWallet: 'ELIMINAR CARTERA',
     disconnect: 'DESCONECTAR',
     removeWalletTitle: 'Eliminar cartera',
-    removeWalletDesc: 'La cartera se eliminará de este dispositivo. Sin una frase semilla guardada, el acceso se perderá para siempre.',
+    removeWalletDesc: 'La cartera y la clave de la caja fuerte se eliminarán de este dispositivo. Sin una frase semilla guardada, el acceso a ambas se perderá para siempre.',
     disconnectTitle: 'Desconectar',
     disconnectDesc: '¿Desconectar la conexión WalletConnect? Se borrará toda la sesión local — esto también soluciona solicitudes de firma bloqueadas.',
     cancel: 'Cancelar',
