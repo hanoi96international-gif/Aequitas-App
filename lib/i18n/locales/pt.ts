@@ -121,7 +121,7 @@ const pt: Translations = {
     removeWallet: 'REMOVER CARTEIRA',
     disconnect: 'DESCONECTAR',
     removeWalletTitle: 'Remover carteira',
-    removeWalletDesc: 'A carteira será removida deste dispositivo. Sem uma frase de recuperação salva, o acesso será perdido permanentemente.',
+    removeWalletDesc: 'A carteira e, se configurada, a chave do cofre serão removidas deste dispositivo. Sem uma frase de recuperação salva, o acesso será perdido permanentemente.',
     disconnectTitle: 'Desconectar',
     disconnectDesc: 'Desconectar a conexão WalletConnect? Toda a sessão local será apagada — isso também corrige solicitações de assinatura travadas.',
     cancel: 'Cancelar',

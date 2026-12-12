@@ -2,6 +2,7 @@ import React, { createContext, useCallback, useContext, useEffect, useMemo, useR
 import { AppState } from 'react-native';
 import * as localWallet from '../lib/wallet';
 import { localWalletSigner, withTimeout, type AequitasSigner } from '../lib/signer';
+import { tresorVergessen } from '../lib/tresor';
 import { appKit, resetWalletConnectStorage, useWalletConnect } from '../lib/walletconnect';
 import { getBalance, getStatus, type BalanceResponse, type ChainStatus } from '../lib/api';
 import { useLanguage } from './LanguageContext';
@@ -294,6 +295,11 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
       // uses when a WalletConnect session drops on its own.
       setMode(localAddress ? 'local' : 'none');
     } else if (mode === 'local') {
+      // Erst den Tresor auf dem Geraet (tresorVergessen: Seed, sein Merker,
+      // gemerkte Adresse), dann die Wallet. Scheitert ein Loeschen, wirft
+      // disconnectWallet, und die Wallet bleibt angezeigt; ein neuer Versuch
+      // loescht den Rest.
+      await tresorVergessen(localAddress);
       await localWallet.deleteWallet();
       setLocalAddress(null);
       setMode('none');

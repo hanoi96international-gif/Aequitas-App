@@ -220,10 +220,12 @@ export default function Wallet() {
               await disconnectWallet();
             } catch {
               // Gescheitert; der Kontext hat seinen Zustand nicht geaendert.
-              // Eine lokale Wallet bleibt angezeigt, ihr Schluessel kann dann
-              // schon geloescht sein (deleteWallet loescht ihn zuerst); ein
-              // neuer Versuch loescht den Rest. Bei WalletConnect bleibt die
-              // Verbindung angezeigt, solange die Sitzung besteht. Ist sie schon
+              // Eine lokale Wallet bleibt angezeigt. Seed, Merker und gemerkte
+              // Adresse des Tresors oder ihr Schluessel koennen dann schon
+              // geloescht sein (disconnectWallet loescht erst den Tresor,
+              // deleteWallet dann zuerst den Schluessel); ein neuer Versuch
+              // loescht den Rest. Bei WalletConnect bleibt die Verbindung
+              // angezeigt, solange die Sitzung besteht. Ist sie schon
               // getrennt, wechselt der Kontext die Ansicht selbst, und die
               // uebrigen Schluessel von WalletConnect und AppKit loescht
               // openWalletConnect vor der naechsten Verbindung.

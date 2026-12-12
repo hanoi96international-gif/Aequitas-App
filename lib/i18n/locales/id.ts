@@ -121,7 +121,7 @@ const id: Translations = {
     removeWallet: 'HAPUS DOMPET',
     disconnect: 'PUTUSKAN',
     removeWalletTitle: 'Hapus dompet',
-    removeWalletDesc: 'Dompet akan dihapus dari perangkat ini. Tanpa frasa seed yang disimpan, akses akan hilang secara permanen.',
+    removeWalletDesc: 'Dompet dan, jika sudah disiapkan, kunci brankas akan dihapus dari perangkat ini. Tanpa frasa seed yang disimpan, akses akan hilang secara permanen.',
     disconnectTitle: 'Putuskan',
     disconnectDesc: 'Putuskan koneksi WalletConnect? Seluruh sesi lokal akan dihapus — ini juga memperbaiki permintaan tanda tangan yang macet.',
     cancel: 'Batal',

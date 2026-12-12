@@ -121,7 +121,7 @@ const zh: Translations = {
     removeWallet: '删除钱包',
     disconnect: '断开连接',
     removeWalletTitle: '删除钱包',
-    removeWalletDesc: '钱包将从此设备中删除。如果没有保存助记词，访问权限将永久丢失。',
+    removeWalletDesc: '钱包以及保险库密钥（如已设置）将从此设备中删除。如果没有保存助记词，访问权限将永久丢失。',
     disconnectTitle: '断开连接',
     disconnectDesc: '要断开 WalletConnect 连接吗？整个本地会话都将被清除 — 这也能修复卡住的签名请求。',
     cancel: '取消',
