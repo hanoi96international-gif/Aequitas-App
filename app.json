@@ -2,7 +2,7 @@
   "expo": {
     "name": "aequitas-app",
     "slug": "aequitas-app",
-    "version": "1.35.4",
+    "version": "1.35.5",
     "orientation": "portrait",
     "icon": "./assets/images/icon.png",
     "scheme": "aequitasapp",
@@ -11,7 +11,7 @@
     "ios": {
       "supportsTablet": true,
       "bundleIdentifier": "digital.aequitas.app",
-      "buildNumber": "77",
+      "buildNumber": "78",
       "config": {
         "usesNonExemptEncryption": false
       },
@@ -22,7 +22,7 @@
     "android": {
       "package": "digital.aequitas.app",
       "allowBackup": false,
-      "versionCode": 77,
+      "versionCode": 78,
       "adaptiveIcon": {
         "backgroundColor": "#6B98F3",
         "foregroundImage": "./assets/images/android-icon-foreground.png",

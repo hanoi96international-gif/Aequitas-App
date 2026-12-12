@@ -53,6 +53,7 @@ const nachDemTimer = () => new Promise<void>((fertig) => setTimeout(fertig, 0));
 afterEach(nachDemTimer);
 
 import * as SecureStore from 'expo-secure-store';
+import { ethers } from 'ethers';
 import { Platform } from 'react-native';
 import {
   ADRESSE_UNLESBAR,
@@ -230,8 +231,13 @@ describe('signMessage', () => {
 
   beforeEach(async () => {
     jest.clearAllMocks();
+    mockAblage.clear();
+    mockKlemmt.clear();
     lockWallet();
+    // unlockWallet entsperrt nur, wenn der Schluessel zur gespeicherten
+    // Adresse gehoert.
     mockAblage.set('aequitas_wallet_secret_v1', PRIVATE_KEY);
+    mockAblage.set('aequitas_wallet_address_v1', new ethers.Wallet(PRIVATE_KEY).address);
     await unlockWallet();
   });
 
@@ -262,18 +268,23 @@ describe('signMessage', () => {
 // Wallet angezeigt bleibt. Den entsperrten Schluessel vergisst es trotzdem.
 describe('deleteWallet', () => {
   const PRIVATE_KEY = '0x' + '44'.repeat(32);
-  const ADRESSE = '0x' + '55'.repeat(20);
+  // Die Adresse dieses Schluessels: unlockWallet entsperrt sonst nicht.
+  const ADRESSE = new ethers.Wallet(PRIVATE_KEY).address;
 
   beforeEach(async () => {
     jest.clearAllMocks();
     mockAblage.clear();
     mockKlemmt.clear();
     lockWallet();
-    // Wie vor dem Umzug: die Adresse noch unter dem alten Namen.
+    // Wie vor dem Umzug: die Adresse noch unter dem alten Namen. unlockWallet
+    // liest sie und zieht sie unter iOS dabei auf den neuen Namen um
+    // (lib/geraetSpeicher.ts).
     mockAblage.set('aequitas_wallet_secret_v1', PRIVATE_KEY);
     mockAblage.set('aequitas_wallet_address_v1', ADRESSE);
     await unlockWallet();
     expect(entsperrterSchluessel()).not.toBeNull();
+    expect(mockAblage.get('aequitas_wallet_address_v1.geraet')).toBe(ADRESSE);
+    expect(mockAblage.has('aequitas_wallet_address_v1')).toBe(false);
   });
   afterEach(() => mockKlemmt.clear());
 
@@ -285,11 +296,11 @@ describe('deleteWallet', () => {
 
   it('iOS: bleibt die Adresse nach dem Loeschen stehen, wirft es und vergisst den Schluessel', async () => {
     expect(Platform.OS).toBe('ios');
-    mockKlemmt.add('aequitas_wallet_address_v1');
-    await expect(deleteWallet()).rejects.toThrow('aequitas_wallet_address_v1 nicht geloescht');
+    mockKlemmt.add('aequitas_wallet_address_v1.geraet');
+    await expect(deleteWallet()).rejects.toThrow('aequitas_wallet_address_v1.geraet nicht geloescht');
     expect(entsperrterSchluessel()).toBeNull();
     // Die Wallet bleibt sichtbar; ein zweiter Versuch ist moeglich.
-    expect(mockAblage.get('aequitas_wallet_address_v1')).toBe(ADRESSE);
+    expect(mockAblage.get('aequitas_wallet_address_v1.geraet')).toBe(ADRESSE);
   });
 
   it('Android: wirft das Loeschen selbst, vergisst es den Schluessel ebenso', async () => {
