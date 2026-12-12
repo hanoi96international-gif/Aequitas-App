@@ -164,6 +164,10 @@ export function zufallInStuecken(n: number, quelle: (m: number) => Uint8Array): 
 const GEHEIM = new Set<string>([SCHLUESSEL, STELLE_SCHLUESSEL]);
 /** Merker je geheimem Namen (Name + BIO_MERK): "1" = mit Biometrie-Pflicht abgelegt. */
 export const BIO_MERK = '.bio';
+/** Der Name des Merkers zum geheimen Namen. Ein eigener Name, kein Eintrag des Schluessels. */
+function merker(key: string): string {
+  return key + BIO_MERK;
+}
 const FREIGEBEN = 'Quantengeld: Schlüssel freigeben';
 const SICHERN = 'Quantengeld: Schlüssel sichern';
 
@@ -209,18 +213,18 @@ export function sicherSpeicher(): Speicher {
       if (geheim !== GEHEIM.has(key)) fehler('Speicher: geheim nur unter den Namen der Schluessel');
       if (!geheim) return SecureStore.setItemAsync(key, wert, { keychainAccessible: SecureStore.WHEN_UNLOCKED_THIS_DEVICE_ONLY });
       const bio = SecureStore.canUseBiometricAuthentication();
-      await geraetLoeschen(key + BIO_MERK);
+      await geraetLoeschen(merker(key));
       await geheimLoeschen(key);
       await SecureStore.setItemAsync(key, wert, {
         requireAuthentication: bio,
         authenticationPrompt: SICHERN,
         keychainAccessible: SecureStore.WHEN_UNLOCKED_THIS_DEVICE_ONLY,
       });
-      if (bio) await geraetSchreiben(key + BIO_MERK, '1');
+      if (bio) await geraetSchreiben(merker(key), '1');
     },
     loeschen: async (key) => {
       if (!GEHEIM.has(key)) return SecureStore.deleteItemAsync(key);
-      await geraetLoeschen(key + BIO_MERK);
+      await geraetLoeschen(merker(key));
       await geheimLoeschen(key);
     },
   };
@@ -229,7 +233,7 @@ export function sicherSpeicher(): Speicher {
 /** true nur, wenn der Merker genau "1" ist; false auch, wenn er sich nicht lesen laesst. */
 async function mitPflicht(key: string): Promise<boolean> {
   try {
-    return (await geraetLesen(key + BIO_MERK)) === '1';
+    return (await geraetLesen(merker(key))) === '1';
   } catch {
     return false;
   }
