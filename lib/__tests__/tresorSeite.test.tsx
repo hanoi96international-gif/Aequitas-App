@@ -2,7 +2,8 @@
  * app/tresor.tsx, Senden aus dem Tresor: Die Seite sendet nur aus dem Tresor,
  * den sie zeigt (von an ausTresorSenden), und zeigt das Einrichten mit der
  * Seed-Phrase wieder, wenn der Schluessel dieses Tresors nicht auf dem Geraet
- * liegt ('kein_tresor'). Sie gibt ausTresorSenden die
+ * liegt ('kein_tresor'), bis die Person ihn mit der richtigen Phrase
+ * eingerichtet hat. Sie gibt ausTresorSenden die
  * Frist (bis) mit, meldet "unklar", wenn ihre eigene Frist um ist, und laedt
  * neu, wenn ein frueheres Senden ohne sichere Antwort gebucht ist oder sein
  * kann ('offen_gebucht', 'offen_unklar'). Die Ablehnung des Knotens zeigt sie
@@ -168,6 +169,51 @@ describe('Tresor-Seite: Senden', () => {
     await fertig();
     expect(mitId(r, 'tresor-phrase')).toHaveLength(1);
     expect(text(r)).toContain('tresor.keinTresor');
+  });
+
+  it('nach dem Einrichten mit der Seed-Phrase zeigt die Seite wieder den Tresor', async () => {
+    const { tresorEinrichten } = require('@/lib/tresor');
+    const PHRASE = Array(12).fill('wort').join(' ');
+    mockSenden.mockResolvedValue({ ok: false, meldung: 'kein_tresor' });
+    tresorEinrichten.mockResolvedValueOnce(TRESOR);
+    const r = await seite();
+    const { lauf } = await senden(r);
+    await act(async () => {
+      await lauf;
+    });
+    await fertig();
+    await act(async () => {
+      mitId(r, 'tresor-phrase')[0].props.onChangeText(PHRASE);
+    });
+    await act(async () => {
+      mitId(r, 'tresor-einrichten')[0].props.onPress();
+    });
+    await fertig();
+    expect(tresorEinrichten).toHaveBeenCalledWith(PHRASE, mockSigner.address);
+    expect(mitId(r, 'tresor-phrase')).toHaveLength(0);
+    expect(mitId(r, 'tresor-senden').length).toBeGreaterThan(0);
+  });
+
+  it('falsche Seed-Phrase: das Einrichten bleibt', async () => {
+    const { tresorEinrichten } = require('@/lib/tresor');
+    mockSenden.mockResolvedValue({ ok: false, meldung: 'kein_tresor' });
+    tresorEinrichten.mockResolvedValueOnce(null);
+    const r = await seite();
+    const { lauf } = await senden(r);
+    await act(async () => {
+      await lauf;
+    });
+    await fertig();
+    await act(async () => {
+      mitId(r, 'tresor-phrase')[0].props.onChangeText(Array(12).fill('fremd').join(' '));
+    });
+    await act(async () => {
+      mitId(r, 'tresor-einrichten')[0].props.onPress();
+    });
+    await fertig();
+    expect(mitId(r, 'tresor-phrase')).toHaveLength(1);
+    expect(mitId(r, 'tresor-senden')).toHaveLength(0);
+    expect(text(r)).toContain('tresor.phraseFalsch');
   });
 
   it('andere Fehler zeigen kein Einrichten', async () => {

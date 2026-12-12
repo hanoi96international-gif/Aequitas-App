@@ -407,13 +407,36 @@ describe('nur der Tresor, den die App zeigt', () => {
 
   it('Senden: Seed ergibt einen anderen Tresor -- keine Nonce, keine Unterschrift, kein Einreichen', async () => {
     const f = jest.fn(async () => antwort(200, { ueberweisung_ab: 1, nonce: '0', guthaben: 9, ok: true }));
+    SecureStore.getItemAsync.mockClear();
     SecureStore.setItemAsync.mockClear();
     SecureStore.deleteItemAsync.mockClear();
     expect(await ausTresorSenden(AN, 10n ** 18n, { von: ANDERER, seed: SEED, fetchFn: f as any })).toEqual({ ok: false, meldung: 'kein_tresor' });
     expect(f).not.toHaveBeenCalled();
-    // Den Merker eines offenen Sendens fasst ein fremder Seed nicht an.
+    // Den Merker eines offenen Sendens liest und schreibt ein fremder Seed nicht
+    // (der Seed kommt hier aus dem Test, nicht aus dem Speicher).
+    expect(SecureStore.getItemAsync).not.toHaveBeenCalled();
     expect(SecureStore.setItemAsync).not.toHaveBeenCalled();
     expect(SecureStore.deleteItemAsync).not.toHaveBeenCalled();
+  });
+
+  it('Missbrauch: richtet eine zweite Wallet ihren Tresor ein, unterschreibt ihr Seed nie fuer die erste', async () => {
+    const PHRASE_B = 'abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about';
+    const WALLET_B = ethers.Wallet.fromPhrase(PHRASE_B).address.toLowerCase();
+    const a = await tresorEinrichten(PHRASE, WALLET);
+    const b = await tresorEinrichten(PHRASE_B, WALLET_B);
+    expect(a).toMatch(/^0x[0-9a-f]{40}$/);
+    expect(b).toMatch(/^0x[0-9a-f]{40}$/);
+    expect(b).not.toBe(a);
+    // Fuer die erste Wallet ist weiter ihr Tresor gemerkt, auf dem Geraet liegt
+    // aber der Seed der zweiten.
+    expect(await tresorAdresse(WALLET)).toBe(a);
+    expect(await tresorUnterzeichner(await tresorAdresse(WALLET))).toBeNull();
+    expect((await tresorUnterzeichner(await tresorAdresse(WALLET_B)))?.address).toBe(b);
+    const f = jest.fn();
+    expect(await ausTresorSenden(AN, 10n ** 18n, { von: a as string, fetchFn: f as any })).toEqual({ ok: false, meldung: 'kein_tresor' });
+    expect(f).not.toHaveBeenCalled();
+    expect(await geraetLesen('aequitas_pq_offen_' + a)).toBeNull();
+    expect(await geraetLesen('aequitas_pq_offen_' + b)).toBeNull();
   });
 
   it('Senden: ohne gueltige Tresor-Adresse wird der Seed gar nicht erst abgefragt', async () => {

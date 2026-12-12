@@ -260,6 +260,7 @@ export default function Tresor() {
               disabled={laeuft || !signer || phrase.trim().split(/\s+/).length < 12}
               onPress={einrichten}
               accessibilityRole="button"
+              testID="tresor-einrichten"
             >
               <Text style={S.knopfText}>{t('tresor.einrichtenKnopf')}</Text>
             </TouchableOpacity>

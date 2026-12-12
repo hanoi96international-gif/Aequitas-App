@@ -230,10 +230,10 @@ export interface TresorErgebnis {
  *
  * von: die Tresor-Adresse, die die App fuer diese Wallet zeigt. Der Seed im
  * sicheren Speicher gilt fuer das ganze Geraet, die Tresor-Adresse je Wallet
- * (tresorEinrichten). Ergibt der Seed eine andere Adresse, etwa den Tresor
- * einer frueher auf diesem Geraet eingerichteten Wallet, sendet die Funktion
- * nicht ('kein_tresor'), bevor sie den Speicher liest, die Nonce holt oder
- * unterschreibt.
+ * (tresorEinrichten): Richtet eine andere Wallet auf diesem Geraet ihren
+ * Tresor ein, ersetzt ihr Seed den bisherigen. Ergibt der Seed eine andere
+ * Adresse als von, sendet die Funktion nicht ('kein_tresor'), bevor sie den
+ * Merker des offenen Sendens liest, die Nonce holt oder unterschreibt.
  *
  * bis: Zeitpunkt (ms wie Date.now), nach dem nichts mehr eingereicht wird --
  * so bucht ein Senden, das der Aufrufer schon als gescheitert gemeldet hat,
