@@ -12,7 +12,9 @@
  * setItemAsync legt unter dem Ziel an und loescht dann den anderen; gibt es
  * das Ziel schon, aendert es nur das Ziel. deleteItemAsync loescht beide und
  * meldet keinen Fehler (unter iOS auch dann nicht, wenn es scheitert:
- * mockKlemmt).
+ * mockKlemmt). Ein Eintrag in mockUngueltig ist ungueltig geworden (etwa
+ * nach einer Aenderung der Biometrie): Er bleibt liegen, das Lesen gibt ohne
+ * Frage null zurueck wie unter Android; Schreiben und Loeschen entfernen ihn.
  */
 const mockMit = new Map<string, string>();
 const mockOhne = new Map<string, string>();
@@ -21,12 +23,14 @@ const mockOhne = new Map<string, string>();
 // 'setzen:<Name>', 'loeschen:<Name>'.
 const mockLog: string[] = [];
 const mockKlemmt = new Set<string>();
+const mockUngueltig = new Set<string>();
 const mockZustand = { kannBio: false, sperreOk: true, abbruchBeiFrage: false, schreibenMitPflichtWirft: false };
 
 jest.mock('expo-secure-store', () => ({
   canUseBiometricAuthentication: jest.fn(() => mockZustand.kannBio),
   getItemAsync: jest.fn(async (k: string) => {
     mockLog.push('lesen:' + k);
+    if (mockUngueltig.has(k)) return null;
     if (mockOhne.has(k)) return mockOhne.get(k);
     if (!mockMit.has(k)) return null;
     mockLog.push('frage:' + k);
@@ -40,6 +44,7 @@ jest.mock('expo-secure-store', () => ({
       throw new Error('User canceled the authentication');
     }
     mockLog.push('setzen:' + k);
+    mockUngueltig.delete(k);
     const [ziel, anderer] = o?.requireAuthentication ? [mockMit, mockOhne] : [mockOhne, mockMit];
     const neu = !ziel.has(k);
     ziel.set(k, v);
@@ -48,6 +53,7 @@ jest.mock('expo-secure-store', () => ({
   deleteItemAsync: jest.fn(async (k: string) => {
     mockLog.push('loeschen:' + k);
     if (mockKlemmt.has(k)) return;
+    mockUngueltig.delete(k);
     mockMit.delete(k);
     mockOhne.delete(k);
   }),
@@ -67,7 +73,7 @@ jest.mock('../wallet', () => ({ signMessage: jest.fn(), signTypedData: jest.fn()
 
 import * as Crypto from 'expo-crypto';
 import * as SecureStore from 'expo-secure-store';
-import { getDeviceIdentity, identityFromBioHash } from '../identity';
+import { GEHEIMNIS_WEG, getDeviceIdentity, identityFromBioHash } from '../identity';
 
 const NAME = 'aequitas_device_identity_v1';
 // Unter iOS schreibt geraetSchreiben unter dem Namen mit der Endung ".geraet".
@@ -100,6 +106,7 @@ beforeEach(() => {
   mockOhne.clear();
   mockLog.length = 0;
   mockKlemmt.clear();
+  mockUngueltig.clear();
   Object.assign(mockZustand, { kannBio: false, sperreOk: true, abbruchBeiFrage: false, schreibenMitPflichtWirft: false });
   jest.clearAllMocks();
 });
@@ -235,9 +242,11 @@ describe('Anlegen des Geraetegeheimnisses', () => {
     nichtsVeraendert();
   });
 
-  it('ohne Biometrie: ohne Pflicht abgelegt, kein Merker; ein alter Merker ist weg', async () => {
+  it('ohne Biometrie, alter Merker ohne Geheimnis: erst GEHEIMNIS_WEG; mit Rueckfrage ohne Pflicht abgelegt, kein Merker mehr', async () => {
     mockOhne.set(MERK, '1');
-    await expect(getDeviceIdentity()).resolves.toEqual(identitaet(NEU));
+    await expect(getDeviceIdentity()).rejects.toThrow(new Error(GEHEIMNIS_WEG));
+    nichtsVeraendert();
+    await expect(getDeviceIdentity({ neuAnlegen: true })).resolves.toEqual(identitaet(NEU));
     expect(mockOhne.get(NAME)).toBe(NEU);
     expect(mockMit.has(NAME)).toBe(false);
     expect(mockOhne.has(MERK)).toBe(false);
@@ -292,6 +301,93 @@ describe('Anlegen des Geraetegeheimnisses', () => {
     expect(mockMit.get(NAME)).toBe(NEU);
     expect(mockOhne.get(MERK)).toBe('1');
     expect(schritte()).toEqual(['sperre', 'lesen:' + NAME, 'loeschen:' + NAME, 'lesen:' + NAME, 'setzen:' + NAME]);
+  });
+});
+
+describe('Geheimnis mit Biometrie-Pflicht ungueltig geworden (Nr. 111, Teil 2)', () => {
+  /** Mit Biometrie und Merker abgelegt, danach vom Geraet ungueltig gemacht. */
+  function ungueltig() {
+    mockMit.set(NAME, GEHEIM);
+    mockUngueltig.add(NAME);
+    mockOhne.set(MERK, '1');
+    mockZustand.kannBio = true;
+  }
+
+  it('Missbrauch: kein stilles neues Geheimnis: GEHEIMNIS_WEG, nichts geschrieben oder geloescht, der Merker bleibt', async () => {
+    ungueltig();
+    await expect(getDeviceIdentity()).rejects.toThrow(new Error(GEHEIMNIS_WEG));
+    expect(schritte()).toEqual(['lesen:' + NAME]);
+    nichtsVeraendert();
+    expect(Crypto.getRandomBytesAsync).not.toHaveBeenCalled();
+    expect(mockOhne.get(MERK)).toBe('1');
+    // Ein zweiter Versuch ohne Rueckfrage aendert ebenso nichts.
+    await expect(getDeviceIdentity()).rejects.toThrow(new Error(GEHEIMNIS_WEG));
+    nichtsVeraendert();
+  });
+
+  it.each([
+    ['ein Ereignis', { nativeEvent: {} }],
+    ['neuAnlegen "ja"', { neuAnlegen: 'ja' }],
+    ['neuAnlegen 1', { neuAnlegen: 1 }],
+    ['ein leeres Objekt', {}],
+  ])('Missbrauch: %s statt { neuAnlegen: true } legt nichts an', async (_name, optionen) => {
+    ungueltig();
+    await expect(getDeviceIdentity(optionen as any)).rejects.toThrow(new Error(GEHEIMNIS_WEG));
+    nichtsVeraendert();
+  });
+
+  it.each(['0', 'ja', ''])('Missbrauch: Merker mit dem Wert "%s" und kein Geheimnis: GEHEIMNIS_WEG nach der Geraetesperre', async (wert) => {
+    mockOhne.set(MERK, wert);
+    mockZustand.kannBio = true;
+    await expect(getDeviceIdentity()).rejects.toThrow(new Error(GEHEIMNIS_WEG));
+    expect(schritte()).toEqual(['sperre', 'lesen:' + NAME]);
+    nichtsVeraendert();
+  });
+
+  it('Missbrauch: laesst sich der Merker nach dem leeren Lesen nicht lesen, wirft es und legt nichts an', async () => {
+    ungueltig();
+    const echt = (SecureStore.getItemAsync as jest.Mock).getMockImplementation()!;
+    let merkerGelesen = 0;
+    (SecureStore.getItemAsync as jest.Mock).mockImplementation(async (k: string) => {
+      // Das erste Lesen des Merkers (vor dem Geheimnis) gelingt, das zweite nicht.
+      if (k === MERK && ++merkerGelesen > 1) throw new Error('Lesefehler');
+      return echt(k);
+    });
+    try {
+      await expect(getDeviceIdentity()).rejects.toThrow('Lesefehler');
+    } finally {
+      (SecureStore.getItemAsync as jest.Mock).mockImplementation(echt);
+    }
+    expect(merkerGelesen).toBe(2);
+    nichtsVeraendert();
+  });
+
+  it('mit Rueckfrage: erst die Geraetesperre, dann der Rest weg, dann ein neues Geheimnis mit Pflicht und der Merker', async () => {
+    ungueltig();
+    await expect(getDeviceIdentity({ neuAnlegen: true })).resolves.toEqual(identitaet(NEU));
+    expect(schritte()).toEqual(['lesen:' + NAME, 'sperre', 'loeschen:' + NAME, 'lesen:' + NAME, 'setzen:' + NAME]);
+    expect(mockMit.get(NAME)).toBe(NEU);
+    expect(mockUngueltig.has(NAME)).toBe(false);
+    expect(mockOhne.get(MERK)).toBe('1');
+    // Danach gilt das neue Geheimnis ohne Rueckfrage.
+    await expect(getDeviceIdentity()).resolves.toEqual(identitaet(NEU));
+  });
+
+  it('Missbrauch: mit Rueckfrage, aber Geraetesperre abgelehnt: wirft, nichts geschrieben oder geloescht', async () => {
+    ungueltig();
+    mockZustand.sperreOk = false;
+    await expect(getDeviceIdentity({ neuAnlegen: true })).rejects.toThrow('Authentifizierung erforderlich');
+    expect(schritte()).toEqual(['lesen:' + NAME, 'sperre']);
+    nichtsVeraendert();
+    expect(mockOhne.get(MERK)).toBe('1');
+  });
+
+  it('mit Rueckfrage, aber das Geheimnis ist lesbar: es bleibt, nichts neu', async () => {
+    mockMit.set(NAME, GEHEIM);
+    mockOhne.set(MERK, '1');
+    mockZustand.kannBio = true;
+    await expect(getDeviceIdentity({ neuAnlegen: true })).resolves.toEqual(identitaet(GEHEIM));
+    nichtsVeraendert();
   });
 });
 

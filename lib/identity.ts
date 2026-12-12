@@ -64,8 +64,22 @@ function deriveBioHash(input: string): bigint {
  * neues Geheimnis an. Ohne jede Bildschirmsperre gibt es nichts abzufragen
  * (ensureDeviceAuthentication).
  *
- * Gibt es kein Geheimnis, legt sie eines an: Erst loescht sie den Merker, dann
- * einen moeglichen Rest des Eintrags, und liest nach (geheimnisLoeschen).
+ * Ergibt das Lesen kein Geheimnis, obwohl der Merker DEVICE_SECRET_BIO_MERK
+ * steht (mit jedem Wert), wirft sie GEHEIMNIS_WEG und legt nichts an, ausser
+ * der Aufrufer verlangt es (neuAnlegen genau true, nach einer Rueckfrage bei
+ * der Person). Dann lag das Geheimnis mit Biometrie-Pflicht, und das Geraet
+ * hat es ungueltig gemacht, etwa nach einer Aenderung der Biometrie (das
+ * Lesen gibt dann nichts zurueck), oder es wurde geloescht. Ein neues
+ * Geheimnis gaebe dem Geraet still eine neue Identitaet. Laesst sich der
+ * Merker hier nicht lesen, wirft sie ebenfalls und legt nichts an. Mit
+ * neuAnlegen fragt sie vor dem Anlegen die Geraetesperre ab, wenn das nicht
+ * schon vor dem Lesen geschah: Das Lesen eines ungueltig gewordenen Eintrags
+ * fragt nichts. Fuer ein Geheimnis aus einer Version vor dem Merker laesst
+ * sich das nicht erkennen; fehlt es, legt sie wie bisher ein neues an.
+ *
+ * Gibt es kein Geheimnis und keinen Merker (oder verlangt der Aufrufer es),
+ * legt sie eines an: Erst loescht sie den Merker, dann einen moeglichen Rest
+ * des Eintrags, und liest nach (geheimnisLoeschen).
  * Dann schreibt sie das neue Geheimnis, mit Biometrie-Pflicht, wenn das
  * Geraet Biometrie kann, und nur dann setzt sie danach den Merker. Scheitert
  * ein Loeschen, wirft sie und schreibt nichts. Scheitert das Ablegen (etwa
@@ -75,15 +89,20 @@ function deriveBioHash(input: string): bigint {
  * wird nur, wenn das Lesen keines ergab. Scheitert nur das Setzen des
  * Merkers, fehlt er, und das naechste Lesen fragt vorher die Geraetesperre ab.
  */
-async function ensureDeviceSecret(): Promise<string> {
+async function ensureDeviceSecret(neuAnlegen: boolean): Promise<string> {
   const kannBio = SecureStore.canUseBiometricAuthentication();
-  if (!kannBio || !(await geheimnisMitBiometrie())) await ensureDeviceAuthentication(IDENTITAET_FRAGE);
+  const speicherFragt = kannBio && (await geheimnisMitBiometrie());
+  if (!speicherFragt) await ensureDeviceAuthentication(IDENTITAET_FRAGE);
   const opts: SecureStore.SecureStoreOptions = {
     requireAuthentication: kannBio,
     authenticationPrompt: IDENTITAET_FRAGE,
   };
   const vorhanden = await SecureStore.getItemAsync(DEVICE_SECRET_KEY, opts);
   if (vorhanden) return vorhanden;
+  if (!neuAnlegen && (await geraetLesen(DEVICE_SECRET_BIO_MERK)) !== null) throw new Error(GEHEIMNIS_WEG);
+  // Das Lesen eines ungueltig gewordenen Eintrags fragt nichts; vor dem
+  // Anlegen ist die Geraetesperre also immer abgefragt.
+  if (speicherFragt) await ensureDeviceAuthentication(IDENTITAET_FRAGE);
   const bytes = await Crypto.getRandomBytesAsync(32);
   const secret = Array.from(bytes)
     .map((b) => b.toString(16).padStart(2, '0'))
@@ -97,6 +116,13 @@ async function ensureDeviceSecret(): Promise<string> {
   if (kannBio) await geraetSchreiben(DEVICE_SECRET_BIO_MERK, '1');
   return secret;
 }
+
+/**
+ * Meldung von getDeviceIdentity, wenn das Geraetegeheimnis mit Biometrie-Pflicht
+ * lag und sich nicht mehr lesen laesst (ensureDeviceSecret). Die Seite
+ * Identitaet zeigt dann eine Rueckfrage, bevor sie ein neues anlegen laesst.
+ */
+export const GEHEIMNIS_WEG = 'Geraetegeheimnis nicht mehr lesbar (etwa nach einer Aenderung der Biometrie)';
 
 /** true nur, wenn der Merker DEVICE_SECRET_BIO_MERK genau "1" ist; false auch,
  *  wenn er sich nicht lesen laesst. */
@@ -144,8 +170,15 @@ function nacheinander<T>(schritt: () => Promise<T>): Promise<T> {
   return ergebnis;
 }
 
-export async function getDeviceIdentity(): Promise<DeviceIdentity> {
-  const secret = await nacheinander(ensureDeviceSecret);
+/**
+ * Die Identitaet dieses Geraets (bio und salt) aus dem Geraetegeheimnis.
+ * Ein neues Geheimnis anstelle eines nicht mehr lesbaren legt sie nur mit
+ * { neuAnlegen: true } an (GEHEIMNIS_WEG, ensureDeviceSecret); jeder andere
+ * Wert, auch ein versehentlich durchgereichtes Ereignis, zaehlt nicht.
+ */
+export async function getDeviceIdentity(optionen?: { neuAnlegen?: boolean }): Promise<DeviceIdentity> {
+  const neuAnlegen = optionen?.neuAnlegen === true;
+  const secret = await nacheinander(() => ensureDeviceSecret(neuAnlegen));
   const bio = deriveBioHash(secret);
   // Deterministic per-device blinding factor — same derivation the existing
   // 2-factor prototype (AequitasAndroid2) used, kept for compatibility with

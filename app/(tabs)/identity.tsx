@@ -8,7 +8,7 @@ import { useLanguage } from '@/contexts/LanguageContext';
 import { useAbfrage } from '@/hooks/use-abfrage';
 import { formatBalance, shortWallet } from '@/lib/format';
 import { BIOMETRIC_ENABLED, ALLOW_DEVICE_SECRET_REGISTER } from '@/lib/config';
-import { getDeviceIdentity, checkAlreadyRegistered, proveAndRegister } from '@/lib/identity';
+import { getDeviceIdentity, checkAlreadyRegistered, proveAndRegister, GEHEIMNIS_WEG } from '@/lib/identity';
 import { UmzugIdentitaet } from '@/components/UmzugKarten';
 import { QuantenschutzKarte } from '@/components/QuantenschutzKarte';
 import { storedBioHash, deleteEnrollment, nachgezogenAt, geloeschtAt, zwillingWegAbgeschaltet } from '@/lib/biometricIdentity';
@@ -61,6 +61,9 @@ export default function Identity() {
   const [activeStep, setActiveStep] = useState(0);
   const [checkSlow, setCheckSlow] = useState(false);
   const [provingSlow, setProvingSlow] = useState(false);
+  // Das Geraetegeheimnis ist nicht mehr lesbar (GEHEIMNIS_WEG): Rueckfrage,
+  // bevor ein neues angelegt wird.
+  const [geheimnisWeg, setGeheimnisWeg] = useState(false);
   // Withdrawal of consent. bioHash is null when this device never registered
   // (or the enrolment was already erased) -- the whole section stays hidden
   // then, rather than offering an action that cannot work.
@@ -214,7 +217,10 @@ export default function Identity() {
     refreshBalance();
   }
 
-  async function proveHumanity() {
+  // neuAnlegen genau true nur vom Knopf der Rueckfrage (GEHEIMNIS_WEG); dann
+  // legt getDeviceIdentity ein neues Geraetegeheimnis anstelle des nicht mehr
+  // lesbaren an. Die anderen Knoepfe rufen ohne Argument auf.
+  async function proveHumanity(neuAnlegen?: boolean) {
     // Phase 0 launch: face/coordinator is optional and off by default.
     // - BIOMETRIC_ENABLED=true → /biometric-capture (requires COORDINATOR_BASE).
     // - else ALLOW_DEVICE_SECRET_REGISTER=true → explicit device-secret path
@@ -230,6 +236,7 @@ export default function Identity() {
       return;
     }
     if (!signer) return;
+    setGeheimnisWeg(false);
     setStatus('proving');
     setLog([]);
     setActiveStep(0);
@@ -237,7 +244,7 @@ export default function Identity() {
     const slowTimer = setTimeout(() => setProvingSlow(true), PROVING_SLOW_MS);
     try {
       addLog(t('identity.logCheckingBiometric'), 'info');
-      const identity = await getDeviceIdentity();
+      const identity = await getDeviceIdentity({ neuAnlegen: neuAnlegen === true });
       addLog(t('identity.logDeviceReady'), 'success');
       setActiveStep(1);
 
@@ -267,7 +274,12 @@ export default function Identity() {
       setStatus('registered');
       refreshBalance();
     } catch (e: any) {
-      addLog(t('identity.logErrorPrefix') + (e?.message ?? t('identity.logUnknownError')), 'error');
+      if (e?.message === GEHEIMNIS_WEG) {
+        setGeheimnisWeg(true);
+        addLog(t('identity.geheimnisWeg'), 'error');
+      } else {
+        addLog(t('identity.logErrorPrefix') + (e?.message ?? t('identity.logUnknownError')), 'error');
+      }
       setStatus('error');
     } finally {
       clearTimeout(slowTimer);
@@ -362,7 +374,7 @@ export default function Identity() {
           )}
 
           {status === 'idle' && !imTresor && (
-            <TouchableOpacity onPress={proveHumanity} activeOpacity={0.85}>
+            <TouchableOpacity onPress={() => proveHumanity()} activeOpacity={0.85} testID="menschsein-beweisen">
               <LinearGradient colors={theme.buttonGradient} start={theme.gradientAngle.start} end={theme.gradientAngle.end} style={S.btnPrimary}>
                 <Text style={S.btnPrimaryText}>{t('identity.proveHumanityBtn')}</Text>
               </LinearGradient>
@@ -377,8 +389,19 @@ export default function Identity() {
             </View>
           )}
 
+          {status === 'error' && geheimnisWeg && (
+            <View style={S.phase0Banner}>
+              <Text style={S.phase0BannerText}>{t('identity.geheimnisWeg')}</Text>
+              <TouchableOpacity onPress={() => proveHumanity(true)} activeOpacity={0.85} style={{ marginTop: 12 }} testID="geheimnis-neu">
+                <LinearGradient colors={theme.buttonGradient} start={theme.gradientAngle.start} end={theme.gradientAngle.end} style={S.btnPrimary}>
+                  <Text style={S.btnPrimaryText}>{t('identity.geheimnisNeuBtn')}</Text>
+                </LinearGradient>
+              </TouchableOpacity>
+            </View>
+          )}
+
           {status === 'error' && (
-            <TouchableOpacity onPress={proveHumanity} activeOpacity={0.85}>
+            <TouchableOpacity onPress={() => proveHumanity()} activeOpacity={0.85} testID="menschsein-nochmal">
               <LinearGradient colors={theme.buttonGradient} start={theme.gradientAngle.start} end={theme.gradientAngle.end} style={S.btnPrimary}>
                 <Text style={S.btnPrimaryText}>{t('identity.retryBtn')}</Text>
               </LinearGradient>

@@ -276,6 +276,8 @@ const es: Translations = {
     activityLog: 'REGISTRO DE ACTIVIDAD',
     logCheckingBiometric: 'Comprobando hardware biométrico…',
     logDeviceReady: 'Identidad del dispositivo lista',
+    geheimnisWeg: "Este dispositivo ya no puede leer su identidad del dispositivo, p. ej. tras cambiar la biometría. No se puede recuperar. Una nueva identidad del dispositivo cuenta como un dispositivo nuevo para el registro.",
+    geheimnisNeuBtn: "CREAR NUEVA IDENTIDAD DEL DISPOSITIVO",
     logCheckingExisting: 'Comprobando registro existente…',
     logAlreadyRegistered: 'Ya registrado en la Aequitas Chain',
     logBiometricInUse: 'Esta identidad ya está vinculada a otra cartera.',

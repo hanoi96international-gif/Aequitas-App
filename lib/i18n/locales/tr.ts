@@ -276,6 +276,8 @@ const tr: Translations = {
     activityLog: 'ETKİNLİK GÜNLÜĞÜ',
     logCheckingBiometric: 'Biyometrik donanım kontrol ediliyor…',
     logDeviceReady: 'Cihaz kimliği hazır',
+    geheimnisWeg: "Bu cihaz cihaz kimliğini artık okuyamıyor, ör. biyometri değiştikten sonra. Kimlik geri getirilemez. Yeni bir cihaz kimliği kayıt için yeni bir cihaz sayılır.",
+    geheimnisNeuBtn: "YENİ CİHAZ KİMLİĞİ OLUŞTUR",
     logCheckingExisting: 'Mevcut kayıt kontrol ediliyor…',
     logAlreadyRegistered: 'Zaten Aequitas Chain\'de kayıtlı',
     logBiometricInUse: 'Bu kimlik zaten başka bir cüzdana bağlı.',

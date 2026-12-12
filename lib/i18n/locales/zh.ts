@@ -276,6 +276,8 @@ const zh: Translations = {
     activityLog: '活动日志',
     logCheckingBiometric: '正在检查生物识别硬件…',
     logDeviceReady: '设备身份已就绪',
+    geheimnisWeg: "此设备无法再读取其设备身份（例如更改生物识别后）。它无法恢复。新的设备身份在注册时视为一台新设备。",
+    geheimnisNeuBtn: "创建新的设备身份",
     logCheckingExisting: '正在检查现有注册…',
     logAlreadyRegistered: '已在 Aequitas Chain 注册',
     logBiometricInUse: '此身份已关联到另一个钱包。',

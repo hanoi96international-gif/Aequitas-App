@@ -276,6 +276,8 @@ const hi: Translations = {
     activityLog: 'गतिविधि लॉग',
     logCheckingBiometric: 'बायोमेट्रिक हार्डवेयर जांचा जा रहा है…',
     logDeviceReady: 'डिवाइस पहचान तैयार है',
+    geheimnisWeg: "यह डिवाइस अपनी डिवाइस पहचान अब नहीं पढ़ सकता, जैसे बायोमेट्रिक बदलने के बाद। इसे वापस नहीं लाया जा सकता। नई डिवाइस पहचान पंजीकरण में नए डिवाइस की तरह गिनी जाती है।",
+    geheimnisNeuBtn: "नई डिवाइस पहचान बनाएँ",
     logCheckingExisting: 'मौजूदा पंजीकरण जांचा जा रहा है…',
     logAlreadyRegistered: 'पहले से ही Aequitas Chain पर पंजीकृत',
     logBiometricInUse: 'यह पहचान पहले से ही किसी अन्य वॉलेट से जुड़ी हुई है।',
