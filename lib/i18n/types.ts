@@ -1234,6 +1234,8 @@ export interface Translations {
     fehler: string;
     link: string;
     keinTresor: string;
+    /** Senden aus dem Tresor: seit einem Senden ohne bestaetigte Buchung ist eine fruehere Ueberweisung gebucht, dieses wurde nicht gesendet (lib/tresor.ts). */
+    offenGebucht: string;
     menschTitel: string;
     menschText: string;
     menschKnopf: string;

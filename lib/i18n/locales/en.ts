@@ -164,7 +164,7 @@ const en: Translations = {
     err_freieAdresseVoll: 'The recipient is a free address (neither a person nor a business) and cannot accept more. For larger amounts they need a business account.',
     err_nichtAngenommen: 'The node you reached is not accepting transfers right now. Please try again shortly.',
     err_netz: 'No connection to the network. Please check your internet connection.',
-    unklar: "No reliable answer from the network. The transfer may have gone through. Check the history before you send again.",
+    unklar: "No reliable answer from the network. The transfer may have gone through. If you send again, the app first checks whether it was booked and does not pay twice.",
   },
   network: {
     settingUpTitle: 'SETTING UP NETWORK',
@@ -1213,6 +1213,7 @@ const en: Translations = {
     fehler: "Did not work: {grund}",
     link: "Quantum-safe vault",
     keinTresor: "The vault is not set up on this phone.",
+    offenGebucht: "An earlier transfer from your vault has gone through in the meantime. So that nothing is paid twice, this one was not sent. Check your balance in the vault. If you really want to pay again, send it again.",
     menschTitel: "Your humanity in the vault",
     menschText: "Your human status and your basic income can move into the vault. Until then the vault counts as an ordinary address and holds at most 250 AEQ. To move, you show your face once; with your recovery code it happens immediately, otherwise after 14 days. Your balance stays in the wallet – move it into the vault yourself afterwards. Moving is not necessary today: no quantum computer can break wallet keys yet.",
     menschKnopf: "Move humanity into the vault",
