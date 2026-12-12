@@ -1,5 +1,8 @@
 /**
- * app/tresor.tsx, Senden aus dem Tresor: Die Seite gibt ausTresorSenden die
+ * app/tresor.tsx, Senden aus dem Tresor: Die Seite sendet nur aus dem Tresor,
+ * den sie zeigt (von an ausTresorSenden), und zeigt das Einrichten mit der
+ * Seed-Phrase wieder, wenn der Schluessel dieses Tresors nicht auf dem Geraet
+ * liegt ('kein_tresor'). Sie gibt ausTresorSenden die
  * Frist (bis) mit, meldet "unklar", wenn ihre eigene Frist um ist, und laedt
  * neu, wenn ein frueheres Senden ohne sichere Antwort gebucht ist oder sein
  * kann ('offen_gebucht', 'offen_unklar'). Die Ablehnung des Knotens zeigt sie
@@ -14,9 +17,10 @@ const TestRenderer: any = require('react-test-renderer');
 const { act } = TestRenderer;
 
 const AN = '0x' + 'ab'.repeat(20);
+const TRESOR = '0x' + '22'.repeat(20);
 const mockSigner = { address: '0x' + '11'.repeat(20) };
 const mockSenden = jest.fn();
-const mockAdresse = jest.fn(async () => '0x' + '22'.repeat(20));
+const mockAdresse = jest.fn(async () => TRESOR);
 // useFocusEffect wie in expo-router: cb, wenn die Seite in den Vordergrund
 // kommt, sein Aufraeumen, wenn ein anderer Bildschirm sie verdeckt oder sie
 // schliesst. mockFokus(false/true) verdeckt die Seite und gibt sie wieder frei.
@@ -140,6 +144,41 @@ describe('Tresor-Seite: Senden', () => {
     expect(mockSenden.mock.calls[0][1]).toBe(10n ** 18n);
     expect(mockSenden.mock.calls[0][2].bis).toBe(vorher + 120_000);
     expect(text(r)).toContain('tresor.fertig');
+  });
+
+  it('sendet aus dem angezeigten Tresor (von)', async () => {
+    mockSenden.mockResolvedValue(GEBUCHT);
+    const r = await seite();
+    expect(mitId(r, 'tresor-phrase')).toHaveLength(0);
+    const { lauf } = await senden(r);
+    await act(async () => {
+      await lauf;
+    });
+    expect(mockSenden.mock.calls[0][2]).toEqual(expect.objectContaining({ von: TRESOR }));
+    expect(mitId(r, 'tresor-phrase')).toHaveLength(0);
+  });
+
+  it('Schluessel des Tresors fehlt auf dem Geraet: Einrichten erscheint wieder', async () => {
+    mockSenden.mockResolvedValue({ ok: false, meldung: 'kein_tresor' });
+    const r = await seite();
+    const { lauf } = await senden(r);
+    await act(async () => {
+      await lauf;
+    });
+    await fertig();
+    expect(mitId(r, 'tresor-phrase')).toHaveLength(1);
+    expect(text(r)).toContain('tresor.keinTresor');
+  });
+
+  it('andere Fehler zeigen kein Einrichten', async () => {
+    mockSenden.mockResolvedValue({ ok: false, meldung: 'netz' });
+    const r = await seite();
+    const { lauf } = await senden(r);
+    await act(async () => {
+      await lauf;
+    });
+    await fertig();
+    expect(mitId(r, 'tresor-phrase')).toHaveLength(0);
   });
 
   it('Frist der Seite um (165 s: 120 s, 2 x 20 s Antwort, 5 s): "unklar", nie "nicht gesendet"', async () => {

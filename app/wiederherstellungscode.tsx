@@ -78,7 +78,7 @@ export default function Wiederherstellungscode() {
     setMeldung(null);
     const vorher = codeSeit;
     try {
-      const wer: Unterzeichner | null = imTresor ? await tresorUnterzeichner() : signer;
+      const wer: Unterzeichner | null = imTresor ? await tresorUnterzeichner(konto) : signer;
       if (!wer || wer.address.toLowerCase() !== konto) {
         setMeldung({ ok: false, text: t('tresor.keinTresor') });
         return;
