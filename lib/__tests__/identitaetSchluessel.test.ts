@@ -65,6 +65,7 @@ jest.mock('expo-local-authentication', () => ({
 jest.mock('expo-crypto', () => ({ getRandomBytesAsync: jest.fn(async (n: number) => new Uint8Array(n).fill(0x5a)) }));
 jest.mock('../wallet', () => ({ signMessage: jest.fn(), signTypedData: jest.fn(), sendAEQ: jest.fn() }));
 
+import * as Crypto from 'expo-crypto';
 import * as SecureStore from 'expo-secure-store';
 import { getDeviceIdentity, identityFromBioHash } from '../identity';
 
@@ -284,5 +285,44 @@ describe('Anlegen des Geraetegeheimnisses', () => {
     expect(mockMit.has(NAME)).toBe(false);
     expect(mockOhne.has(NAME)).toBe(false);
     expect(mockOhne.has(MERK)).toBe(false);
+  });
+});
+
+describe('Zwei Aufrufe zugleich', () => {
+  it('Missbrauch: zwei Aufrufe ohne Geheimnis legen nur eines an; beide geben dieselbe Identitaet, die des abgelegten Geheimnisses', async () => {
+    mockZustand.kannBio = true;
+    // Jeder Aufruf von getRandomBytesAsync gibt andere Bytes: 01.., dann 02..
+    const echt = (Crypto.getRandomBytesAsync as jest.Mock).getMockImplementation()!;
+    let n = 0;
+    (Crypto.getRandomBytesAsync as jest.Mock).mockImplementation(async (len: number) => new Uint8Array(len).fill(++n));
+    let a: unknown;
+    let b: unknown;
+    try {
+      [a, b] = await Promise.all([getDeviceIdentity(), getDeviceIdentity()]);
+    } finally {
+      (Crypto.getRandomBytesAsync as jest.Mock).mockImplementation(echt);
+    }
+    expect(n).toBe(1);
+    expect(a).toEqual(identitaet('01'.repeat(32)));
+    expect(b).toEqual(a);
+    expect(mockMit.get(NAME)).toBe('01'.repeat(32));
+    expect((SecureStore.setItemAsync as jest.Mock).mock.calls.filter(([k]) => k === NAME)).toHaveLength(1);
+    // Der zweite Aufruf fragt selbst: der sichere Speicher beim Lesen (Merker).
+    expect(schritte()).toEqual(['sperre', 'lesen:' + NAME, 'loeschen:' + NAME, 'lesen:' + NAME, 'setzen:' + NAME, 'lesen:' + NAME, 'frage:' + NAME]);
+  });
+
+  it('wirft der erste Aufruf (Geraetesperre abgelehnt), laeuft der zweite trotzdem', async () => {
+    mockOhne.set(NAME, GEHEIM);
+    const authenticateAsync = require('expo-local-authentication').authenticateAsync as jest.Mock;
+    authenticateAsync.mockImplementationOnce(async () => {
+      mockLog.push('sperre');
+      return { success: false };
+    });
+    const [erst, zweit] = await Promise.allSettled([getDeviceIdentity(), getDeviceIdentity()]);
+    expect(erst.status).toBe('rejected');
+    expect(String((erst as PromiseRejectedResult).reason)).toContain('Authentifizierung erforderlich');
+    expect(zweit).toEqual({ status: 'fulfilled', value: identitaet(GEHEIM) });
+    expect(schritte()).toEqual(['sperre', 'sperre', 'lesen:' + NAME]);
+    nichtsVeraendert();
   });
 });
