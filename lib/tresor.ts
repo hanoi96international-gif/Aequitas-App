@@ -24,7 +24,7 @@ import { API_BASE } from './config';
 import { fetchMitFrist, FRIST_MS } from './frist';
 import { geraetLesen, geraetLoeschen, geraetSchreiben } from './geraetSpeicher';
 import { pqSeed, pqStand } from './pq';
-import { ensureDeviceAuthentication } from './wallet';
+import { ensureDeviceAuthentication } from './geraetesperre';
 
 /** Jede Anfrage des Tresors hat eine Frist (lib/frist.ts, 20 s): Ein Knoten,
  *  der nicht antwortet, haelt das Senden nicht ohne Ende auf. */
