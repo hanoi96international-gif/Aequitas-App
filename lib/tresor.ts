@@ -47,6 +47,9 @@ async function jsonMitFristAus(r: Response): Promise<any> {
 const CHAIN = 1926;
 const DOMAENE_ADRESSE = 'aequitas-pq-adresse-v1';
 const SEED_SCHLUESSEL = 'aequitas_pq_seed_v1';
+/** Steht hier "1", liegt der Seed mit Biometrie-Pflicht im sicheren Speicher
+ *  (tresorEinrichten); nur dann fragt seedLaden nicht vorher die Geraetesperre ab. */
+const SEED_BIO_MERK = 'aequitas_pq_seed_bio_v1';
 const ADRESSE_MERK = 'aequitas_pq_tresor_';
 /** Ein Senden ohne sichere Antwort je Tresor-Adresse (ausTresorSenden). */
 const OFFEN_MERK = 'aequitas_pq_offen_';
@@ -80,6 +83,14 @@ export function tresorTxHash(nachricht: string): string {
 /**
  * Seed aus der Phrase sicher ablegen -- nur, wenn die Phrase genau diese
  * Wallet ergibt. Gibt die Tresor-Adresse zurueck (oder null).
+ *
+ * Kann das Geraet Biometrie, liegt der Seed mit Biometrie-Pflicht, sonst ohne.
+ * Der Merker SEED_BIO_MERK haelt fest, welcher Fall gilt (seedLaden): Erst
+ * loescht die Funktion ihn, dann schreibt sie den Seed, und nur mit
+ * Biometrie-Pflicht setzt sie ihn danach. Bricht ein Schritt ab, fehlt der
+ * Merker schlimmstenfalls, und seedLaden fragt vorher die Geraetesperre ab.
+ * Scheitert schon das Loeschen des Merkers, wirft die Funktion und schreibt
+ * keinen Seed.
  */
 export async function tresorEinrichten(phrase: string, wallet: string): Promise<string | null> {
   let w: ethers.HDNodeWallet;
@@ -92,11 +103,13 @@ export async function tresorEinrichten(phrase: string, wallet: string): Promise<
   const seed = pqSeed(phrase);
   const adresse = tresorAdresseAusSchluessel(tresorSchluessel(seed).publicKey);
   const kannBio = SecureStore.canUseBiometricAuthentication();
+  await geraetLoeschen(SEED_BIO_MERK);
   await SecureStore.setItemAsync(SEED_SCHLUESSEL, ethers.hexlify(seed).slice(2), {
     requireAuthentication: kannBio,
     authenticationPrompt: 'Quantensicheren Tresor sichern',
     keychainAccessible: SecureStore.WHEN_UNLOCKED_THIS_DEVICE_ONLY,
   });
+  if (kannBio) await geraetSchreiben(SEED_BIO_MERK, '1');
   await geraetSchreiben(ADRESSE_MERK + wallet.toLowerCase(), adresse);
   return adresse;
 }
@@ -112,17 +125,25 @@ export async function tresorAdresse(wallet: string): Promise<string | null> {
 }
 
 /**
- * Der Seed aus dem sicheren Speicher, null ohne Seed. Kann das Geraet
- * Biometrie, fragt der sichere Speicher selbst (requireAuthentication). Ohne
- * Biometrie hat tresorEinrichten den Seed ohne diese Pflicht abgelegt; dann
- * fragt die Funktion vorher die Geraetesperre ab (ensureDeviceAuthentication,
- * wie unlockWallet fuer den Schluessel der Wallet). Bricht die Person ab oder
- * scheitert die Abfrage, wirft die Funktion und liest den Seed nicht. Ohne
- * jede Bildschirmsperre gibt es nichts abzufragen (ensureDeviceAuthentication).
+ * Der Seed aus dem sicheren Speicher, null ohne Seed. Ob der sichere Speicher
+ * beim Lesen fragt, haengt nur daran, wie der Eintrag abgelegt wurde, nicht an
+ * requireAuthentication beim Lesen: iOS sucht zuerst einen Eintrag ohne
+ * Biometrie-Pflicht und gibt ihn ohne Frage heraus, Android liest die Pflicht
+ * aus dem Eintrag (expo-secure-store 15). Darum fragt die Funktion vorher die
+ * Geraetesperre ab (ensureDeviceAuthentication, Biometrie oder Code), ausser
+ * der Merker SEED_BIO_MERK sagt, dass der Seed mit Biometrie-Pflicht liegt,
+ * und das Geraet Biometrie kann; dann fragt der sichere Speicher selbst. Fehlt
+ * der Merker, ist er unlesbar oder hat einen anderen Wert, fragt sie ebenfalls
+ * vorher: etwa fuer einen Seed, den tresorEinrichten ohne Biometrie abgelegt
+ * hat, bevor die Person Biometrie einrichtete, und fuer einen Seed aus einer
+ * Version vor dem Merker (mit Biometrie-Pflicht fragt das Geraet dann
+ * zweimal). Bricht die Person ab oder scheitert die Abfrage, wirft die
+ * Funktion und liest den Seed nicht. Ohne jede Bildschirmsperre gibt es nichts
+ * abzufragen (ensureDeviceAuthentication).
  */
 export async function seedLaden(): Promise<Uint8Array | null> {
   const kannBio = SecureStore.canUseBiometricAuthentication();
-  if (!kannBio) await ensureDeviceAuthentication('Aus dem Tresor senden');
+  if (!kannBio || !(await seedMitBiometrie())) await ensureDeviceAuthentication('Aus dem Tresor senden');
   const roh = await SecureStore.getItemAsync(SEED_SCHLUESSEL, {
     requireAuthentication: kannBio,
     authenticationPrompt: 'Aus dem Tresor senden',
@@ -130,10 +151,21 @@ export async function seedLaden(): Promise<Uint8Array | null> {
   return roh && SEED_HEX.test(roh) ? ethers.getBytes('0x' + roh) : null;
 }
 
+/** true nur, wenn der Merker SEED_BIO_MERK genau "1" ist; false auch, wenn er
+ *  sich nicht lesen laesst. */
+async function seedMitBiometrie(): Promise<boolean> {
+  try {
+    return (await geraetLesen(SEED_BIO_MERK)) === '1';
+  } catch {
+    return false;
+  }
+}
+
 /**
  * Beim Entfernen der lokalen Wallet (WalletContext, disconnectWallet):
- * loescht erst den Seed des Tresors, dann die gemerkte Tresor-Adresse dieser
- * Wallet. Den Seed loescht die Funktion auch dann, wenn ihn zuletzt eine
+ * loescht erst den Seed des Tresors, dann seinen Merker (SEED_BIO_MERK), dann
+ * die gemerkte Tresor-Adresse dieser Wallet. Den Seed loescht die Funktion
+ * auch dann, wenn ihn zuletzt eine
  * andere Wallet eingerichtet hat (etwa eine per WalletConnect verbundene);
  * diese richtet ihren Tresor mit ihrer Seed-Phrase neu ein. Den Merker eines
  * offenen Sendens (ausTresorSenden) loescht sie nicht: Er haelt nur eine
@@ -146,6 +178,7 @@ export async function seedLaden(): Promise<Uint8Array | null> {
  */
 export async function tresorVergessen(wallet: string | null): Promise<void> {
   await SecureStore.deleteItemAsync(SEED_SCHLUESSEL);
+  await geraetLoeschen(SEED_BIO_MERK);
   const w = String(wallet ?? '').trim().toLowerCase();
   if (w) await geraetLoeschen(ADRESSE_MERK + w);
 }
