@@ -15,6 +15,7 @@ jest.mock('expo-secure-store', () => {
 });
 import { ml_dsa65 } from '@noble/post-quantum/ml-dsa.js';
 import { ethers } from 'ethers';
+import { geraetLesen, geraetSchreiben } from '../geraetSpeicher';
 import {
   ausTresorSenden,
   prueferPQNachricht,
@@ -72,6 +73,7 @@ describe('Senden', () => {
     const text = tresorNachricht(ADRESSE, AN, b.wei, '3');
     expect(ml_dsa65.verify(ethers.getBytes('0x' + b.sig), ethers.toUtf8Bytes(text), ethers.getBytes('0x' + b.pub))).toBe(true);
     expect(r.txHash).toBe(tresorTxHash(text));
+    expect(typeof r.erledigt).toBe('function');
   });
   it('Unsinn wird nicht gesendet', async () => {
     const f = jest.fn();
@@ -156,7 +158,9 @@ describe('Senden', () => {
 
 // Nach "unklar" darf ein erneutes Senden nicht doppelt zahlen (Pruefung von
 // App #182, Mittel 1): Das offene Senden steht mit seiner Nonce im sicheren
-// Speicher, bis der Knoten eine Buchung bestaetigt.
+// Speicher, bis die Person eine bestaetigte Buchung oder 'offen_gebucht'
+// sieht. Erst dann ruft die Seite erledigt(); sieht sie es nicht, weil das
+// Ergebnis zu spaet kam oder die Seite zu ist, bleibt der Eintrag.
 describe('kein doppeltes Zahlen nach "unklar"', () => {
   const SecureStore = require('expo-secure-store');
   // Knoten mit Nonce-Zaehler: bucht, wenn die Nonce stimmt. Nach dem Buchen
@@ -180,16 +184,21 @@ describe('kein doppeltes Zahlen nach "unklar"', () => {
     return { k, fetchFn };
   }
   const sende = (fetchFn: any) => ausTresorSenden(AN, 10n ** 18n, { seed: SEED, fetchFn });
+  const OFFEN_GEBUCHT = { ok: false, meldung: 'offen_gebucht', erledigt: expect.any(Function) };
+  const EINTRAG = 'aequitas_pq_offen_' + ADRESSE;
 
   it('gebucht, aber die Antwort ging verloren: das zweite Senden reicht nichts ein', async () => {
     const { k, fetchFn } = knoten(4);
     k.antwort = 'weg';
     expect((await sende(fetchFn)).meldung).toBe('unklar');
     k.antwort = 'ok';
-    expect(await sende(fetchFn)).toEqual({ ok: false, meldung: 'offen_gebucht' });
+    const r = await sende(fetchFn);
+    expect(r).toEqual(OFFEN_GEBUCHT);
     expect(k.posts).toHaveLength(1);
     expect(k.nonce).toBe(5);
-    // Wer danach wirklich noch einmal zahlen will, kann es.
+    // Hat die Person das gesehen (erledigt) und will wirklich noch einmal
+    // zahlen, kann sie es.
+    await r.erledigt!();
     expect((await sende(fetchFn)).ok).toBe(true);
     expect(k.posts).toHaveLength(2);
     expect(k.posts[1].nonce).toBe(5);
@@ -200,7 +209,7 @@ describe('kein doppeltes Zahlen nach "unklar"', () => {
     k.antwort = 'ohne';
     expect((await sende(fetchFn)).meldung).toBe('unklar');
     k.antwort = 'ok';
-    expect(await sende(fetchFn)).toEqual({ ok: false, meldung: 'offen_gebucht' });
+    expect(await sende(fetchFn)).toEqual(OFFEN_GEBUCHT);
     expect(k.posts).toHaveLength(1);
   });
 
@@ -209,7 +218,7 @@ describe('kein doppeltes Zahlen nach "unklar"', () => {
     k.antwort = 'fehler';
     expect((await sende(fetchFn)).meldung).toBe('Leiter nicht erreichbar');
     k.antwort = 'ok';
-    expect(await sende(fetchFn)).toEqual({ ok: false, meldung: 'offen_gebucht' });
+    expect(await sende(fetchFn)).toEqual(OFFEN_GEBUCHT);
     expect(k.posts).toHaveLength(1);
     expect(k.nonce).toBe(5);
   });
@@ -224,11 +233,60 @@ describe('kein doppeltes Zahlen nach "unklar"', () => {
     expect(k.posts.map((b) => b.nonce)).toEqual([4]);
   });
 
-  it('nach einer bestaetigten Buchung bleibt nichts offen', async () => {
+  it('nach einer bestaetigten Buchung, die die Person sieht (erledigt), bleibt nichts offen', async () => {
     const { k, fetchFn } = knoten(0);
-    expect((await sende(fetchFn)).ok).toBe(true);
+    const r = await sende(fetchFn);
+    expect(r.ok).toBe(true);
+    await r.erledigt!();
+    expect(await geraetLesen(EINTRAG)).toBeNull();
     expect((await sende(fetchFn)).ok).toBe(true);
     expect(k.posts.map((b) => b.nonce)).toEqual([0, 1]);
+  });
+
+  it('bestaetigt, aber nach der Frist der Seite (erledigt nie gerufen): das naechste Senden reicht nichts ein', async () => {
+    const { k, fetchFn } = knoten(7);
+    // Die Bestaetigung kam erst, als die Seite schon "unklar" zeigte.
+    expect((await sende(fetchFn)).ok).toBe(true);
+    expect(await sende(fetchFn)).toEqual(OFFEN_GEBUCHT);
+    expect(k.posts.map((b) => b.nonce)).toEqual([7]);
+    expect(k.nonce).toBe(8);
+  });
+
+  it("'offen_gebucht', das die Person nicht sieht: der Eintrag bleibt, erst nach erledigt geht ein neues Senden", async () => {
+    const { k, fetchFn } = knoten(2);
+    k.antwort = 'weg';
+    expect((await sende(fetchFn)).meldung).toBe('unklar');
+    k.antwort = 'ok';
+    // Die Seite war zu, als 'offen_gebucht' kam.
+    expect(await sende(fetchFn)).toEqual(OFFEN_GEBUCHT);
+    const r = await sende(fetchFn);
+    expect(r).toEqual(OFFEN_GEBUCHT);
+    expect(k.posts).toHaveLength(1);
+    await r.erledigt!();
+    expect((await sende(fetchFn)).ok).toBe(true);
+    expect(k.posts.map((b) => b.nonce)).toEqual([2, 3]);
+  });
+
+  it('erledigt loescht nur den eigenen Eintrag, nicht den eines spaeteren Sendens', async () => {
+    const { fetchFn } = knoten(0);
+    const r = await sende(fetchFn);
+    expect(r.ok).toBe(true);
+    // Ein spaeteres Senden hat inzwischen seine Nonce gemerkt.
+    await geraetSchreiben(EINTRAG, '{"nonce":"1"}');
+    await r.erledigt!();
+    expect(await geraetLesen(EINTRAG)).toBe('{"nonce":"1"}');
+  });
+
+  it('erledigt wirft nie; scheitert das Loeschen, bleibt der Eintrag', async () => {
+    const { k, fetchFn } = knoten(0);
+    const r = await sende(fetchFn);
+    expect(r.ok).toBe(true);
+    SecureStore.deleteItemAsync.mockImplementationOnce(async () => {
+      throw new Error('Schluesselbund gesperrt');
+    });
+    await expect(r.erledigt!()).resolves.toBeUndefined();
+    expect(await sende(fetchFn)).toEqual(OFFEN_GEBUCHT);
+    expect(k.posts).toHaveLength(1);
   });
 
   it('abgelehnt: der Eintrag bleibt, bei gleicher Nonce wird erneut gesendet', async () => {

@@ -161,6 +161,24 @@ function offenAus(roh: string | null): Offen | null | 'kaputt' {
   }
 }
 
+/**
+ * erledigt() eines Ergebnisses: loescht das gemerkte offene Senden von `von`,
+ * wenn es noch die Nonce `nonce` traegt. Traegt es eine andere, gehoert es zu
+ * einem spaeteren Senden und bleibt. Wirft nie: Scheitert der Speicher,
+ * bleibt der Eintrag, und das naechste Senden meldet 'offen_gebucht' oder
+ * unterschreibt mit derselben Nonce; doppelt gezahlt wird so nicht.
+ */
+function erledigtFuer(von: string, nonce: string): () => Promise<void> {
+  return async () => {
+    try {
+      const offen = offenAus(await geraetLesen(OFFEN_MERK + von));
+      if (offen !== null && offen !== 'kaputt' && offen.nonce === nonce) await geraetLoeschen(OFFEN_MERK + von);
+    } catch {
+      // Der Eintrag bleibt (oben).
+    }
+  };
+}
+
 export interface TresorErgebnis {
   ok: boolean;
   /** Bei ok und bei 'unklar': der tx_hash, unter dem die Kette sie fuehrt. */
@@ -178,6 +196,14 @@ export interface TresorErgebnis {
    * hat sie abgelehnt (sein Text).
    */
   meldung?: string;
+  /**
+   * Nur bei ok und bei 'offen_gebucht': loescht das gemerkte offene Senden.
+   * Der Aufrufer ruft es erst, wenn die Person das Ergebnis sieht. Ruft er es
+   * nicht (das Ergebnis kam zu spaet, oder die Seite ist zu), bleibt der
+   * Eintrag, und das naechste Senden meldet 'offen_gebucht', statt ein
+   * zweites Mal zu zahlen. Wirft nie.
+   */
+  erledigt?: () => Promise<void>;
 }
 
 /**
@@ -188,15 +214,21 @@ export interface TresorErgebnis {
  * jetzt nur fuer Tests von aussen.
  *
  * Kein doppeltes Zahlen nach "unklar": Vor dem Einreichen merkt sich die
- * Funktion die Nonce im sicheren Speicher (je Tresor-Adresse) und loescht
- * den Eintrag erst, wenn der Knoten die Buchung bestaetigt. Steht beim
+ * Funktion die Nonce im sicheren Speicher (je Tresor-Adresse). Steht beim
  * naechsten Senden noch ein Eintrag und ist die Nonce der Kette seitdem
  * gestiegen, ist eine Ueberweisung mit dieser Nonce gebucht: Dann sendet die
- * Funktion nicht ('offen_gebucht') und loescht den Eintrag, damit ein
- * gewolltes erneutes Senden danach geht. Ist die Nonce gleich, unterschreibt
- * sie mit derselben Nonce; von beiden Ueberweisungen kann die Kette hoechstens
+ * Funktion nicht ('offen_gebucht'). Ist die Nonce gleich, unterschreibt sie
+ * mit derselben Nonce; von beiden Ueberweisungen kann die Kette hoechstens
  * eine buchen. Ist der Speicher nicht lesbar oder nicht schreibbar, sendet sie
  * nicht ('speicher').
+ *
+ * Nach einer bestaetigten Buchung und bei 'offen_gebucht' loescht die
+ * Funktion den Eintrag nicht selbst. Sie gibt erledigt() mit, und der
+ * Aufrufer loescht ihn damit, sobald die Person das Ergebnis sieht. Kommt das
+ * Ergebnis erst, nachdem die Seite "unklar" gezeigt hat, oder ist die Seite
+ * dann zu, bleibt der Eintrag: Das naechste Senden meldet 'offen_gebucht'
+ * und zahlt nicht ein zweites Mal. Nach erledigt() von 'offen_gebucht' geht
+ * ein gewolltes erneutes Senden.
  */
 export async function ausTresorSenden(
   an: string,
@@ -234,8 +266,7 @@ export async function ausTresorSenden(
   const stand = await tresorStand(von, fetchFn);
   if (!stand) return { ok: false, meldung: 'netz' };
   if (offen && BigInt(stand.nonce) > BigInt(offen.nonce)) {
-    await geraetLoeschen(OFFEN_MERK + von).catch(() => undefined);
-    return { ok: false, meldung: 'offen_gebucht' };
+    return { ok: false, meldung: 'offen_gebucht', erledigt: erledigtFuer(von, offen.nonce) };
   }
   const w = wei.toString();
   const text = tresorNachricht(von, ziel, w, stand.nonce);
@@ -276,12 +307,10 @@ export async function ausTresorSenden(
   if (r.status === 502 || r.status === 504) return { ok: false, meldung: 'unklar', txHash };
   // Ohne lesbaren Koerper (Unsinn oder Frist) reicht der Statuscode.
   const j: any = await jsonMitFristAus(r);
-  // Gebucht meldet der Knoten mit {"ok":true}. Ein 2xx ohne das ist nicht
-  // sicher gebucht und nicht sicher abgelehnt; der Eintrag bleibt dann.
-  if (r.ok && j?.ok === true) {
-    await geraetLoeschen(OFFEN_MERK + von).catch(() => undefined);
-    return { ok: true, txHash };
-  }
+  // Gebucht meldet der Knoten mit {"ok":true}. Den Eintrag loescht erst
+  // erledigt(), wenn die Person das sieht. Ein 2xx ohne das ist nicht sicher
+  // gebucht und nicht sicher abgelehnt; der Eintrag bleibt dann.
+  if (r.ok && j?.ok === true) return { ok: true, txHash, erledigt: erledigtFuer(von, stand.nonce) };
   if (r.ok) return { ok: false, meldung: 'unklar', txHash };
   // Abgelehnt. Der Eintrag bleibt trotzdem: Ein frueheres Senden mit
   // derselben Nonce kann noch offen sein, und ein Knoten, der an den Leiter

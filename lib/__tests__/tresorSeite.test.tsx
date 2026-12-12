@@ -2,7 +2,9 @@
  * app/tresor.tsx, Senden aus dem Tresor: Die Seite gibt ausTresorSenden die
  * Frist (bis) mit, meldet "unklar", wenn ihre eigene Frist um ist, und laedt
  * neu, wenn ein frueheres Senden ohne sichere Antwort gebucht ist
- * ('offen_gebucht').
+ * ('offen_gebucht'). erledigt() ruft sie nur, wenn sie das Ergebnis zeigt:
+ * nicht nach ihrer Frist, nicht nach dem Schliessen, und verdeckt erst, wenn
+ * sie wieder zu sehen ist.
  */
 import React from 'react';
 import { Alert } from 'react-native';
@@ -13,9 +15,24 @@ const AN = '0x' + 'ab'.repeat(20);
 const mockSigner = { address: '0x' + '11'.repeat(20) };
 const mockSenden = jest.fn();
 const mockAdresse = jest.fn(async () => '0x' + '22'.repeat(20));
+// useFocusEffect wie in expo-router: cb, wenn die Seite in den Vordergrund
+// kommt, sein Aufraeumen, wenn ein anderer Bildschirm sie verdeckt oder sie
+// schliesst. mockFokus(false/true) verdeckt die Seite und gibt sie wieder frei.
+const mockFokusHoerer = new Set<(an: boolean) => void>();
+function mockFokus(an: boolean) {
+  mockFokusHoerer.forEach((h) => h(an));
+}
 jest.mock('expo-router', () => ({
   router: { push: jest.fn(), back: jest.fn() },
-  useFocusEffect: (cb: () => void) => require('react').useEffect(cb, [cb]),
+  useFocusEffect: (cb: () => void | (() => void)) => {
+    const R = require('react');
+    const [an, setAn] = R.useState(true);
+    R.useEffect(() => {
+      mockFokusHoerer.add(setAn);
+      return () => void mockFokusHoerer.delete(setAn);
+    }, []);
+    R.useEffect(() => (an ? cb() : undefined), [cb, an]);
+  },
 }));
 jest.mock('expo-clipboard', () => ({ setStringAsync: jest.fn() }));
 jest.mock('react-native-safe-area-context', () => ({ SafeAreaView: ({ children }: any) => children }));
@@ -67,6 +84,16 @@ async function senden(r: any): Promise<{ lauf: Promise<void> }> {
 
 const text = (r: any) => JSON.stringify(r.toJSON());
 
+// Ein Ergebnis, das erst kommt, wenn der Test es schickt.
+function spaeter() {
+  let schicke: (v: unknown) => void = () => undefined;
+  const p = new Promise((fertig) => {
+    schicke = fertig;
+  });
+  return { p, schicke };
+}
+const GEBUCHT = { ok: true, txHash: '0x' + '33'.repeat(32) };
+
 describe('Tresor-Seite: Senden', () => {
   beforeEach(() => {
     jest.useFakeTimers({ doNotFake: ['nextTick', 'setImmediate', 'queueMicrotask'] });
@@ -82,7 +109,7 @@ describe('Tresor-Seite: Senden', () => {
   });
 
   it('gibt ausTresorSenden die Frist mit: 120 s ab dem Bestaetigen', async () => {
-    mockSenden.mockResolvedValue({ ok: true, txHash: '0x' + '33'.repeat(32) });
+    mockSenden.mockResolvedValue(GEBUCHT);
     const r = await seite();
     const vorher = Date.now();
     const { lauf } = await senden(r);
@@ -96,13 +123,13 @@ describe('Tresor-Seite: Senden', () => {
     expect(text(r)).toContain('tresor.fertig');
   });
 
-  it('Frist der Seite um (150 s): "unklar", nie "nicht gesendet"', async () => {
+  it('Frist der Seite um (165 s: 120 s, 2 x 20 s Antwort, 5 s): "unklar", nie "nicht gesendet"', async () => {
     mockSenden.mockImplementation(() => new Promise(() => {}));
     const r = await seite();
     const { lauf } = await senden(r);
     expect(text(r)).not.toContain('wallet.unklar');
     await act(async () => {
-      jest.advanceTimersByTime(149_999);
+      jest.advanceTimersByTime(164_999);
     });
     expect(text(r)).not.toContain('wallet.unklar');
     await act(async () => {
@@ -112,8 +139,9 @@ describe('Tresor-Seite: Senden', () => {
     expect(text(r)).toContain('wallet.unklar');
   });
 
-  it('ein frueheres Senden ist gebucht: Meldung und neu laden, nichts gesendet', async () => {
-    mockSenden.mockResolvedValue({ ok: false, meldung: 'offen_gebucht', txHash: '0x' + '44'.repeat(32) });
+  it('ein frueheres Senden ist gebucht: Meldung, neu laden, erledigt, nichts gesendet', async () => {
+    const erledigt = jest.fn(async () => undefined);
+    mockSenden.mockResolvedValue({ ok: false, meldung: 'offen_gebucht', erledigt });
     const r = await seite();
     expect(mockAdresse).toHaveBeenCalledTimes(1);
     const { lauf } = await senden(r);
@@ -123,5 +151,105 @@ describe('Tresor-Seite: Senden', () => {
     await fertig();
     expect(text(r)).toContain('tresor.offenGebucht');
     expect(mockAdresse).toHaveBeenCalledTimes(2);
+    expect(erledigt).toHaveBeenCalledTimes(1);
+  });
+
+  it('Buchung bestaetigt: "Erledigt", dann erledigt()', async () => {
+    const erledigt = jest.fn(async () => undefined);
+    mockSenden.mockResolvedValue({ ...GEBUCHT, erledigt });
+    const r = await seite();
+    const { lauf } = await senden(r);
+    await act(async () => {
+      await lauf;
+    });
+    expect(text(r)).toContain('tresor.fertig');
+    expect(erledigt).toHaveBeenCalledTimes(1);
+  });
+
+  it('Bestaetigung nach der Frist der Seite: "unklar" bleibt, erledigt() nie', async () => {
+    const erledigt = jest.fn(async () => undefined);
+    const e = spaeter();
+    mockSenden.mockImplementation(() => e.p);
+    const r = await seite();
+    const { lauf } = await senden(r);
+    await act(async () => {
+      jest.advanceTimersByTime(165_000);
+      await lauf;
+    });
+    expect(text(r)).toContain('wallet.unklar');
+    await act(async () => {
+      e.schicke({ ...GEBUCHT, erledigt });
+    });
+    await fertig();
+    expect(text(r)).toContain('wallet.unklar');
+    expect(text(r)).not.toContain('tresor.fertig');
+    expect(erledigt).not.toHaveBeenCalled();
+  });
+
+  it('Seite geschlossen, dann kommt die Bestaetigung: erledigt() nie', async () => {
+    const erledigt = jest.fn(async () => undefined);
+    const e = spaeter();
+    mockSenden.mockImplementation(() => e.p);
+    const r = await seite();
+    const { lauf } = await senden(r);
+    act(() => r.unmount());
+    offen = null;
+    await act(async () => {
+      e.schicke({ ...GEBUCHT, erledigt });
+      await lauf;
+    });
+    await fertig();
+    expect(erledigt).not.toHaveBeenCalled();
+  });
+
+  it('Seite verdeckt, dann kommt die Bestaetigung: erledigt() erst, wenn sie wieder zu sehen ist', async () => {
+    const erledigt = jest.fn(async () => undefined);
+    const e = spaeter();
+    mockSenden.mockImplementation(() => e.p);
+    const r = await seite();
+    const { lauf } = await senden(r);
+    await act(async () => mockFokus(false));
+    await act(async () => {
+      e.schicke({ ...GEBUCHT, erledigt });
+      await lauf;
+    });
+    await fertig();
+    expect(text(r)).toContain('tresor.fertig');
+    expect(erledigt).not.toHaveBeenCalled();
+    await act(async () => mockFokus(true));
+    await fertig();
+    expect(erledigt).toHaveBeenCalledTimes(1);
+  });
+
+  it('verdeckt und dann geschlossen: erledigt() nie', async () => {
+    const erledigt = jest.fn(async () => undefined);
+    const e = spaeter();
+    mockSenden.mockImplementation(() => e.p);
+    const r = await seite();
+    const { lauf } = await senden(r);
+    await act(async () => mockFokus(false));
+    await act(async () => {
+      e.schicke({ ...GEBUCHT, erledigt });
+      await lauf;
+    });
+    act(() => r.unmount());
+    offen = null;
+    await fertig();
+    expect(erledigt).not.toHaveBeenCalled();
+  });
+
+  it('erledigt() haengt: nach 20 s ist die Seite wieder frei, "Erledigt" bleibt', async () => {
+    mockSenden.mockResolvedValue({ ...GEBUCHT, erledigt: () => new Promise(() => {}) });
+    const r = await seite();
+    const { lauf } = await senden(r);
+    await fertig();
+    expect(mitId(r, 'tresor-senden')[0].props.disabled).toBe(true);
+    await act(async () => {
+      jest.advanceTimersByTime(20_000);
+      await lauf;
+    });
+    expect(text(r)).toContain('tresor.fertig');
+    expect(text(r)).not.toContain('wallet.unklar');
+    expect(mitId(r, 'tresor-senden')[0].props.disabled).toBe(false);
   });
 });

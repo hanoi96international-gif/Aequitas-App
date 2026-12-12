@@ -9,7 +9,7 @@
 // Stufe 3.6 (Kette: umzug_pq.go): das Menschsein -- und mit ihm das
 // Grundeinkommen -- kann in den Tresor umziehen (Gesicht, mit Code sofort).
 // Liegt es dort, macht der Tresor auch Lebensnachweis und Code.
-import React, { useCallback, useState } from 'react';
+import React, { useCallback, useRef, useState } from 'react';
 import { ActivityIndicator, Alert, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import * as Clipboard from 'expo-clipboard';
@@ -18,6 +18,7 @@ import { useLanguage } from '@/contexts/LanguageContext';
 import { useWallet } from '@/contexts/WalletContext';
 import { theme } from '@/constants/aequitas-theme';
 import { formatWeiToAEQ, parseAEQToWei } from '@/lib/format';
+import { FRIST_MS } from '@/lib/frist';
 import { withTimeout } from '@/lib/signer';
 import { ausTresorSenden, tresorAdresse, tresorEinrichten, tresorStand, type TresorStand } from '@/lib/tresor';
 import { pruefeSenden, SENDE_FEHLER_TEXT, tresorFehler } from '@/lib/tresorSenden';
@@ -36,9 +37,13 @@ interface MenschStand {
 }
 
 // Senden: Biometrie, Nonce, Unterschrift und Einreichen. Nach dieser Frist
-// reicht ausTresorSenden nichts mehr ein; die Seite wartet 30 s laenger,
-// danach ist der Ausgang unklar.
+// reicht ausTresorSenden nichts mehr ein.
 const TIMEOUT_MS = 120_000;
+// So lange wartet die Seite auf das Ergebnis: bis TIMEOUT_MS wird
+// eingereicht, danach wartet ausTresorSenden hoechstens FRIST_MS auf die
+// Kopfzeilen und FRIST_MS auf den Koerper der Antwort (lib/tresor.ts), dazu
+// 5 s Spielraum. Danach ist der Ausgang unklar.
+const SEITE_MS = TIMEOUT_MS + 2 * FRIST_MS + 5_000;
 
 export default function Tresor() {
   const { t } = useLanguage();
@@ -53,6 +58,25 @@ export default function Tresor() {
   const [laeuft, setLaeuft] = useState(false);
   const [meldung, setMeldung] = useState<{ ok: boolean; text: string } | null>(null);
   const [mensch, setMensch] = useState<MenschStand | null>(null);
+
+  // Ob die Seite zu sehen ist (im Vordergrund der Navigation). Kommt das
+  // Ergebnis eines Sendens, waehrend ein anderer Bildschirm sie verdeckt,
+  // wartet sein erledigt() hier, bis sie wieder zu sehen ist. Wird sie vorher
+  // geschlossen, ruft es niemand: Das offene Senden bleibt gemerkt
+  // (lib/tresor.ts).
+  const zuSehen = useRef(false);
+  const wartet = useRef<(() => Promise<void>) | null>(null);
+  useFocusEffect(
+    useCallback(() => {
+      zuSehen.current = true;
+      const erledigt = wartet.current;
+      wartet.current = null;
+      if (erledigt) void erledigt();
+      return () => {
+        zuSehen.current = false;
+      };
+    }, []),
+  );
 
   const laden = useCallback(() => {
     if (!signer) return;
@@ -150,7 +174,7 @@ export default function Tresor() {
             setLaeuft(true);
             setMeldung(null);
             try {
-              const r = await withTimeout(ausTresorSenden(p.an, p.wei, { bis: Date.now() + TIMEOUT_MS }), TIMEOUT_MS + 30_000, 'frist');
+              const r = await withTimeout(ausTresorSenden(p.an, p.wei, { bis: Date.now() + TIMEOUT_MS }), SEITE_MS, 'frist');
               if (r.ok) {
                 setAn('');
                 setBetrag('');
@@ -162,9 +186,19 @@ export default function Tresor() {
                 // Ein frueheres Senden ist gebucht: Guthaben neu laden.
                 if (r.meldung === 'offen_gebucht') laden();
               }
+              // Erst jetzt, da die Seite das Ergebnis zeigt, ist nichts mehr
+              // offen. Verdeckt ein anderer Bildschirm sie, wartet erledigt()
+              // (oben). Hoechstens FRIST_MS; bleibt der Eintrag, zahlt das
+              // naechste Senden trotzdem nicht doppelt.
+              if (r.erledigt) {
+                if (zuSehen.current) await withTimeout(r.erledigt(), FRIST_MS, 'speicher').catch(() => undefined);
+                else wartet.current = r.erledigt;
+              }
             } catch {
               // Die Frist der Seite ist um, oder etwas Unerwartetes ist
               // geschehen: Eingereicht sein kann die Ueberweisung trotzdem.
+              // Ein spaeteres Ergebnis verwirft die Seite und ruft sein
+              // erledigt() nie; das offene Senden bleibt gemerkt.
               setMeldung({ ok: false, text: t('wallet.unklar') });
             } finally {
               setLaeuft(false);
