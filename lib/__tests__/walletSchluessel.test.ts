@@ -446,9 +446,76 @@ describe('Gleichzeitig: Entsperren, Anlegen, Sperren, Entfernen', () => {
     sperre.antworten(true);
     await expect(entsperren).rejects.toThrow(new Error(WALLET_ENTFERNT));
     await entfernen;
+    // Nach der Geraetesperre liest das Entsperren den alten Namen nicht mehr;
+    // danach kommt nur das Nachlesen beim Entfernen.
+    expect(schritte()).toEqual(['lesen:' + BIO, 'sperre', 'lesen:' + BIO, 'lesen:' + ALT]);
     expect(entsperrterSchluessel()).toBeNull();
     expect(setzeAufrufe(BIO)).toHaveLength(0);
     expect([...mockMit.keys(), ...mockOhne.keys()]).toEqual([]);
+  });
+
+  // Die uebrigen Stellen, an denen das Entsperren merkt, dass entfernt wurde:
+  // nach dem Lesen der Adresse, vor der Geraetesperre, vor dem Umzug, am Ende.
+  it('Missbrauch: Wallet entfernt, waehrend das Entsperren die Adresse liest: es liest keinen Schluessel und fragt nichts', async () => {
+    bestand(false);
+    mockZustand.kannBio = true;
+    let entfernen: Promise<void> | undefined;
+    vorDemErsten(SecureStore.getItemAsync, ADRESSE, () => {
+      entfernen = deleteWallet();
+    });
+    await expect(unlockWallet()).rejects.toThrow(new Error(WALLET_ENTFERNT));
+    await entfernen;
+    // Nur das Nachlesen beim Entfernen.
+    expect(schritte()).toEqual(['lesen:' + BIO, 'lesen:' + ALT]);
+    expect([...mockMit.keys(), ...mockOhne.keys()]).toEqual([]);
+  });
+
+  it('Missbrauch: Wallet entfernt, waehrend das Entsperren den leeren neuen Namen liest: keine Geraetesperre, der alte Name bleibt ungelesen', async () => {
+    bestand(false);
+    mockZustand.kannBio = true;
+    let entfernen: Promise<void> | undefined;
+    vorDemErsten(SecureStore.getItemAsync, BIO, () => {
+      entfernen = deleteWallet();
+    });
+    await expect(unlockWallet()).rejects.toThrow(new Error(WALLET_ENTFERNT));
+    await entfernen;
+    expect(schritte()).toEqual(['lesen:' + BIO, 'lesen:' + BIO, 'lesen:' + ALT]);
+    expect([...mockMit.keys(), ...mockOhne.keys()]).toEqual([]);
+  });
+
+  it('Missbrauch: Wallet entfernt, waehrend das Entsperren den alten Namen liest: kein Umzug, nichts im Speicher, danach ist alles geloescht', async () => {
+    bestand(false);
+    mockZustand.kannBio = true;
+    let entfernen: Promise<void> | undefined;
+    vorDemErsten(SecureStore.getItemAsync, ALT, () => {
+      entfernen = deleteWallet();
+    });
+    await expect(unlockWallet()).rejects.toThrow(new Error(WALLET_ENTFERNT));
+    await entfernen;
+    expect(setzeAufrufe(BIO)).toHaveLength(0);
+    expect(entsperrterSchluessel()).toBeNull();
+    expect([...mockMit.keys(), ...mockOhne.keys()]).toEqual([]);
+  });
+
+  it('Missbrauch: Wallet entfernt waehrend des Umzugs: das Entsperren wirft, nichts im Speicher, danach ist alles geloescht', async () => {
+    bestand(false);
+    mockZustand.kannBio = true;
+    let entfernen: Promise<void> | undefined;
+    vorDemErsten(SecureStore.setItemAsync, BIO, () => {
+      entfernen = deleteWallet();
+    });
+    await expect(unlockWallet()).rejects.toThrow(new Error(WALLET_ENTFERNT));
+    await entfernen;
+    expect(entsperrterSchluessel()).toBeNull();
+    expect([...mockMit.keys(), ...mockOhne.keys()]).toEqual([]);
+  });
+
+  it('ein gescheiterter Schritt haelt die Reihe nicht an: nach einer abgelehnten Geraetesperre entsperrt das naechste Entsperren', async () => {
+    bestand(false);
+    mockZustand.sperreOk = false;
+    await expect(unlockWallet()).rejects.toThrow('Authentifizierung erforderlich');
+    mockZustand.sperreOk = true;
+    expect((await unlockWallet()).address).toBe(W.address);
   });
 
   it('Missbrauch: gesperrt nach der Antwort der Person, waehrend des Umzugs: die Wallet kommt fuer den laufenden Vorgang zurueck, der Schluessel bleibt nicht im Speicher', async () => {
@@ -480,6 +547,15 @@ describe('Gleichzeitig: Entsperren, Anlegen, Sperren, Entfernen', () => {
     });
     expect((await unlockWallet()).address).toBe(W.address);
     expect(schritte()).toEqual(['lesen:' + BIO, 'sperre', 'lesen:' + ALT]);
+    expect(entsperrterSchluessel()).not.toBeNull();
+  });
+
+  it('gesperrt waehrend der Frage des alten Eintrags mit Pflicht (Version vor dem neuen Namen): das Entsperren behaelt den Schluessel', async () => {
+    bestand(true);
+    mockZustand.kannBio = true;
+    vorDemErsten(SecureStore.getItemAsync, ALT, () => lockWallet());
+    expect((await unlockWallet()).address).toBe(W.address);
+    expect(schritte()).toContain('frage:' + ALT);
     expect(entsperrterSchluessel()).not.toBeNull();
   });
 
