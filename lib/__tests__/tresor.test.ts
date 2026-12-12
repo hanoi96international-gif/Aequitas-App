@@ -463,6 +463,8 @@ describe('nur der Tresor, den die App zeigt', () => {
     expect(a).toMatch(/^0x[0-9a-f]{40}$/);
     const u = await tresorUnterzeichner(a);
     expect(u?.address).toBe(a);
+    // Gross- und Kleinschreibung und Leerzeichen der erwarteten Adresse zaehlen nicht.
+    expect((await tresorUnterzeichner('  ' + (a as string).toUpperCase().replace('0X', '0x') + ' '))?.address).toBe(a);
     expect(await tresorUnterzeichner(ANDERER)).toBeNull();
     SecureStore.getItemAsync.mockClear();
     for (const x of [null, undefined, '', '0x123']) expect(await tresorUnterzeichner(x)).toBeNull();
