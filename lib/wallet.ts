@@ -8,8 +8,22 @@ import { signierChainId } from './ketteLive';
 import { geraetLesen, geraetLoeschen, geraetSchreiben } from './geraetSpeicher';
 import { pqHashMerken } from './pq';
 
+// Der private Schluessel der Wallet liegt unter einem von zwei Namen.
+// expo-secure-store wertet requireAuthentication beim Lesen nicht aus: Ob das
+// Lesen nach der Biometrie fragt, haengt allein daran, wie der Eintrag
+// abgelegt wurde (iOS: get sucht zuerst einen Eintrag ohne Pflicht; Android:
+// die Pflicht steht im Eintrag selbst).
+//   WALLET_SECRET_BIO_KEY  nur mit Biometrie-Pflicht abgelegt. Das Lesen
+//                          fragt selbst; unlockWallet fragt vorher nichts.
+//   WALLET_SECRET_KEY      ohne Biometrie-Pflicht (Geraet ohne Biometrie)
+//                          oder aus einer Version vor dem neuen Namen, mit
+//                          oder ohne Pflicht. unlockWallet fragt vorher die
+//                          Geraetesperre ab.
 const WALLET_SECRET_KEY = 'aequitas_wallet_secret_v1';
+const WALLET_SECRET_BIO_KEY = 'aequitas_wallet_secret_bio_v2';
 const WALLET_ADDRESS_KEY = 'aequitas_wallet_address_v1';
+const SICHERN = 'Sichere deine Aequitas Wallet';
+const ENTSPERREN = 'Entsperre deine Aequitas Wallet';
 
 export type WalletInfo = { address: string; mnemonic?: string };
 
@@ -114,8 +128,12 @@ export async function getStoredAddress(): Promise<string | null> {
 // when biometry unavailable/unenrolled) and Android's allowedAuthenticators
 // includes BiometricManager.Authenticators.DEVICE_CREDENTIAL (see
 // node_modules/expo-local-authentication/android/.../LocalAuthenticationModule.kt).
-// Used only as a supplementary gate when SecureStore's own biometric prompt
-// isn't available -- the existing biometric path is untouched.
+// Used as the gate wherever reading an entry would not prompt by itself:
+// expo-secure-store ignores requireAuthentication on read, so only an entry
+// stored WITH the biometric obligation prompts. unlockWallet calls this before
+// reading WALLET_SECRET_KEY (no biometrics, or a key from before
+// WALLET_SECRET_BIO_KEY), seedLaden in lib/tresor.ts before a seed without
+// its marker.
 export async function ensureDeviceAuthentication(promptMessage: string): Promise<void> {
   const enrolledLevel = await LocalAuthentication.getEnrolledLevelAsync();
   if (enrolledLevel === LocalAuthentication.SecurityLevel.NONE) {
@@ -141,28 +159,57 @@ export const WALLET_VORHANDEN = 'Auf dem Geraet steht schon eine Wallet';
 // Lesefehler) und schreibt nichts. Sonst ersetzte etwa nach einem Lesefehler
 // beim Start eine neue Wallet den vorhandenen Schluessel, und ohne gesicherte
 // Phrase waere die alte verloren. Einen Schluessel ohne Adresse sieht diese
-// Pruefung nicht (ihn zu lesen verlangte die Biometrie); ein spaeteres
-// Anlegen oder Importieren ueberschreibt ihn. So ein Rest bleibt nur in drei
-// Faellen: Ein frueheres Speichern scheiterte nach dem Schluessel, und das
-// hat die App gemeldet. Oder die App endete zwischen Schluessel und Adresse
-// (Absturz, leerer Akku, vom System oder der Person beendet), ohne Meldung;
-// die Adresse dieser Wallet hat die App dann nie gespeichert und nie als
-// Wallet gezeigt, und die Person hatte die Eingabe oder hat die Sicherung der
-// Phrase bestaetigt. Oder auf iOS scheiterte beim Entfernen der Wallet allein
-// das Loeschen des Schluessels, ohne Meldung (deleteWallet); die Person
-// wollte die Wallet dann ohnehin entfernen.
+// Pruefung nicht (ihn zu lesen verlangte die Biometrie). So ein Rest bleibt,
+// wenn ein frueheres Speichern nach dem Schluessel scheiterte (gemeldet) oder
+// die App zwischen Schluessel und Adresse endete (Absturz, leerer Akku, vom
+// System oder der Person beendet); die Adresse dieser Wallet hat die App dann
+// nie gezeigt. Darum loescht persistWallet vor dem Schreiben den Schluessel
+// unter beiden Namen und liest nach (schluesselLoeschen); scheitert das,
+// wirft es und schreibt nichts. Mit Biometrie legt es den neuen Schluessel
+// unter WALLET_SECRET_BIO_KEY mit Pflicht ab, ohne Biometrie nach der
+// Geraetesperre unter WALLET_SECRET_KEY.
 async function persistWallet(privateKey: string, address: string) {
   if ((await geraetLesen(WALLET_ADDRESS_KEY)) !== null) throw new Error(WALLET_VORHANDEN);
   const canBiometric = SecureStore.canUseBiometricAuthentication();
   if (!canBiometric) {
-    await ensureDeviceAuthentication('Sichere deine Aequitas Wallet');
+    await ensureDeviceAuthentication(SICHERN);
   }
-  await SecureStore.setItemAsync(WALLET_SECRET_KEY, privateKey, {
-    requireAuthentication: canBiometric,
-    authenticationPrompt: 'Sichere deine Aequitas Wallet',
+  await schluesselLoeschen(WALLET_SECRET_BIO_KEY);
+  await schluesselLoeschen(WALLET_SECRET_KEY);
+  if (canBiometric) {
+    await mitBiometrieAblegen(privateKey);
+  } else {
+    await SecureStore.setItemAsync(WALLET_SECRET_KEY, privateKey, {
+      requireAuthentication: false,
+      keychainAccessible: SecureStore.WHEN_UNLOCKED_THIS_DEVICE_ONLY,
+    });
+  }
+  await geraetSchreiben(WALLET_ADDRESS_KEY, address);
+}
+
+/** Legt den Schluessel unter WALLET_SECRET_BIO_KEY mit Biometrie-Pflicht ab
+ *  (unter Android fragt schon das Schreiben nach der Biometrie). */
+async function mitBiometrieAblegen(privateKey: string): Promise<void> {
+  await SecureStore.setItemAsync(WALLET_SECRET_BIO_KEY, privateKey, {
+    requireAuthentication: true,
+    authenticationPrompt: SICHERN,
     keychainAccessible: SecureStore.WHEN_UNLOCKED_THIS_DEVICE_ONLY,
   });
-  await geraetSchreiben(WALLET_ADDRESS_KEY, address);
+}
+
+/**
+ * Loescht einen Eintrag des Schluessels und liest danach nach; ist er noch
+ * da, wirft die Funktion. Unter iOS meldet expo-secure-store ein gescheitertes
+ * Loeschen sonst nicht (unter Android wirft schon das Loeschen). Nach einem
+ * gelungenen Loeschen ist kein Eintrag mehr da, und das Nachlesen fragt
+ * nichts ab. Ist ein Eintrag mit Biometrie-Pflicht geblieben, fragt das
+ * Geraet beim Nachlesen nach der Biometrie; die Funktion wirft so oder so.
+ */
+async function schluesselLoeschen(name: string): Promise<void> {
+  await SecureStore.deleteItemAsync(name);
+  if ((await SecureStore.getItemAsync(name)) !== null) {
+    throw new Error('Schluesselbund: Schluessel der Wallet nicht geloescht');
+  }
 }
 
 /** Generates a mnemonic without touching storage, so the UI can show it for backup before committing. */
@@ -219,25 +266,72 @@ function pqSpaeterMerken(phrase: string, address: string) {
   }, 0);
 }
 
-/** Unlocks the stored wallet, prompting for biometrics/device credential if the device supports it. */
+/** Meldung von unlockWallet, wenn auf dem Geraet keine Wallet (Adresse oder Schluessel) steht. */
+export const KEINE_WALLET = 'Keine Wallet auf diesem Gerät gefunden';
+/** Meldung von unlockWallet, wenn der Schluessel auf dem Geraet nicht zur gespeicherten Adresse gehoert. */
+export const SCHLUESSEL_FREMD = 'Schluessel auf dem Geraet gehoert nicht zur Wallet';
+
+/**
+ * Entsperrt die Wallet. Kann das Geraet Biometrie, liest die Funktion zuerst
+ * WALLET_SECRET_BIO_KEY; der Eintrag liegt nur mit Biometrie-Pflicht da, und
+ * das Lesen fragt selbst. Bricht die Person dort ab, wirft die Funktion und
+ * liest nichts weiter. Fehlt der Eintrag (oder kann das Geraet keine
+ * Biometrie), fragt sie erst die Geraetesperre ab (ensureDeviceAuthentication,
+ * Biometrie oder Code) und liest dann WALLET_SECRET_KEY: Dort kann der
+ * Schluessel ohne Pflicht liegen, und das Lesen fragte sonst nichts.
+ *
+ * Der Schluessel muss zur gespeicherten Adresse gehoeren, sonst wirft die
+ * Funktion (SCHLUESSEL_FREMD) und entsperrt nichts. Kam er vom alten Namen und
+ * kann das Geraet Biometrie, zieht sie ihn danach um (schluesselUmziehen);
+ * ab dann fragt das Entsperren nur noch einmal.
+ */
 export async function unlockWallet(): Promise<LocalSigner> {
   if (cachedSigner) return cachedSigner;
+  const adresse = await getStoredAddress();
+  if (adresse === null) throw new Error(KEINE_WALLET);
   const canBiometric = SecureStore.canUseBiometricAuthentication();
-  if (!canBiometric) {
-    // See ensureDeviceAuthentication()'s comment above persistWallet: this
-    // is the highest-severity fix in this file -- without it, a device with
-    // no biometric hardware/enrollment returned the private key with zero
-    // authentication of any kind.
-    await ensureDeviceAuthentication('Entsperre deine Aequitas Wallet');
+  let privateKey: string | null = null;
+  if (canBiometric) {
+    privateKey = await SecureStore.getItemAsync(WALLET_SECRET_BIO_KEY, { authenticationPrompt: ENTSPERREN });
   }
-  const privateKey = await SecureStore.getItemAsync(WALLET_SECRET_KEY, {
-    requireAuthentication: canBiometric,
-    authenticationPrompt: 'Entsperre deine Aequitas Wallet',
-  });
-  if (!privateKey) throw new Error('Keine Wallet auf diesem Gerät gefunden');
-  const wallet = new ethers.Wallet(privateKey);
+  const vomAltenNamen = privateKey === null;
+  if (vomAltenNamen) {
+    // Ohne diese Abfrage kaeme ein Schluessel ohne Biometrie-Pflicht (Geraet
+    // ohne Biometrie beim Anlegen, oder eine Version vor WALLET_SECRET_BIO_KEY)
+    // ohne jede Frage heraus; siehe ensureDeviceAuthentication.
+    await ensureDeviceAuthentication(ENTSPERREN);
+    privateKey = await SecureStore.getItemAsync(WALLET_SECRET_KEY, { authenticationPrompt: ENTSPERREN });
+    if (!privateKey) throw new Error(KEINE_WALLET);
+  }
+  const wallet = new ethers.Wallet(privateKey as string);
+  if (wallet.address.toLowerCase() !== adresse.toLowerCase()) throw new Error(SCHLUESSEL_FREMD);
+  if (vomAltenNamen && canBiometric) await schluesselUmziehen(wallet.privateKey);
   cachedSigner = wallet;
   return wallet;
+}
+
+/**
+ * Zieht den Schluessel vom alten Namen zu WALLET_SECRET_BIO_KEY um: erst mit
+ * Biometrie-Pflicht ablegen, dann den alten Eintrag loeschen und nachlesen.
+ * Die Person hat die Geraetesperre schon bestaetigt, und der Schluessel
+ * gehoert zur Adresse. Scheitert das Ablegen (unter Android fragt das
+ * Schreiben nach der Biometrie; bricht die Person ab, wirft es), bleibt alles
+ * wie vorher, und das naechste Entsperren versucht es wieder. Scheitert danach
+ * das Loeschen, bleibt der alte Eintrag stehen; unlockWallet liest ihn nur
+ * noch nach der Geraetesperre, und nur, wenn der neue fehlt. Beides haelt das
+ * Entsperren nicht auf.
+ */
+async function schluesselUmziehen(privateKey: string): Promise<void> {
+  try {
+    await mitBiometrieAblegen(privateKey);
+  } catch {
+    return;
+  }
+  try {
+    await schluesselLoeschen(WALLET_SECRET_KEY);
+  } catch {
+    // Der alte Eintrag bleibt hinter der Geraetesperre (siehe oben).
+  }
 }
 
 /**
@@ -272,18 +366,16 @@ AppState.addEventListener('change', (nextState) => {
   }
 });
 
-// Loescht erst den Schluessel, dann die Adresse. Meldet ein Loeschen einen
-// Fehler, wirft die Funktion, und die Wallet bleibt angezeigt, damit die Person
-// es noch einmal versuchen kann. Auf Android wirft deleteItemAsync bei beiden,
-// wenn das Loeschen scheitert. Auf iOS meldet das Loeschen des Schluessels
-// selbst keinen Fehler; dort prueft nur geraetLoeschen nach, dass die Adresse
-// weg ist. Scheitert auf iOS allein das Loeschen des Schluessels, verschwindet
-// die Wallet aus der App, der Schluessel bleibt aber im Schluesselbund: nur auf
-// diesem Geraet und, wenn das Geraet beim Anlegen Biometrie konnte, hinter ihr.
-// Den entsperrten Schluessel vergisst die Funktion in jedem Fall.
+// Loescht erst den Schluessel unter beiden Namen, dann die Adresse, und liest
+// bei jedem Eintrag nach, dass er weg ist (schluesselLoeschen, geraetLoeschen;
+// unter iOS meldet expo-secure-store ein gescheitertes Loeschen sonst nicht).
+// Scheitert ein Loeschen, wirft die Funktion, und die Wallet bleibt angezeigt,
+// damit die Person es noch einmal versuchen kann. Den entsperrten Schluessel
+// vergisst die Funktion in jedem Fall.
 export async function deleteWallet() {
   try {
-    await SecureStore.deleteItemAsync(WALLET_SECRET_KEY);
+    await schluesselLoeschen(WALLET_SECRET_BIO_KEY);
+    await schluesselLoeschen(WALLET_SECRET_KEY);
     await geraetLoeschen(WALLET_ADDRESS_KEY);
   } finally {
     cachedSigner = null;
