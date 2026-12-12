@@ -2,11 +2,12 @@
 // (pq_ueberweisung_test.go), Senden mit genau dem, was die Kette prueft, und
 // die Missbrauchsfaelle: fremde Phrase, falsche Adresse, Betrag ausser Bereich,
 // an sich selbst, Fehlantwort, doppeltes Zahlen nach "unklar", ein Seed auf
-// dem Geraet, der zu einem anderen Tresor gehoert als dem angezeigten.
+// dem Geraet, der zu einem anderen Tresor gehoert als dem angezeigten, der
+// Seed ohne Biometrie ohne Geraetesperre, das Entfernen der Wallet.
 jest.mock('expo-secure-store', () => {
   const m = new Map<string, string>();
   return {
-    canUseBiometricAuthentication: () => false,
+    canUseBiometricAuthentication: jest.fn(() => false),
     WHEN_UNLOCKED_THIS_DEVICE_ONLY: 1,
     setItemAsync: jest.fn(async (k: string, v: string) => void m.set(k, v)),
     getItemAsync: jest.fn(async (k: string) => m.get(k) ?? null),
@@ -14,9 +15,18 @@ jest.mock('expo-secure-store', () => {
     __speicher: m,
   };
 });
+// Ohne Biometrie (wie in diesem Ersatz) fragt seedLaden erst die
+// Geraetesperre ab (ensureDeviceAuthentication in lib/wallet.ts). Hier ist sie
+// eingerichtet und bestaetigt; die Tests zur Abfrage aendern das.
+jest.mock('expo-local-authentication', () => ({
+  getEnrolledLevelAsync: jest.fn(async () => 1),
+  authenticateAsync: jest.fn(async () => ({ success: true })),
+  SecurityLevel: { NONE: 0, SECRET: 1, BIOMETRIC_WEAK: 2, BIOMETRIC_STRONG: 3 },
+}));
 import { ml_dsa65 } from '@noble/post-quantum/ml-dsa.js';
 import { ethers } from 'ethers';
 import { geraetLesen, geraetSchreiben } from '../geraetSpeicher';
+import { pqSeed } from '../pq';
 import { tresorFehler } from '../tresorSenden';
 import {
   ausTresorSenden,
@@ -31,6 +41,7 @@ import {
   tresorTxHash,
   tresorUnterzeichner,
   tresorUnterzeichnerFuer,
+  tresorVergessen,
   verifierSatz,
 } from '../tresor';
 
@@ -550,5 +561,119 @@ describe('Pruefer-Stimme: PQ-Teil', () => {
     // Zusage vom Knoten: Netzfehler -> kein Teil.
     const kaputt = jest.fn(async () => { throw new Error('offline'); });
     expect(await prueferPQTeil(M, SATZ, kaputt as any, { seed: SEED })).toBeNull();
+  });
+});
+
+describe('Seed auf dem Geraet: Geraetesperre und Wallet entfernen', () => {
+  const SecureStore = require('expo-secure-store');
+  const Sperre = require('expo-local-authentication');
+  const SEED_NAME = 'aequitas_pq_seed_v1';
+  const stand = (nonce: string) =>
+    jest.fn(async (url: string) =>
+      url.includes('/pq/stand') ? antwort(200, { ueberweisung_ab: 1794938400, nonce, guthaben: 50 }) : antwort(200, { ok: true }),
+    );
+  const eingereicht = (f: jest.Mock) => f.mock.calls.filter(([u]) => String(u).includes('/pq/ueberweisung'));
+
+  beforeEach(() => {
+    SecureStore.canUseBiometricAuthentication.mockImplementation(() => false);
+    SecureStore.getItemAsync.mockClear();
+    SecureStore.deleteItemAsync.mockImplementation(async (k: string) => void SecureStore.__speicher.delete(k));
+    Sperre.getEnrolledLevelAsync.mockImplementation(async () => 1);
+    Sperre.authenticateAsync.mockReset();
+    Sperre.authenticateAsync.mockImplementation(async () => ({ success: true }));
+  });
+
+  it('ohne Biometrie: erst die Geraetesperre, dann der Seed', async () => {
+    const adresse = await tresorEinrichten(PHRASE, WALLET);
+    const reihe: string[] = [];
+    Sperre.authenticateAsync.mockImplementation(async () => {
+      reihe.push('sperre');
+      return { success: true };
+    });
+    SecureStore.getItemAsync.mockImplementationOnce(async (k: string) => {
+      reihe.push(k);
+      return SecureStore.__speicher.get(k) ?? null;
+    });
+    expect((await tresorUnterzeichner(adresse))?.address).toBe(adresse);
+    expect(reihe).toEqual(['sperre', SEED_NAME]);
+  });
+
+  it('Missbrauch: ohne Biometrie und ohne bestaetigte Geraetesperre kein Seed, keine Unterschrift, nichts eingereicht', async () => {
+    const adresse = (await tresorEinrichten(PHRASE, WALLET))!;
+    Sperre.authenticateAsync.mockImplementation(async () => ({ success: false }));
+    SecureStore.getItemAsync.mockClear();
+    const f = stand('0');
+    expect(await ausTresorSenden(AN, 1n, { von: adresse, fetchFn: f as any })).toMatchObject({ ok: false, meldung: 'abgebrochen' });
+    await expect(tresorUnterzeichner(adresse)).rejects.toThrow();
+    // Der PQ-Teil einer Pruefer-Stimme kommt ebenso nicht zustande.
+    const zusage = ethers.sha256(tresorSchluessel(pqSeed(PHRASE)).publicKey).slice(2);
+    expect(await prueferPQTeil(WALLET, 'satz', undefined as any, { zusageHash: zusage })).toBeNull();
+    expect(Sperre.authenticateAsync).toHaveBeenCalledTimes(3);
+    expect(SecureStore.getItemAsync.mock.calls.filter(([k]: [string]) => k === SEED_NAME)).toHaveLength(0);
+    expect(f).not.toHaveBeenCalled();
+  });
+
+  it('mit Biometrie fragt der sichere Speicher selbst, nicht noch die Geraetesperre', async () => {
+    const adresse = await tresorEinrichten(PHRASE, WALLET);
+    SecureStore.canUseBiometricAuthentication.mockImplementation(() => true);
+    expect((await tresorUnterzeichner(adresse))?.address).toBe(adresse);
+    expect(Sperre.authenticateAsync).not.toHaveBeenCalled();
+    expect(SecureStore.getItemAsync).toHaveBeenCalledWith(SEED_NAME, expect.objectContaining({ requireAuthentication: true }));
+  });
+
+  it('Wallet entfernen: Seed und gemerkte Adresse sind weg, der Merker des offenen Sendens bleibt', async () => {
+    const adresse = (await tresorEinrichten(PHRASE, WALLET))!;
+    await geraetSchreiben('aequitas_pq_offen_' + adresse, JSON.stringify({ nonce: '4' }));
+    // Der Kontext gibt die Adresse so weiter, wie die Wallet sie speichert (mit Pruefsumme).
+    await tresorVergessen(ethers.getAddress(WALLET));
+    expect(SecureStore.__speicher.has(SEED_NAME)).toBe(false);
+    expect(await tresorAdresse(WALLET)).toBeNull();
+    expect(await geraetLesen('aequitas_pq_offen_' + adresse)).toBe(JSON.stringify({ nonce: '4' }));
+  });
+
+  it('Missbrauch: nach dem Entfernen unterschreibt das Geraet fuer den Tresor nichts mehr, auch wenn jemand seine Adresse kennt', async () => {
+    const adresse = (await tresorEinrichten(PHRASE, WALLET))!;
+    await tresorVergessen(WALLET);
+    const f = stand('0');
+    expect(await ausTresorSenden(AN, 1n, { von: adresse, fetchFn: f as any })).toMatchObject({ ok: false, meldung: 'kein_tresor' });
+    expect(await tresorUnterzeichner(adresse)).toBeNull();
+    expect(f).not.toHaveBeenCalled();
+  });
+
+  it('nach dem Entfernen und erneuten Einrichten schuetzt der Merker weiter vor doppeltem Zahlen', async () => {
+    const adresse = (await tresorEinrichten(PHRASE, WALLET))!;
+    await geraetSchreiben('aequitas_pq_offen_' + adresse, JSON.stringify({ nonce: '4' }));
+    await tresorVergessen(WALLET);
+    expect(await tresorEinrichten(PHRASE, WALLET)).toBe(adresse);
+    // Die Nonce der Kette ist gestiegen: Das Senden mit Nonce 4 ist gebucht.
+    const f = stand('5');
+    expect(await ausTresorSenden(AN, 1n, { von: adresse, fetchFn: f as any })).toMatchObject({ ok: false, meldung: 'offen_gebucht' });
+    expect(eingereicht(f)).toHaveLength(0);
+  });
+
+  it('ohne Adresse loescht es nur den Seed', async () => {
+    const adresse = await tresorEinrichten(PHRASE, WALLET);
+    await tresorVergessen(null);
+    expect(SecureStore.__speicher.has(SEED_NAME)).toBe(false);
+    expect(await tresorAdresse(WALLET)).toBe(adresse);
+  });
+
+  it('meldet das Loeschen der gemerkten Adresse einen Fehler, wirft es', async () => {
+    await tresorEinrichten(PHRASE, WALLET);
+    SecureStore.deleteItemAsync.mockImplementation(async (k: string) => {
+      if (k.startsWith('aequitas_pq_tresor_')) throw new Error('Could not delete');
+      SecureStore.__speicher.delete(k);
+    });
+    await expect(tresorVergessen(WALLET)).rejects.toThrow('Could not delete');
+  });
+
+  it('meldet das Loeschen des Seeds einen Fehler, wirft es und laesst die gemerkte Adresse stehen', async () => {
+    const adresse = await tresorEinrichten(PHRASE, WALLET);
+    SecureStore.deleteItemAsync.mockImplementation(async (k: string) => {
+      if (k === SEED_NAME) throw new Error('Could not delete');
+      SecureStore.__speicher.delete(k);
+    });
+    await expect(tresorVergessen(WALLET)).rejects.toThrow('Could not delete');
+    expect(await tresorAdresse(WALLET)).toBe(adresse);
   });
 });
