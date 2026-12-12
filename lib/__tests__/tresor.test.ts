@@ -1,7 +1,7 @@
 // Tresor (lib/tresor.ts): Adresse und Satz byte-gleich mit der Kette
 // (pq_ueberweisung_test.go), Senden mit genau dem, was die Kette prueft, und
 // die Missbrauchsfaelle: fremde Phrase, falsche Adresse, Betrag ausser Bereich,
-// an sich selbst, Fehlantwort.
+// an sich selbst, Fehlantwort, doppeltes Zahlen nach "unklar".
 jest.mock('expo-secure-store', () => {
   const m = new Map<string, string>();
   return {
@@ -10,6 +10,7 @@ jest.mock('expo-secure-store', () => {
     setItemAsync: jest.fn(async (k: string, v: string) => void m.set(k, v)),
     getItemAsync: jest.fn(async (k: string) => m.get(k) ?? null),
     deleteItemAsync: jest.fn(async (k: string) => void m.delete(k)),
+    __speicher: m,
   };
 });
 import { ml_dsa65 } from '@noble/post-quantum/ml-dsa.js';
@@ -37,6 +38,9 @@ const AN = '0x00000000000000000000000000000000000000b2';
 function antwort(status: number, body: unknown) {
   return { ok: status >= 200 && status < 300, status, json: async () => body } as any;
 }
+
+// Jeder Test beginnt mit leerem sicherem Speicher (kein offenes Senden).
+beforeEach(() => require('expo-secure-store').__speicher.clear());
 
 describe('wie die Kette', () => {
   it('Adresse zu Seed 0x11*32 (Go und Python rechnen dieselbe)', () => {
@@ -111,6 +115,22 @@ describe('Senden', () => {
       expect(await ausTresorSenden(AN, 10n ** 18n, { seed: SEED, fetchFn: f as any })).toEqual(unklar);
     }
   });
+  it('Knoten schickt Kopfzeilen, aber nie den Koerper: nach 20 s weiter, gebucht heisst das nicht', async () => {
+    jest.useFakeTimers({ doNotFake: ['nextTick', 'setImmediate', 'queueMicrotask'] });
+    try {
+      const nie = () => new Promise(() => {});
+      const ohneKoerper = { ok: true, status: 200, json: nie } as any;
+      const stand = tresorStand(ADRESSE, (async () => ohneKoerper) as any);
+      await jest.advanceTimersByTimeAsync(20_000);
+      expect(await stand).toBeNull();
+      const f = jest.fn(async (url: string) => (url.includes('/pq/stand') ? antwort(200, { ueberweisung_ab: 1, nonce: '0', guthaben: 9 }) : ohneKoerper));
+      const r = ausTresorSenden(AN, 10n ** 18n, { seed: SEED, fetchFn: f as any });
+      await jest.advanceTimersByTimeAsync(20_000);
+      expect((await r).meldung).toBe('unklar');
+    } finally {
+      jest.useRealTimers();
+    }
+  });
   it('Biometrie abgebrochen: nichts gesendet', async () => {
     const SecureStore = require('expo-secure-store');
     SecureStore.getItemAsync.mockImplementationOnce(async () => {
@@ -120,13 +140,134 @@ describe('Senden', () => {
     expect(await ausTresorSenden(AN, 10n ** 18n, { fetchFn: f as any })).toEqual({ ok: false, meldung: 'abgebrochen' });
     expect(f).not.toHaveBeenCalled();
   });
-  it('Stand: Unsinn wird zu Null', async () => {
-    expect(await tresorStand(ADRESSE, (async () => antwort(200, { ueberweisung_ab: -5, nonce: '01', guthaben: -1 })) as any)).toEqual({
-      ab: 0,
-      nonce: '0',
-      guthaben: 0,
-    });
+  it('Stand: Nonce und Guthaben muessen gueltig sein, ein fehlendes ueberweisung_ab heisst 0', async () => {
+    const stand = (body: unknown) => tresorStand(ADRESSE, (async () => antwort(200, body)) as any);
+    expect(await stand({ ueberweisung_ab: -5, nonce: '7', guthaben: 1.5 })).toEqual({ ab: 0, nonce: '7', guthaben: 1.5 });
+    for (const nonce of ['01', '-1', '1e3', 7, null, undefined, '12345678901234567890']) {
+      expect(await stand({ ueberweisung_ab: 1, nonce, guthaben: 1 })).toBeNull();
+    }
+    for (const guthaben of [-1, NaN, Infinity, '5', null, undefined]) {
+      expect(await stand({ ueberweisung_ab: 1, nonce: '0', guthaben })).toBeNull();
+    }
+    expect(await stand(null)).toBeNull();
     expect(await tresorStand('kaputt', jest.fn() as any)).toBeNull();
+  });
+});
+
+// Nach "unklar" darf ein erneutes Senden nicht doppelt zahlen (Pruefung von
+// App #182, Mittel 1): Das offene Senden steht mit seiner Nonce im sicheren
+// Speicher, bis der Knoten eine Buchung bestaetigt.
+describe('kein doppeltes Zahlen nach "unklar"', () => {
+  const SecureStore = require('expo-secure-store');
+  // Knoten mit Nonce-Zaehler: bucht, wenn die Nonce stimmt. Nach dem Buchen
+  // antwortet er je nach k.antwort: 'ok' bestaetigt, 'weg' verliert die
+  // Antwort, 'ohne' schickt 200 ohne {"ok":true}, 'fehler' meldet einen
+  // Fehler (wie ein Knoten, der an den Leiter weiterleitet, obwohl der Leiter
+  // gebucht hat).
+  function knoten(start: number) {
+    const k = { nonce: start, posts: [] as any[], antwort: 'ok' as 'ok' | 'weg' | 'ohne' | 'fehler' };
+    const fetchFn = jest.fn(async (url: string, init?: any) => {
+      if (url.includes('/pq/stand')) return antwort(200, { ueberweisung_ab: 1, nonce: String(k.nonce), guthaben: 50 });
+      const b = JSON.parse(init.body);
+      k.posts.push(b);
+      if (b.nonce !== k.nonce) return antwort(409, { error: 'transfer failed: wrong nonce' });
+      k.nonce += 1;
+      if (k.antwort === 'weg') throw new Error('Network request failed');
+      if (k.antwort === 'ohne') return antwort(200, {});
+      if (k.antwort === 'fehler') return antwort(503, { error: 'Leiter nicht erreichbar' });
+      return antwort(200, { ok: true });
+    });
+    return { k, fetchFn };
+  }
+  const sende = (fetchFn: any) => ausTresorSenden(AN, 10n ** 18n, { seed: SEED, fetchFn });
+
+  it('gebucht, aber die Antwort ging verloren: das zweite Senden reicht nichts ein', async () => {
+    const { k, fetchFn } = knoten(4);
+    k.antwort = 'weg';
+    expect((await sende(fetchFn)).meldung).toBe('unklar');
+    k.antwort = 'ok';
+    expect(await sende(fetchFn)).toEqual({ ok: false, meldung: 'offen_gebucht' });
+    expect(k.posts).toHaveLength(1);
+    expect(k.nonce).toBe(5);
+    // Wer danach wirklich noch einmal zahlen will, kann es.
+    expect((await sende(fetchFn)).ok).toBe(true);
+    expect(k.posts).toHaveLength(2);
+    expect(k.posts[1].nonce).toBe(5);
+  });
+
+  it('gebucht, die Antwort ohne Bestaetigung: das zweite Senden reicht nichts ein', async () => {
+    const { k, fetchFn } = knoten(4);
+    k.antwort = 'ohne';
+    expect((await sende(fetchFn)).meldung).toBe('unklar');
+    k.antwort = 'ok';
+    expect(await sende(fetchFn)).toEqual({ ok: false, meldung: 'offen_gebucht' });
+    expect(k.posts).toHaveLength(1);
+  });
+
+  it('abgelehnt, obwohl gebucht ist: der Eintrag bleibt, das zweite Senden reicht nichts ein', async () => {
+    const { k, fetchFn } = knoten(4);
+    k.antwort = 'fehler';
+    expect((await sende(fetchFn)).meldung).toBe('Leiter nicht erreichbar');
+    k.antwort = 'ok';
+    expect(await sende(fetchFn)).toEqual({ ok: false, meldung: 'offen_gebucht' });
+    expect(k.posts).toHaveLength(1);
+    expect(k.nonce).toBe(5);
+  });
+
+  it('nicht angekommen: das zweite Senden nimmt dieselbe Nonce, die Kette bucht hoechstens eines', async () => {
+    const { k, fetchFn } = knoten(4);
+    const verloren = jest.fn(async (url: string, init?: any) => (url.includes('/pq/stand') ? fetchFn(url, init) : Promise.reject(new Error('offline'))));
+    expect((await sende(verloren)).meldung).toBe('unklar');
+    expect(k.nonce).toBe(4);
+    const r = await sende(fetchFn);
+    expect(r.ok).toBe(true);
+    expect(k.posts.map((b) => b.nonce)).toEqual([4]);
+  });
+
+  it('nach einer bestaetigten Buchung bleibt nichts offen', async () => {
+    const { k, fetchFn } = knoten(0);
+    expect((await sende(fetchFn)).ok).toBe(true);
+    expect((await sende(fetchFn)).ok).toBe(true);
+    expect(k.posts.map((b) => b.nonce)).toEqual([0, 1]);
+  });
+
+  it('abgelehnt: der Eintrag bleibt, bei gleicher Nonce wird erneut gesendet', async () => {
+    const f = jest.fn(async (url: string) =>
+      url.includes('/pq/stand') ? antwort(200, { ueberweisung_ab: 1, nonce: '2', guthaben: 1 }) : antwort(409, { error: 'transfer failed: insufficient balance' }),
+    );
+    expect((await sende(f)).meldung).toBe('transfer failed: insufficient balance');
+    expect((await sende(f)).meldung).toBe('transfer failed: insufficient balance');
+    expect(f.mock.calls.filter(([u]) => String(u).includes('/pq/ueberweisung'))).toHaveLength(2);
+  });
+
+  it('Speicher nicht les- oder schreibbar: nichts eingereicht', async () => {
+    const { k, fetchFn } = knoten(0);
+    SecureStore.getItemAsync.mockImplementationOnce(async () => {
+      throw new Error('Schluesselbund gesperrt');
+    });
+    expect(await sende(fetchFn)).toEqual({ ok: false, meldung: 'speicher' });
+    SecureStore.setItemAsync.mockImplementationOnce(async () => {
+      throw new Error('Schluesselbund gesperrt');
+    });
+    expect(await sende(fetchFn)).toEqual({ ok: false, meldung: 'speicher' });
+    expect(k.posts).toHaveLength(0);
+  });
+
+  it('ein unlesbarer Eintrag wird geloescht, gesendet wird erst beim naechsten Mal', async () => {
+    const { k, fetchFn } = knoten(0);
+    expect(SecureStore.__speicher.size).toBe(0);
+    await SecureStore.setItemAsync('aequitas_pq_offen_' + ADRESSE, '{"nonce":"x"}');
+    expect(await sende(fetchFn)).toEqual({ ok: false, meldung: 'speicher' });
+    expect(k.posts).toHaveLength(0);
+    expect((await sende(fetchFn)).ok).toBe(true);
+  });
+
+  it('Frist vorbei nach dem Merken: nichts eingereicht, der Eintrag stoert das naechste Senden nicht', async () => {
+    const { k, fetchFn } = knoten(3);
+    expect(await ausTresorSenden(AN, 10n ** 18n, { seed: SEED, fetchFn: fetchFn as any, bis: 1000, jetzt: () => 1001 })).toEqual({ ok: false, meldung: 'zeit' });
+    expect(k.posts).toHaveLength(0);
+    expect((await sende(fetchFn)).ok).toBe(true);
+    expect(k.posts[0].nonce).toBe(3);
   });
 });
 

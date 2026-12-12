@@ -164,7 +164,7 @@ const es: Translations = {
     err_freieAdresseVoll: 'El destinatario es una dirección libre (ni persona ni empresa) y no puede aceptar más. Para importes mayores necesita una cuenta de empresa.',
     err_nichtAngenommen: 'El nodo alcanzado no acepta transferencias ahora mismo. Inténtalo de nuevo enseguida.',
     err_netz: 'Sin conexión con la red. Comprueba tu conexión a internet.',
-    unklar: "No hay una respuesta fiable de la red. Puede que la transferencia haya llegado. Revisa el historial antes de volver a enviar.",
+    unklar: "No hay una respuesta fiable de la red. Puede que la transferencia haya llegado. Si vuelves a enviar, la app comprueba primero si se registró y no paga dos veces.",
   },
   network: {
     settingUpTitle: 'CONFIGURANDO RED',
@@ -1213,6 +1213,7 @@ const es: Translations = {
     fehler: "No ha funcionado: {grund}",
     link: "Caja fuerte cuántica",
     keinTresor: "La caja fuerte no está configurada en este teléfono.",
+    offenGebucht: "Una transferencia anterior desde tu caja fuerte ya se ha registrado. Para no pagar dos veces, esta no se ha enviado. Revisa tu saldo en la caja fuerte. Si de verdad quieres pagar otra vez, envíala de nuevo.",
     menschTitel: "Tu condición de persona en la caja fuerte",
     menschText: "Tu condición de persona y tu renta básica pueden trasladarse a la bóveda. Mientras no ocurra, la bóveda cuenta como dirección normal y puede tener como máximo 250 AEQ. Para el traslado muestras tu rostro una vez; con tu código de recuperación es inmediato, si no tras 14 días. Tu saldo se queda en el monedero: muévelo tú mismo a la bóveda después. Hoy el traslado no es necesario: ningún ordenador cuántico puede romper aún las claves de los monederos.",
     menschKnopf: "Pasar mi condición de persona a la caja fuerte",

@@ -51,6 +51,8 @@ describe('Meldungen zum Senden aus dem Tresor', () => {
     expect(tresorFehler('abgebrochen')).toEqual({ key: 'wallet.err_abgebrochen' });
     expect(tresorFehler('kein_tresor')).toEqual({ key: 'tresor.keinTresor' });
     expect(tresorFehler('netz')).toEqual({ key: 'wallet.err_netz' });
+    expect(tresorFehler('offen_gebucht')).toEqual({ key: 'tresor.offenGebucht' });
+    expect(tresorFehler('speicher')).toEqual({ key: 'wallet.errUnknown' });
   });
   it('Ablehnung des Knotens: bekannte Art oder sein Text, gekuerzt', () => {
     expect(tresorFehler('transfer failed: insufficient balance')).toEqual({ key: 'wallet.err_guthaben' });
@@ -61,5 +63,10 @@ describe('Meldungen zum Senden aus dem Tresor', () => {
   it('Missbrauch: ein Knoten, der "timeout" oder "user rejected" schreibt, bekommt nicht den Text "nichts gesendet" der Wallet', () => {
     expect(tresorFehler('context deadline exceeded: timeout')).toEqual({ key: 'tresor.fehler', grund: 'context deadline exceeded: timeout' });
     expect(tresorFehler('user rejected')).toEqual({ key: 'tresor.fehler', grund: 'user rejected' });
+  });
+  it('Missbrauch: ein Knoten, der "network" oder "socket" schreibt, bekommt nicht "keine Verbindung" (er hat geantwortet)', () => {
+    for (const grund of ['network unreachable for peer', 'socket hang up', 'ECONNRESET by upstream', 'failed to fetch state']) {
+      expect(tresorFehler(grund)).toEqual({ key: 'tresor.fehler', grund });
+    }
   });
 });

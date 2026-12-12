@@ -159,6 +159,8 @@ export default function Tresor() {
               } else {
                 const f = tresorFehler(r.meldung);
                 setMeldung({ ok: false, text: t(f.key, f.grund !== undefined ? { grund: f.grund } : undefined) });
+                // Ein frueheres Senden ist gebucht: Guthaben neu laden.
+                if (r.meldung === 'offen_gebucht') laden();
               }
             } catch {
               // Die Frist der Seite ist um, oder etwas Unerwartetes ist
@@ -284,6 +286,7 @@ export default function Tresor() {
                   placeholderTextColor={theme.muted}
                   autoCapitalize="none"
                   autoCorrect={false}
+                  testID="tresor-an"
                 />
                 <TextInput
                   style={S.feld}
@@ -292,8 +295,15 @@ export default function Tresor() {
                   placeholder={t('tresor.betrag')}
                   placeholderTextColor={theme.muted}
                   keyboardType="decimal-pad"
+                  testID="tresor-betrag"
                 />
-                <TouchableOpacity style={[S.knopf, !bereitZumSenden && S.aus]} disabled={!bereitZumSenden} onPress={heraus} accessibilityRole="button">
+                <TouchableOpacity
+                  style={[S.knopf, !bereitZumSenden && S.aus]}
+                  disabled={!bereitZumSenden}
+                  onPress={heraus}
+                  accessibilityRole="button"
+                  testID="tresor-senden"
+                >
                   <Text style={S.knopfText}>{t('tresor.sendenKnopf')}</Text>
                 </TouchableOpacity>
               </View>

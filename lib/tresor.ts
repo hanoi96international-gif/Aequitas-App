@@ -18,19 +18,37 @@ import * as SecureStore from 'expo-secure-store';
 import { ml_dsa65 } from '@noble/post-quantum/ml-dsa.js';
 import { ethers } from 'ethers';
 import { API_BASE } from './config';
-import { fetchMitFrist } from './frist';
-import { geraetLesen, geraetSchreiben } from './geraetSpeicher';
+import { fetchMitFrist, FRIST_MS } from './frist';
+import { geraetLesen, geraetLoeschen, geraetSchreiben } from './geraetSpeicher';
 import { pqSeed, pqStand } from './pq';
 
 /** Jede Anfrage des Tresors hat eine Frist (lib/frist.ts, 20 s): Ein Knoten,
  *  der nicht antwortet, haelt das Senden nicht ohne Ende auf. */
 const mitFrist: typeof fetch = (url, init) => fetchMitFrist(String(url), init ?? {});
 
+/** Liest den Koerper einer Antwort als JSON, hoechstens FRIST_MS lang: Ein
+ *  Knoten, der die Kopfzeilen schickt und den Koerper nie, haelt so nichts
+ *  auf. null bei Unsinn oder abgelaufener Frist. */
+async function jsonMitFristAus(r: Response): Promise<any> {
+  let t: ReturnType<typeof setTimeout> | undefined;
+  const frist = new Promise<null>((fertig) => {
+    t = setTimeout(() => fertig(null), FRIST_MS);
+  });
+  try {
+    return await Promise.race([r.json().catch(() => null), frist]);
+  } finally {
+    clearTimeout(t);
+  }
+}
+
 const CHAIN = 1926;
 const DOMAENE_ADRESSE = 'aequitas-pq-adresse-v1';
 const SEED_SCHLUESSEL = 'aequitas_pq_seed_v1';
 const ADRESSE_MERK = 'aequitas_pq_tresor_';
+/** Ein Senden ohne sichere Antwort je Tresor-Adresse (ausTresorSenden). */
+const OFFEN_MERK = 'aequitas_pq_offen_';
 const ADRESSE = /^0x[0-9a-f]{40}$/;
+const NONCE = /^(0|[1-9][0-9]{0,18})$/;
 const SEED_HEX = /^[0-9a-f]{64}$/;
 /** Hoechstens 10^30 Wei, wie die Kette (pqWeiStellen). */
 const WEI_MAX = 10n ** 30n;
@@ -105,19 +123,41 @@ export interface TresorStand {
   guthaben: number;
 }
 
-/** Stand einer Tresor-Adresse beim Knoten -- null bei Fehler. */
+/**
+ * Stand einer Tresor-Adresse beim Knoten -- null bei Fehler. Nonce und
+ * Guthaben muessen gueltig sein, sonst null: Mit einer geratenen Nonce
+ * wuerde ausTresorSenden unterschreiben und das Merken eines offenen Sendens
+ * ueberschreiben. Ein fehlendes ueberweisung_ab heisst 0 (Knoten ohne
+ * Tresor-Ueberweisungen).
+ */
 export async function tresorStand(adresse: string, fetchFn: typeof fetch = mitFrist): Promise<TresorStand | null> {
   if (!ADRESSE.test(adresse)) return null;
   try {
     const r = await fetchFn(`${API_BASE}/pq/stand?adresse=${adresse}`);
     if (!r.ok) return null;
-    const j: any = await r.json();
+    const j: any = await jsonMitFristAus(r);
     const ab = typeof j?.ueberweisung_ab === 'number' && Number.isSafeInteger(j.ueberweisung_ab) && j.ueberweisung_ab > 0 ? j.ueberweisung_ab : 0;
-    const nonce = typeof j?.nonce === 'string' && /^(0|[1-9][0-9]{0,18})$/.test(j.nonce) ? j.nonce : '0';
-    const guthaben = typeof j?.guthaben === 'number' && Number.isFinite(j.guthaben) && j.guthaben >= 0 ? j.guthaben : 0;
-    return { ab, nonce, guthaben };
+    if (typeof j?.nonce !== 'string' || !NONCE.test(j.nonce)) return null;
+    if (typeof j?.guthaben !== 'number' || !Number.isFinite(j.guthaben) || j.guthaben < 0) return null;
+    return { ab, nonce: j.nonce, guthaben: j.guthaben };
   } catch {
     return null;
+  }
+}
+
+/** Ein Senden ohne sichere Antwort: mit dieser Nonce eingereicht, gebucht oder nicht. */
+interface Offen {
+  nonce: string;
+}
+
+/** Gemerktes offenes Senden aus dem Speicher: null = keins, 'kaputt' = kein gueltiger Eintrag. */
+function offenAus(roh: string | null): Offen | null | 'kaputt' {
+  if (roh === null) return null;
+  try {
+    const o = JSON.parse(roh);
+    return typeof o?.nonce === 'string' && NONCE.test(o.nonce) ? { nonce: o.nonce } : 'kaputt';
+  } catch {
+    return 'kaputt';
   }
 }
 
@@ -127,10 +167,15 @@ export interface TresorErgebnis {
   txHash?: string;
   /**
    * Warum nicht. 'unklar': eingereicht, aber ohne sichere Antwort -- die
-   * Ueberweisung kann gebucht sein. Jede andere Meldung heisst: nicht gebucht
-   * ('zeit': die Frist des Aufrufers war vor dem Einreichen um;
-   * 'abgebrochen': kein Zugriff auf den Schluessel; sonst ein Fehler vor dem
-   * Einreichen oder die Ablehnung des Knotens mit seinem Text).
+   * Ueberweisung kann gebucht sein. Jede andere Meldung heisst: diese
+   * Ueberweisung ist nicht eingereicht ('zeit': die Frist des Aufrufers war
+   * vor dem Einreichen um; 'abgebrochen': kein Zugriff auf den Schluessel;
+   * 'offen_gebucht': seit einem Senden ohne bestaetigte Buchung ist eine
+   * Ueberweisung mit dessen Nonce gebucht; welche der Ueberweisungen mit
+   * dieser Nonce, weiss die App nicht sicher, darum ohne txHash;
+   * 'speicher': der sichere Speicher fuer das offene Senden ist nicht les-
+   * oder schreibbar; sonst ein Fehler vor dem Einreichen), oder der Knoten
+   * hat sie abgelehnt (sein Text).
    */
   meldung?: string;
 }
@@ -141,6 +186,17 @@ export interface TresorErgebnis {
  * nichts mehr eingereicht wird -- so bucht ein Senden, das der Aufrufer schon
  * als gescheitert gemeldet hat, nicht spaeter doch noch. seed, fetchFn und
  * jetzt nur fuer Tests von aussen.
+ *
+ * Kein doppeltes Zahlen nach "unklar": Vor dem Einreichen merkt sich die
+ * Funktion die Nonce im sicheren Speicher (je Tresor-Adresse) und loescht
+ * den Eintrag erst, wenn der Knoten die Buchung bestaetigt. Steht beim
+ * naechsten Senden noch ein Eintrag und ist die Nonce der Kette seitdem
+ * gestiegen, ist eine Ueberweisung mit dieser Nonce gebucht: Dann sendet die
+ * Funktion nicht ('offen_gebucht') und loescht den Eintrag, damit ein
+ * gewolltes erneutes Senden danach geht. Ist die Nonce gleich, unterschreibt
+ * sie mit derselben Nonce; von beiden Ueberweisungen kann die Kette hoechstens
+ * eine buchen. Ist der Speicher nicht lesbar oder nicht schreibbar, sendet sie
+ * nicht ('speicher').
  */
 export async function ausTresorSenden(
   an: string,
@@ -162,15 +218,39 @@ export async function ausTresorSenden(
   const { publicKey, secretKey } = tresorSchluessel(seed);
   const von = tresorAdresseAusSchluessel(publicKey);
   if (von === ziel) return { ok: false, meldung: 'selbst' };
+  let roh: string | null;
+  try {
+    roh = await geraetLesen(OFFEN_MERK + von);
+  } catch {
+    return { ok: false, meldung: 'speicher' };
+  }
+  const offen = offenAus(roh);
+  if (offen === 'kaputt') {
+    // Ein Eintrag ohne lesbare Nonce schuetzt vor nichts; er wird geloescht,
+    // gesendet wird diesmal nicht.
+    await geraetLoeschen(OFFEN_MERK + von).catch(() => undefined);
+    return { ok: false, meldung: 'speicher' };
+  }
   const stand = await tresorStand(von, fetchFn);
   if (!stand) return { ok: false, meldung: 'netz' };
+  if (offen && BigInt(stand.nonce) > BigInt(offen.nonce)) {
+    await geraetLoeschen(OFFEN_MERK + von).catch(() => undefined);
+    return { ok: false, meldung: 'offen_gebucht' };
+  }
   const w = wei.toString();
   const text = tresorNachricht(von, ziel, w, stand.nonce);
   // Deterministisch (FIPS 204 erlaubt es): keine Zufallsquelle noetig.
   const sig = ml_dsa65.sign(ethers.toUtf8Bytes(text), secretKey, { extraEntropy: false });
   if (!ml_dsa65.verify(sig, ethers.toUtf8Bytes(text), publicKey)) return { ok: false, meldung: 'unterschrift' };
-  if (opts.bis !== undefined && (opts.jetzt ?? Date.now)() > opts.bis) return { ok: false, meldung: 'zeit' };
   const txHash = tresorTxHash(text);
+  try {
+    await geraetSchreiben(OFFEN_MERK + von, JSON.stringify({ nonce: stand.nonce }));
+  } catch {
+    return { ok: false, meldung: 'speicher' };
+  }
+  // Direkt vor dem Einreichen: Nach bis geht nichts mehr hinaus. Der Eintrag
+  // bleibt dann stehen; beim naechsten Senden ist die Nonce gleich.
+  if (opts.bis !== undefined && (opts.jetzt ?? Date.now)() > opts.bis) return { ok: false, meldung: 'zeit' };
   let r: Response;
   try {
     r = await fetchFn(`${API_BASE}/pq/ueberweisung`, {
@@ -194,15 +274,19 @@ export async function ausTresorSenden(
   // 502/504 kommen von einem Proxy vor dem Knoten, der nicht auf ihn
   // gewartet hat; gebucht sein kann sie trotzdem.
   if (r.status === 502 || r.status === 504) return { ok: false, meldung: 'unklar', txHash };
-  let j: any = null;
-  try {
-    j = await r.json();
-  } catch {
-    /* Statuscode reicht */
-  }
+  // Ohne lesbaren Koerper (Unsinn oder Frist) reicht der Statuscode.
+  const j: any = await jsonMitFristAus(r);
   // Gebucht meldet der Knoten mit {"ok":true}. Ein 2xx ohne das ist nicht
-  // sicher gebucht und nicht sicher abgelehnt.
-  if (r.ok) return j?.ok === true ? { ok: true, txHash } : { ok: false, meldung: 'unklar', txHash };
+  // sicher gebucht und nicht sicher abgelehnt; der Eintrag bleibt dann.
+  if (r.ok && j?.ok === true) {
+    await geraetLoeschen(OFFEN_MERK + von).catch(() => undefined);
+    return { ok: true, txHash };
+  }
+  if (r.ok) return { ok: false, meldung: 'unklar', txHash };
+  // Abgelehnt. Der Eintrag bleibt trotzdem: Ein frueheres Senden mit
+  // derselben Nonce kann noch offen sein, und ein Knoten, der an den Leiter
+  // weiterleitet, kann einen Fehler melden, obwohl der Leiter gebucht hat.
+  // Ist die Nonce beim naechsten Senden gleich, schadet der Eintrag nicht.
   const t = typeof j?.error === 'string' ? j.error : `HTTP ${r.status}`;
   return { ok: false, meldung: t.slice(0, 200) };
 }

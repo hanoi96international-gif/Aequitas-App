@@ -164,7 +164,7 @@ const fr: Translations = {
     err_freieAdresseVoll: 'Le destinataire est une adresse libre (ni personne ni entreprise) et ne peut plus rien recevoir. Pour des montants plus élevés, il lui faut un compte d’entreprise.',
     err_nichtAngenommen: 'Le nœud atteint n’accepte pas de virements pour le moment. Réessaie dans un instant.',
     err_netz: 'Pas de connexion au réseau. Vérifie ta connexion internet.',
-    unklar: "Pas de réponse fiable du réseau. Le virement est peut-être arrivé. Vérifie l'historique avant d'envoyer à nouveau.",
+    unklar: "Pas de réponse fiable du réseau. Le virement est peut-être arrivé. Si tu envoies à nouveau, l'app vérifie d'abord s'il a été enregistré et ne paie pas deux fois.",
   },
   network: {
     settingUpTitle: 'CONFIGURATION DU RÉSEAU',
@@ -1213,6 +1213,7 @@ const fr: Translations = {
     fehler: "Échec : {grund}",
     link: "Coffre quantique",
     keinTresor: "Le coffre n'est pas configuré sur ce téléphone.",
+    offenGebucht: "Un virement précédent depuis ton coffre a été enregistré entre-temps. Pour ne rien payer deux fois, celui-ci n'a pas été envoyé. Vérifie ton solde dans le coffre. Si tu veux vraiment payer à nouveau, envoie-le encore une fois.",
     menschTitel: "Ton statut d'humain dans le coffre",
     menschText: "Ton statut de personne et ton revenu de base peuvent déménager dans le coffre. D’ici là, le coffre compte comme une adresse ordinaire et contient au plus 250 AEQ. Pour déménager, tu montres ton visage une fois ; avec ton code de récupération c’est immédiat, sinon après 14 jours. Ton solde reste dans le portefeuille – mets-le ensuite toi-même dans le coffre. Aujourd’hui ce n’est pas nécessaire : aucun ordinateur quantique ne peut encore casser les clés des portefeuilles.",
     menschKnopf: "Mettre mon statut d'humain dans le coffre",

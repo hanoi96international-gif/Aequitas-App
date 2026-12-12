@@ -164,7 +164,7 @@ const it: Translations = {
     err_freieAdresseVoll: 'Il destinatario è un indirizzo libero (né persona né impresa) e non può ricevere altro. Per importi maggiori gli serve un conto d\'impresa.',
     err_nichtAngenommen: 'Il nodo raggiunto non accetta trasferimenti in questo momento. Riprova tra poco.',
     err_netz: 'Nessuna connessione alla rete. Controlla la connessione internet.',
-    unklar: "Nessuna risposta affidabile dalla rete. Il trasferimento potrebbe essere arrivato. Controlla la cronologia prima di inviare di nuovo.",
+    unklar: "Nessuna risposta affidabile dalla rete. Il trasferimento potrebbe essere arrivato. Se invii di nuovo, l'app controlla prima se è stato registrato e non paga due volte.",
   },
   network: {
     settingUpTitle: 'CONFIGURAZIONE RETE',
@@ -1213,6 +1213,7 @@ const it: Translations = {
     fehler: "Non riuscito: {grund}",
     link: "Cassaforte quantistica",
     keinTresor: "La cassaforte non è configurata su questo telefono.",
+    offenGebucht: "Un trasferimento precedente dalla tua cassaforte è stato registrato nel frattempo. Per non pagare due volte, questo non è stato inviato. Controlla il saldo nella cassaforte. Se vuoi davvero pagare di nuovo, invialo un'altra volta.",
     menschTitel: "Il tuo status di persona nella cassaforte",
     menschText: "Il tuo status di persona e il tuo reddito di base possono trasferirsi nella cassaforte. Finché non accade, la cassaforte conta come indirizzo ordinario e contiene al massimo 250 AEQ. Per il trasferimento mostri il volto una volta; con il codice di recupero subito, altrimenti dopo 14 giorni. Il saldo resta nel wallet: spostalo tu nella cassaforte dopo. Oggi il trasferimento non è necessario: nessun computer quantistico può ancora violare le chiavi dei wallet.",
     menschKnopf: "Spostare lo status di persona nella cassaforte",
