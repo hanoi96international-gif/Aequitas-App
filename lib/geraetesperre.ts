@@ -32,7 +32,8 @@ import * as LocalAuthentication from 'expo-local-authentication';
 // calls this before reading WALLET_SECRET_KEY (no biometrics, or a key from
 // before WALLET_SECRET_BIO_KEY), seedLaden (lib/tresor.ts) before a seed
 // without its marker, sicherSpeicher (lib/quantenSInhaberin.ts) before a key
-// of the holder or the acceptance point without its marker. Also used by
+// of the holder or the acceptance point without its marker, ensureDeviceSecret
+// (lib/identity.ts) before the device secret without its marker. Also used by
 // lib/unternehmen.ts. This file imports nothing but
 // expo-local-authentication, so modules that need the gate do not pull in
 // lib/wallet.ts.
