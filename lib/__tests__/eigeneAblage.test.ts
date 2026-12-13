@@ -37,8 +37,10 @@ import { standardUmgebung } from '../quantenSInhaberin';
 import { praepUmgebung } from '../quantenSPraepGeraet';
 
 // Echte Schluessel des Quantengelds (lib/quantenSInhaberin.ts,
-// lib/quantenSPraepTresor.ts, lib/quantenSStelle.ts, lib/quantenSAusgeber.ts).
+// lib/quantenSPraepTresor.ts, lib/quantenSStelle.ts, lib/quantenSAusgeber.ts)
+// und die Spur des Tresors (lib/tresor.ts, Nr. 137).
 const EIGENE = [
+  'aequitas.tresor.spur.' + '0123456789abcdef'.repeat(2),
   'aequitas.quantenS.inhaberin.zustand.0',
   'aequitas.quantenS.inhaberin.chiffrate',
   'aequitas.quantenS.praep.fall.7',

@@ -296,7 +296,7 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
       setMode(localAddress ? 'local' : 'none');
     } else if (mode === 'local') {
       // Erst den Tresor auf dem Geraet (tresorVergessen: Seed, sein Merker,
-      // gemerkte Adresse), dann die Wallet. Scheitert ein Loeschen, wirft
+      // gemerkte Adresse, Spur in der eigenen Ablage), dann die Wallet. Scheitert ein Loeschen, wirft
       // disconnectWallet, und die Wallet bleibt angezeigt; ein neuer Versuch
       // loescht den Rest.
       await tresorVergessen(localAddress);

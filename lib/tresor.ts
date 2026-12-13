@@ -21,6 +21,7 @@ import * as SecureStore from 'expo-secure-store';
 import { ml_dsa65 } from '@noble/post-quantum/ml-dsa.js';
 import { ethers } from 'ethers';
 import { API_BASE } from './config';
+import { eigeneAblage } from './eigeneAblage';
 import { fetchMitFrist, FRIST_MS } from './frist';
 import { geraetLesen, geraetLoeschen, geraetSchreiben } from './geraetSpeicher';
 import { pqSeed, pqStand } from './pq';
@@ -52,8 +53,23 @@ const SEED_SCHLUESSEL = 'aequitas_pq_seed_v1';
  *  (tresorEinrichten); nur dann fragt seedLaden nicht vorher die Geraetesperre ab. */
 const SEED_BIO_MERK = 'aequitas_pq_seed_bio_v1';
 const ADRESSE_MERK = 'aequitas_pq_tresor_';
+/**
+ * Spur eines eingerichteten Tresors ausserhalb des sicheren Speichers, in der
+ * eigenen Ablage der App (lib/eigeneAblage.ts, AsyncStorage): Der Name endet
+ * auf einen Hash der Wallet, der Wert ist "1"; keine Adresse, kein Geheimnis.
+ * Unter Android gibt expo-secure-store einen Eintrag, den es nicht mehr
+ * entschluesseln kann (etwa nach einer Wiederherstellung aus der Sicherung),
+ * als null zurueck und loescht ihn. Steht dann die Spur noch, ist der Tresor
+ * nicht lesbar und nicht "keiner" (tresorAdresseGelesen).
+ */
+const SPUR = 'aequitas.tresor.spur.';
 /** Ein Senden ohne sichere Antwort je Tresor-Adresse (ausTresorSenden). */
 const OFFEN_MERK = 'aequitas_pq_offen_';
+
+/** Name der Spur fuer diese Wallet: SPUR und 32 Hex-Zeichen aus dem Hash der Wallet. */
+function spurName(wallet: string): string {
+  return SPUR + ethers.id(wallet.trim().toLowerCase()).slice(2, 34);
+}
 const ADRESSE = /^0x[0-9a-f]{40}$/;
 const NONCE = /^(0|[1-9][0-9]{0,18})$/;
 const SEED_HEX = /^[0-9a-f]{64}$/;
@@ -98,7 +114,9 @@ export function tresorTxHash(nachricht: string): string {
  * schlimmstenfalls, und seedLaden fragt vorher die Geraetesperre ab.
  * Scheitert das Schreiben, liegt kein Seed mehr da; die Person richtet den
  * Tresor mit ihrer Phrase neu ein. Scheitert schon das Loeschen des Merkers
- * oder des alten Seeds, wirft die Funktion und schreibt keinen Seed.
+ * oder des alten Seeds, wirft die Funktion und schreibt keinen Seed. Vor dem
+ * Merken der Adresse legt sie die Spur des Tresors in der eigenen Ablage an
+ * (SPUR); scheitert das, wirft sie und merkt keine Adresse.
  */
 export async function tresorEinrichten(phrase: string, wallet: string): Promise<string | null> {
   let w: ethers.HDNodeWallet;
@@ -119,21 +137,58 @@ export async function tresorEinrichten(phrase: string, wallet: string): Promise<
     keychainAccessible: SecureStore.WHEN_UNLOCKED_THIS_DEVICE_ONLY,
   });
   if (kannBio) await geraetSchreiben(SEED_BIO_MERK, '1');
+  await eigeneAblage().schreiben(spurName(wallet), '1');
   await geraetSchreiben(ADRESSE_MERK + wallet.toLowerCase(), adresse);
   return adresse;
 }
 
 /**
  * Die Tresor-Adresse dieser Wallet (oeffentlich, ohne Biometrie): null, wenn
- * keine gemerkt ist. Wirft, wenn der Speicher nicht lesbar ist oder der
- * Eintrag keine Adresse ist; dann ist offen, ob die Wallet einen Tresor hat.
- * Der Wallet-Tab sendet und empfaengt dann nicht (lib/walletFaecher.ts).
+ * keine gemerkt ist und auch keine Spur des Tresors in der eigenen Ablage
+ * steht. Wirft, wenn der Speicher nicht lesbar ist oder der Eintrag keine
+ * Adresse ist; ebenso ('tresor_adresse_unlesbar'), wenn die Adresse fehlt,
+ * die Spur aber steht oder sich die Ablage nicht lesen laesst. Dann ist offen,
+ * ob die Wallet einen Tresor hat, und der Wallet-Tab sendet und empfaengt
+ * nicht (lib/walletFaecher.ts). Bei einer gueltigen Adresse traegt die
+ * Funktion eine fehlende Spur nach (Tresore von vor der Spur, unter iOS nach
+ * einer Neuinstallation); scheitert das, gibt sie die Adresse trotzdem
+ * zurueck, und das naechste Lesen versucht es wieder.
  */
 export async function tresorAdresseGelesen(wallet: string): Promise<string | null> {
   const a = await geraetLesen(ADRESSE_MERK + wallet.toLowerCase());
-  if (a === null) return null;
+  if (a === null) {
+    let spur: string | null;
+    try {
+      spur = await eigeneAblage().lesen(spurName(wallet));
+    } catch {
+      throw new Error('tresor_adresse_unlesbar');
+    }
+    if (spur !== null) throw new Error('tresor_adresse_unlesbar');
+    return null;
+  }
   if (!ADRESSE.test(a)) throw new Error('tresor_adresse_unlesbar');
+  await spurNachtragen(wallet, a);
   return a;
+}
+
+/**
+ * Legt die Spur an, wenn sie fehlt; wirft nie. a ist die eben gelesene
+ * Adresse. Nach dem Schreiben liest die Funktion die Adresse noch einmal: Ist
+ * sie nicht mehr a (etwa weil tresorVergessen inzwischen Adresse und Spur
+ * geloescht hat), loescht sie die Spur wieder. Sonst bliebe fuer eine
+ * entfernte Wallet eine Spur ohne Adresse stehen, und nach einem neuen Import
+ * derselben Wallet hiesse ihr Tresor "nicht lesbar" statt "keiner".
+ */
+async function spurNachtragen(wallet: string, a: string): Promise<void> {
+  try {
+    const ablage = eigeneAblage();
+    const name = spurName(wallet);
+    if ((await ablage.lesen(name)) !== null) return;
+    await ablage.schreiben(name, '1');
+    if ((await geraetLesen(ADRESSE_MERK + wallet.toLowerCase())) !== a) await ablage.loeschen(name);
+  } catch {
+    // Die Spur fehlt weiter oder bleibt stehen; das naechste Lesen versucht es wieder.
+  }
 }
 
 /**
@@ -206,7 +261,8 @@ async function seedLoeschen(): Promise<void> {
 /**
  * Beim Entfernen der lokalen Wallet (WalletContext, disconnectWallet): loescht
  * erst den Seed des Tresors (seedLoeschen), dann seinen Merker
- * (SEED_BIO_MERK), dann die gemerkte Tresor-Adresse dieser Wallet. Den Seed
+ * (SEED_BIO_MERK), dann die gemerkte Tresor-Adresse dieser Wallet und zuletzt
+ * ihre Spur in der eigenen Ablage (SPUR). Den Seed
  * loescht die Funktion auch dann, wenn ihn zuletzt eine andere Wallet
  * eingerichtet hat (etwa eine per WalletConnect verbundene); diese richtet
  * ihren Tresor mit ihrer Seed-Phrase neu ein. Den Merker eines offenen Sendens
@@ -214,15 +270,18 @@ async function seedLoeschen(): Promise<void> {
  * Geheimnis, und richtet die Person die Wallet und ihren Tresor wieder ein,
  * zahlt das naechste Senden so nicht doppelt. Wirft, wenn ein Loeschen
  * scheitert; auch unter iOS, wo expo-secure-store das nicht meldet, sieht sie
- * bei allen drei Eintraegen danach nach (seedLoeschen, geraetLoeschen). Beim
- * Trennen von WalletConnect ruft der Kontext die Funktion nicht auf; Seed und
- * Adresse bleiben dann.
+ * bei den drei Eintraegen im sicheren Speicher danach nach (seedLoeschen,
+ * geraetLoeschen). Beim Trennen von WalletConnect ruft der Kontext die
+ * Funktion nicht auf; Seed, Adresse und Spur bleiben dann.
  */
 export async function tresorVergessen(wallet: string | null): Promise<void> {
   await seedLoeschen();
   await geraetLoeschen(SEED_BIO_MERK);
   const w = String(wallet ?? '').trim().toLowerCase();
-  if (w) await geraetLoeschen(ADRESSE_MERK + w);
+  if (w) {
+    await geraetLoeschen(ADRESSE_MERK + w);
+    await eigeneAblage().loeschen(spurName(w));
+  }
 }
 
 export interface TresorStand {

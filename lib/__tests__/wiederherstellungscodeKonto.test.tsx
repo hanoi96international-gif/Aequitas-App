@@ -26,6 +26,17 @@ jest.mock('expo-secure-store', () => {
     __speicher: m,
   };
 });
+// Die eigene Ablage der App (lib/eigeneAblage.ts) haelt die Spur des Tresors
+// (Nr. 137); hier ein Ersatz fuer AsyncStorage je Name.
+const mockAsyncAblage = new Map<string, string>();
+jest.mock('@react-native-async-storage/async-storage', () => ({
+  __esModule: true,
+  default: {
+    getItem: jest.fn(async (k: string) => mockAsyncAblage.get(k) ?? null),
+    setItem: jest.fn(async (k: string, v: string) => void mockAsyncAblage.set(k, v)),
+    removeItem: jest.fn(async (k: string) => void mockAsyncAblage.delete(k)),
+  },
+}));
 // Ohne Biometrie fragt seedLaden vor dem Seed die Geraetesperre ab
 // (ensureDeviceAuthentication, lib/geraetesperre.ts); hier ist sie bestaetigt.
 jest.mock('expo-local-authentication', () => ({
@@ -87,6 +98,7 @@ async function hinterlegen(r: any) {
 describe('Wiederherstellungscode: nur fuer das angezeigte Konto', () => {
   beforeEach(() => {
     require('expo-secure-store').__speicher.clear();
+    mockAsyncAblage.clear();
     mockHinterlegen.mockClear();
     mockZiel = undefined;
     mockSigner = { address: WALLET };
