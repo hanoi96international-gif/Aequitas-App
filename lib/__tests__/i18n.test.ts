@@ -71,4 +71,18 @@ describe('translation resources', () => {
     }
     expect(identical).toEqual([]);
   });
+
+  // Nr. 140: Gruende, aus denen der Zustand des Quanten-Tokens nicht zu lesen
+  // ist (app/quanten-token.tsx, GRUND_TEXT). Jede Sprache hat eigenen Text,
+  // keinen englischen und keinen leeren.
+  const GRUENDE = ['qtGrundAnker', 'qtGrundChiffrat', 'qtGrundRest', 'qtGrundForm', 'qtGrundAblage', 'qtGrundSchluessel'] as const;
+  it.each(LOCALES.filter((l) => l !== 'en'))('Nr. 140: %s hat eigenen Text für jeden Grund', (locale) => {
+    const node = RESOURCES[locale].node as unknown as Record<string, string>;
+    const enNode = en.node as unknown as Record<string, string>;
+    for (const k of GRUENDE) {
+      expect(node[k].trim().length).toBeGreaterThan(0);
+      expect(node[k]).not.toBe(enNode[k]);
+    }
+  });
 });
+
