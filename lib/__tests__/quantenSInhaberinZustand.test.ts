@@ -188,6 +188,43 @@ describe('B4b-4c-2b′: Zustand der Inhaberin verschlüsselt in der Ablage', () 
     expect(await zustandLesen(w.u)).toEqual(vorher);
   });
 
+  test('Nr. 136: scheitert das Löschen des anderen Platzes, gilt der neue Stand und es wirft nicht; das nächste Schreiben überschreibt den Platz', async () => {
+    const w = welt();
+    await neu(w.u, 64, 2, STELLEN);
+    const z0 = (await zustandLesen(w.u))!;
+    const echt = w.ablage.loeschen;
+    w.ablage.loeschen = async (k) => {
+      if (k === CT + 0) throw new Error('Ablage nicht beschreibbar');
+      return echt(k);
+    };
+    await zustandSchreiben(w.u, { ...z0, z: 0 });
+    expect(JSON.parse(w.speicher.m.get(ANKER)!).platz).toBe(1);
+    expect(w.ablage.m.has(CT + 0)).toBe(true);
+    expect((await zustandLesen(w.u))!.z).toBe(0);
+    w.ablage.loeschen = echt;
+    await zustandSchreiben(w.u, { ...z0, z: 1 });
+    expect(JSON.parse(w.speicher.m.get(ANKER)!).platz).toBe(0);
+    expect([...w.ablage.m.keys()]).toEqual([CT + 0]);
+    expect((await zustandLesen(w.u))!.z).toBe(1);
+  });
+
+  test('Missbrauch (Nr. 136): der liegengebliebene Platz lässt sich nicht zurückspielen', async () => {
+    const w = welt();
+    await neu(w.u, 64, 2, STELLEN);
+    const z0 = (await zustandLesen(w.u))!;
+    w.ablage.loeschen = async () => {
+      throw new Error('Ablage nicht beschreibbar');
+    };
+    await zustandSchreiben(w.u, { ...z0, z: 0 });
+    // Der alte Platz liegt noch da. Zeigt der Anker auf ihn, passt der Hash
+    // nicht: Er gilt nicht.
+    const anker1 = JSON.parse(w.speicher.m.get(ANKER)!);
+    w.speicher.m.set(ANKER, JSON.stringify({ ...anker1, platz: 0 }));
+    await expect(zustandLesen(w.u)).rejects.toThrow('ausgetauscht');
+    w.speicher.m.set(ANKER, JSON.stringify(anker1));
+    expect((await zustandLesen(w.u))!.z).toBe(0);
+  });
+
   test('defekter Zufall: kein Zustand mit kurzem Schlüssel oder Nonce', async () => {
     for (const kaputt of [32, 12]) {
       const w = welt();
