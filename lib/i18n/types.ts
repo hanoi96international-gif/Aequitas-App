@@ -847,6 +847,9 @@ export interface Translations {
     qtVorlageHinweis: string;
     qtVergessen: string;
     qtVergessenFrage: string;
+    qtVergessenUnlesbarFrage: string;
+    qtVergessenEndgueltig: string;
+    qtUnlesbar: string;
     qtFehler: string;
     qtC1: string;
     qtMeinKonto: string;

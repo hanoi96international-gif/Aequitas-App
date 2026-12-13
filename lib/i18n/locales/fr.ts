@@ -178,7 +178,7 @@ const fr: Translations = {
     wcHinweis: "Avec WalletConnect, tu envoies encore de façon classique. Pour envoyer en sécurité quantique, utilise le compte (coffre) d'un wallet dans cette app.",
     kontoUnlesbar: "Ce téléphone ne peut pas lire pour l'instant si ce wallet a un compte (coffre). D'ici là, l'app n'affiche ici aucune adresse et n'envoie rien. Ouvre le coffre et configure-le à nouveau avec ta phrase de récupération.",
     fachToken: "Jeton quantique",
-    tokenUnlesbar: "Ce téléphone ne peut pas lire pour l'instant s'il détient un jeton quantique. D'ici là, l'app n'affiche pas le solde total.",
+    tokenUnlesbar: "Ce téléphone ne peut pas lire pour l'instant s'il détient un jeton quantique. D'ici là, l'app n'affiche pas le solde total. La marche à suivre se trouve sous « Ouvrir le jeton quantique ».",
     tokenOeffnen: "Ouvrir le jeton quantique",
   },
   network: {
@@ -821,6 +821,9 @@ const fr: Translations = {
     qtVorlageHinweis: "Ne montre ce code qu'au point d'acceptation {b} – qui l'a peut encaisser là-bas. Le point le vérifie lui-même sur la chaîne.",
     qtVergessen: "Oublier",
     qtVergessenFrage: "Supprimer la clé et l'état ? Un jeton encore sur la chaîne serait perdu – l'app ne le permet pas.",
+    qtVergessenUnlesbarFrage: "L'état est illisible. L'app ne peut donc pas vérifier s'il contient un jeton encore sur la chaîne. Si c'est le cas, l'oublier fait perdre définitivement ce jeton sur ce téléphone.",
+    qtVergessenEndgueltig: "Oublier définitivement",
+    qtUnlesbar: "L'état du jeton quantique sur ce téléphone est illisible. On ne sait donc pas si un jeton s'y trouve. Réessaie plus tard ; si cela persiste, tu peux oublier l'état ci-dessous.",
     qtFehler: "Interrompu :",
     qtC1: "Saisir C1",
     qtMeinKonto: "Saisir mon compte",

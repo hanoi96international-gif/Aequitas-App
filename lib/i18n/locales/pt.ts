@@ -178,7 +178,7 @@ const pt: Translations = {
     wcHinweis: "Com WalletConnect você ainda envia do jeito clássico. Para enviar com segurança quântica, use a conta (cofre) de uma carteira neste app.",
     kontoUnlesbar: "Este telefone não consegue ler agora se esta carteira tem uma conta (cofre). Até lá, o app não mostra nenhum endereço aqui e não envia. Abra o cofre e configure-o novamente com sua frase de recuperação.",
     fachToken: "Token quântico",
-    tokenUnlesbar: "Este telefone não consegue ler agora se guarda um token quântico. Até lá, o app não mostra o saldo total.",
+    tokenUnlesbar: "Este telefone não consegue ler agora se guarda um token quântico. Até lá, o app não mostra o saldo total. O que fazer está em “Abrir o token quântico”.",
     tokenOeffnen: "Abrir o token quântico",
   },
   network: {
@@ -821,6 +821,9 @@ const pt: Translations = {
     qtVorlageHinweis: "Mostra este código só ao ponto de aceitação {b} – quem o tiver pode resgatar lá. O ponto verifica-o contra a cadeia.",
     qtVergessen: "Esquecer",
     qtVergessenFrage: "Apagar chave e estado? Um token ainda na cadeia ficaria perdido – a app não o permite.",
+    qtVergessenUnlesbarFrage: "O estado não pode ser lido. Por isso a app não consegue verificar se contém um token que ainda está na cadeia. Se contiver, ao esquecer, esse token fica definitivamente perdido neste telefone.",
+    qtVergessenEndgueltig: "Esquecer definitivamente",
+    qtUnlesbar: "O estado do token quântico neste telefone não pode ser lido. Por isso não se sabe se há aqui um token. Tenta mais tarde; se continuar assim, podes esquecer o estado abaixo.",
     qtFehler: "Interrompido:",
     qtC1: "Inserir C1",
     qtMeinKonto: "Inserir a minha conta",

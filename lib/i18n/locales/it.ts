@@ -178,7 +178,7 @@ const it: Translations = {
     wcHinweis: "Con WalletConnect invii ancora in modo classico. Per inviare in sicurezza quantistica usa il conto (cassaforte) di un wallet in questa app.",
     kontoUnlesbar: "Questo telefono non riesce a leggere ora se questo wallet ha un conto (cassaforte). Fino ad allora l'app non mostra qui alcun indirizzo e non invia. Apri la cassaforte e configurala di nuovo con la tua frase seme.",
     fachToken: "Token quantistico",
-    tokenUnlesbar: "Questo telefono non riesce a leggere ora se contiene un token quantistico. Fino ad allora l'app non mostra il saldo totale.",
+    tokenUnlesbar: "Questo telefono non riesce a leggere ora se contiene un token quantistico. Fino ad allora l'app non mostra il saldo totale. Cosa fare è indicato in «Apri il token quantistico».",
     tokenOeffnen: "Apri il token quantistico",
   },
   network: {
@@ -821,6 +821,9 @@ const it: Translations = {
     qtVorlageHinweis: "Mostra questo codice solo al punto di accettazione {b}: chi lo ha può riscuotere lì. Il punto lo controlla da sé sulla catena.",
     qtVergessen: "Dimentica",
     qtVergessenFrage: "Cancellare chiave e stato? Un token ancora sulla catena andrebbe perso: l'app non lo consente.",
+    qtVergessenUnlesbarFrage: "Lo stato non è leggibile. L'app non può quindi verificare se contiene un token ancora sulla catena. Se lo contiene, dimenticandolo quel token va perso definitivamente su questo telefono.",
+    qtVergessenEndgueltig: "Dimentica definitivamente",
+    qtUnlesbar: "Lo stato del token quantistico su questo telefono non è leggibile. Non è quindi chiaro se qui ci sia un token. Riprova più tardi; se resta così, puoi dimenticare lo stato qui sotto.",
     qtFehler: "Interrotto:",
     qtC1: "Inserisci C1",
     qtMeinKonto: "Inserisci il mio conto",

@@ -178,7 +178,7 @@ const de: Translations = {
     wcHinweis: "Mit WalletConnect sendest du noch klassisch. Quantensicher sendest du aus dem Konto (Tresor) einer Wallet in dieser App.",
     kontoUnlesbar: "Ob diese Wallet ein Konto (Tresor) hat, lässt sich auf diesem Telefon gerade nicht lesen. Bis dahin zeigt die App hier keine Adresse und sendet nicht. Öffne den Tresor und richte ihn mit deiner Seed-Phrase neu ein.",
     fachToken: "Quanten-Token",
-    tokenUnlesbar: "Ob auf diesem Telefon ein Quanten-Token liegt, lässt sich gerade nicht lesen. Bis dahin zeigt die App keinen Gesamtstand.",
+    tokenUnlesbar: "Ob auf diesem Telefon ein Quanten-Token liegt, lässt sich gerade nicht lesen. Bis dahin zeigt die App keinen Gesamtstand. Was zu tun ist, steht unter „Quanten-Token öffnen“.",
     tokenOeffnen: "Quanten-Token öffnen",
   },
   network: {
@@ -821,6 +821,9 @@ const de: Translations = {
     qtVorlageHinweis: "Zeig diesen Code nur der Annahmestelle {b} – wer ihn hat, kann dort einlösen. Die Stelle prüft ihn selbst gegen die Kette.",
     qtVergessen: "Vergessen",
     qtVergessenFrage: "Schlüssel und Zustand löschen? Ein Token, der noch auf der Kette steht, wäre damit verloren – die App lässt das nicht zu.",
+    qtVergessenUnlesbarFrage: "Der Zustand ist nicht lesbar. Die App kann darum nicht prüfen, ob darin ein Token liegt, der noch auf der Kette steht. Liegt einer darin, ist er mit dem Vergessen auf diesem Telefon endgültig verloren.",
+    qtVergessenEndgueltig: "Endgültig vergessen",
+    qtUnlesbar: "Der Zustand des Quanten-Tokens auf diesem Telefon lässt sich nicht lesen. Ob hier ein Token liegt, ist darum offen. Versuche es später noch einmal; bleibt es dabei, kannst du den Zustand unten vergessen.",
     qtFehler: "Abgebrochen:",
     qtC1: "C1 eintragen",
     qtMeinKonto: "Mein Konto eintragen",
