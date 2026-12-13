@@ -2,11 +2,15 @@
 // Gerät und ohne eigene Biometrie-Abfrage, Knotenliste, IBM-Zugang, keine Runde
 // ohne Zugang.
 const mockSecure = new Map<string, { w: string; opt: any }>();
+// Namen, deren Löschen still scheitert (iOS: expo-secure-store wertet den
+// Status von SecItemDelete nicht aus), und die Optionen jedes Lesens.
+const mockKlemmt = new Set<string>();
+const mockLeseOptionen: any[] = [];
 jest.mock('expo-secure-store', () => ({
   WHEN_UNLOCKED_THIS_DEVICE_ONLY: 'nur-dieses-geraet',
-  getItemAsync: async (k: string) => mockSecure.get(k)?.w ?? null,
+  getItemAsync: async (k: string, opt?: any) => (mockLeseOptionen.push(opt), mockSecure.get(k)?.w ?? null),
   setItemAsync: async (k: string, w: string, opt: any) => void mockSecure.set(k, { w, opt }),
-  deleteItemAsync: async (k: string) => void mockSecure.delete(k),
+  deleteItemAsync: async (k: string) => void (mockKlemmt.has(k) || mockSecure.delete(k)),
 }));
 jest.mock('expo-crypto', () => ({ getRandomBytes: (n: number) => new Uint8Array(n).fill(7) }));
 jest.mock('expo-file-system', () => ({ Directory: class {}, File: class {}, Paths: {} }));
@@ -17,7 +21,11 @@ import { geheimSpeicher, ibmZugangDa, ibmZugangLoeschen, ibmZugangSetzen, praepK
 const ZUGANG = { apiKey: 'a'.repeat(44), crn: 'crn:v1:bluemix:public:quantum-computing:us-east:a/' + 'b'.repeat(32) + ':' + 'c'.repeat(8) + '-' + 'd'.repeat(4) + '-' + 'e'.repeat(4) + '-' + 'f'.repeat(4) + '-' + '0'.repeat(12) + '::' };
 
 describe('Präparatorin im Gerät', () => {
-  beforeEach(() => mockSecure.clear());
+  beforeEach(() => {
+    mockSecure.clear();
+    mockKlemmt.clear();
+    mockLeseOptionen.length = 0;
+  });
 
   test('Knoten: eigener zuerst, ohne Doppelte und Schrägstriche, höchstens 8', () => {
     expect(praepKnoten()).toEqual(['https://knoten.test/api', 'https://zwei.test/api']);
@@ -41,6 +49,32 @@ describe('Präparatorin im Gerät', () => {
     expect(mockSecure.get('aequitas.quantenS.praep.ibmZugang')!.opt).toEqual({ keychainAccessible: 'nur-dieses-geraet' });
     await ibmZugangLoeschen(u);
     expect(await ibmZugangDa(u)).toBe(false);
+  });
+
+  test('Missbrauch (OFFEN Nr. 71): scheitert das Löschen des IBM-Zugangs still (iOS), wirft es; der Zugang bleibt, die Meldung nennt weder Namen noch Wert', async () => {
+    const u = praepUmgebung();
+    await ibmZugangSetzen(ZUGANG, u);
+    mockKlemmt.add('aequitas.quantenS.praep.ibmZugang');
+    mockLeseOptionen.length = 0;
+    const fehler = await ibmZugangLoeschen(u).then(
+      () => null,
+      (e: unknown) => e,
+    );
+    expect(String(fehler)).toContain('nicht geloescht');
+    expect(String(fehler)).not.toContain('ibmZugang');
+    expect(String(fehler)).not.toContain(ZUGANG.apiKey);
+    expect(await ibmZugangDa(u)).toBe(true);
+    // Das Nachlesen fragt nichts ab: dieselben Optionen wie beim Ablegen, ohne Biometrie-Pflicht.
+    expect(mockLeseOptionen[0]).toEqual({ keychainAccessible: 'nur-dieses-geraet' });
+  });
+
+  test('geheimer Speicher: loeschen liest nach; ohne Rest kein Fehler', async () => {
+    await geheimSpeicher().schreiben('k', 'w', true);
+    await geheimSpeicher().loeschen('k');
+    expect(mockSecure.has('k')).toBe(false);
+    mockKlemmt.add('k2');
+    await geheimSpeicher().schreiben('k2', 'w', true);
+    await expect(geheimSpeicher().loeschen('k2')).rejects.toThrow('Schluesselbund: Eintrag der Praeparatorin nicht geloescht');
   });
 
   test('ohne IBM-Zugang keine Runde (nichts abgeholt)', async () => {

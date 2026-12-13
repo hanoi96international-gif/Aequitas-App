@@ -213,7 +213,9 @@ const FREIGEBEN = 'Quantengeld: Schlüssel freigeben';
  *              (lib/quantenSStelle.ts, nur wenn das Lesen keinen Schluessel
  *              ergab).
  *   loeschen   loescht den Merker, dann die Eintraege unter beiden Namen, und
- *              liest jeweils nach.
+ *              liest jeweils nach. Einen Namen, der nicht geheim ist, loescht
+ *              es und liest ebenfalls nach (ohne Abfrage); ist er noch da,
+ *              wirft es.
  * Lesen, schreiben und loeschen eines geheimen Namens laufen nacheinander
  * (nacheinander), auch ueber verschiedene Speicher hinweg.
  * Ohne jede Bildschirmsperre gibt es nichts abzufragen
@@ -242,7 +244,11 @@ export function sicherSpeicher(): Speicher {
       });
     },
     loeschen: async (key) => {
-      if (!GEHEIM.has(key)) return SecureStore.deleteItemAsync(key);
+      if (!GEHEIM.has(key)) {
+        await SecureStore.deleteItemAsync(key);
+        if ((await SecureStore.getItemAsync(key)) !== null) fehler('Eintrag im Geraet nicht geloescht');
+        return;
+      }
       return nacheinander(key, async () => {
         await geraetLoeschen(merker(key));
         await geheimLoeschen(key);
@@ -545,13 +551,25 @@ export async function zustandSchreiben(u: Umgebung, z: Zustand): Promise<void> {
   await u.ablage.schreiben(ZUSTAND_CT + platz, ct, false);
   await u.speicher.schreiben(ANKER, JSON.stringify({ key, platz, hash: ethers.sha256('0x' + ct).slice(2) }), false);
   await u.ablage.loeschen(ZUSTAND_CT + (1 - platz));
-  await u.speicher.loeschen(ZUSTAND);
+  // Der neue Stand gilt schon. Bleibt die alte Form liegen (das Loeschen
+  // wirft dann), gilt sie nicht, solange der Anker steht, und zustandLoeschen
+  // loescht sie vor dem Anker. Ein Fehler hier meldet darum keinen
+  // gescheiterten Schreibvorgang.
+  try {
+    await u.speicher.loeschen(ZUSTAND);
+  } catch {
+    // Die alte Form bleibt liegen; das naechste Schreiben versucht es wieder.
+  }
 }
 
-/** Zustand ganz loeschen (beide Formen). */
+/**
+ * Zustand ganz loeschen (beide Formen). Erst die alte Form, dann der Anker,
+ * dann die Plaetze: Wirft ein Schritt, gilt der bisherige Stand weiter. Ohne
+ * Anker gaelte sonst eine liegengebliebene alte Form wieder.
+ */
 async function zustandLoeschen(u: Umgebung): Promise<void> {
-  await u.speicher.loeschen(ANKER);
   await u.speicher.loeschen(ZUSTAND);
+  await u.speicher.loeschen(ANKER);
   await u.ablage?.loeschen(ZUSTAND_CT + 0);
   await u.ablage?.loeschen(ZUSTAND_CT + 1);
 }
