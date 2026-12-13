@@ -7,8 +7,8 @@ jest.mock('expo-secure-store', () => ({}));
 jest.mock('expo-crypto', () => ({ getRandomBytes: () => new Uint8Array(0) }));
 jest.mock('../config', () => ({ API_BASE: 'https://knoten.test/api' }));
 
-import { adresseVon, hexZuBits, pubVon } from '../quantenS';
-import { ZUSTAND_MAX_SECURESTORE, neu, vergessen, zustandAnzeigen, zustandLesen, zustandSchreiben, type Speicher, type Umgebung } from '../quantenSInhaberin';
+import { QuantenSFehler, adresseVon, hexZuBits, pubVon } from '../quantenS';
+import { ZUSTAND_MAX_SECURESTORE, ZustandVerloren, neu, vergessen, zustandAnzeigen, zustandLesen, zustandSchreiben, type Speicher, type Umgebung } from '../quantenSInhaberin';
 import { drbg } from '../quantenSPraepTresor';
 import { gesamt, tokenFachLaden, tokenTeil } from '../walletFaecher';
 
@@ -326,5 +326,147 @@ describe('B4b-4c-2b′: Zustand der Inhaberin verschlüsselt in der Ablage', () 
     expect(w.ablage.m.has(CT + 0)).toBe(true);
     await vergessen(w.u, { verlorenAufraeumen: true });
     expect(await zustandAnzeigen(w.u)).toBeNull();
+  });
+});
+
+// Nr. 139: Der Anker liegt in expo-secure-store (iOS: Schlüsselbund), die
+// Chiffrate liegen in der Ablage (AsyncStorage). Unter iOS bleibt der Anker
+// nach dem Löschen der App stehen, die Ablage nicht. Nach einer Neuinstallation
+// steht also der Anker ohne Chiffrat; ebenso bei einem beschädigten Anker. Der
+// Zustand ist dann nicht wiederherzustellen (ZustandVerloren). vergessen räumt
+// ihn nur mit verlorenAufraeumen auf, ohne die Kette zu fragen. Ein Lesefehler
+// des Speichers selbst ist nie ZustandVerloren und löscht nie etwas.
+describe('Nr. 139: Zustand nachweislich nicht wiederherzustellen', () => {
+  const ANKER_FORMEN: [string, (anker: string) => string][] = [
+    ['kein JSON', () => 'kaputt'],
+    ['falsche Form', () => '{"key":"00","platz":0}'],
+    ['fremder Schlüssel (Hash passt, Entschlüsseln scheitert)', (a) => JSON.stringify({ ...JSON.parse(a), key: 'ab'.repeat(32) })],
+    ['Hash passt nicht zum Chiffrat', (a) => JSON.stringify({ ...JSON.parse(a), hash: 'cd'.repeat(32) })],
+  ];
+
+  function nieGefragt(w: ReturnType<typeof welt>) {
+    const f = jest.fn(async () => ({ status: 404, ok: false, text: async () => '' }));
+    w.u.fetchFn = f as unknown as typeof fetch;
+    return f;
+  }
+
+  test('iOS nach Neuinstallation: Anker steht, Ablage leer -- ZustandVerloren; vergessen nur mit der Option, danach geht eine neue Bestellung', async () => {
+    const w = welt();
+    await neu(w.u, 64, 2, STELLEN);
+    w.ablage.m.clear();
+    const kette = nieGefragt(w);
+    await expect(zustandLesen(w.u)).rejects.toBeInstanceOf(ZustandVerloren);
+    await expect(zustandAnzeigen(w.u)).rejects.toThrow('beschaedigt oder ausgetauscht');
+    const f = await tokenFachLaden(() => zustandAnzeigen(w.u), jest.fn());
+    expect(f).toEqual({ art: 'unlesbar' });
+    // Ohne Vergessen geht keine neue Bestellung: neu liest denselben Zustand.
+    await expect(neu(w.u, 64, 2, STELLEN)).rejects.toBeInstanceOf(ZustandVerloren);
+    // Ohne die Option wirft vergessen und löscht nichts.
+    const speicherVorher = new Map(w.speicher.m);
+    await expect(vergessen(w.u)).rejects.toBeInstanceOf(ZustandVerloren);
+    await expect(vergessen(w.u, {})).rejects.toBeInstanceOf(ZustandVerloren);
+    await expect(vergessen(w.u, { verlorenAufraeumen: false })).rejects.toBeInstanceOf(ZustandVerloren);
+    expect(w.speicher.m).toEqual(speicherVorher);
+    // Mit der Option: alles weg, ohne die Kette zu fragen.
+    await vergessen(w.u, { verlorenAufraeumen: true });
+    expect(w.speicher.m.size + w.ablage.m.size).toBe(0);
+    expect(kette).not.toHaveBeenCalled();
+    expect(await zustandAnzeigen(w.u)).toBeNull();
+    await neu(w.u, 64, 2, STELLEN);
+    expect(await zustandAnzeigen(w.u)).toMatchObject({ n: 64 });
+  });
+
+  test.each(ANKER_FORMEN)('Anker beschädigt (%s): ZustandVerloren; ohne die Option bleibt alles, mit ihr ist alles weg', async (_was, kaputt) => {
+    const w = welt();
+    await neu(w.u, 64, 2, STELLEN);
+    w.speicher.m.set(ANKER, kaputt(w.speicher.m.get(ANKER)!));
+    const kette = nieGefragt(w);
+    await expect(zustandLesen(w.u)).rejects.toBeInstanceOf(ZustandVerloren);
+    const speicherVorher = new Map(w.speicher.m);
+    const ablageVorher = new Map(w.ablage.m);
+    await expect(vergessen(w.u)).rejects.toBeInstanceOf(ZustandVerloren);
+    expect(w.speicher.m).toEqual(speicherVorher);
+    expect(w.ablage.m).toEqual(ablageVorher);
+    await vergessen(w.u, { verlorenAufraeumen: true });
+    expect(w.speicher.m.size + w.ablage.m.size).toBe(0);
+    expect(kette).not.toHaveBeenCalled();
+  });
+
+  test('Chiffrat getauscht (ein Bit gekippt): ZustandVerloren, mit der Option aufgeräumt', async () => {
+    const w = welt();
+    await neu(w.u, 64, 2, STELLEN);
+    const ct0 = w.ablage.m.get(CT + 0)!;
+    w.ablage.m.set(CT + 0, (ct0[0] === '0' ? '1' : '0') + ct0.slice(1));
+    await expect(zustandLesen(w.u)).rejects.toBeInstanceOf(ZustandVerloren);
+    await expect(vergessen(w.u)).rejects.toThrow('ausgetauscht');
+    expect(w.speicher.m.has(ANKER)).toBe(true);
+    await vergessen(w.u, { verlorenAufraeumen: true });
+    expect(w.speicher.m.size + w.ablage.m.size).toBe(0);
+  });
+
+  test('Missbrauch: ein Lesefehler des Speichers ist nie ZustandVerloren -- auch mit der Option wird nichts gelöscht', async () => {
+    // Schlüsselbund gesperrt: das Lesen des Ankers wirft.
+    const a = welt();
+    await neu(a.u, 64, 2, STELLEN);
+    const speicherA = new Map(a.speicher.m);
+    const ablageA = new Map(a.ablage.m);
+    a.u.speicher = { ...a.speicher, lesen: async (k) => (k === ANKER ? Promise.reject(new Error('Schluesselbund gesperrt')) : a.speicher.lesen(k)) };
+    const fa = await vergessen(a.u, { verlorenAufraeumen: true }).catch((e: unknown) => e);
+    expect(fa).toEqual(new Error('Schluesselbund gesperrt'));
+    expect(fa).not.toBeInstanceOf(ZustandVerloren);
+    expect(a.speicher.m).toEqual(speicherA);
+    expect(a.ablage.m).toEqual(ablageA);
+    a.u.speicher = a.speicher;
+    expect(await zustandAnzeigen(a.u)).toMatchObject({ n: 64 });
+
+    // Die Ablage wirft beim Lesen des Chiffrats.
+    const b = welt();
+    await neu(b.u, 64, 2, STELLEN);
+    const speicherB = new Map(b.speicher.m);
+    const ablageB = new Map(b.ablage.m);
+    b.u.ablage = { ...b.ablage, lesen: async () => Promise.reject(new Error('Ablage nicht lesbar')) };
+    const fb = await vergessen(b.u, { verlorenAufraeumen: true }).catch((e: unknown) => e);
+    expect(fb).toEqual(new Error('Ablage nicht lesbar'));
+    expect(fb).not.toBeInstanceOf(ZustandVerloren);
+    expect(b.speicher.m).toEqual(speicherB);
+    expect(b.ablage.m).toEqual(ablageB);
+
+    // Der Zustand liegt in der Ablage, aber die Umgebung hat keine: kein ZustandVerloren.
+    const c = welt();
+    await neu(c.u, 64, 2, STELLEN);
+    const ohne = welt(false);
+    for (const [k, v] of c.speicher.m) ohne.speicher.m.set(k, v);
+    const fc = await vergessen(ohne.u, { verlorenAufraeumen: true }).catch((e: unknown) => e);
+    expect(fc).toBeInstanceOf(QuantenSFehler);
+    expect(fc).not.toBeInstanceOf(ZustandVerloren);
+    expect(ohne.speicher.m).toEqual(c.speicher.m);
+  });
+
+  test('Missbrauch: ein lesbarer Zustand mit Token auf der Kette bleibt auch mit der Option geschützt', async () => {
+    const w = welt();
+    await neu(w.u, 64, 2, STELLEN);
+    const K = 'ab'.repeat(32);
+    await zustandSchreiben(w.u, { ...(await zustandLesen(w.u))!, k: K });
+    const kette = jest.fn(async (url: string) =>
+      url === `https://knoten.test/api/quanten-w/note?k=${K}`
+        ? { status: 200, ok: true, text: async () => JSON.stringify({ k: K }) }
+        : { status: 404, ok: false, text: async () => '' },
+    );
+    w.u.fetchFn = kette as unknown as typeof fetch;
+    const speicherVorher = new Map(w.speicher.m);
+    const ablageVorher = new Map(w.ablage.m);
+    await expect(vergessen(w.u, { verlorenAufraeumen: true })).rejects.toThrow('steht noch auf der Kette');
+    await expect(vergessen(w.u)).rejects.toThrow('steht noch auf der Kette');
+    expect(kette).toHaveBeenCalledTimes(2);
+    expect(w.speicher.m).toEqual(speicherVorher);
+    expect(w.ablage.m).toEqual(ablageVorher);
+    // Steht er nicht mehr auf der Kette, geht vergessen wie bisher.
+    w.u.fetchFn = (async () => ({ status: 404, ok: false, text: async () => '' })) as unknown as typeof fetch;
+    await vergessen(w.u);
+    expect(w.speicher.m.size + w.ablage.m.size).toBe(0);
+  });
+
+  test('ZustandVerloren ist ein QuantenSFehler: bestehende Fänge behandeln ihn wie bisher', () => {
+    expect(new ZustandVerloren('x')).toBeInstanceOf(QuantenSFehler);
   });
 });

@@ -94,6 +94,20 @@ function fehler(text: string): never {
   throw new QuantenSFehler(text);
 }
 
+/**
+ * Der Zustand der Inhaberin ist nachweislich nicht wiederherzustellen: Der
+ * Anker ist beschaedigt, oder das Chiffrat, auf das er zeigt, fehlt, passt
+ * nicht zu seinem Hash oder laesst sich mit seinem Schluessel nicht
+ * entschluesseln. Ein Lesefehler des Speichers selbst (Schluesselbund
+ * gesperrt, Ablage wirft) ist das nie. Nur einen solchen Zustand raeumt
+ * vergessen mit { verlorenAufraeumen: true } auf.
+ */
+export class ZustandVerloren extends QuantenSFehler {}
+
+function verloren(text: string): never {
+  throw new ZustandVerloren(text);
+}
+
 export interface Stelle {
   adresse: string;
   schluessel: string;
@@ -483,12 +497,12 @@ async function ankerLesen(u: Umgebung): Promise<Anker | null> {
   try {
     a = JSON.parse(roh);
   } catch {
-    return fehler('Zustand im Geraet beschaedigt (Anker)');
+    return verloren('Zustand im Geraet beschaedigt (Anker)');
   }
   const o = a as Record<string, unknown>;
   if (!o || typeof o !== 'object' || Array.isArray(o) || Object.keys(o).sort().join(',') !== 'hash,key,platz' ||
     typeof o.key !== 'string' || !K_FORM.test(o.key) || (o.platz !== 0 && o.platz !== 1) || typeof o.hash !== 'string' || !K_FORM.test(o.hash)) {
-    fehler('Zustand im Geraet beschaedigt (Anker)');
+    verloren('Zustand im Geraet beschaedigt (Anker)');
   }
   return o as unknown as Anker;
 }
@@ -500,15 +514,19 @@ export async function zustandLesen(u: Umgebung): Promise<Zustand | null> {
   if (anker) {
     if (!u.ablage) fehler('Zustand liegt in der Ablage, aber keine Ablage');
     const ct = await u.ablage.lesen(ZUSTAND_CT + anker.platz);
+    // Fehlt das Chiffrat, passt es nicht zum Hash im Anker oder laesst es sich
+    // nicht entschluesseln, ist der Zustand nicht wiederherzustellen
+    // (ZustandVerloren). Wirft die Ablage selbst, geht ihr Fehler unveraendert
+    // weiter.
     if (ct === null || ct.length > 2 * (ZUSTAND_MAX + 64) || !/^[0-9a-f]+$/.test(ct) || ethers.sha256('0x' + ct).slice(2) !== anker.hash) {
-      fehler('Zustand im Geraet beschaedigt oder ausgetauscht');
+      verloren('Zustand im Geraet beschaedigt oder ausgetauscht');
     }
     const b = ethers.getBytes('0x' + ct);
     try {
       const klar = gcm(ethers.getBytes('0x' + anker.key), b.slice(0, 12), ethers.toUtf8Bytes(`${DOM_ZUSTAND}|${anker.platz}`)).decrypt(b.slice(12));
       roh = ethers.toUtf8String(klar);
     } catch {
-      return fehler('Zustand im Geraet beschaedigt oder ausgetauscht');
+      return verloren('Zustand im Geraet beschaedigt oder ausgetauscht');
     }
   } else {
     roh = await u.speicher.lesen(ZUSTAND);
@@ -954,18 +972,33 @@ async function zustandRest(u: Umgebung): Promise<boolean> {
 
 /**
  * vergessen: nur, wenn kein Token angenommen ist oder er nicht mehr auf der
- * Kette steht. Fehlt der Anker und liegt noch ein Rest des Zustands in der
- * Ablage (zustandAnzeigen wirft dann), laesst sich das nicht pruefen: Einen
- * solchen Rest loescht vergessen nur mit { verlorenAufraeumen: true }. Die
- * Token-Seite uebergibt die Option nur aus ihrer eigenen Rueckfrage fuer einen
- * Zustand, der nicht lesbar ist (app/quanten-token.tsx). Ohne die Option wirft
- * vergessen dann und loescht nichts, auch wenn der Anker erst nach dem Laden
- * der Seite verschwunden ist.
+ * Kette steht. In zwei Faellen laesst sich das nicht pruefen:
+ * - Der Anker fehlt, und in der Ablage liegt noch ein Rest des Zustands
+ *   (zustandAnzeigen wirft dann).
+ * - Der Zustand ist nachweislich nicht wiederherzustellen (ZustandVerloren:
+ *   Anker beschaedigt, Chiffrat fehlt, passt nicht zum Hash oder laesst sich
+ *   nicht entschluesseln), etwa unter iOS nach einer Neuinstallation, wenn der
+ *   Anker im Schluesselbund stehen blieb und die Ablage leer ist.
+ * Beides loescht vergessen nur mit { verlorenAufraeumen: true }, ohne die
+ * Kette zu fragen. Die Token-Seite uebergibt die Option nur aus ihrer eigenen
+ * Rueckfrage fuer einen Zustand, der nicht lesbar ist (app/quanten-token.tsx).
+ * Ohne die Option wirft vergessen dann und loescht nichts, auch wenn der
+ * Zustand erst nach dem Laden der Seite unlesbar geworden ist. Jeder andere
+ * Lesefehler (Schluesselbund gesperrt, Ablage wirft, Zustand liegt in der
+ * Ablage, aber keine Ablage) geht auch mit der Option unveraendert weiter, und
+ * nichts wird geloescht.
  */
 export async function vergessen(u: Umgebung, opt?: { verlorenAufraeumen?: boolean }): Promise<void> {
-  const z = await zustandLesen(u);
+  const aufraeumen = opt?.verlorenAufraeumen === true;
+  let z: Zustand | null;
+  try {
+    z = await zustandLesen(u);
+  } catch (e) {
+    if (!(aufraeumen && e instanceof ZustandVerloren)) throw e;
+    z = null;
+  }
   if (z?.k && (await stand(u, z.k)) != null) fehler('der Token steht noch auf der Kette -- erst einloesen');
-  if (!z && opt?.verlorenAufraeumen !== true && (await zustandRest(u))) {
+  if (!z && !aufraeumen && (await zustandRest(u))) {
     fehler('Zustand im Geraet nicht lesbar: Anker fehlt, Chiffrat liegt noch in der Ablage');
   }
   await u.speicher.loeschen(SCHLUESSEL);
