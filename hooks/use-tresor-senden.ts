@@ -41,8 +41,8 @@ export type TresorSendenErgebnis = TresorErgebnis | 'unklar';
  * (erledigt()), sofort, wenn die Seite zu sehen ist, sonst, sobald sie wieder
  * zu sehen ist. Hoechstens FRIST_MS; bleibt der Eintrag, zahlt das naechste
  * Senden trotzdem nicht doppelt. Wirft zeigen selbst, ruft senden es noch
- * einmal mit 'unklar' und gibt nichts frei. senden endet erst danach und
- * wirft nie.
+ * einmal mit 'unklar' und gibt nichts frei; wirft zeigen auch dann, endet
+ * senden ohne weiteres Zeigen. senden endet erst danach und wirft nie.
  */
 export function useTresorSenden(): {
   senden: (an: string, wei: bigint, von: string, zeigen: (r: TresorSendenErgebnis) => void) => Promise<void>;
@@ -76,7 +76,12 @@ export function useTresorSenden(): {
         else wartet.current = r.erledigt;
       }
     } catch {
-      zeigen('unklar');
+      try {
+        zeigen('unklar');
+      } catch {
+        // Auch das Zeigen von 'unklar' scheitert: Es bleibt nichts zu zeigen,
+        // erledigt() laeuft nicht.
+      }
     }
   }, []);
 
