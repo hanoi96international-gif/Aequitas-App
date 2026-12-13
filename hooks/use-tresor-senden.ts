@@ -36,12 +36,13 @@ export type TresorSendenErgebnis = TresorErgebnis | 'unklar';
 
 /**
  * senden(an, wei, von, zeigen): sendet aus dem Tresor von (der Adresse, die
- * die Seite fuer diese Wallet zeigt) und ruft zeigen genau einmal mit dem
- * Ergebnis. Erst danach, da die Seite das Ergebnis zeigt, gibt es das offene
- * Senden frei (erledigt()), sofort, wenn die Seite zu sehen ist, sonst, sobald
- * sie wieder zu sehen ist. Hoechstens FRIST_MS; bleibt der Eintrag, zahlt das
- * naechste Senden trotzdem nicht doppelt. senden endet erst danach und wirft
- * nie.
+ * die Seite fuer diese Wallet zeigt) und ruft zeigen mit dem Ergebnis. Erst
+ * danach, da die Seite das Ergebnis zeigt, gibt es das offene Senden frei
+ * (erledigt()), sofort, wenn die Seite zu sehen ist, sonst, sobald sie wieder
+ * zu sehen ist. Hoechstens FRIST_MS; bleibt der Eintrag, zahlt das naechste
+ * Senden trotzdem nicht doppelt. Wirft zeigen selbst, ruft senden es noch
+ * einmal mit 'unklar' und gibt nichts frei. senden endet erst danach und
+ * wirft nie.
  */
 export function useTresorSenden(): {
   senden: (an: string, wei: bigint, von: string, zeigen: (r: TresorSendenErgebnis) => void) => Promise<void>;
