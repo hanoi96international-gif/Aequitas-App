@@ -5,7 +5,8 @@
 // dem Geraet, der zu einem anderen Tresor gehoert als dem angezeigten, der
 // Seed ohne Geraetesperre (ohne Biometrie, ohne Biometrie abgelegt, ohne
 // gueltigen Merker, unter iOS ein alter Eintrag ohne Biometrie-Pflicht neben
-// dem neuen), das Entfernen der Wallet.
+// dem neuen), das Entfernen der Wallet, die Spur des Tresors in der eigenen
+// Ablage (Nr. 137: fehlende Adresse bei stehender Spur ist "nicht lesbar").
 jest.mock('expo-secure-store', () => {
   const m = new Map<string, string>();
   return {
@@ -17,6 +18,17 @@ jest.mock('expo-secure-store', () => {
     __speicher: m,
   };
 });
+// Die eigene Ablage der App (lib/eigeneAblage.ts) haelt die Spur des Tresors
+// (Nr. 137); hier ein Ersatz fuer AsyncStorage je Name.
+const mockAsyncAblage = new Map<string, string>();
+jest.mock('@react-native-async-storage/async-storage', () => ({
+  __esModule: true,
+  default: {
+    getItem: jest.fn(async (k: string) => mockAsyncAblage.get(k) ?? null),
+    setItem: jest.fn(async (k: string, v: string) => void mockAsyncAblage.set(k, v)),
+    removeItem: jest.fn(async (k: string) => void mockAsyncAblage.delete(k)),
+  },
+}));
 // Ohne Biometrie (wie in diesem Ersatz) fragt seedLaden erst die
 // Geraetesperre ab (ensureDeviceAuthentication in lib/geraetesperre.ts). Hier ist sie
 // eingerichtet und bestaetigt; die Tests zur Abfrage aendern das.
@@ -59,7 +71,10 @@ function antwort(status: number, body: unknown) {
 }
 
 // Jeder Test beginnt mit leerem sicherem Speicher (kein offenes Senden).
-beforeEach(() => require('expo-secure-store').__speicher.clear());
+beforeEach(() => {
+  require('expo-secure-store').__speicher.clear();
+  mockAsyncAblage.clear();
+});
 
 describe('wie die Kette', () => {
   it('Adresse zu Seed 0x11*32 (Go und Python rechnen dieselbe)', () => {
@@ -442,6 +457,137 @@ describe('Tresor-Adresse lesen', () => {
     await geraetSchreiben(merk, roh);
     await expect(tresorAdresseGelesen(WALLET)).rejects.toThrow('tresor_adresse_unlesbar');
     expect(await tresorAdresse(WALLET)).toBeNull();
+  });
+});
+
+// Nr. 137: Unter Android gibt expo-secure-store einen Eintrag, den es nicht
+// mehr entschluesseln kann, als null zurueck und loescht ihn. Ohne eine Spur
+// ausserhalb des sicheren Speichers saehe der Wallet-Tab dann "kein Tresor".
+// Die Spur liegt in der eigenen Ablage (AsyncStorage), ohne Adresse und ohne
+// Geheimnis.
+describe('Nr. 137: Spur des Tresors in der eigenen Ablage', () => {
+  const SecureStore = require('expo-secure-store');
+  const AsyncStorage = require('@react-native-async-storage/async-storage').default;
+  const SPUR = /^aequitas\.tresor\.spur\.[0-9a-f]{32}$/;
+  const spuren = () => [...mockAsyncAblage.keys()].filter((k) => k.startsWith('aequitas.tresor.spur.'));
+  // Wie Android: der Eintrag der Adresse ist weg, alles andere bleibt.
+  const adresseWeg = () => {
+    for (const k of [...SecureStore.__speicher.keys()]) if (k.startsWith('aequitas_pq_tresor_')) SecureStore.__speicher.delete(k);
+  };
+
+  afterEach(() => {
+    AsyncStorage.getItem.mockImplementation(async (k: string) => mockAsyncAblage.get(k) ?? null);
+    AsyncStorage.setItem.mockImplementation(async (k: string, v: string) => void mockAsyncAblage.set(k, v));
+    AsyncStorage.removeItem.mockImplementation(async (k: string) => void mockAsyncAblage.delete(k));
+    SecureStore.deleteItemAsync.mockImplementation(async (k: string) => void SecureStore.__speicher.delete(k));
+  });
+
+  it('Einrichten legt genau eine Spur an: Name mit Hash der Wallet, Wert "1", keine Adresse, kein Seed', async () => {
+    const a = (await tresorEinrichten(PHRASE, WALLET))!;
+    expect(spuren()).toHaveLength(1);
+    const [name] = spuren();
+    expect(name).toMatch(SPUR);
+    expect(mockAsyncAblage.get(name)).toBe('1');
+    const seed = SecureStore.__speicher.get('aequitas_pq_seed_v1');
+    for (const geheim of [WALLET.slice(2), a.slice(2), seed]) {
+      expect(name).not.toContain(geheim.slice(0, 16));
+    }
+    // Dieselbe Spur fuer jede Schreibweise der Wallet.
+    await tresorEinrichten(PHRASE, ethers.getAddress(WALLET));
+    expect(spuren()).toEqual([name]);
+  });
+
+  it('Missbrauch (Android): fehlt die Adresse, steht aber die Spur, ist der Tresor nicht lesbar, nie "keiner"; neu eingerichtet ist er wieder da', async () => {
+    const a = await tresorEinrichten(PHRASE, WALLET);
+    adresseWeg();
+    await expect(tresorAdresseGelesen(WALLET)).rejects.toThrow('tresor_adresse_unlesbar');
+    await expect(tresorAdresseGelesen(ethers.getAddress(WALLET))).rejects.toThrow('tresor_adresse_unlesbar');
+    // Die Tresor-Seite bietet dann das Einrichten an.
+    expect(await tresorAdresse(WALLET)).toBeNull();
+    expect(await tresorEinrichten(PHRASE, WALLET)).toBe(a);
+    expect(await tresorAdresseGelesen(WALLET)).toBe(a);
+  });
+
+  it('Missbrauch: fehlt die Adresse und laesst sich die Ablage nicht lesen, ist der Tresor nicht lesbar, nie "keiner"', async () => {
+    AsyncStorage.getItem.mockImplementation(async () => {
+      throw new Error('AsyncStorage kaputt');
+    });
+    await expect(tresorAdresseGelesen(WALLET)).rejects.toThrow('tresor_adresse_unlesbar');
+  });
+
+  it('ohne Adresse und ohne Spur dieser Wallet: kein Tresor, auch wenn eine andere Wallet eine Spur hat', async () => {
+    await tresorEinrichten(PHRASE, WALLET);
+    expect(await tresorAdresseGelesen(AN)).toBeNull();
+    expect(spuren()).toHaveLength(1);
+  });
+
+  it('ein Tresor von vor der Spur: das Lesen gibt die Adresse und traegt die Spur nach; fehlt danach die Adresse, ist er nicht lesbar', async () => {
+    const a = await tresorEinrichten(PHRASE, WALLET);
+    mockAsyncAblage.clear();
+    expect(await tresorAdresseGelesen(WALLET)).toBe(a);
+    expect(spuren()).toHaveLength(1);
+    adresseWeg();
+    await expect(tresorAdresseGelesen(WALLET)).rejects.toThrow('tresor_adresse_unlesbar');
+  });
+
+  it('scheitert das Nachtragen der Spur (Lesen oder Schreiben der Ablage), gibt das Lesen die Adresse trotzdem zurueck', async () => {
+    const a = await tresorEinrichten(PHRASE, WALLET);
+    mockAsyncAblage.clear();
+    AsyncStorage.setItem.mockImplementation(async () => {
+      throw new Error('AsyncStorage voll');
+    });
+    expect(await tresorAdresseGelesen(WALLET)).toBe(a);
+    expect(spuren()).toEqual([]);
+    AsyncStorage.getItem.mockImplementation(async () => {
+      throw new Error('AsyncStorage kaputt');
+    });
+    expect(await tresorAdresseGelesen(WALLET)).toBe(a);
+  });
+
+  it('scheitert beim Einrichten die Spur, merkt die App keine Adresse und wirft', async () => {
+    AsyncStorage.setItem.mockImplementation(async () => {
+      throw new Error('AsyncStorage voll');
+    });
+    await expect(tresorEinrichten(PHRASE, WALLET)).rejects.toThrow('AsyncStorage voll');
+    expect([...SecureStore.__speicher.keys()].filter((k: string) => k.startsWith('aequitas_pq_tresor_'))).toEqual([]);
+    expect(await tresorAdresseGelesen(WALLET)).toBeNull();
+  });
+
+  it('Wallet entfernen loescht die Spur nach der Adresse; danach gibt es keinen Tresor, nicht "nicht lesbar"', async () => {
+    await tresorEinrichten(PHRASE, WALLET);
+    await tresorVergessen(ethers.getAddress(WALLET));
+    expect(spuren()).toEqual([]);
+    expect(await tresorAdresseGelesen(WALLET)).toBeNull();
+  });
+
+  it('ohne Wallet loescht tresorVergessen weder Adresse noch Spur', async () => {
+    const a = await tresorEinrichten(PHRASE, WALLET);
+    await tresorVergessen(null);
+    expect(spuren()).toHaveLength(1);
+    expect(await tresorAdresseGelesen(WALLET)).toBe(a);
+  });
+
+  it('scheitert das Loeschen der Adresse, bleibt die Spur stehen', async () => {
+    const a = await tresorEinrichten(PHRASE, WALLET);
+    SecureStore.deleteItemAsync.mockImplementation(async (k: string) => {
+      if (k.startsWith('aequitas_pq_tresor_')) throw new Error('Could not delete');
+      SecureStore.__speicher.delete(k);
+    });
+    await expect(tresorVergessen(WALLET)).rejects.toThrow('Could not delete');
+    expect(spuren()).toHaveLength(1);
+    expect(await tresorAdresseGelesen(WALLET)).toBe(a);
+  });
+
+  it('Missbrauch: scheitert das Loeschen der Spur, wirft tresorVergessen; bis zum naechsten Versuch ist der Tresor nicht lesbar, nie "keiner"', async () => {
+    await tresorEinrichten(PHRASE, WALLET);
+    AsyncStorage.removeItem.mockImplementation(async () => {
+      throw new Error('AsyncStorage kaputt');
+    });
+    await expect(tresorVergessen(WALLET)).rejects.toThrow('AsyncStorage kaputt');
+    await expect(tresorAdresseGelesen(WALLET)).rejects.toThrow('tresor_adresse_unlesbar');
+    AsyncStorage.removeItem.mockImplementation(async (k: string) => void mockAsyncAblage.delete(k));
+    await tresorVergessen(WALLET);
+    expect(await tresorAdresseGelesen(WALLET)).toBeNull();
   });
 });
 
