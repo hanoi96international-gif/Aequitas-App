@@ -405,9 +405,10 @@ export default function Wallet() {
         <View style={S.balanceCard}>
           <Text style={S.balanceLabel}>AEQ</Text>
           <Text style={S.balanceValue} testID="wallet-summe">{summe === null ? '—' : formatBalance(summe)}</Text>
-          {/* Die Faecher, sobald es einen Tresor gibt oder das Fach Token gelesen ist und zaehlt (mit Wert
-              oder offen). Sonst steht nur die Summe da, auch offen („—“): wenn der Tresor fehlt, laedt
-              oder nicht lesbar ist und das Fach Token laedt oder nicht zaehlt. */}
+          {/* Die Faecher, sobald es einen Tresor gibt oder das Fach Token fertig geladen ist und zaehlt
+              (mit Wert oder offen, auch wenn der Zustand nicht lesbar ist). Sonst steht nur die Summe da,
+              auch offen („—“): wenn der Tresor fehlt, laedt oder nicht lesbar ist und das Fach Token laedt
+              oder nicht zaehlt. */}
           {tresor.art === 'da' || (tokenGuthaben !== undefined && token.art !== 'laedt') ? (
             <View style={S.faecher}>
               {[
