@@ -276,6 +276,8 @@ const id: Translations = {
     activityLog: 'LOG AKTIVITAS',
     logCheckingBiometric: 'Memeriksa perangkat keras biometrik…',
     logDeviceReady: 'Identitas perangkat siap',
+    geheimnisWeg: "Perangkat ini tidak bisa lagi membaca identitas perangkatnya, mis. setelah biometrik diubah. Identitas itu tidak bisa dipulihkan. Identitas perangkat baru dihitung sebagai perangkat baru untuk pendaftaran.",
+    geheimnisNeuBtn: "BUAT IDENTITAS PERANGKAT BARU",
     logCheckingExisting: 'Memeriksa pendaftaran yang ada…',
     logAlreadyRegistered: 'Sudah terdaftar di Aequitas Chain',
     logBiometricInUse: 'Identitas ini sudah terhubung ke dompet lain.',

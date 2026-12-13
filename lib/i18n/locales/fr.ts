@@ -276,6 +276,8 @@ const fr: Translations = {
     activityLog: "JOURNAL D'ACTIVITÉ",
     logCheckingBiometric: 'Vérification du matériel biométrique…',
     logDeviceReady: "Identité de l'appareil prête",
+    geheimnisWeg: "Cet appareil ne peut plus lire son identité d'appareil, par ex. après un changement de biométrie. Elle ne peut pas être récupérée. Une nouvelle identité d'appareil compte comme un nouvel appareil pour l'inscription.",
+    geheimnisNeuBtn: "CRÉER UNE NOUVELLE IDENTITÉ D'APPAREIL",
     logCheckingExisting: 'Vérification d\'un enregistrement existant…',
     logAlreadyRegistered: 'Déjà enregistré sur la Aequitas Chain',
     logBiometricInUse: 'Cette identité est déjà liée à un autre portefeuille.',

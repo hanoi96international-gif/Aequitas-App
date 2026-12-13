@@ -276,6 +276,8 @@ const ar: Translations = {
     activityLog: 'سجل النشاط',
     logCheckingBiometric: 'جارٍ التحقق من عتاد القياسات الحيوية…',
     logDeviceReady: 'هوية الجهاز جاهزة',
+    geheimnisWeg: "لم يعد هذا الجهاز قادراً على قراءة هوية الجهاز، مثلاً بعد تغيير القياسات الحيوية. لا يمكن استعادتها. تُعدّ هوية الجهاز الجديدة جهازاً جديداً عند التسجيل.",
+    geheimnisNeuBtn: "إنشاء هوية جهاز جديدة",
     logCheckingExisting: 'جارٍ التحقق من التسجيل الحالي…',
     logAlreadyRegistered: 'مسجَّل بالفعل على سلسلة Aequitas',
     logBiometricInUse: 'هذه الهوية مرتبطة بالفعل بمحفظة أخرى.',

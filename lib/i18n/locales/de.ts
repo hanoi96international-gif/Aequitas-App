@@ -276,6 +276,8 @@ const de: Translations = {
     activityLog: 'AKTIVITÄTSPROTOKOLL',
     logCheckingBiometric: 'Prüfe biometrische Hardware…',
     logDeviceReady: 'Geräte-Identität bereit',
+    geheimnisWeg: "Dieses Gerät kann seine Geräte-Identität nicht mehr lesen, etwa nach einer Änderung der Biometrie. Sie lässt sich nicht zurückholen. Eine neue Geräte-Identität gilt für die Registrierung wie ein neues Gerät.",
+    geheimnisNeuBtn: "NEUE GERÄTE-IDENTITÄT ANLEGEN",
     logCheckingExisting: 'Prüfe bestehende Registrierung…',
     logAlreadyRegistered: 'Bereits auf der Aequitas Chain registriert',
     logBiometricInUse: 'Diese Identität ist bereits einer anderen Wallet zugeordnet.',

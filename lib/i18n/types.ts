@@ -281,6 +281,9 @@ export interface Translations {
     activityLog: string;
     logCheckingBiometric: string;
     logDeviceReady: string;
+    /** Seite Identitaet: Rueckfrage, wenn das Geraetegeheimnis nicht mehr lesbar ist (GEHEIMNIS_WEG in lib/identity.ts). */
+    geheimnisWeg: string;
+    geheimnisNeuBtn: string;
     logCheckingExisting: string;
     logAlreadyRegistered: string;
     logBiometricInUse: string;
