@@ -167,7 +167,7 @@ export default function QuantenToken() {
     setMeldung(null);
     try {
       await f();
-    } catch (e: any) {
+    } catch (e: unknown) {
       const grund = grundText(grundAus(e));
       const text = `${t('node.qtFehler')} ${grund}`.trim();
       setMeldung({ ok: false, text });

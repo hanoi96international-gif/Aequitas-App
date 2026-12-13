@@ -578,70 +578,163 @@ describe('Nr. 140 Teil 1: feste Codes der Lesefehler', () => {
     expect(await fehlerVon((async () => hexZuBits('zz', 8))())).toEqual({ code: undefined, meldung: 'Bits: Form' });
   });
 
-  test('Missbrauch (N1 der Prüfung von #211 und #212): jedes Vorkommen eines Codes im Code der App steht an einer bekannten Stelle', () => {
-    // Zählt jedes Vorkommen der sechs Code-Wörter in allen .ts- und
-    // .tsx-Dateien der App außer den Tests, gleich wie es geschrieben ist (in
-    // einfachen, doppelten oder schrägen Anführungszeichen, über eine
-    // Variable, mitten in einer Meldung). In den Dateien des Quantengelds
-    // zählt die ganze Zeile: die Typdefinition in lib/quantenS.ts, die zehn
-    // Würfe in lib/quantenSInhaberin.ts und die Zuordnung zu den Texten in
-    // app/quanten-token.tsx. In anderen Dateien zählt nur, wie oft ein Code
-    // dort steht: kein_schluessel ist dort ein Ergebnis des Servers aus einem
-    // anderen Ablauf. Ein Code an einer neuen Stelle ändert die Liste.
+  // Liest die Argumente eines Aufrufs als Quelltext, ab der Stelle nach der
+  // öffnenden Klammer. Beachtet runde, eckige und geschweifte Klammern, Texte
+  // in ' und " und Vorlagen in ` mit ${...} (auch verschachtelt).
+  function argumente(q: string, i: number): string[] {
+    const args: string[] = [];
+    const stapel: string[] = [];
+    let anfang = i;
+    for (; i < q.length; i++) {
+      const c = q[i];
+      if (stapel[stapel.length - 1] === '`') {
+        if (c === '\\') i++;
+        else if (c === '`') stapel.pop();
+        else if (c === '$' && q[i + 1] === '{') {
+          stapel.push('}');
+          i++;
+        }
+      } else if (c === "'" || c === '"') {
+        for (i++; i < q.length && q[i] !== c; i++) if (q[i] === '\\') i++;
+      } else if (c === '`') stapel.push('`');
+      else if (c === '(') stapel.push(')');
+      else if (c === '[') stapel.push(']');
+      else if (c === '{') stapel.push('}');
+      else if (stapel.length === 0 && (c === ',' || c === ')')) {
+        const arg = q.slice(anfang, i).trim();
+        if (arg !== '' || c === ',') args.push(arg);
+        if (c === ')') return args;
+        anfang = i + 1;
+      } else if (c === ')' || c === ']' || c === '}') stapel.pop();
+    }
+    throw new Error('Aufruf ohne schließende Klammer');
+  }
+  const zeileBei = (q: string, i: number) => q.slice(q.lastIndexOf('\n', i) + 1, q.indexOf('\n', i) < 0 ? q.length : q.indexOf('\n', i)).trim();
+  // Eine Zeile, die mit // oder * beginnt, ist ein Kommentar und enthält keinen Aufruf.
+  const imKommentar = (q: string, i: number) => /^(\/\/|\*|\/\*)/.test(zeileBei(q, i));
+
+  test('argumente liest Texte, Vorlagen mit ${...} und Klammern richtig', () => {
+    const a = (q: string) => argumente(q, q.indexOf('(') + 1);
+    expect(a("f('a, b', 'c')")).toEqual(["'a, b'", "'c'"]);
+    expect(a('f(`HTTP ${s}${g ? `: ${g}` : \'\'}`)')).toEqual(['`HTTP ${s}${g ? `: ${g}` : \'\'}`']);
+    expect(a("f(x(1, 2), [3, 4], { a: 5, b: ')' })")).toEqual(['x(1, 2)', '[3, 4]', "{ a: 5, b: ')' }"]);
+    expect(a("f('x', ('anker_' + 'beschaedigt') as QuantenSCode)")).toEqual(["'x'", "('anker_' + 'beschaedigt') as QuantenSCode"]);
+    expect(a('f()')).toEqual([]);
+  });
+
+  test('Missbrauch (N1 der Prüfung von #211, #212 und #213): ein Code entsteht nur an den bekannten Stellen', () => {
+    // Durchsucht alle .ts- und .tsx-Dateien der App ab dem Wurzelordner, außer
+    // node_modules, Tests (__tests__), vendor, docs, store, assets, patches und
+    // Ordnern, deren Name mit einem Punkt beginnt. Festgehalten wird jeweils
+    // die ganze Zeile:
+    // 1. jede Zeile mit einem der sechs Code-Wörter, gleich wie es dort steht
+    //    (in einfachen, doppelten oder schrägen Anführungszeichen, in einer
+    //    Konstanten, mitten in einer Meldung oder einem Kommentar);
+    // 2. jede Zeile mit QuantenSCode, also auch jede Umwandlung „as QuantenSCode“;
+    // 3. jeder Aufruf von new QuantenSFehler, new ZustandVerloren und super mit
+    //    einem zweiten Argument.
+    // Dazu muss in lib/quantenSInhaberin.ts jeder Aufruf von fehler und
+    // verloren als erstes Argument einen festen Text haben und als zweites,
+    // wenn es da ist, einen der sechs Codes als festen Text (nie eine
+    // Variable, Verkettung oder Umwandlung). Ein neuer Code-Weg über eine
+    // dieser Stellen ändert eine der Listen; ein Code, den jemand an allen
+    // vorbei setzt (etwa mit Object.assign), fällt diesem Test nicht auf.
     const codes = ['anker_beschaedigt', 'chiffrat_ausgetauscht', 'rest_ohne_anker', 'zustand_unlesbar', 'keine_ablage', 'kein_schluessel'];
-    const wort = new RegExp(`(?<![A-Za-z0-9_])(${codes.join('|')})(?![A-Za-z0-9_])`, 'g');
+    const wort = new RegExp(`(?<![A-Za-z0-9_])(${codes.join('|')})(?![A-Za-z0-9_])`);
     const wurzel = join(__dirname, '..', '..');
+    const aussen = new Set(['node_modules', '__tests__', 'vendor', 'docs', 'store', 'assets', 'patches']);
     function dateien(ordner: string): string[] {
       const liste: string[] = [];
       for (const e of readdirSync(join(wurzel, ordner), { withFileTypes: true })) {
-        const pfad = `${ordner}/${e.name}`;
+        const pfad = ordner === '' ? e.name : `${ordner}/${e.name}`;
         if (e.isDirectory()) {
-          if (e.name !== '__tests__' && e.name !== 'node_modules') liste.push(...dateien(pfad));
+          if (!aussen.has(e.name) && !e.name.startsWith('.')) liste.push(...dateien(pfad));
         } else if (/\.tsx?$/.test(e.name)) {
           liste.push(pfad);
         }
       }
       return liste;
     }
-    const quanten = new Set(['lib/quantenS.ts', 'lib/quantenSInhaberin.ts', 'app/quanten-token.tsx']);
-    const gefunden: string[] = [];
-    for (const ordner of ['app', 'components', 'constants', 'contexts', 'hooks', 'lib', 'modules', 'src']) {
-      for (const datei of dateien(ordner)) {
-        for (const zeile of readFileSync(join(wurzel, datei), 'utf8').split('\n')) {
-          for (const m of zeile.matchAll(wort)) gefunden.push(quanten.has(datei) ? `${datei}|${zeile.trim()}` : `${datei}|${m[1]}`);
-        }
+    const alle = dateien('');
+    // Die Suche reicht über die Ordner, in denen heute Code liegt, hinaus.
+    expect(alle).toContain('lib/quantenSInhaberin.ts');
+    expect(alle).toContain('app/quanten-token.tsx');
+    const mitCode: string[] = [];
+    const mitTyp: string[] = [];
+    const zweitesArgument: string[] = [];
+    for (const datei of alle) {
+      const q = readFileSync(join(wurzel, datei), 'utf8');
+      for (const zeile of q.split('\n')) {
+        for (const m of zeile.matchAll(new RegExp(wort.source, 'g'))) mitCode.push(`${datei}|${zeile.trim()}|${m[1]}`);
+        if (/(?<![A-Za-z0-9_])QuantenSCode(?![A-Za-z0-9_])/.test(zeile)) mitTyp.push(`${datei}|${zeile.trim()}`);
+      }
+      for (const m of q.matchAll(/(?<![A-Za-z0-9_.])(?:new\s+(?:QuantenSFehler|ZustandVerloren)|super)\s*\(/g)) {
+        if (imKommentar(q, m.index!)) continue;
+        if (argumente(q, m.index! + m[0].length).length >= 2) zweitesArgument.push(`${datei}|${zeileBei(q, m.index!)}`);
       }
     }
-    expect(gefunden.sort()).toEqual(
+    expect(mitCode.sort()).toEqual(
       [
-        "lib/quantenS.ts|| 'anker_beschaedigt'",
-        "lib/quantenS.ts|| 'chiffrat_ausgetauscht'",
-        "lib/quantenS.ts|| 'rest_ohne_anker'",
-        "lib/quantenS.ts|| 'zustand_unlesbar'",
-        "lib/quantenS.ts|| 'keine_ablage'",
-        "lib/quantenS.ts|| 'kein_schluessel';",
-        "lib/quantenSInhaberin.ts|return verloren('Zustand im Geraet beschaedigt (Anker)', 'anker_beschaedigt');",
-        "lib/quantenSInhaberin.ts|verloren('Zustand im Geraet beschaedigt (Anker)', 'anker_beschaedigt');",
-        "lib/quantenSInhaberin.ts|if (!u.ablage) fehler('Zustand liegt in der Ablage, aber keine Ablage', 'keine_ablage');",
-        "lib/quantenSInhaberin.ts|verloren('Zustand im Geraet beschaedigt oder ausgetauscht', 'chiffrat_ausgetauscht');",
-        "lib/quantenSInhaberin.ts|return verloren('Zustand im Geraet beschaedigt oder ausgetauscht', 'chiffrat_ausgetauscht');",
-        "lib/quantenSInhaberin.ts|return fehler('Zustand im Geraet unlesbar', 'zustand_unlesbar');",
-        "lib/quantenSInhaberin.ts|fehler('Zustand im Geraet unlesbar', 'zustand_unlesbar');",
-        "lib/quantenSInhaberin.ts|if (!s || !/^[0-9a-f]{64}$/.test(s)) fehler('kein Schluessel der Inhaberin im Geraet', 'kein_schluessel');",
-        "lib/quantenSInhaberin.ts|if (await zustandRest(u)) fehler('Zustand im Geraet nicht lesbar: Anker fehlt, Chiffrat liegt noch in der Ablage', 'rest_ohne_anker');",
-        "lib/quantenSInhaberin.ts|fehler('Zustand im Geraet nicht lesbar: Anker fehlt, Chiffrat liegt noch in der Ablage', 'rest_ohne_anker');",
-        "app/quanten-token.tsx|anker_beschaedigt: 'node.qtGrundAnker',",
-        "app/quanten-token.tsx|chiffrat_ausgetauscht: 'node.qtGrundChiffrat',",
-        "app/quanten-token.tsx|rest_ohne_anker: 'node.qtGrundRest',",
-        "app/quanten-token.tsx|zustand_unlesbar: 'node.qtGrundForm',",
-        "app/quanten-token.tsx|keine_ablage: 'node.qtGrundAblage',",
-        "app/quanten-token.tsx|kein_schluessel: 'node.qtGrundSchluessel',",
-        'lib/biometricIdentity.ts|kein_schluessel',
-        'lib/biometricIdentity.ts|kein_schluessel',
-        'lib/lebensnachweis.ts|kein_schluessel',
-        'lib/zwilling.ts|kein_schluessel',
+        "lib/quantenS.ts|| 'anker_beschaedigt'|anker_beschaedigt",
+        "lib/quantenS.ts|| 'chiffrat_ausgetauscht'|chiffrat_ausgetauscht",
+        "lib/quantenS.ts|| 'rest_ohne_anker'|rest_ohne_anker",
+        "lib/quantenS.ts|| 'zustand_unlesbar'|zustand_unlesbar",
+        "lib/quantenS.ts|| 'keine_ablage'|keine_ablage",
+        "lib/quantenS.ts|| 'kein_schluessel';|kein_schluessel",
+        "lib/quantenSInhaberin.ts|return verloren('Zustand im Geraet beschaedigt (Anker)', 'anker_beschaedigt');|anker_beschaedigt",
+        "lib/quantenSInhaberin.ts|verloren('Zustand im Geraet beschaedigt (Anker)', 'anker_beschaedigt');|anker_beschaedigt",
+        "lib/quantenSInhaberin.ts|if (!u.ablage) fehler('Zustand liegt in der Ablage, aber keine Ablage', 'keine_ablage');|keine_ablage",
+        "lib/quantenSInhaberin.ts|verloren('Zustand im Geraet beschaedigt oder ausgetauscht', 'chiffrat_ausgetauscht');|chiffrat_ausgetauscht",
+        "lib/quantenSInhaberin.ts|return verloren('Zustand im Geraet beschaedigt oder ausgetauscht', 'chiffrat_ausgetauscht');|chiffrat_ausgetauscht",
+        "lib/quantenSInhaberin.ts|return fehler('Zustand im Geraet unlesbar', 'zustand_unlesbar');|zustand_unlesbar",
+        "lib/quantenSInhaberin.ts|fehler('Zustand im Geraet unlesbar', 'zustand_unlesbar');|zustand_unlesbar",
+        "lib/quantenSInhaberin.ts|if (!s || !/^[0-9a-f]{64}$/.test(s)) fehler('kein Schluessel der Inhaberin im Geraet', 'kein_schluessel');|kein_schluessel",
+        "lib/quantenSInhaberin.ts|if (await zustandRest(u)) fehler('Zustand im Geraet nicht lesbar: Anker fehlt, Chiffrat liegt noch in der Ablage', 'rest_ohne_anker');|rest_ohne_anker",
+        "lib/quantenSInhaberin.ts|fehler('Zustand im Geraet nicht lesbar: Anker fehlt, Chiffrat liegt noch in der Ablage', 'rest_ohne_anker');|rest_ohne_anker",
+        "app/quanten-token.tsx|anker_beschaedigt: 'node.qtGrundAnker',|anker_beschaedigt",
+        "app/quanten-token.tsx|chiffrat_ausgetauscht: 'node.qtGrundChiffrat',|chiffrat_ausgetauscht",
+        "app/quanten-token.tsx|rest_ohne_anker: 'node.qtGrundRest',|rest_ohne_anker",
+        "app/quanten-token.tsx|zustand_unlesbar: 'node.qtGrundForm',|zustand_unlesbar",
+        "app/quanten-token.tsx|keine_ablage: 'node.qtGrundAblage',|keine_ablage",
+        "app/quanten-token.tsx|kein_schluessel: 'node.qtGrundSchluessel',|kein_schluessel",
+        // Ergebnisse des Servers aus anderen Abläufen (Biometrie, Lebensnachweis, Zwilling), kein QuantenSFehler.
+        'lib/biometricIdentity.ts|// signatur_ungueltig | nonce_ungueltig | kein_schluessel | capture_failed ||kein_schluessel',
+        'lib/biometricIdentity.ts|// signatur_ungueltig | nonce_ungueltig | kein_schluessel | missing_consent ||kein_schluessel',
+        "lib/lebensnachweis.ts|case 'kein_schluessel': return { key: 'lnErgebnisKeinSchluessel' };|kein_schluessel",
+        "lib/zwilling.ts|case 'kein_schluessel': return 'zwErgebnisKeinSchluessel';|kein_schluessel",
       ].sort(),
     );
+    expect(mitTyp.sort()).toEqual(
+      [
+        'lib/quantenS.ts|export type QuantenSCode =',
+        'lib/quantenS.ts|readonly code?: QuantenSCode;',
+        'lib/quantenS.ts|constructor(text: string, code?: QuantenSCode) {',
+        'lib/quantenSInhaberin.ts|type QuantenSCode,',
+        'lib/quantenSInhaberin.ts|function fehler(text: string, code?: QuantenSCode): never {',
+        'lib/quantenSInhaberin.ts|function verloren(text: string, code: QuantenSCode): never {',
+        "app/quanten-token.tsx|import { QuantenSFehler, type Bestellung, type QuantenSCode } from '@/lib/quantenS';",
+        'app/quanten-token.tsx|const GRUND_TEXT: Record<QuantenSCode, TranslationKey> = {',
+        'app/quanten-token.tsx|type Grund = { text: string; code?: QuantenSCode };',
+      ].sort(),
+    );
+    expect(zweitesArgument.sort()).toEqual(['lib/quantenSInhaberin.ts|throw new QuantenSFehler(text, code);', 'lib/quantenSInhaberin.ts|throw new ZustandVerloren(text, code);']);
+
+    const q = readFileSync(join(wurzel, 'lib/quantenSInhaberin.ts'), 'utf8');
+    const fest = /^('[^'\n\\]*'|`[^`\n\\$]*(\$\{[^`{}\n]*\}[^`\n\\$]*)*`)$/;
+    const verstoesse: string[] = [];
+    let mitCodeArgument = 0;
+    let aufrufe = 0;
+    for (const m of q.matchAll(/(?<![A-Za-z0-9_.])(fehler|verloren)\(/g)) {
+      if (imKommentar(q, m.index!) || /function\s+$/.test(q.slice(Math.max(0, m.index! - 10), m.index!))) continue;
+      aufrufe++;
+      const a = argumente(q, m.index! + m[0].length);
+      const gut = (a.length === 1 || a.length === 2) && fest.test(a[0]) && (a.length === 1 || codes.some((c) => a[1] === `'${c}'`));
+      if (!gut) verstoesse.push(zeileBei(q, m.index!));
+      if (a.length === 2) mitCodeArgument++;
+    }
+    expect(verstoesse).toEqual([]);
+    expect(mitCodeArgument).toBe(10);
+    expect(aufrufe).toBeGreaterThan(70);
   });
 
   test('H1 der Prüfung von #211: Zustand null, Zahl, Text oder Liste ist zustand_unlesbar, kein TypeError', async () => {
