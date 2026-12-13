@@ -551,13 +551,25 @@ export async function zustandSchreiben(u: Umgebung, z: Zustand): Promise<void> {
   await u.ablage.schreiben(ZUSTAND_CT + platz, ct, false);
   await u.speicher.schreiben(ANKER, JSON.stringify({ key, platz, hash: ethers.sha256('0x' + ct).slice(2) }), false);
   await u.ablage.loeschen(ZUSTAND_CT + (1 - platz));
-  await u.speicher.loeschen(ZUSTAND);
+  // Der neue Stand gilt schon. Bleibt die alte Form liegen (das Loeschen
+  // wirft dann), gilt sie nicht, solange der Anker steht, und zustandLoeschen
+  // loescht sie vor dem Anker. Ein Fehler hier meldet darum keinen
+  // gescheiterten Schreibvorgang.
+  try {
+    await u.speicher.loeschen(ZUSTAND);
+  } catch {
+    // Die alte Form bleibt liegen; das naechste Schreiben versucht es wieder.
+  }
 }
 
-/** Zustand ganz loeschen (beide Formen). */
+/**
+ * Zustand ganz loeschen (beide Formen). Erst die alte Form, dann der Anker,
+ * dann die Plaetze: Wirft ein Schritt, gilt der bisherige Stand weiter. Ohne
+ * Anker gaelte sonst eine liegengebliebene alte Form wieder.
+ */
 async function zustandLoeschen(u: Umgebung): Promise<void> {
-  await u.speicher.loeschen(ANKER);
   await u.speicher.loeschen(ZUSTAND);
+  await u.speicher.loeschen(ANKER);
   await u.ablage?.loeschen(ZUSTAND_CT + 0);
   await u.ablage?.loeschen(ZUSTAND_CT + 1);
 }

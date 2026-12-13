@@ -141,6 +141,53 @@ describe('B4b-4c-2b′: Zustand der Inhaberin verschlüsselt in der Ablage', () 
     expect((await zustandLesen(w.u))!.z).toBe(0);
   });
 
+  // Ein Speicher, dessen Löschen unter den Namen in klemmt scheitert und wirft
+  // (wie sicherSpeicher, wenn das Nachlesen den Eintrag noch findet, OFFEN Nr. 71).
+  function klemmend(w: ReturnType<typeof welt>, klemmt: Set<string>): void {
+    const echt = w.speicher.loeschen;
+    w.speicher.loeschen = async (k) => {
+      if (klemmt.has(k)) throw new Error('Eintrag im Geraet nicht geloescht');
+      return echt(k);
+    };
+  }
+
+  test('Nr. 71: bleibt die alte Form beim Schreiben liegen, gilt der neue Stand und es wirft nicht', async () => {
+    const a = welt(false);
+    await neu(a.u, 64, 2, STELLEN);
+    const roh = a.speicher.m.get(ALT)!;
+    const w = welt();
+    w.speicher.m.set(ALT, roh);
+    klemmend(w, new Set([ALT]));
+    const z = (await zustandLesen(w.u))!;
+    await zustandSchreiben(w.u, { ...z, z: 0 });
+    expect(w.speicher.m.get(ALT)).toBe(roh);
+    expect((await zustandLesen(w.u))!.z).toBe(0);
+  });
+
+  test('Missbrauch (Nr. 71): klemmt beim Vergessen die alte Form, wirft es vor dem Anker; der neue Stand gilt weiter, die alte Form kommt nicht zurück', async () => {
+    const a = welt(false);
+    await neu(a.u, 64, 2, STELLEN);
+    const roh = a.speicher.m.get(ALT)!;
+    const w = welt();
+    w.speicher.m.set(ALT, roh);
+    klemmend(w, new Set([ALT]));
+    const z = (await zustandLesen(w.u))!;
+    await zustandSchreiben(w.u, { ...z, z: 0 });
+    await expect(vergessen(w.u)).rejects.toThrow('nicht geloescht');
+    expect(w.speicher.m.has(ANKER)).toBe(true);
+    expect((await zustandLesen(w.u))!.z).toBe(0);
+  });
+
+  test('Missbrauch (Nr. 71): klemmt beim Vergessen der Anker, wirft es; die Plätze bleiben, der Stand gilt weiter', async () => {
+    const w = welt();
+    await neu(w.u, 64, 2, STELLEN);
+    const vorher = await zustandLesen(w.u);
+    klemmend(w, new Set([ANKER]));
+    await expect(vergessen(w.u)).rejects.toThrow('nicht geloescht');
+    expect(w.ablage.m.has(CT + 0)).toBe(true);
+    expect(await zustandLesen(w.u)).toEqual(vorher);
+  });
+
   test('defekter Zufall: kein Zustand mit kurzem Schlüssel oder Nonce', async () => {
     for (const kaputt of [32, 12]) {
       const w = welt();
