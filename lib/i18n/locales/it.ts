@@ -178,7 +178,8 @@ const it: Translations = {
     wcHinweis: "Con WalletConnect invii ancora in modo classico. Per inviare in sicurezza quantistica usa il conto (cassaforte) di un wallet in questa app.",
     kontoUnlesbar: "Questo telefono non riesce a leggere ora se questo wallet ha un conto (cassaforte). Fino ad allora l'app non mostra qui alcun indirizzo e non invia. Apri la cassaforte e configurala di nuovo con la tua frase seme.",
     fachToken: "Token quantistico",
-    tokenUnlesbar: "Questo telefono non riesce a leggere ora se contiene un token quantistico. Fino ad allora l'app non mostra il saldo totale. Apri il token quantistico per saperne di più.",
+    tokenUnlesbar: "Questo telefono non riesce a leggere ora se contiene un token quantistico. Fino ad allora l'app non mostra il saldo totale.",
+    tokenOeffnen: "Apri il token quantistico",
   },
   network: {
     settingUpTitle: 'CONFIGURAZIONE RETE',

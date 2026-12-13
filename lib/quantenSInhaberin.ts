@@ -926,11 +926,30 @@ export async function einloesen(
   return z.wegB && z.validatoren ? { k: K, b, x, vorlage, validatoren: [...z.validatoren] } : { k: K, b, x, vorlage };
 }
 
-/** Der Zustand fuer die Anzeige (ohne Schluessel). */
+/**
+ * Der Zustand fuer die Anzeige (ohne Schluessel). null: keine Bestellung auf
+ * diesem Geraet. Fehlt der Anker, liegt aber in der Ablage noch ein Chiffrat
+ * des Zustands (Platz 0 oder 1), wirft es: Dann ist offen, ob es einen Token
+ * gibt. So kommt es etwa auf Android, wo expo-secure-store einen Eintrag, den
+ * es nicht mehr entschluesseln kann (nach einer Wiederherstellung aus der
+ * Sicherung), loescht und null zurueckgibt, oder wenn beim Vergessen das
+ * Loeschen eines Platzes nach dem Anker scheitert. zustandLesen selbst bleibt
+ * dabei: null. So koennen neu (ueberschreibt die Plaetze) und vergessen (loescht
+ * sie) einen solchen Rest aufraeumen.
+ */
 export async function zustandAnzeigen(u: Umgebung): Promise<{ n: number; v: number; k?: string; stellen: [string, string]; gebunden: boolean; wegB: boolean } | null> {
   const z = await zustandLesen(u);
-  if (!z) return null;
+  if (!z) {
+    if (await zustandRest(u)) fehler('Zustand im Geraet nicht lesbar: Anker fehlt, Chiffrat liegt noch in der Ablage');
+    return null;
+  }
   return { n: z.n, v: z.v, k: z.k, stellen: z.stellen, gebunden: z.z !== undefined, wegB: !!z.wegB };
+}
+
+/** Liegt in der Ablage ein Chiffrat des Zustands (Platz 0 oder 1)? Ohne Ablage nie. */
+async function zustandRest(u: Umgebung): Promise<boolean> {
+  if (!u.ablage) return false;
+  return (await u.ablage.lesen(ZUSTAND_CT + 0)) !== null || (await u.ablage.lesen(ZUSTAND_CT + 1)) !== null;
 }
 
 /** vergessen: nur, wenn kein Token angenommen ist oder er nicht mehr auf der Kette steht. */

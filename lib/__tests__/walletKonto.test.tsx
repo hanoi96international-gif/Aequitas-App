@@ -37,7 +37,8 @@ jest.mock('expo-clipboard', () => ({ setStringAsync: jest.fn() }));
 jest.mock('react-native-safe-area-context', () => ({ SafeAreaView: ({ children }: any) => children }));
 jest.mock('@/contexts/LanguageContext', () => ({ useLanguage: () => ({ t: (k: string) => k, lang: 'de' }) }));
 jest.mock('@/contexts/WalletContext', () => ({ useWallet: () => mockWallet }));
-jest.mock('@/lib/signer', () => ({ withTimeout: (p: Promise<any>) => p }));
+// Die echte Frist (lib/signer.ts), damit die Fristen des Tabs mitgeprueft werden.
+jest.mock('@/lib/signer', () => ({ withTimeout: (...a: [Promise<any>, number, string]) => jest.requireActual('@/lib/signer').withTimeout(...a) }));
 jest.mock('@/lib/api', () => ({
   getWirtschaftKonto: jest.fn(async (a: string) => mockKonten.get(a) ?? null),
   getWirtschaftRegeln: jest.fn(async () => null),
@@ -56,6 +57,7 @@ jest.mock('@/components/Kasse', () => ({ Kasse: () => null }));
 jest.mock('@/components/Verlauf', () => ({ Verlauf: () => null }));
 
 import Wallet from '../../app/(tabs)/wallet';
+import { FRIST_MS } from '../frist';
 
 function wallet(mode: string, address: string) {
   return { address, mode, balance: { balance: 5, tusd_balance: 0 }, signer: { address, sendTransaction: jest.fn(async () => '0x' + 'cd'.repeat(32)), signMessage: jest.fn() }, refreshBalance: jest.fn(), disconnectWallet: jest.fn() };
@@ -394,16 +396,17 @@ describe('Wallet-Tab, klassisch', () => {
 });
 
 const K = 'ab'.repeat(32);
+const ST = ['0x' + '41'.repeat(20), '0x' + '42'.repeat(20)];
 const sStand = (wertMikro: number) => ({
   ok: true,
-  stand: { art: 's', k: K, aktiv: true, n: 8, t: 2, v: 3, tol: 10, inhaber: ALT, gebunden: true, gewaehlt: false, fehl: 0, wertMikro, anmeldung: null, stichprobeNachBindung: true },
+  stand: { art: 's', k: K, aktiv: true, n: 8, t: 2, v: 3, tol: 10, inhaber: ALT, gebunden: true, gewaehlt: false, fehl: 0, wertMikro, stellen: ST, anmeldung: null, stichprobeNachBindung: true },
 });
 
 describe('Wallet-Tab, Fach Token', () => {
   it('der Wert des Tokens zaehlt zum Kontostand', async () => {
     mockWallet = wallet('local', ALT);
     mockGelesen.mockImplementation(async () => TRESOR);
-    mockZustand.mockImplementation(async () => ({ k: K }));
+    mockZustand.mockImplementation(async () => ({ k: K, stellen: ST }));
     mockWStand.mockImplementation(async () => sStand(2_500_000));
     const r = await tab();
     expect(mitId(r, 'fach-token-token')).toHaveLength(1);
@@ -417,7 +420,7 @@ describe('Wallet-Tab, Fach Token', () => {
     const r = await tab();
     expect(mitId(r, 'fach-token-leer')).toHaveLength(1);
     expect(mitId(r, 'wallet-summe')[0].props.children).toBe('5');
-    mockZustand.mockImplementation(async () => ({}));
+    mockZustand.mockImplementation(async () => ({ stellen: ST }));
     const r2 = await tab();
     expect(mitId(r2, 'fach-token-bestellt')).toHaveLength(1);
     expect(mitId(r2, 'wallet-summe')[0].props.children).toBe('5');
@@ -437,7 +440,7 @@ describe('Wallet-Tab, Fach Token', () => {
   it('Missbrauch: die Kette antwortet nicht oder zu einer anderen Kennung: keine Summe', async () => {
     mockWallet = wallet('local', ALT);
     mockGelesen.mockImplementation(async () => null);
-    mockZustand.mockImplementation(async () => ({ k: K }));
+    mockZustand.mockImplementation(async () => ({ k: K, stellen: ST }));
     mockWStand.mockImplementation(async () => ({ ok: false, grund: 'netz' }));
     const r = await tab();
     expect(mitId(r, 'wallet-summe')[0].props.children).toBe('—');
@@ -461,7 +464,7 @@ describe('Wallet-Tab, Fach Token', () => {
     // Jetzt kommt die erste Ladung mit einem Token -- sie zaehlt nicht mehr.
     mockWStand.mockImplementation(async () => sStand(50_000_000));
     await act(async () => {
-      frueh.weiter({ k: K });
+      frueh.weiter({ k: K, stellen: ST });
     });
     await fertig();
     expect(mitId(r, 'fach-token-leer')).toHaveLength(1);
@@ -469,10 +472,78 @@ describe('Wallet-Tab, Fach Token', () => {
   });
   it('WalletConnect zeigt den Token der App ebenso', async () => {
     mockWallet = wallet('walletconnect', ALT);
-    mockZustand.mockImplementation(async () => ({ k: K }));
+    mockZustand.mockImplementation(async () => ({ k: K, stellen: ST }));
     mockWStand.mockImplementation(async () => sStand(1_000_000));
     const r = await tab();
     expect(mitId(r, 'fach-token-token')).toHaveLength(1);
     expect(mitId(r, 'wallet-summe')[0].props.children).toBe('6');
+  });
+  it('Missbrauch: ein Token mit anderen Annahmestellen als im Geraet zaehlt nicht', async () => {
+    mockWallet = wallet('local', ALT);
+    mockGelesen.mockImplementation(async () => null);
+    mockZustand.mockImplementation(async () => ({ k: K, stellen: [ST[1], ST[0]] }));
+    mockWStand.mockImplementation(async () => sStand(50_000_000));
+    const r = await tab();
+    expect(mitId(r, 'fach-token-token')).toHaveLength(1);
+    expect(mitId(r, 'wallet-summe')[0].props.children).toBe('—');
+  });
+  it('Missbrauch: die Kette antwortet nicht: nach FRIST_MS ist der Wert unbekannt, eine spaete Antwort zaehlt nicht', async () => {
+    mockWallet = wallet('local', ALT);
+    mockGelesen.mockImplementation(async () => null);
+    mockZustand.mockImplementation(async () => ({ k: K, stellen: ST }));
+    const spaet = aufschub<any>();
+    mockWStand.mockImplementation(() => spaet.p);
+    const r = await tab();
+    expect(mitId(r, 'fach-token-laedt')).toHaveLength(1);
+    await act(async () => {
+      jest.advanceTimersByTime(FRIST_MS - 1);
+    });
+    await fertig();
+    expect(mitId(r, 'fach-token-laedt')).toHaveLength(1);
+    await act(async () => {
+      jest.advanceTimersByTime(1);
+    });
+    await fertig();
+    expect(mitId(r, 'fach-token-token')).toHaveLength(1);
+    expect(texte(r)).toContain('node.qtToken —');
+    expect(mitId(r, 'wallet-summe')[0].props.children).toBe('—');
+    await act(async () => {
+      spaet.weiter(sStand(50_000_000));
+    });
+    await fertig();
+    expect(mitId(r, 'fach-token-token')).toHaveLength(1);
+    expect(mitId(r, 'wallet-summe')[0].props.children).toBe('—');
+  });
+  it('Missbrauch: das Lesen des Zustands haengt: nach FRIST_MS nicht lesbar, die Kette wird nicht gefragt', async () => {
+    mockWallet = wallet('local', ALT);
+    mockGelesen.mockImplementation(async () => null);
+    const spaet = aufschub<any>();
+    mockZustand.mockImplementation(() => spaet.p);
+    const r = await tab();
+    expect(mitId(r, 'fach-token-laedt')).toHaveLength(1);
+    await act(async () => {
+      jest.advanceTimersByTime(FRIST_MS);
+    });
+    await fertig();
+    expect(mitId(r, 'fach-token-unlesbar')).toHaveLength(1);
+    expect(mitId(r, 'wallet-summe')[0].props.children).toBe('—');
+    await act(async () => {
+      spaet.weiter({ k: K, stellen: ST });
+    });
+    await fertig();
+    expect(mitId(r, 'fach-token-unlesbar')).toHaveLength(1);
+    expect(mockWStand).not.toHaveBeenCalled();
+  });
+  it('der Knopf im Fach oeffnet die Token-Seite', async () => {
+    mockWallet = wallet('local', ALT);
+    mockGelesen.mockImplementation(async () => null);
+    const r = await tab();
+    expect(texte(r)).toContain('wallet.tokenOeffnen');
+    expect(texte(r)).not.toContain('node.qtOeffnen');
+    const knopf = mitId(r, 'fach-token-leer')[0].findAll((n: any) => typeof n.props?.onPress === 'function')[0];
+    await act(async () => {
+      knopf.props.onPress();
+    });
+    expect(require('expo-router').router.push).toHaveBeenCalledWith('/quanten-token');
   });
 });

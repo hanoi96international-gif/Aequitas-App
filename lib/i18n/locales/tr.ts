@@ -178,7 +178,8 @@ const tr: Translations = {
     wcHinweis: "WalletConnect ile hâlâ klasik yolla gönderiyorsun. Kuantum güvenli göndermek için bu uygulamadaki bir cüzdanın hesabını (kasa) kullan.",
     kontoUnlesbar: "Bu telefon, bu cüzdanın bir hesabı (kasa) olup olmadığını şu an okuyamıyor. O zamana kadar uygulama burada adres göstermez ve gönderim yapmaz. Kasayı aç ve kurtarma ifadenle yeniden kur.",
     fachToken: "Kuantum jetonu",
-    tokenUnlesbar: "Bu telefon, bir kuantum jetonu tutup tutmadığını şu an okuyamıyor. O zamana kadar uygulama toplam bakiyeyi göstermez. Daha fazlası için kuantum jetonunu aç.",
+    tokenUnlesbar: "Bu telefon, bir kuantum jetonu tutup tutmadığını şu an okuyamıyor. O zamana kadar uygulama toplam bakiyeyi göstermez.",
+    tokenOeffnen: "Kuantum jetonunu aç",
   },
   network: {
     settingUpTitle: 'AĞ AYARLANIYOR',

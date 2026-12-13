@@ -185,8 +185,12 @@ export interface Translations {
     wcHinweis: string;
     /** Ob es einen Tresor gibt, ist nicht lesbar: keine Adresse, kein Senden. */
     kontoUnlesbar: string;
+    /** Name des Fachs fuer den Quanten-Token dieser App. */
     fachToken: string;
+    /** Ob es einen Quanten-Token gibt, ist nicht lesbar: kein Kontostand. */
     tokenUnlesbar: string;
+    /** Knopf im Fach Token: oeffnet die Seite des Quanten-Tokens. */
+    tokenOeffnen: string;
   };
   network: {
     settingUpTitle: string;

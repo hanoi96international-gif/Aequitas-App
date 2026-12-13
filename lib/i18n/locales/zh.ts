@@ -178,7 +178,8 @@ const zh: Translations = {
     wcHinweis: "使用 WalletConnect 时，你仍以传统方式转出。要抗量子转出，请使用本应用中钱包的账户（保险库）。",
     kontoUnlesbar: "此手机目前无法读取该钱包是否有账户（保险库）。在此之前，应用不会在这里显示地址，也不会转出。请打开保险库，用你的助记词重新设置。",
     fachToken: "量子代币",
-    tokenUnlesbar: "此手机目前无法读取其中是否有量子代币。在此之前，应用不会显示总余额。请打开量子代币查看详情。",
+    tokenUnlesbar: "此手机目前无法读取其中是否有量子代币。在此之前，应用不会显示总余额。",
+    tokenOeffnen: "打开量子代币",
   },
   network: {
     settingUpTitle: '正在设置网络',

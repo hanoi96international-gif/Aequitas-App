@@ -178,7 +178,8 @@ const pt: Translations = {
     wcHinweis: "Com WalletConnect você ainda envia do jeito clássico. Para enviar com segurança quântica, use a conta (cofre) de uma carteira neste app.",
     kontoUnlesbar: "Este telefone não consegue ler agora se esta carteira tem uma conta (cofre). Até lá, o app não mostra nenhum endereço aqui e não envia. Abra o cofre e configure-o novamente com sua frase de recuperação.",
     fachToken: "Token quântico",
-    tokenUnlesbar: "Este telefone não consegue ler agora se guarda um token quântico. Até lá, o app não mostra o saldo total. Abra o token quântico para ver mais.",
+    tokenUnlesbar: "Este telefone não consegue ler agora se guarda um token quântico. Até lá, o app não mostra o saldo total.",
+    tokenOeffnen: "Abrir o token quântico",
   },
   network: {
     settingUpTitle: 'CONFIGURANDO REDE',

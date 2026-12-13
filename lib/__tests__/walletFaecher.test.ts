@@ -95,47 +95,63 @@ describe('gesamt', () => {
 });
 
 const K = 'ab'.repeat(32);
-function sStand(wertMikro: number, k = K): QuantenWErgebnis {
+// Die beiden Annahmestellen des Tokens, wie Zustand und Kette sie nennen.
+const ST: [string, string] = ['0x' + '3a'.repeat(20), '0x' + '3b'.repeat(20)];
+function sStand(wertMikro: number, k = K, stellen: [string, string] | null = ST): QuantenWErgebnis {
   return {
     ok: true,
     stand: {
       art: 's', k, aktiv: true, n: 8, t: 2, v: 3, tol: 10, inhaber: ALT, gebunden: true, gewaehlt: false,
-      fehl: 0, wertMikro, anmeldung: null, stichprobeNachBindung: true,
+      fehl: 0, wertMikro, stellen, anmeldung: null, stichprobeNachBindung: true,
     } as QuantenWStand,
   };
 }
 
 describe('tokenWert', () => {
   it('Wert eines Tokens der Variante S, in AEQ', () => {
-    expect(tokenWert(sStand(12_500_000), K)).toBe(12.5);
-    expect(tokenWert(sStand(0), K)).toBe(0);
+    expect(tokenWert(sStand(12_500_000), K, ST)).toBe(12.5);
+    expect(tokenWert(sStand(0), K, ST)).toBe(0);
   });
   it('die Kennung wird wie beim Abfragen klein geschrieben verglichen', () => {
-    expect(tokenWert(sStand(1_000_000), K.toUpperCase())).toBe(1);
+    expect(tokenWert(sStand(1_000_000), K.toUpperCase(), ST)).toBe(1);
   });
   it('ein toter Token (eingeloest oder erloschen) ist 0 wert', () => {
     for (const urteil of ['eingeloest', 'tot', null] as const) {
-      expect(tokenWert({ ok: true, stand: { art: 'tot', k: K, aktiv: true, urteil } }, K)).toBe(0);
+      expect(tokenWert({ ok: true, stand: { art: 'tot', k: K, aktiv: true, urteil } }, K, ST)).toBe(0);
     }
   });
   it('Missbrauch: eine Antwort zu einer anderen Kennung zaehlt nicht', () => {
-    expect(tokenWert(sStand(5_000_000, 'cd'.repeat(32)), K)).toBeNull();
-    expect(tokenWert({ ok: true, stand: { art: 'tot', k: 'cd'.repeat(32), aktiv: true, urteil: 'eingeloest' } }, K)).toBeNull();
+    expect(tokenWert(sStand(5_000_000, 'cd'.repeat(32)), K, ST)).toBeNull();
+    expect(tokenWert({ ok: true, stand: { art: 'tot', k: 'cd'.repeat(32), aktiv: true, urteil: 'eingeloest' } }, K, ST)).toBeNull();
   });
   it('Missbrauch: eine Note statt eines Tokens zaehlt nicht', () => {
     const note = {
       ok: true,
       stand: { art: 'w', k: K, aktiv: true, n: 8, t: 2, v: 3, tol: 10, kNote: 1, frei: 8, fehl: 0, gesperrt: false, wertMikro: 9_000_000, anfrage: null },
     } as QuantenWErgebnis;
-    expect(tokenWert(note, K)).toBeNull();
+    expect(tokenWert(note, K, ST)).toBeNull();
   });
   it('kein Netz, falsche Eingabe und eine unbekannte Kennung: unbekannt, nie 0', () => {
-    for (const grund of ['netz', 'eingabe', 'unbekannt'] as const) expect(tokenWert({ ok: false, grund }, K)).toBeNull();
+    for (const grund of ['netz', 'eingabe', 'unbekannt'] as const) expect(tokenWert({ ok: false, grund }, K, ST)).toBeNull();
+  });
+  it('Missbrauch: ein Token mit anderen Annahmestellen als im Geraet zaehlt nicht', () => {
+    const fremd: [string, string] = ['0x' + '41'.repeat(20), ST[1]];
+    expect(tokenWert(sStand(7_000_000, K, fremd), K, ST)).toBeNull();
+    // Dieselben Stellen in anderer Reihenfolge sind ein anderer Token.
+    expect(tokenWert(sStand(7_000_000, K, [ST[1], ST[0]]), K, ST)).toBeNull();
+    // Nennt die Kette keine Stellen, ist der Wert unbekannt.
+    expect(tokenWert(sStand(7_000_000, K, null), K, ST)).toBeNull();
+    // Ohne zwei Stellen im Geraet ebenso.
+    expect(tokenWert(sStand(7_000_000), K, [ST[0]])).toBeNull();
+    expect(tokenWert(sStand(7_000_000), K, [])).toBeNull();
+  });
+  it('die Stellen im Geraet werden klein geschrieben verglichen', () => {
+    expect(tokenWert(sStand(7_000_000), K, ['0x' + '3A'.repeat(20), ' ' + ST[1]])).toBe(7);
   });
   it('Missbrauch: ein unmoeglicher Wert zaehlt als unbekannt', () => {
-    expect(tokenWert(sStand(-1), K)).toBeNull();
-    expect(tokenWert(sStand(Number.NaN), K)).toBeNull();
-    expect(tokenWert(sStand(Number.POSITIVE_INFINITY), K)).toBeNull();
+    expect(tokenWert(sStand(-1), K, ST)).toBeNull();
+    expect(tokenWert(sStand(Number.NaN), K, ST)).toBeNull();
+    expect(tokenWert(sStand(Number.POSITIVE_INFINITY), K, ST)).toBeNull();
   });
 });
 
@@ -168,13 +184,13 @@ describe('tokenFachLaden', () => {
     expect(nieGefragt).not.toHaveBeenCalled();
   });
   it('bestellt, noch kein Token angenommen: die Kette wird nicht gefragt', async () => {
-    expect(await tokenFachLaden(async () => ({}), nieGefragt)).toEqual({ art: 'bestellt' });
-    expect(await tokenFachLaden(async () => ({ k: '' }), nieGefragt)).toEqual({ art: 'bestellt' });
+    expect(await tokenFachLaden(async () => ({ stellen: ST }), nieGefragt)).toEqual({ art: 'bestellt' });
+    expect(await tokenFachLaden(async () => ({ k: '', stellen: ST }), nieGefragt)).toEqual({ art: 'bestellt' });
     expect(nieGefragt).not.toHaveBeenCalled();
   });
   it('mit Token: sein Wert von der Kette, zu seiner Kennung', async () => {
     const stand = jest.fn(async () => sStand(2_000_000));
-    expect(await tokenFachLaden(async () => ({ k: K }), stand)).toEqual({ art: 'token', k: K, wert: 2 });
+    expect(await tokenFachLaden(async () => ({ k: K, stellen: ST }), stand)).toEqual({ art: 'token', k: K, wert: 2 });
     expect(stand).toHaveBeenCalledWith(K);
   });
   it('Missbrauch: Zustand im Geraet nicht lesbar: offen, nie "keine Bestellung"', async () => {
@@ -185,13 +201,18 @@ describe('tokenFachLaden', () => {
     expect(nieGefragt).not.toHaveBeenCalled();
   });
   it('Missbrauch: die Kette antwortet nicht oder die Frist laeuft ab: Wert unbekannt, das Fach bleibt', async () => {
-    const f = await tokenFachLaden(async () => ({ k: K }), async () => {
+    const f = await tokenFachLaden(async () => ({ k: K, stellen: ST }), async () => {
       throw new Error('frist');
     });
     expect(f).toEqual({ art: 'token', k: K, wert: null });
     expect(gesamt([1, tokenTeil(f)])).toBeNull();
   });
   it('Missbrauch: eine Antwort zu einer anderen Kennung zaehlt nicht', async () => {
-    expect(await tokenFachLaden(async () => ({ k: K }), async () => sStand(9_000_000, 'cd'.repeat(32)))).toEqual({ art: 'token', k: K, wert: null });
+    expect(await tokenFachLaden(async () => ({ k: K, stellen: ST }), async () => sStand(9_000_000, 'cd'.repeat(32)))).toEqual({ art: 'token', k: K, wert: null });
+  });
+  it('Missbrauch: der Zustand nennt andere Annahmestellen als die Kette: Wert unbekannt, keine Summe', async () => {
+    const f = await tokenFachLaden(async () => ({ k: K, stellen: ['0x' + '41'.repeat(20), ST[1]] }), async () => sStand(9_000_000));
+    expect(f).toEqual({ art: 'token', k: K, wert: null });
+    expect(gesamt([1, tokenTeil(f)])).toBeNull();
   });
 });

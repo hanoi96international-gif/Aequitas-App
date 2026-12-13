@@ -107,30 +107,42 @@ export type TokenFach =
 /**
  * Der Wert des Tokens k nach der Antwort der Kette: 0, wenn die Kette ihn tot
  * nennt (eingeloest oder erloschen; sein Wert liegt nicht mehr im Token). Bei
- * einem Token der Variante S sein Wert. Sonst unbekannt (null): kein Netz,
- * eine Antwort zu einer anderen Kennung, eine Note statt eines Tokens, und
- * auch, wenn die Kette die Kennung nicht kennt -- was dann zu tun ist, zeigt
- * die Token-Seite (app/quanten-token.tsx).
+ * einem Token der Variante S sein Wert, aber nur, wenn die Kette dieselben
+ * beiden Annahmestellen nennt wie der Zustand im Geraet (stellen): Zeigt ein
+ * beschaedigter oder ausgetauschter Zustand auf einen fremden Token, zaehlt
+ * dessen Wert nicht. Den Inhaber vergleicht es nicht; dafuer muesste die App
+ * den Schluessel der Inhaberin lesen, also die Geraetesperre abfragen. Sonst
+ * unbekannt (null): kein Netz, eine Antwort zu einer anderen Kennung, andere
+ * oder fehlende Annahmestellen, eine Note statt eines Tokens, und auch, wenn
+ * die Kette die Kennung nicht kennt -- was dann zu tun ist, zeigt die
+ * Token-Seite (app/quanten-token.tsx).
+ *
+ * Nur Anzeige, nicht geprueft: Wert und Urteil "tot" nimmt die App so, wie der
+ * Knoten sie meldet. Ein feindlicher Knoten kann einen falschen, gueltig
+ * geformten Wert melden oder einen lebenden Token tot nennen. Gesendet wird
+ * auf diese Angabe nichts.
  */
-export function tokenWert(e: QuantenWErgebnis, k: string): number | null {
+export function tokenWert(e: QuantenWErgebnis, k: string, stellen: readonly string[]): number | null {
   if (!e.ok || e.stand.k !== k.trim().toLowerCase()) return null;
   if (e.stand.art === 'tot') return 0;
-  if (e.stand.art === 's') return wert(e.stand.wertMikro / 1_000_000);
-  return null;
+  if (e.stand.art !== 's') return null;
+  const kette = e.stand.stellen;
+  if (!kette || stellen.length !== 2 || stellen.some((a, i) => a.trim().toLowerCase() !== kette[i])) return null;
+  return wert(e.stand.wertMikro / 1_000_000);
 }
 
 /**
  * Das Fach Token laden. zustand liest den Zustand der App im Geraet
- * (zustandAnzeigen); wirft es, ist der Zustand nicht lesbar ('unlesbar'). Hat
- * die App einen angenommenen Token (Kennung k), fragt stand die Kette nach
- * ihm (holeQuantenWStand mit Frist); wirft das, ist sein Wert unbekannt, das
- * Fach bleibt 'token'. Wirft nie.
+ * (zustandAnzeigen mit Frist); wirft es, ist der Zustand nicht lesbar
+ * ('unlesbar'). Hat die App einen angenommenen Token (Kennung k), fragt stand
+ * die Kette nach ihm (holeQuantenWStand mit Frist); wirft das, ist sein Wert
+ * unbekannt, das Fach bleibt 'token'. Wirft nie.
  */
 export async function tokenFachLaden(
-  zustand: () => Promise<{ k?: string } | null>,
+  zustand: () => Promise<{ k?: string; stellen: readonly string[] } | null>,
   stand: (k: string) => Promise<QuantenWErgebnis>,
 ): Promise<TokenFach> {
-  let z: { k?: string } | null;
+  let z: { k?: string; stellen: readonly string[] } | null;
   try {
     z = await zustand();
   } catch {
@@ -144,7 +156,7 @@ export async function tokenFachLaden(
   } catch {
     e = { ok: false, grund: 'netz' };
   }
-  return { art: 'token', k: z.k, wert: tokenWert(e, z.k) };
+  return { art: 'token', k: z.k, wert: tokenWert(e, z.k, z.stellen) };
 }
 
 /**

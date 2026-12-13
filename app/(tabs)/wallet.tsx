@@ -87,13 +87,14 @@ export default function Wallet() {
     if (nr === ladeNr.current) setFach({ fuer, tresor: neu, stand, konto: kt });
   }, [fuer]);
   // Der Quanten-Token gehoert dem Geraet, nicht der Wallet (lib/walletFaecher.ts).
-  // Ist der Zustand im Geraet nicht lesbar, ist offen, ob es einen Token gibt
-  // ('unlesbar'). Den Wert fragt die App die Kette, hoechstens FRIST_MS lang;
-  // ohne Antwort ist er unbekannt.
+  // Ist der Zustand im Geraet nicht lesbar oder antwortet das Lesen nicht
+  // binnen FRIST_MS, ist offen, ob es einen Token gibt ('unlesbar'). Den Wert
+  // fragt die App die Kette, ebenfalls hoechstens FRIST_MS lang; ohne Antwort
+  // ist er unbekannt. Eine spaetere Antwort zaehlt nicht mehr.
   const ladeToken = useCallback(async () => {
     const nr = ++tokenNr.current;
     const neu = await tokenFachLaden(
-      () => zustandAnzeigen(standardUmgebung()),
+      () => withTimeout(zustandAnzeigen(standardUmgebung()), FRIST_MS, 'frist'),
       (k) => withTimeout(holeQuantenWStand(k, (u, i) => fetchMitFrist(String(u), i ?? {})), FRIST_MS, 'frist'),
     );
     if (nr === tokenNr.current) setToken(neu);
@@ -514,7 +515,7 @@ export default function Wallet() {
                     : '—'}
           </Text>
           <TouchableOpacity style={S.fachKnopf} onPress={() => router.push('/quanten-token')} activeOpacity={0.85}>
-            <Text style={S.einstiegText}>{t('node.qtOeffnen')}</Text>
+            <Text style={S.einstiegText}>{t('wallet.tokenOeffnen')}</Text>
           </TouchableOpacity>
         </View>
 

@@ -47,8 +47,12 @@ describe('leseQuantenWStand', () => {
   it('Token S und tote Note', () => {
     expect(leseQuantenWStand(tokenS(), K)).toEqual({
       art: 's', k: K, aktiv: true, n: 64, t: 3, v: 4, tol: 4, inhaber: ADR('7'), gebunden: true, gewaehlt: false,
-      fehl: 0, wertMikro: 5_000_000, anmeldung: { probe: 3, offen: 0 }, stichprobeNachBindung: false,
+      fehl: 0, wertMikro: 5_000_000, stellen: [ADR('8'), ADR('9')], anmeldung: { probe: 3, offen: 0 }, stichprobeNachBindung: false,
     });
+    // Nennt der Knoten die Annahmestellen nicht, sind sie leer, nicht geraten.
+    const ohneStellen: any = tokenS();
+    delete ohneStellen.stellen;
+    expect(leseQuantenWStand(ohneStellen, K)).toMatchObject({ art: 's', stellen: null });
     // Stichprobe v2: der Knoten nennt probe_art 2 (sonst fehlt das Feld).
     expect(leseQuantenWStand({ ...tokenS(), probe_art: 2 }, K)).toMatchObject({ art: 's', stichprobeNachBindung: true });
     // Ein aelterer Knoten meldet v nicht: dann leer, nicht geraten.
@@ -106,6 +110,13 @@ describe('leseQuantenWStand', () => {
     ['probe_art als Text', (j: any) => { j.probe_art = '2'; }],
     ['probe_art wahr', (j: any) => { j.probe_art = true; }],
     ['probe_art leer', (j: any) => { j.probe_art = null; }],
+    // Die Annahmestellen: genau zwei Adressen, klein geschrieben.
+    ['eine Stelle', (j: any) => { j.stellen = [ADR('8')]; }],
+    ['drei Stellen', (j: any) => { j.stellen = [ADR('8'), ADR('9'), ADR('a')]; }],
+    ['Stelle keine Adresse', (j: any) => { j.stellen[1] = 'niemand'; }],
+    ['Stelle gross geschrieben', (j: any) => { j.stellen[0] = '0x' + 'AB'.repeat(20); }],
+    ['Stellen als Text', (j: any) => { j.stellen = ADR('8'); }],
+    ['Stellen leer', (j: any) => { j.stellen = null; }],
   ])('Token S: %s', (_name, kaputt) => {
     const j = tokenS();
     kaputt(j);
