@@ -59,22 +59,52 @@ const BITS = /^[01]*$/;
  * Feste Codes fuer Gruende, aus denen der Zustand der Inhaberin oder ihre
  * Bestellung nicht zu lesen ist. Die Token-Seite zeigt zu einem Code den Text
  * in der Sprache der App (app/quanten-token.tsx), sonst die Meldung des
- * Fehlers.
+ * Fehlers. Jeder Code ist ein Zustand im Geraet, der nicht zu lesen ist, und
+ * gehoert darum zur Art geraet.
  */
-export type QuantenSCode =
-  | 'anker_beschaedigt'
-  | 'chiffrat_ausgetauscht'
-  | 'rest_ohne_anker'
-  | 'zustand_unlesbar'
-  | 'keine_ablage'
-  | 'kein_schluessel';
+const CODES = [
+  'anker_beschaedigt',
+  'chiffrat_ausgetauscht',
+  'rest_ohne_anker',
+  'zustand_unlesbar',
+  'keine_ablage',
+  'kein_schluessel',
+] as const;
+export type QuantenSCode = (typeof CODES)[number];
 
-/** Fehler des Quantengelds; code ist gesetzt, wenn die Seite den Grund uebersetzen kann. */
+/**
+ * Art eines Fehlers (Nr. 140 Teil 2): netz (Knoten oder Dienst nicht
+ * erreichbar oder lehnt die Anfrage mit einem HTTP-Fehler ab), antwort (eine
+ * Antwort hat nicht die erwartete Form, auch kein lesbares JSON), eingabe
+ * (eine Eingabe hat nicht die erwartete Form oder liegt ausserhalb des
+ * Bereichs), reihenfolge (der Schritt passt nicht zum Stand im Geraet), kette
+ * (der Stand auf der Kette laesst den Schritt nicht zu), pruefung (Daten passen
+ * nicht zusammen) und geraet (Speicher, Schluessel oder Zufall des Geraets).
+ * Jeder Fehler aus lib/quantenSInhaberin.ts nennt seine Art oder einen Code.
+ */
+const ARTEN = ['netz', 'antwort', 'eingabe', 'reihenfolge', 'kette', 'pruefung', 'geraet'] as const;
+export type QuantenSArt = (typeof ARTEN)[number];
+
+/**
+ * Fehler des Quantengelds. Das zweite Argument ist eine Art oder ein fester
+ * Code; ein Code setzt code und die Art geraet. code und art sind nur
+ * gesetzt, wenn der Wert genau eine der Arten oder einer der Codes ist; jeder
+ * andere Wert (auch ein Name aus dem Prototyp wie toString oder ein Wert, der
+ * kein Text ist) setzt keines von beiden.
+ */
 export class QuantenSFehler extends Error {
   readonly code?: QuantenSCode;
-  constructor(text: string, code?: QuantenSCode) {
+  readonly art?: QuantenSArt;
+  constructor(text: string, grund?: QuantenSCode | QuantenSArt) {
     super(text);
-    if (code !== undefined) this.code = code;
+    const art = ARTEN.find((a) => a === grund);
+    const code = CODES.find((c) => c === grund);
+    if (art !== undefined) {
+      this.art = art;
+    } else if (code !== undefined) {
+      this.code = code;
+      this.art = 'geraet';
+    }
   }
 }
 function fehler(text: string): never {

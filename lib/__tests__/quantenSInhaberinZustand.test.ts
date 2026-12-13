@@ -10,7 +10,26 @@ jest.mock('../config', () => ({ API_BASE: 'https://knoten.test/api' }));
 import { readFileSync, readdirSync } from 'fs';
 import { join } from 'path';
 import { QuantenSFehler, adresseVon, hexZuBits, pubVon } from '../quantenS';
-import { ZUSTAND_MAX_SECURESTORE, ZustandVerloren, abholen, bestellungAnzeigen, neu, vergessen, zustandAnzeigen, zustandLesen, zustandSchreiben, type Speicher, type Umgebung } from '../quantenSInhaberin';
+import {
+  ZUSTAND_MAX_SECURESTORE,
+  ZustandVerloren,
+  abholen,
+  apiPruefen,
+  beendetAbweisen,
+  bestellungAnzeigen,
+  bestellungAus,
+  holeJson,
+  neu,
+  stand,
+  stelleLesen,
+  vergessen,
+  zustandAnzeigen,
+  zustandLesen,
+  zustandSchreiben,
+  type Speicher,
+  type Umgebung,
+} from '../quantenSInhaberin';
+import type { KettenStand } from '../quantenS';
 import { drbg } from '../quantenSPraepTresor';
 import { gesamt, tokenFachLaden, tokenTeil } from '../walletFaecher';
 
@@ -641,10 +660,11 @@ describe('Nr. 140 Teil 1: feste Codes der Lesefehler', () => {
     //    (const F = QuantenSFehler, import … as F), ein Zugriff über ein
     //    Modul (m.QuantenSFehler) oder eine Übergabe als Wert.
     // Dazu muss in lib/quantenSInhaberin.ts jeder Aufruf von fehler und
-    // verloren als erstes Argument einen festen Text haben und als zweites,
-    // wenn es da ist, einen der sechs Codes als festen Text (nie eine
-    // Variable, Verkettung oder Umwandlung). Ein neuer Code-Weg über eine
-    // dieser Stellen ändert eine der Listen. Ein Code, den jemand erst an ein
+    // verloren als erstes Argument einen festen Text haben und als zweites
+    // einen festen Text (nie eine Variable, Verkettung oder Umwandlung): bei
+    // fehler eine der sieben Arten oder einen der sechs Codes (Nr. 140 Teil
+    // 2), bei verloren einen der Codes. Ein neuer Code-Weg über eine dieser
+    // Stellen ändert eine der Listen. Ein Code, den jemand erst an ein
     // fertiges Fehlerobjekt hängt (etwa mit Object.assign oder einer
     // Zuweisung an code), fällt diesem Test nicht auf.
     const codes = ['anker_beschaedigt', 'chiffrat_ausgetauscht', 'rest_ohne_anker', 'zustand_unlesbar', 'keine_ablage', 'kein_schluessel'];
@@ -693,12 +713,12 @@ describe('Nr. 140 Teil 1: feste Codes der Lesefehler', () => {
     }
     expect(mitCode.sort()).toEqual(
       [
-        "lib/quantenS.ts|| 'anker_beschaedigt'|anker_beschaedigt",
-        "lib/quantenS.ts|| 'chiffrat_ausgetauscht'|chiffrat_ausgetauscht",
-        "lib/quantenS.ts|| 'rest_ohne_anker'|rest_ohne_anker",
-        "lib/quantenS.ts|| 'zustand_unlesbar'|zustand_unlesbar",
-        "lib/quantenS.ts|| 'keine_ablage'|keine_ablage",
-        "lib/quantenS.ts|| 'kein_schluessel';|kein_schluessel",
+        "lib/quantenS.ts|'anker_beschaedigt',|anker_beschaedigt",
+        "lib/quantenS.ts|'chiffrat_ausgetauscht',|chiffrat_ausgetauscht",
+        "lib/quantenS.ts|'rest_ohne_anker',|rest_ohne_anker",
+        "lib/quantenS.ts|'zustand_unlesbar',|zustand_unlesbar",
+        "lib/quantenS.ts|'keine_ablage',|keine_ablage",
+        "lib/quantenS.ts|'kein_schluessel',|kein_schluessel",
         "lib/quantenSInhaberin.ts|return verloren('Zustand im Geraet beschaedigt (Anker)', 'anker_beschaedigt');|anker_beschaedigt",
         "lib/quantenSInhaberin.ts|verloren('Zustand im Geraet beschaedigt (Anker)', 'anker_beschaedigt');|anker_beschaedigt",
         "lib/quantenSInhaberin.ts|if (!u.ablage) fehler('Zustand liegt in der Ablage, aber keine Ablage', 'keine_ablage');|keine_ablage",
@@ -724,18 +744,18 @@ describe('Nr. 140 Teil 1: feste Codes der Lesefehler', () => {
     );
     expect(mitTyp.sort()).toEqual(
       [
-        'lib/quantenS.ts|export type QuantenSCode =',
+        'lib/quantenS.ts|export type QuantenSCode = (typeof CODES)[number];',
         'lib/quantenS.ts|readonly code?: QuantenSCode;',
-        'lib/quantenS.ts|constructor(text: string, code?: QuantenSCode) {',
+        'lib/quantenS.ts|constructor(text: string, grund?: QuantenSCode | QuantenSArt) {',
         'lib/quantenSInhaberin.ts|type QuantenSCode,',
-        'lib/quantenSInhaberin.ts|function fehler(text: string, code?: QuantenSCode): never {',
+        'lib/quantenSInhaberin.ts|function fehler(text: string, grund: QuantenSArt | QuantenSCode): never {',
         'lib/quantenSInhaberin.ts|function verloren(text: string, code: QuantenSCode): never {',
         "app/quanten-token.tsx|import { QuantenSFehler, type Bestellung, type QuantenSCode } from '@/lib/quantenS';",
         'app/quanten-token.tsx|const GRUND_TEXT: Record<QuantenSCode, TranslationKey> = {',
         'app/quanten-token.tsx|type Grund = { text: string; code?: QuantenSCode };',
       ].sort(),
     );
-    expect(zweitesArgument.sort()).toEqual(['lib/quantenSInhaberin.ts|throw new QuantenSFehler(text, code);', 'lib/quantenSInhaberin.ts|throw new ZustandVerloren(text, code);']);
+    expect(zweitesArgument.sort()).toEqual(['lib/quantenSInhaberin.ts|throw new QuantenSFehler(text, grund);', 'lib/quantenSInhaberin.ts|throw new ZustandVerloren(text, code);']);
     // AbweisungFehler und WalletGesperrt rufen super nur mit einer Meldung, ohne
     // Code. ZustandVerloren hat keinen eigenen Konstruktor; ihre Aufrufe mit
     // Code stehen in der Liste davor.
@@ -750,20 +770,24 @@ describe('Nr. 140 Teil 1: feste Codes der Lesefehler', () => {
 
     const q = readFileSync(join(wurzel, 'lib/quantenSInhaberin.ts'), 'utf8');
     const fest = /^('[^'\n\\]*'|`[^`\n\\$]*(\$\{[^`{}\n]*\}[^`\n\\$]*)*`)$/;
+    const arten = ['netz', 'antwort', 'eingabe', 'reihenfolge', 'kette', 'pruefung', 'geraet'];
     const verstoesse: string[] = [];
     let mitCodeArgument = 0;
-    let aufrufe = 0;
+    const jeArt: Record<string, number> = {};
     for (const m of q.matchAll(/(?<![A-Za-z0-9_.])(fehler|verloren)\(/g)) {
       if (imKommentar(q, m.index!) || /function\s+$/.test(q.slice(Math.max(0, m.index! - 10), m.index!))) continue;
-      aufrufe++;
       const a = argumente(q, m.index! + m[0].length);
-      const gut = (a.length === 1 || a.length === 2) && fest.test(a[0]) && (a.length === 1 || codes.some((c) => a[1] === `'${c}'`));
-      if (!gut) verstoesse.push(zeileBei(q, m.index!));
-      if (a.length === 2) mitCodeArgument++;
+      const code = a.length === 2 && codes.some((c) => a[1] === `'${c}'`);
+      const art = a.length === 2 && m[1] === 'fehler' && arten.some((c) => a[1] === `'${c}'`);
+      if (!(a.length === 2 && fest.test(a[0]) && (code || art))) verstoesse.push(zeileBei(q, m.index!));
+      if (code) mitCodeArgument++;
+      if (art) jeArt[a[1].slice(1, -1)] = (jeArt[a[1].slice(1, -1)] ?? 0) + 1;
     }
     expect(verstoesse).toEqual([]);
     expect(mitCodeArgument).toBe(10);
-    expect(aufrufe).toBeGreaterThan(70);
+    // Die Einteilung der Stellen (Nr. 140 Teil 2): Eine Stelle, die die Art
+    // wechselt, ändert diese Zahlen.
+    expect(jeArt).toEqual({ netz: 4, antwort: 10, eingabe: 22, reihenfolge: 8, kette: 12, pruefung: 5, geraet: 13 });
   });
 
   test('H1 der Prüfung von #211: Zustand null, Zahl, Text oder Liste ist zustand_unlesbar, kein TypeError', async () => {
@@ -781,5 +805,101 @@ describe('Nr. 140 Teil 1: feste Codes der Lesefehler', () => {
     expect(f.code).toBe('zustand_unlesbar');
     expect(new ZustandVerloren('x', 'anker_beschaedigt')).toBeInstanceOf(QuantenSFehler);
     expect(Object.prototype.hasOwnProperty.call(new QuantenSFehler('x'), 'code')).toBe(false);
+  });
+});
+
+describe('Nr. 140 Teil 2a: jeder Fehler der Inhaberin trägt seine Art', () => {
+  const ARTEN = ['netz', 'antwort', 'eingabe', 'reihenfolge', 'kette', 'pruefung', 'geraet'] as const;
+  const CODES = ['anker_beschaedigt', 'chiffrat_ausgetauscht', 'rest_ohne_anker', 'zustand_unlesbar', 'keine_ablage', 'kein_schluessel'] as const;
+  const eigen = (o: object, k: string) => Object.prototype.hasOwnProperty.call(o, k);
+
+  async function artVon(f: () => unknown): Promise<{ art: string | undefined; code: string | undefined; meldung: string }> {
+    try {
+      await f();
+    } catch (e) {
+      if (!(e instanceof QuantenSFehler)) return { art: `kein QuantenSFehler: ${String(e)}`, code: undefined, meldung: '' };
+      return { art: e.art, code: e.code, meldung: e.message };
+    }
+    return { art: 'kein Fehler', code: undefined, meldung: '' };
+  }
+  const antwort = (status: number, text: string) =>
+    (async () => ({ status, ok: status >= 200 && status < 300, text: async () => text })) as unknown as typeof fetch;
+
+  test('eine Art setzt art und keinen code; ein Code setzt code und die Art geraet', () => {
+    for (const art of ARTEN) {
+      const f = new QuantenSFehler('x', art);
+      expect(f.art).toBe(art);
+      expect(eigen(f, 'code')).toBe(false);
+    }
+    for (const code of CODES) {
+      const f = new QuantenSFehler('x', code);
+      expect([f.code, f.art]).toEqual([code, 'geraet']);
+    }
+    expect([new ZustandVerloren('x', 'anker_beschaedigt').art, new ZustandVerloren('x', 'chiffrat_ausgetauscht').art]).toEqual(['geraet', 'geraet']);
+    const ohne = new QuantenSFehler('x');
+    expect([eigen(ohne, 'code'), eigen(ohne, 'art')]).toEqual([false, false]);
+  });
+
+  test('Missbrauch: unbekannte Werte, Namen aus dem Prototyp und Werte, die kein Text sind, setzen weder code noch art', () => {
+    const fremd: unknown[] = [
+      'unbekannt', '', 'Netz', ' netz', 'toString', '__proto__', 'constructor', 'hasOwnProperty', 'valueOf',
+      5, null, true, ['netz'], ['anker_beschaedigt'], { toString: () => 'netz' }, { toString: () => 'anker_beschaedigt' },
+    ];
+    for (const w of fremd) {
+      const f = new QuantenSFehler('x', w as 'netz');
+      expect([String(w), eigen(f, 'code'), eigen(f, 'art')]).toEqual([String(w), false, false]);
+    }
+  });
+
+  test('Eingabe, Reihenfolge, Kette, Prüfung und die Codes des Zustands', async () => {
+    const w = welt();
+    expect(await artVon(() => neu(w.u, 1, 2, STELLEN))).toEqual({ art: 'eingabe', code: undefined, meldung: 'n oder v' });
+    expect(await artVon(() => stelleLesen('kaputt'))).toEqual({ art: 'eingabe', code: undefined, meldung: 'Annahmestelle: Form adresse=schluessel' });
+    const v = [{ adresse: '0x' + '11'.repeat(20), api: 'https://validator.test/api' }];
+    expect(await artVon(() => abholen(w.u, 'ab'.repeat(32), v))).toEqual({ art: 'reihenfolge', code: undefined, meldung: 'erst eine Bestellung anlegen' });
+    await neu(w.u, 64, 2, STELLEN);
+    expect(await artVon(() => neu(w.u, 64, 2, STELLEN))).toEqual({ art: 'reihenfolge', code: undefined, meldung: 'es gibt schon eine Bestellung -- erst abholen oder vergessen' });
+    const K = 'ab'.repeat(32);
+    await zustandSchreiben(w.u, { ...(await zustandLesen(w.u))!, k: K });
+    w.u.fetchFn = antwort(200, JSON.stringify({ k: K }));
+    expect(await artVon(() => vergessen(w.u))).toEqual({ art: 'reihenfolge', code: undefined, meldung: 'der Token steht noch auf der Kette -- erst einloesen' });
+    expect(await artVon(() => beendetAbweisen({ k: K, tot: true, urteil: 'tot' } as unknown as KettenStand))).toEqual({
+      art: 'kette',
+      code: undefined,
+      meldung: 'der Token ist tot (Urteil der Kette) -- diese Vorlage gilt nicht mehr',
+    });
+    const z = { ...(await zustandLesen(w.u))!, basenHash: ['aa', 'bb'] };
+    expect(await artVon(() => bestellungAus(w.u, z, '01'.repeat(32)))).toEqual({ art: 'pruefung', code: undefined, meldung: 'Chiffrate der Bestellung fehlen oder passen nicht' });
+    const w2 = welt();
+    w2.speicher.m.set(ANKER, 'kein json');
+    expect(await artVon(() => zustandAnzeigen(w2.u))).toEqual({ art: 'geraet', code: 'anker_beschaedigt', meldung: 'Zustand im Geraet beschaedigt (Anker)' });
+  });
+
+  test('Gerät: defekter Zufall', async () => {
+    const w = welt();
+    const z0 = w.u.zufall;
+    w.u.zufall = (n) => (n === 32 ? z0(n).slice(1) : z0(n));
+    const z = { n: 64, v: 2, y: '00'.repeat(8), stellen: [STELLEN[0].adresse, STELLEN[1].adresse], stellenSchluessel: [STELLEN[0].schluessel, STELLEN[1].schluessel] } as Parameters<typeof zustandSchreiben>[1];
+    expect(await artVon(() => zustandSchreiben(w.u, z))).toEqual({ art: 'geraet', code: undefined, meldung: 'Zufall' });
+  });
+
+  test('Netz: kein Netz, HTTP-Fehler; Eingabe: Adresse des Knotens; Antwort: kein JSON, zu groß, fremdes K', async () => {
+    const w = welt();
+    const K = 'ab'.repeat(32);
+    w.u.fetchFn = (async () => {
+      throw new TypeError('Network request failed');
+    }) as unknown as typeof fetch;
+    expect(await artVon(() => stand(w.u, K))).toEqual({ art: 'netz', code: undefined, meldung: 'Netz oder Antwort nicht lesbar' });
+    w.u.fetchFn = antwort(503, '');
+    expect(await artVon(() => stand(w.u, K))).toEqual({ art: 'netz', code: undefined, meldung: 'HTTP 503' });
+    // Die Adresse eines Knotens gibt die Person ein (validatorenLesen); eine falsche ist eine Eingabe, kein Netzfehler.
+    expect(await artVon(() => apiPruefen('http://knoten.test/api'))).toEqual({ art: 'eingabe', code: undefined, meldung: 'API: nur https, ohne Benutzerangabe' });
+    expect(await artVon(() => apiPruefen('kein url'))).toEqual({ art: 'eingabe', code: undefined, meldung: 'API: keine Adresse' });
+    w.u.fetchFn = antwort(200, '{kein json');
+    expect(await artVon(() => stand(w.u, K))).toEqual({ art: 'antwort', code: undefined, meldung: 'Netz oder Antwort nicht lesbar' });
+    w.u.fetchFn = antwort(200, '12345');
+    expect(await artVon(() => holeJson(w.u, 'https://knoten.test/api/x', 4))).toEqual({ art: 'antwort', code: undefined, meldung: 'Antwort zu gross' });
+    w.u.fetchFn = antwort(200, JSON.stringify({ k: 'cd'.repeat(32) }));
+    expect(await artVon(() => stand(w.u, K))).toEqual({ art: 'antwort', code: undefined, meldung: 'Stand: fremdes K' });
   });
 });

@@ -46,6 +46,7 @@ import {
   V_MAX,
   pubVon,
   QuantenSFehler,
+  type QuantenSArt,
   type QuantenSCode,
   unterschreiben,
   vorlageText,
@@ -91,8 +92,9 @@ const ADRESSE = /^0x[0-9a-f]{40}$/;
 const PUB = /^04[0-9a-f]{128}$/;
 const N_KURVE = BigInt('0xfffffffffffffffffffffffffffffffebaaedce6af48a03bbfd25e8cd0364141');
 
-function fehler(text: string, code?: QuantenSCode): never {
-  throw new QuantenSFehler(text, code);
+/** Jeder Fehler nennt seine Art oder einen festen Code (Nr. 140). */
+function fehler(text: string, grund: QuantenSArt | QuantenSCode): never {
+  throw new QuantenSFehler(text, grund);
 }
 
 /**
@@ -163,12 +165,12 @@ export const ZUFALL_STUECK = 1024;
  * Fail-closed: ein Stueck mit falscher Laenge bricht ab, nie wird mit Nullen aufgefuellt.
  */
 export function zufallInStuecken(n: number, quelle: (m: number) => Uint8Array): Uint8Array {
-  if (!Number.isSafeInteger(n) || n < 0) fehler('Zufall');
+  if (!Number.isSafeInteger(n) || n < 0) fehler('Zufall', 'geraet');
   const aus = new Uint8Array(n);
   for (let o = 0; o < n; o += ZUFALL_STUECK) {
     const m = Math.min(ZUFALL_STUECK, n - o);
     const stueck = quelle(m);
-    if (!stueck || stueck.length !== m) fehler('Zufall');
+    if (!stueck || stueck.length !== m) fehler('Zufall', 'geraet');
     aus.set(stueck, o);
   }
   return aus;
@@ -249,7 +251,7 @@ export function sicherSpeicher(): Speicher {
       });
     },
     schreiben: async (key, wert, geheim) => {
-      if (geheim !== GEHEIM.has(key)) fehler('Speicher: geheim nur unter den Namen der Schluessel');
+      if (geheim !== GEHEIM.has(key)) fehler('Speicher: geheim nur unter den Namen der Schluessel', 'geraet');
       if (!geheim) return SecureStore.setItemAsync(key, wert, { keychainAccessible: SecureStore.WHEN_UNLOCKED_THIS_DEVICE_ONLY });
       return nacheinander(key, async () => {
         await geraetLoeschen(merker(key));
@@ -261,7 +263,7 @@ export function sicherSpeicher(): Speicher {
     loeschen: async (key) => {
       if (!GEHEIM.has(key)) {
         await SecureStore.deleteItemAsync(key);
-        if ((await SecureStore.getItemAsync(key)) !== null) fehler('Eintrag im Geraet nicht geloescht');
+        if ((await SecureStore.getItemAsync(key)) !== null) fehler('Eintrag im Geraet nicht geloescht', 'geraet');
         return;
       }
       return nacheinander(key, async () => {
@@ -359,7 +361,7 @@ async function umziehen(key: string): Promise<string | null> {
  */
 async function geheimLoeschen(key: string): Promise<void> {
   await SecureStore.deleteItemAsync(key);
-  if ((await SecureStore.getItemAsync(key)) !== null) fehler('Schluessel im Geraet nicht geloescht');
+  if ((await SecureStore.getItemAsync(key)) !== null) fehler('Schluessel im Geraet nicht geloescht', 'geraet');
 }
 
 export function standardUmgebung(): Umgebung {
@@ -383,10 +385,10 @@ export function apiPruefen(roh: string): string {
   try {
     u = new URL(roh);
   } catch {
-    fehler('API: keine Adresse');
+    fehler('API: keine Adresse', 'eingabe');
   }
   const lokal = u.protocol === 'http:' && (u.hostname === 'localhost' || u.hostname === '127.0.0.1' || u.hostname === '[::1]');
-  if ((u.protocol !== 'https:' && !lokal) || u.username || u.password || u.search || u.hash) fehler('API: nur https, ohne Benutzerangabe');
+  if ((u.protocol !== 'https:' && !lokal) || u.username || u.password || u.search || u.hash) fehler('API: nur https, ohne Benutzerangabe', 'eingabe');
   return roh.replace(/\/+$/, '');
 }
 
@@ -396,13 +398,17 @@ export async function holeJson(u: Umgebung, url: string, max: number): Promise<{
   try {
     const r = await u.fetchFn(url, { headers: { Accept: 'application/json' }, signal: ctrl.signal, redirect: 'error' } as RequestInit);
     const text = await r.text();
-    if (text.length > max) fehler('Antwort zu gross');
+    if (text.length > max) fehler('Antwort zu gross', 'antwort');
     if (r.status === 404) return { status: 404, json: null };
-    if (!r.ok) fehler(`HTTP ${r.status}`);
-    return { status: r.status, json: JSON.parse(text) };
+    if (!r.ok) fehler(`HTTP ${r.status}`, 'netz');
+    try {
+      return { status: r.status, json: JSON.parse(text) };
+    } catch {
+      fehler('Netz oder Antwort nicht lesbar', 'antwort');
+    }
   } catch (e) {
     if (e instanceof QuantenSFehler) throw e;
-    fehler('Netz oder Antwort nicht lesbar');
+    fehler('Netz oder Antwort nicht lesbar', 'netz');
   } finally {
     clearTimeout(t);
   }
@@ -416,15 +422,15 @@ export async function holeJson(u: Umgebung, url: string, max: number): Promise<{
  */
 export function beendetAbweisen(st: KettenStand): void {
   if (st.tot !== true) return;
-  if (st.urteil === 'eingeloest') fehler('der Token ist bereits eingeloest -- diese Vorlage gilt nicht mehr');
-  if (st.urteil === 'tot') fehler('der Token ist tot (Urteil der Kette) -- diese Vorlage gilt nicht mehr');
-  fehler('der Token ist beendet (eingeloest oder tot) -- diese Vorlage gilt nicht mehr');
+  if (st.urteil === 'eingeloest') fehler('der Token ist bereits eingeloest -- diese Vorlage gilt nicht mehr', 'kette');
+  if (st.urteil === 'tot') fehler('der Token ist tot (Urteil der Kette) -- diese Vorlage gilt nicht mehr', 'kette');
+  fehler('der Token ist beendet (eingeloest oder tot) -- diese Vorlage gilt nicht mehr', 'kette');
 }
 
 export async function stand(u: Umgebung, K: string): Promise<KettenStand | null> {
   const { status, json } = await holeJson(u, `${u.apiBasis}/quanten-w/note?k=${K}`, STAND_MAX);
   if (status === 404) return null;
-  if (!json || typeof json !== 'object' || Array.isArray(json) || (json as KettenStand).k !== K) fehler('Stand: fremdes K');
+  if (!json || typeof json !== 'object' || Array.isArray(json) || (json as KettenStand).k !== K) fehler('Stand: fremdes K', 'antwort');
   return json as KettenStand;
 }
 
@@ -434,10 +440,10 @@ const ABSCHNITT_FELDER_R8 = 'basen_hash,bis,blaetter,buendel_hash,buendel_sig_ha
 
 export async function abschnittHolen(u: Umgebung, api: string, K: string): Promise<PaketAbschnitt> {
   const { status, json } = await holeJson(u, `${apiPruefen(api)}/quanten-w/validator/fuer-inhaberin?k=${K}`, ABSCHNITT_MAX);
-  if (status === 404 || !json || typeof json !== 'object' || Array.isArray(json)) fehler('Abschnitt: keine Antwort');
+  if (status === 404 || !json || typeof json !== 'object' || Array.isArray(json)) fehler('Abschnitt: keine Antwort', 'antwort');
   // Streng wie im Knoten (DisallowUnknownFields): genau diese Felder.
   const felder = Object.keys(json as object).sort().join(',');
-  if (felder !== ABSCHNITT_FELDER && felder !== ABSCHNITT_FELDER_R8) fehler('Abschnitt: Felder');
+  if (felder !== ABSCHNITT_FELDER && felder !== ABSCHNITT_FELDER_R8) fehler('Abschnitt: Felder', 'antwort');
   return json as PaketAbschnitt;
 }
 
@@ -447,7 +453,7 @@ const PUB_EINGABE = /^(0x)?04[0-9a-f]{128}$/i;
 export async function validatorSchluessel(u: Umgebung, api: string): Promise<string> {
   const { status, json } = await holeJson(u, `${apiPruefen(api)}/quanten-w/validator/schluessel`, 4096);
   const s = (json as { schluessel?: unknown } | null)?.schluessel;
-  if (status === 404 || typeof s !== 'string' || !PUB_EINGABE.test(s)) fehler('Validator: kein Schluessel');
+  if (status === 404 || typeof s !== 'string' || !PUB_EINGABE.test(s)) fehler('Validator: kein Schluessel', 'antwort');
   return s.toLowerCase().replace(/^0x/, '');
 }
 
@@ -464,10 +470,10 @@ export async function einreichen(u: Umgebung, art: keyof typeof ART_TEXT, wallet
       signal: ctrl.signal,
       redirect: 'error',
     } as RequestInit);
-    if (!r.ok) fehler(`${ART_TEXT[art]}: HTTP ${r.status}`);
+    if (!r.ok) fehler(`${ART_TEXT[art]}: HTTP ${r.status}`, 'netz');
   } catch (e) {
     if (e instanceof QuantenSFehler) throw e;
-    fehler('Netz');
+    fehler('Netz', 'netz');
   } finally {
     clearTimeout(t);
   }
@@ -478,7 +484,7 @@ async function wartenAuf(u: Umgebung, K: string, fertig: (st: KettenStand | null
   for (;;) {
     const st = await stand(u, K);
     if (fertig(st)) return st as KettenStand;
-    if (u.jetzt() >= ende) fehler(`${was}: nicht in ${WARTEN_MAX_MS / 60_000} Minuten auf der Kette`);
+    if (u.jetzt() >= ende) fehler(`${was}: nicht in ${WARTEN_MAX_MS / 60_000} Minuten auf der Kette`, 'kette');
     await u.warten(TAKT_MS);
   }
 }
@@ -560,21 +566,21 @@ export async function zustandLesen(u: Umgebung): Promise<Zustand | null> {
 export async function zustandSchreiben(u: Umgebung, z: Zustand): Promise<void> {
   const roh = JSON.stringify(z);
   if (!u.ablage) {
-    if (roh.length > ZUSTAND_MAX_SECURESTORE) fehler('Zustand zu gross fuer den Speicher');
+    if (roh.length > ZUSTAND_MAX_SECURESTORE) fehler('Zustand zu gross fuer den Speicher', 'geraet');
     await u.speicher.schreiben(ZUSTAND, roh, false);
     return;
   }
-  if (roh.length > ZUSTAND_MAX) fehler('Zustand zu gross fuer den Speicher');
+  if (roh.length > ZUSTAND_MAX) fehler('Zustand zu gross fuer den Speicher', 'geraet');
   const alt = await ankerLesen(u);
   let key = alt?.key;
   if (!key) {
     const kb = u.zufall(32);
-    if (!(kb instanceof Uint8Array) || kb.length !== 32) fehler('Zufall');
+    if (!(kb instanceof Uint8Array) || kb.length !== 32) fehler('Zufall', 'geraet');
     key = ethers.hexlify(kb).slice(2);
   }
   const platz: 0 | 1 = alt ? (alt.platz === 0 ? 1 : 0) : 0;
   const nonce = u.zufall(12);
-  if (!(nonce instanceof Uint8Array) || nonce.length !== 12) fehler('Zufall');
+  if (!(nonce instanceof Uint8Array) || nonce.length !== 12) fehler('Zufall', 'geraet');
   const c = gcm(ethers.getBytes('0x' + key), nonce, ethers.toUtf8Bytes(`${DOM_ZUSTAND}|${platz}`)).encrypt(ethers.toUtf8Bytes(roh));
   const ct = ethers.hexlify(ethers.concat([nonce, c])).slice(2);
   // Erst der neue Platz, dann der Anker (gilt erst ab hier), dann aufraeumen.
@@ -621,14 +627,14 @@ export async function schluesselLesen(u: Umgebung): Promise<string> {
 export function stelleSchluesselPruefen(s: Stelle): Stelle {
   const adresse = s.adresse.trim().toLowerCase();
   const schluessel = s.schluessel.trim().toLowerCase().replace(/^0x/, '');
-  if (!ADRESSE.test(adresse) || !PUB.test(schluessel)) fehler('Annahmestelle: Form');
+  if (!ADRESSE.test(adresse) || !PUB.test(schluessel)) fehler('Annahmestelle: Form', 'eingabe');
   let ab: string;
   try {
     ab = ethers.computeAddress('0x' + schluessel).toLowerCase();
   } catch {
-    fehler('Annahmestelle: kein Punkt der Kurve');
+    fehler('Annahmestelle: kein Punkt der Kurve', 'eingabe');
   }
-  if (ab !== adresse) fehler('Annahmestelle: Schluessel gehoert nicht zur Adresse');
+  if (ab !== adresse) fehler('Annahmestelle: Schluessel gehoert nicht zur Adresse', 'eingabe');
   return { adresse, schluessel };
 }
 
@@ -658,18 +664,18 @@ async function neuMit(
   pubFuer: ((x: number) => Promise<string>) | undefined,
   wegB?: string,
 ): Promise<Bestellung> {
-  if (!Number.isInteger(n) || !Number.isInteger(v) || n < 2 || n > N_MAX || v < 1 || v > V_MAX || !abschnitt(n, v, v)) fehler('n oder v');
+  if (!Number.isInteger(n) || !Number.isInteger(v) || n < 2 || n > N_MAX || v < 1 || v > V_MAX || !abschnitt(n, v, v)) fehler('n oder v', 'eingabe');
   const an = verschluesseln?.map((x) => x.trim().toLowerCase());
-  if (verschluesseln && !u.ablage) fehler('keine Ablage fuer die Chiffrate');
-  if (verschluesseln && verschluesseln.length !== v) fehler(`v = ${v}, aber ${verschluesseln.length} Validatoren zum Verschluesseln`);
-  if (an && (an.some((a) => !ADRESSE.test(a)) || new Set(an).size !== an.length)) fehler('Validatoren: Adresse');
+  if (verschluesseln && !u.ablage) fehler('keine Ablage fuer die Chiffrate', 'geraet');
+  if (verschluesseln && verschluesseln.length !== v) fehler(`v = ${v}, aber ${verschluesseln.length} Validatoren zum Verschluesseln`, 'eingabe');
+  if (an && (an.some((a) => !ADRESSE.test(a)) || new Set(an).size !== an.length)) fehler('Validatoren: Adresse', 'eingabe');
   const st = [stelleSchluesselPruefen(stellen[0]), stelleSchluesselPruefen(stellen[1])] as [Stelle, Stelle];
-  if (st[0].adresse === st[1].adresse) fehler('Annahmestellen: zweimal dieselbe');
+  if (st[0].adresse === st[1].adresse) fehler('Annahmestellen: zweimal dieselbe', 'eingabe');
   // Nie eine bestehende Bestellung ueberschreiben: hat der Ausgeber schon auf
   // sie ausgegeben, waere dieser Token sonst verloren (Schluessel und y weg).
   const alt = await zustandLesen(u);
-  if (alt?.k) fehler('es gibt schon einen angenommenen Token -- erst einloesen');
-  if (alt) fehler('es gibt schon eine Bestellung -- erst abholen oder vergessen');
+  if (alt?.k) fehler('es gibt schon einen angenommenen Token -- erst einloesen', 'reihenfolge');
+  if (alt) fehler('es gibt schon eine Bestellung -- erst abholen oder vergessen', 'reihenfolge');
   // Passt der Zustand samt x nach dem Abholen in den Speicher (SecureStore:
   // 2048 Byte je Wert; mit Ablage verschluesselt dort, ZUSTAND_MAX)? Vorher
   // pruefen -- dann erst Zufall ziehen und schreiben.
@@ -680,17 +686,17 @@ async function neuMit(
     ...(wegB ? { wegB } : {}),
     ...(an ? { basenHash: Array(v).fill('0'.repeat(64)), verschluesseltAn: an } : {}),
   };
-  if (JSON.stringify(groesst).length > (u.ablage ? ZUSTAND_MAX : ZUSTAND_MAX_SECURESTORE)) fehler('n zu gross fuer den Speicher dieses Geraets');
+  if (JSON.stringify(groesst).length > (u.ablage ? ZUSTAND_MAX : ZUSTAND_MAX_SECURESTORE)) fehler('n zu gross fuer den Speicher dieses Geraets', 'eingabe');
   let schl = '';
   for (let i = 0; i < 8 && !schl; i++) {
     const k = BigInt('0x' + ethers.hexlify(u.zufall(32)).slice(2));
     if (k > 0n && k < N_KURVE) schl = k.toString(16).padStart(64, '0');
   }
-  if (!schl) fehler('Zufall');
+  if (!schl) fehler('Zufall', 'geraet');
   const inhaberin = adresseVon(schl);
-  if (st.some((s) => s.adresse === inhaberin)) fehler('Annahmestelle ist die Inhaberin');
+  if (st.some((s) => s.adresse === inhaberin)) fehler('Annahmestelle ist die Inhaberin', 'eingabe');
   const roh = u.zufall(n);
-  if (roh.length !== n) fehler('Zufall');
+  if (roh.length !== n) fehler('Zufall', 'geraet');
   let y = '';
   for (let i = 0; i < n; i++) y += String(roh[i] & 1);
   const basen: string[] = [];
@@ -730,21 +736,21 @@ async function neuMit(
  */
 export async function neuWegB(u: Umgebung, n: number, Kroh: string, stellen: [Stelle, Stelle]): Promise<Bestellung> {
   const K = Kroh.trim().toLowerCase();
-  if (!K_FORM.test(K)) fehler('K: 64 Hex-Zeichen');
+  if (!K_FORM.test(K)) fehler('K: 64 Hex-Zeichen', 'eingabe');
   const { status, json } = await holeJson(u, `${u.apiBasis}/quanten-w/praeparatoren`, REGISTER_MAX);
-  if (status === 404) fehler('Register: keine Antwort');
+  if (status === 404) fehler('Register: keine Antwort', 'antwort');
   const reg = registerLesen(json);
   const best = bestellungenLesen(json);
-  if (!reg || !best) fehler('Register: Form');
-  if (!reg.aktiv) fehler('Weg B ist im Knoten nicht aktiv');
+  if (!reg || !best) fehler('Register: Form', 'antwort');
+  if (!reg.aktiv) fehler('Weg B ist im Knoten nicht aktiv', 'kette');
   const b = best.filter((x) => x.k === K);
-  if (b.length !== 1) fehler('K ist nicht bestellt');
+  if (b.length !== 1) fehler('K ist nicht bestellt', 'kette');
   const los = b[0].los;
-  if (los.length === 0) fehler('noch nicht gelost');
-  if (Math.floor(u.jetzt() / 1000) > b[0].frist) fehler('Bestellung verfallen');
+  if (los.length === 0) fehler('noch nicht gelost', 'kette');
+  if (Math.floor(u.jetzt() / 1000) > b[0].frist) fehler('Bestellung verfallen', 'kette');
   const pubs = los.map((konto) => {
     const e = reg.eintraege.filter((x) => x.konto === konto);
-    if (e.length !== 1) fehler(`Geloste ${konto} nicht (eindeutig) im Register`);
+    if (e.length !== 1) fehler(`Geloste ${konto} nicht (eindeutig) im Register`, 'antwort');
     return e[0].pub;
   });
   return neuMit(u, n, los.length, stellen, los, async (x) => pubs[x - 1], K);
@@ -773,7 +779,7 @@ export async function bestellungAus(u: Umgebung, z: Zustand, schl: string): Prom
       !Array.isArray(c) || c.length !== z.v ||
       c.some((e, i) => typeof e !== 'string' || e.length > BASEN_CHIFFRAT_MAX || !/^[0-9a-f]+$/.test(e) || basenHash(e) !== z.basenHash![i])
     ) {
-      fehler('Chiffrate der Bestellung fehlen oder passen nicht');
+      fehler('Chiffrate der Bestellung fehlen oder passen nicht', 'pruefung');
     }
     teil = { basen_verschluesselt: c as string[] };
   }
@@ -799,21 +805,21 @@ export async function bestellungAnzeigen(u: Umgebung): Promise<Bestellung | null
 /** abholen: nur mit K -- Stand von der Kette, jeder Abschnitt direkt vom Validator, dann annehmen. */
 export async function abholen(u: Umgebung, Kroh: string, validatoren: ValidatorAngabe[]): Promise<{ k: string; n: number }> {
   const K = Kroh.trim().toLowerCase();
-  if (!K_FORM.test(K)) fehler('K: 64 Hex-Zeichen');
-  if (validatoren.length < 1 || validatoren.length > V_MAX) fehler('Validatoren');
+  if (!K_FORM.test(K)) fehler('K: 64 Hex-Zeichen', 'eingabe');
+  if (validatoren.length < 1 || validatoren.length > V_MAX) fehler('Validatoren', 'eingabe');
   const adressen = validatoren.map((v) => v.adresse.trim().toLowerCase());
-  if (adressen.some((a) => !ADRESSE.test(a)) || new Set(adressen).size !== adressen.length) fehler('Validatoren: Adresse');
+  if (adressen.some((a) => !ADRESSE.test(a)) || new Set(adressen).size !== adressen.length) fehler('Validatoren: Adresse', 'eingabe');
   validatoren.forEach((v) => apiPruefen(v.api));
   const z = await zustandLesen(u);
-  if (!z) fehler('erst eine Bestellung anlegen');
-  if (z.k && z.k !== K) fehler('es gibt schon einen anderen angenommenen Token');
+  if (!z) fehler('erst eine Bestellung anlegen', 'reihenfolge');
+  if (z.k && z.k !== K) fehler('es gibt schon einen anderen angenommenen Token', 'reihenfolge');
   const schl = await schluesselLesen(u);
   const st = await stand(u, K);
   const abschnitte: PaketAbschnitt[] = [];
   for (const v of validatoren) abschnitte.push(await abschnittHolen(u, v.api, K));
-  if (z.verschluesseltAn && z.verschluesseltAn.join(',') !== adressen.join(',')) fehler('die Basen sind an andere Validatoren verschluesselt als angegeben');
+  if (z.verschluesseltAn && z.verschluesseltAn.join(',') !== adressen.join(',')) fehler('die Basen sind an andere Validatoren verschluesselt als angegeben', 'eingabe');
   const best = await bestellungAus(u, z, schl);
-  if (z.k === K && st && st.gebunden === true) fehler('der Token ist schon gebunden -- weiter mit Einloesen');
+  if (z.k === K && st && st.gebunden === true) fehler('der Token ist schon gebunden -- weiter mit Einloesen', 'reihenfolge');
   const erg = annehmen({ schluessel: schl, bestellung: best, validatoren: adressen, K, stand: st, abschnitte });
   await zustandSchreiben(u, { ...z, k: K, x: bitsZuHex(erg.x), validatoren: adressen });
   return { k: K, n: z.n };
@@ -870,14 +876,14 @@ function ganzPositiv(x: unknown): x is number {
  */
 export async function pfandVorBindung(u: Umgebung): Promise<PfandVorBindung> {
   const z = await zustandLesen(u);
-  if (!z?.k) fehler('noch kein Token abgeholt');
+  if (!z?.k) fehler('noch kein Token abgeholt', 'reihenfolge');
   const st = await stand(u, z.k);
-  if (!st) fehler('der Token steht nicht (mehr) auf der Kette -- eingeloest oder tot');
+  if (!st) fehler('der Token steht nicht (mehr) auf der Kette -- eingeloest oder tot', 'kette');
   if (st.gebunden === true) return { noetig: false, betrag: 0 };
   const ab = await holePfaenderAb(u.fetchFn, u.apiBasis);
   if (ab === null || Math.floor(u.jetzt() / 1000) < ab) return { noetig: false, betrag: 0 };
   // Pfand = Deckung + 10 % (Entscheidung 26.11.); die Kette nennt den Betrag.
-  if (!ganzPositiv(st.pfand_bindung) || !ganzPositiv(st.deckung) || st.pfand_bindung <= st.deckung) fehler('Pfand: die Kette nennt den Betrag nicht');
+  if (!ganzPositiv(st.pfand_bindung) || !ganzPositiv(st.deckung) || st.pfand_bindung <= st.deckung) fehler('Pfand: die Kette nennt den Betrag nicht', 'antwort');
   return { noetig: true, betrag: st.pfand_bindung };
 }
 
@@ -887,7 +893,7 @@ export async function pfandVorBindung(u: Umgebung): Promise<PfandVorBindung> {
  * Kette zahlt an den Pfandgeber bzw. seine Nullifier-Wallet).
  */
 export async function ipfandZurueck(u: Umgebung, K: string): Promise<void> {
-  if (!/^[0-9a-f]{64}$/.test(K)) fehler('K');
+  if (!/^[0-9a-f]{64}$/.test(K)) fehler('K', 'eingabe');
   await einreichen(u, 's_ipfand_zurueck', '', { k: K });
 }
 
@@ -902,9 +908,9 @@ export async function einloesen(
   fortschritt: (schritt: 'binden' | 'waehlen' | 'vorlage') => void = () => {},
   pfand?: { betrag: number; geber: Pfandgeber },
 ): Promise<Vorlage> {
-  if (b !== 0 && b !== 1) fehler('Stelle 0 oder 1');
+  if (b !== 0 && b !== 1) fehler('Stelle 0 oder 1', 'eingabe');
   const z = await zustandLesen(u);
-  if (!z?.k || !z.x) fehler('noch kein Token abgeholt');
+  if (!z?.k || !z.x) fehler('noch kein Token abgeholt', 'reihenfolge');
   const schl = await schluesselLesen(u);
   const inhaberin = adresseVon(schl);
   const K = z.k;
@@ -912,10 +918,10 @@ export async function einloesen(
   const x = hexZuBits(z.x, z.n);
   let st = await stand(u, K);
   const stellen = st?.stellen as unknown;
-  if (!st) fehler('der Token steht nicht (mehr) auf der Kette -- eingeloest oder tot');
+  if (!st) fehler('der Token steht nicht (mehr) auf der Kette -- eingeloest oder tot', 'kette');
   beendetAbweisen(st);
-  if (st.inhaber !== inhaberin || !Array.isArray(stellen) || stellen[b] !== z.stellen[b]) fehler('der Token auf der Kette passt nicht zum Geraet');
-  if (st.anmeldung != null) fehler('eine Annahmestelle hat schon angemeldet -- erst ihr Urteil abwarten');
+  if (st.inhaber !== inhaberin || !Array.isArray(stellen) || stellen[b] !== z.stellen[b]) fehler('der Token auf der Kette passt nicht zum Geraet', 'pruefung');
+  if (st.anmeldung != null) fehler('eine Annahmestelle hat schon angemeldet -- erst ihr Urteil abwarten', 'kette');
   let zustand = z;
   if (st.gebunden !== true) {
     if (zustand.z === undefined) {
@@ -929,28 +935,28 @@ export async function einloesen(
     // der Inhaberin ist frisch und hat kein Guthaben). Nur genau die Deckung
     // der Kette, nur mit einer Unterschrift, die die App selbst nachprueft.
     if (pfand) {
-      if (!ganzPositiv(pfand.betrag) || pfand.betrag !== st.pfand_bindung) fehler('Pfand: Betrag passt nicht zum Pfand der Kette');
+      if (!ganzPositiv(pfand.betrag) || pfand.betrag !== st.pfand_bindung) fehler('Pfand: Betrag passt nicht zum Pfand der Kette', 'pruefung');
       const von = pfand.geber.adresse.toLowerCase();
-      if (!/^0x[0-9a-f]{40}$/.test(von) || von === inhaberin) fehler('Pfand: Pfandgeber');
+      if (!/^0x[0-9a-f]{40}$/.test(von) || von === inhaberin) fehler('Pfand: Pfandgeber', 'eingabe');
       const nachricht = ipfandNachricht(von, K, inhaberin, pfand.betrag);
       const sig = sigNormal(await pfand.geber.unterschreiben(nachricht));
-      if (!kanonisch(sig) || !unterschriftVon(nachricht, sig, von)) fehler('Pfand: Unterschrift passt nicht zur Wallet');
+      if (!kanonisch(sig) || !unterschriftVon(nachricht, sig, von)) fehler('Pfand: Unterschrift passt nicht zur Wallet', 'pruefung');
       satz.pfand_von = von;
       satz.pfand_sig = sig;
     }
     await einreichen(u, 's_binden', inhaberin, satz);
     st = await wartenAuf(u, K, (s) => s != null && s.gebunden === true, 'Bindung');
   }
-  if (zustand.z === undefined) fehler('BEFUND: der Token ist gebunden, aber im Geraet fehlt die Maske');
+  if (zustand.z === undefined) fehler('BEFUND: der Token ist gebunden, aber im Geraet fehlt die Maske', 'geraet');
   const mz = zustand.z!;
-  if (st.d !== binden(y, mz)) fehler('BEFUND: die Bindung auf der Kette passt nicht zum Geraet');
+  if (st.d !== binden(y, mz)) fehler('BEFUND: die Bindung auf der Kette passt nicht zum Geraet', 'pruefung');
   if (st.gewaehlt !== true) {
     fortschritt('waehlen');
     const c = String(b ^ mz);
     await einreichen(u, 's_waehlen', inhaberin, { k: K, c, wallet_sig: unterschreiben(schl, wahlNachricht(inhaberin, K, c)) });
     st = await wartenAuf(u, K, (s) => s != null && s.gewaehlt === true, 'Wahl');
   }
-  if (st.c !== (b ^ mz)) fehler(`gewaehlt ist die andere Stelle; eine Vorlage fuer Stelle ${b} waere eine Doppelvorlage -- nicht unterschrieben`);
+  if (st.c !== (b ^ mz)) fehler(`gewaehlt ist die andere Stelle; eine Vorlage fuer Stelle ${b} waere eine Doppelvorlage -- nicht unterschrieben`, 'kette');
   fortschritt('vorlage');
   const vorlage = unterschreiben(schl, vorlageText(K, b, x));
   return z.wegB && z.validatoren ? { k: K, b, x, vorlage, validatoren: [...z.validatoren] } : { k: K, b, x, vorlage };
@@ -1009,7 +1015,7 @@ export async function vergessen(u: Umgebung, opt?: { verlorenAufraeumen?: boolea
     if (!(aufraeumen && e instanceof ZustandVerloren)) throw e;
     z = null;
   }
-  if (z?.k && (await stand(u, z.k)) != null) fehler('der Token steht noch auf der Kette -- erst einloesen');
+  if (z?.k && (await stand(u, z.k)) != null) fehler('der Token steht noch auf der Kette -- erst einloesen', 'reihenfolge');
   if (!z && !aufraeumen && (await zustandRest(u))) {
     fehler('Zustand im Geraet nicht lesbar: Anker fehlt, Chiffrat liegt noch in der Ablage', 'rest_ohne_anker');
   }
@@ -1025,19 +1031,19 @@ export async function vergessen(u: Umgebung, opt?: { verlorenAufraeumen?: boolea
 /** "0xadresse=04schluessel" (eine Annahmestelle), so wie die Stelle sie zeigt. */
 export function stelleLesen(text: string): Stelle {
   const [a, s, rest] = text.trim().split('=');
-  if (!a || !s || rest !== undefined) fehler('Annahmestelle: Form adresse=schluessel');
+  if (!a || !s || rest !== undefined) fehler('Annahmestelle: Form adresse=schluessel', 'eingabe');
   return stelleSchluesselPruefen({ adresse: a, schluessel: s });
 }
 
 /** "0xadresse=https://api, ..." (Komma oder neue Zeile), in der Reihenfolge der Abschnitte. */
 export function validatorenLesen(text: string): ValidatorAngabe[] {
   const teile = text.split(/[\n,]+/).map((t) => t.trim()).filter(Boolean);
-  if (teile.length < 1 || teile.length > V_MAX) fehler('Validatoren: mindestens einer');
+  if (teile.length < 1 || teile.length > V_MAX) fehler('Validatoren: mindestens einer', 'eingabe');
   return teile.map((t) => {
     const i = t.indexOf('=');
     const adresse = t.slice(0, i).trim().toLowerCase();
     const api = t.slice(i + 1).trim();
-    if (i < 1 || !ADRESSE.test(adresse)) fehler('Validatoren: Form adresse=api');
+    if (i < 1 || !ADRESSE.test(adresse)) fehler('Validatoren: Form adresse=api', 'eingabe');
     return { adresse, api: apiPruefen(api) };
   });
 }
