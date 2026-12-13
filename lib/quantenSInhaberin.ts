@@ -213,7 +213,9 @@ const FREIGEBEN = 'Quantengeld: Schlüssel freigeben';
  *              (lib/quantenSStelle.ts, nur wenn das Lesen keinen Schluessel
  *              ergab).
  *   loeschen   loescht den Merker, dann die Eintraege unter beiden Namen, und
- *              liest jeweils nach.
+ *              liest jeweils nach. Einen Namen, der nicht geheim ist, loescht
+ *              es und liest ebenfalls nach (ohne Abfrage); ist er noch da,
+ *              wirft es.
  * Lesen, schreiben und loeschen eines geheimen Namens laufen nacheinander
  * (nacheinander), auch ueber verschiedene Speicher hinweg.
  * Ohne jede Bildschirmsperre gibt es nichts abzufragen
@@ -242,7 +244,11 @@ export function sicherSpeicher(): Speicher {
       });
     },
     loeschen: async (key) => {
-      if (!GEHEIM.has(key)) return SecureStore.deleteItemAsync(key);
+      if (!GEHEIM.has(key)) {
+        await SecureStore.deleteItemAsync(key);
+        if ((await SecureStore.getItemAsync(key)) !== null) fehler('Eintrag im Geraet nicht geloescht');
+        return;
+      }
       return nacheinander(key, async () => {
         await geraetLoeschen(merker(key));
         await geheimLoeschen(key);

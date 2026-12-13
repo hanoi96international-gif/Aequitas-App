@@ -394,6 +394,17 @@ describe('andere Namen', () => {
     expect(mockLog).not.toContain('sperre');
   });
 
+  it('Missbrauch (OFFEN Nr. 71): scheitert das Loeschen still (iOS), wirft es; der Eintrag bleibt, die Meldung nennt weder Namen noch Wert', async () => {
+    await sicherSpeicher().schreiben(ANKER, 'wert', false);
+    mockKlemmt.add(ANKER);
+    const fehler = await sicherSpeicher().loeschen(ANKER).then(() => null, (e: unknown) => e);
+    expect(String(fehler)).toContain('nicht geloescht');
+    expect(String(fehler)).not.toContain(ANKER);
+    expect(String(fehler)).not.toContain('wert');
+    expect(mockOhne.get(ANKER)).toBe('wert');
+    expect(mockLog).not.toContain('sperre');
+  });
+
   it('Missbrauch: geheim unter einem anderen Namen: wirft, schreibt nichts', async () => {
     mockZustand.kannBio = true;
     await expect(sicherSpeicher().schreiben(ANKER, GEHEIM, true)).rejects.toThrow('geheim nur unter den Namen');

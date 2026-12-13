@@ -23,12 +23,22 @@ import { IBM_ZUGANG, ibmMesser, ibmZugangLesen, ibmZugangSpeichern, ibmZugangTes
 
 const OPT = { keychainAccessible: SecureStore.WHEN_UNLOCKED_THIS_DEVICE_ONLY };
 
-/** SecureStore ohne Biometrie-Abfrage, nur dieses Gerät, nur entsperrt. */
+/**
+ * SecureStore ohne Biometrie-Abfrage, nur dieses Gerät, nur entsperrt.
+ * loeschen liest danach nach und wirft, wenn der Eintrag noch da ist: Unter
+ * iOS meldet expo-secure-store ein gescheitertes Löschen sonst nicht (unter
+ * Android wirft schon das Löschen). Das Nachlesen fragt nichts ab, denn die
+ * Einträge liegen ohne Biometrie-Pflicht. Die Meldung nennt weder den Namen
+ * noch den Wert.
+ */
 export function geheimSpeicher(): Speicher {
   return {
     lesen: (k) => SecureStore.getItemAsync(k, OPT),
     schreiben: (k, w) => SecureStore.setItemAsync(k, w, OPT),
-    loeschen: (k) => SecureStore.deleteItemAsync(k, OPT),
+    loeschen: async (k) => {
+      await SecureStore.deleteItemAsync(k, OPT);
+      if ((await SecureStore.getItemAsync(k, OPT)) !== null) throw new Error('Schluesselbund: Eintrag der Praeparatorin nicht geloescht');
+    },
   };
 }
 

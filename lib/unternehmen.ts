@@ -204,12 +204,6 @@ export async function auszahlen(adresse: string, an: string, betragAeq: string):
   return sendeUeberweisung(w, ethers.getAddress(an), wei);
 }
 
-export async function vergessen(adresse: string): Promise<void> {
-  await SecureStore.deleteItemAsync(schluesselKey(adresse));
-  const l = (await liste()).filter((e) => e.adresse !== adresse.toLowerCase());
-  await geraetSchreiben(SCHLUESSEL_LISTE, JSON.stringify(l));
-}
-
 // ------------------------------------------------------------ Kasse
 
 /**
