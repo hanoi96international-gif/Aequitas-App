@@ -39,8 +39,10 @@ import { EIGENER_PRAEFIX, eigeneAblage } from '../eigeneAblage';
 import { resetWalletConnectStorage } from '../walletconnect';
 
 // Echte Schluessel des Quantengelds (lib/quantenSInhaberin.ts,
-// lib/quantenSPraepTresor.ts, lib/quantenSStelle.ts).
+// lib/quantenSPraepTresor.ts, lib/quantenSStelle.ts) und die Spur des
+// Tresors (lib/tresor.ts, Nr. 137).
 const EIGENE = [
+  'aequitas.tresor.spur.' + '0123456789abcdef'.repeat(2),
   'aequitas.quantenS.inhaberin.zustand.0',
   'aequitas.quantenS.inhaberin.zustand.1',
   'aequitas.quantenS.inhaberin.chiffrate',
