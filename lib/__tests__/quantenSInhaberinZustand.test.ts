@@ -7,8 +7,10 @@ jest.mock('expo-secure-store', () => ({}));
 jest.mock('expo-crypto', () => ({ getRandomBytes: () => new Uint8Array(0) }));
 jest.mock('../config', () => ({ API_BASE: 'https://knoten.test/api' }));
 
+import { readFileSync, readdirSync } from 'fs';
+import { join } from 'path';
 import { QuantenSFehler, adresseVon, hexZuBits, pubVon } from '../quantenS';
-import { ZUSTAND_MAX_SECURESTORE, ZustandVerloren, neu, vergessen, zustandAnzeigen, zustandLesen, zustandSchreiben, type Speicher, type Umgebung } from '../quantenSInhaberin';
+import { ZUSTAND_MAX_SECURESTORE, ZustandVerloren, abholen, bestellungAnzeigen, neu, vergessen, zustandAnzeigen, zustandLesen, zustandSchreiben, type Speicher, type Umgebung } from '../quantenSInhaberin';
 import { drbg } from '../quantenSPraepTresor';
 import { gesamt, tokenFachLaden, tokenTeil } from '../walletFaecher';
 
@@ -468,5 +470,316 @@ describe('Nr. 139: Zustand nachweislich nicht wiederherzustellen', () => {
 
   test('ZustandVerloren ist ein QuantenSFehler: bestehende Fänge behandeln ihn wie bisher', () => {
     expect(new ZustandVerloren('x')).toBeInstanceOf(QuantenSFehler);
+  });
+});
+
+// Nr. 140 Teil 1: Die Gruende, aus denen Zustand oder Bestellung nicht zu lesen
+// sind, tragen einen festen Code; die Token-Seite zeigt dazu den Text der
+// Sprache. Die Meldung selbst bleibt, wie sie war.
+describe('Nr. 140 Teil 1: feste Codes der Lesefehler', () => {
+  async function codeVon(p: Promise<unknown>): Promise<string | undefined> {
+    try {
+      await p;
+    } catch (e) {
+      if (!(e instanceof QuantenSFehler)) return `kein QuantenSFehler: ${String(e)}`;
+      return e.code;
+    }
+    return 'kein Fehler';
+  }
+
+  test('Anker beschädigt: anker_beschaedigt (kein JSON und falsche Form)', async () => {
+    const w = welt();
+    w.speicher.m.set(ANKER, 'kaputt');
+    expect(await codeVon(zustandLesen(w.u))).toBe('anker_beschaedigt');
+    w.speicher.m.set(ANKER, '{"key":"00","platz":0}');
+    expect(await codeVon(zustandAnzeigen(w.u))).toBe('anker_beschaedigt');
+  });
+
+  test('Chiffrat fehlt, ist getauscht oder lässt sich nicht entschlüsseln: chiffrat_ausgetauscht', async () => {
+    const w = welt();
+    await neu(w.u, 64, 2, STELLEN);
+    const anker = w.speicher.m.get(ANKER)!;
+    w.speicher.m.set(ANKER, JSON.stringify({ ...JSON.parse(anker), key: 'ab'.repeat(32) }));
+    expect(await codeVon(zustandLesen(w.u))).toBe('chiffrat_ausgetauscht');
+    w.speicher.m.set(ANKER, anker);
+    w.ablage.m.delete(CT + 0);
+    expect(await codeVon(zustandAnzeigen(w.u))).toBe('chiffrat_ausgetauscht');
+  });
+
+  test('Anker fehlt, Rest liegt in der Ablage: rest_ohne_anker (Anzeige und Vergessen ohne Option)', async () => {
+    const w = welt();
+    await neu(w.u, 64, 2, STELLEN);
+    w.speicher.m.delete(ANKER);
+    expect(await codeVon(zustandAnzeigen(w.u))).toBe('rest_ohne_anker');
+    expect(await codeVon(vergessen(w.u))).toBe('rest_ohne_anker');
+    expect(w.ablage.m.has(CT + 0)).toBe(true);
+  });
+
+  test('Zustand ohne lesbare Form (alte Form im SecureStore): zustand_unlesbar', async () => {
+    const w = welt(false);
+    w.speicher.m.set(ALT, 'kaputt');
+    expect(await codeVon(zustandLesen(w.u))).toBe('zustand_unlesbar');
+    w.speicher.m.set(ALT, '{"n":1}');
+    expect(await codeVon(zustandAnzeigen(w.u))).toBe('zustand_unlesbar');
+  });
+
+  test('Anker steht, aber keine Ablage: keine_ablage', async () => {
+    const w = welt();
+    await neu(w.u, 64, 2, STELLEN);
+    const { ablage: _weg, ...ohne } = w.u;
+    expect(await codeVon(zustandAnzeigen(ohne))).toBe('keine_ablage');
+  });
+
+  test('Schlüssel der Inhaberin fehlt: kein_schluessel (Bestellung)', async () => {
+    const w = welt();
+    await neu(w.u, 64, 2, STELLEN);
+    w.speicher.m.delete('aequitas.quantenS.inhaberin.schluessel');
+    expect(await codeVon(bestellungAnzeigen(w.u))).toBe('kein_schluessel');
+  });
+
+  test('Missbrauch: andere Fehler tragen keinen Code, ein Lesefehler des Speichers bleibt, wie er ist', async () => {
+    const w = welt();
+    await neu(w.u, 64, 2, STELLEN);
+    expect(await codeVon(neu(w.u, 64, 2, STELLEN))).toBeUndefined();
+    w.speicher.lesen = async () => {
+      throw new Error('Schluesselbund gesperrt');
+    };
+    expect(await codeVon(zustandAnzeigen(w.u))).toBe('kein QuantenSFehler: Error: Schluesselbund gesperrt');
+  });
+
+  // Prüfung von App #211, N1: Ein Code an einer fremden Stelle zeigte einen
+  // falschen Grund in der Sprache der App und machte keinen Test rot.
+  async function fehlerVon(p: Promise<unknown>): Promise<{ code: string | undefined; meldung: string }> {
+    try {
+      await p;
+    } catch (e) {
+      if (!(e instanceof QuantenSFehler)) return { code: `kein QuantenSFehler: ${String(e)}`, meldung: '' };
+      return { code: e.code, meldung: e.message };
+    }
+    return { code: 'kein Fehler', meldung: '' };
+  }
+
+  test('Missbrauch (N1 der Prüfung von #211): Vergessen eines Tokens auf der Kette trägt keinen Code', async () => {
+    const w = welt();
+    await neu(w.u, 64, 2, STELLEN);
+    const K = 'ab'.repeat(32);
+    await zustandSchreiben(w.u, { ...(await zustandLesen(w.u))!, k: K });
+    w.u.fetchFn = (async () => ({ status: 200, ok: true, text: async () => JSON.stringify({ k: K }) })) as unknown as typeof fetch;
+    expect(await fehlerVon(vergessen(w.u))).toEqual({ code: undefined, meldung: 'der Token steht noch auf der Kette -- erst einloesen' });
+  });
+
+  test('Missbrauch (N1 der Prüfung von #211): Abholen ohne Bestellung trägt keinen Code', async () => {
+    const w = welt();
+    const v = [{ adresse: '0x' + '11'.repeat(20), api: 'https://validator.test/api' }];
+    expect(await fehlerVon(abholen(w.u, 'ab'.repeat(32), v))).toEqual({ code: undefined, meldung: 'erst eine Bestellung anlegen' });
+  });
+
+  test('Missbrauch (N1 der Prüfung von #211): ein Formfehler aus lib/quantenS.ts trägt keinen Code', async () => {
+    expect(await fehlerVon((async () => hexZuBits('zz', 8))())).toEqual({ code: undefined, meldung: 'Bits: Form' });
+  });
+
+  // Liest die Argumente eines Aufrufs als Quelltext, ab der Stelle nach der
+  // öffnenden Klammer. Beachtet runde, eckige und geschweifte Klammern, Texte
+  // in ' und " und Vorlagen in ` mit ${...} (auch verschachtelt).
+  function argumente(q: string, i: number): string[] {
+    const args: string[] = [];
+    const stapel: string[] = [];
+    let anfang = i;
+    for (; i < q.length; i++) {
+      const c = q[i];
+      if (stapel[stapel.length - 1] === '`') {
+        if (c === '\\') i++;
+        else if (c === '`') stapel.pop();
+        else if (c === '$' && q[i + 1] === '{') {
+          stapel.push('}');
+          i++;
+        }
+      } else if (c === "'" || c === '"') {
+        for (i++; i < q.length && q[i] !== c; i++) if (q[i] === '\\') i++;
+      } else if (c === '`') stapel.push('`');
+      else if (c === '(') stapel.push(')');
+      else if (c === '[') stapel.push(']');
+      else if (c === '{') stapel.push('}');
+      else if (stapel.length === 0 && (c === ',' || c === ')')) {
+        const arg = q.slice(anfang, i).trim();
+        if (arg !== '' || c === ',') args.push(arg);
+        if (c === ')') return args;
+        anfang = i + 1;
+      } else if (c === ')' || c === ']' || c === '}') stapel.pop();
+    }
+    throw new Error('Aufruf ohne schließende Klammer');
+  }
+  const zeileBei = (q: string, i: number) => q.slice(q.lastIndexOf('\n', i) + 1, q.indexOf('\n', i) < 0 ? q.length : q.indexOf('\n', i)).trim();
+  // Eine Zeile, die mit // oder * beginnt, ist ein Kommentar und enthält keinen Aufruf.
+  const imKommentar = (q: string, i: number) => /^(\/\/|\*|\/\*)/.test(zeileBei(q, i));
+
+  test('argumente liest Texte, Vorlagen mit ${...} und Klammern richtig', () => {
+    const a = (q: string) => argumente(q, q.indexOf('(') + 1);
+    expect(a("f('a, b', 'c')")).toEqual(["'a, b'", "'c'"]);
+    expect(a('f(`HTTP ${s}${g ? `: ${g}` : \'\'}`)')).toEqual(['`HTTP ${s}${g ? `: ${g}` : \'\'}`']);
+    expect(a("f(x(1, 2), [3, 4], { a: 5, b: ')' })")).toEqual(['x(1, 2)', '[3, 4]', "{ a: 5, b: ')' }"]);
+    expect(a("f('x', ('anker_' + 'beschaedigt') as QuantenSCode)")).toEqual(["'x'", "('anker_' + 'beschaedigt') as QuantenSCode"]);
+    expect(a('f()')).toEqual([]);
+  });
+
+  test('Missbrauch (N1 der Prüfung von #211, #212 und #213): ein Code entsteht nur an den bekannten Stellen', () => {
+    // Durchsucht alle .ts- und .tsx-Dateien der App ab dem Wurzelordner, außer
+    // in den Ordnern node_modules, __tests__ (Tests), vendor, docs, store,
+    // assets, patches, .git und .expo (von Expo erzeugt). Andere Ordner mit
+    // einem Punkt am Anfang durchsucht er mit. Festgehalten wird jeweils die
+    // ganze Zeile:
+    // 1. jede Zeile mit einem der sechs Code-Wörter, gleich wie es dort steht
+    //    (in einfachen, doppelten oder schrägen Anführungszeichen, in einer
+    //    Konstanten, mitten in einer Meldung oder einem Kommentar);
+    // 2. jede Zeile mit QuantenSCode, also auch jede Umwandlung „as QuantenSCode“;
+    // 3. jeder Aufruf von new QuantenSFehler, new ZustandVerloren und super mit
+    //    einem zweiten Argument;
+    // 4. jede Zeile außerhalb eines Kommentars, in der QuantenSFehler oder
+    //    ZustandVerloren anders steht als nach new oder instanceof oder als
+    //    Name in einem Import ohne „as“: die Erklärung einer Klasse, eine
+    //    Unterklasse (extends), ein anderer Name für die Klasse
+    //    (const F = QuantenSFehler, import … as F), ein Zugriff über ein
+    //    Modul (m.QuantenSFehler) oder eine Übergabe als Wert.
+    // Dazu muss in lib/quantenSInhaberin.ts jeder Aufruf von fehler und
+    // verloren als erstes Argument einen festen Text haben und als zweites,
+    // wenn es da ist, einen der sechs Codes als festen Text (nie eine
+    // Variable, Verkettung oder Umwandlung). Ein neuer Code-Weg über eine
+    // dieser Stellen ändert eine der Listen. Ein Code, den jemand erst an ein
+    // fertiges Fehlerobjekt hängt (etwa mit Object.assign oder einer
+    // Zuweisung an code), fällt diesem Test nicht auf.
+    const codes = ['anker_beschaedigt', 'chiffrat_ausgetauscht', 'rest_ohne_anker', 'zustand_unlesbar', 'keine_ablage', 'kein_schluessel'];
+    const wort = new RegExp(`(?<![A-Za-z0-9_])(${codes.join('|')})(?![A-Za-z0-9_])`);
+    const wurzel = join(__dirname, '..', '..');
+    const aussen = new Set(['node_modules', '__tests__', 'vendor', 'docs', 'store', 'assets', 'patches', '.git', '.expo']);
+    function dateien(ordner: string): string[] {
+      const liste: string[] = [];
+      for (const e of readdirSync(join(wurzel, ordner), { withFileTypes: true })) {
+        const pfad = ordner === '' ? e.name : `${ordner}/${e.name}`;
+        if (e.isDirectory()) {
+          if (!aussen.has(e.name)) liste.push(...dateien(pfad));
+        } else if (/\.tsx?$/.test(e.name)) {
+          liste.push(pfad);
+        }
+      }
+      return liste;
+    }
+    const alle = dateien('');
+    // Die Suche reicht über die Ordner, in denen heute Code liegt, hinaus.
+    expect(alle).toContain('lib/quantenSInhaberin.ts');
+    expect(alle).toContain('app/quanten-token.tsx');
+    const mitCode: string[] = [];
+    const mitTyp: string[] = [];
+    const zweitesArgument: string[] = [];
+    const klasseSonst = new Set<string>();
+    for (const datei of alle) {
+      const q = readFileSync(join(wurzel, datei), 'utf8');
+      for (const zeile of q.split('\n')) {
+        for (const m of zeile.matchAll(new RegExp(wort.source, 'g'))) mitCode.push(`${datei}|${zeile.trim()}|${m[1]}`);
+        if (/(?<![A-Za-z0-9_])QuantenSCode(?![A-Za-z0-9_])/.test(zeile)) mitTyp.push(`${datei}|${zeile.trim()}`);
+      }
+      for (const m of q.matchAll(/(?<![A-Za-z0-9_.])(?:new\s+(?:QuantenSFehler|ZustandVerloren)|super)\s*\(/g)) {
+        if (imKommentar(q, m.index!)) continue;
+        if (argumente(q, m.index! + m[0].length).length >= 2) zweitesArgument.push(`${datei}|${zeileBei(q, m.index!)}`);
+      }
+      const importe = [...q.matchAll(/^import\s+(?:type\s+)?\{[^}]*\}\s*from\s*['"][^'"\n]*['"];?$/gm)].map((m) => [m.index!, m.index! + m[0].length]);
+      for (const m of q.matchAll(/(?<![A-Za-z0-9_$])(?:QuantenSFehler|ZustandVerloren)(?![A-Za-z0-9_$])/g)) {
+        const i = m.index!;
+        if (imKommentar(q, i)) continue;
+        if (/(?<![A-Za-z0-9_$.])(?:new|instanceof)\s+$/.test(q.slice(Math.max(0, i - 20), i))) continue;
+        const imImport = importe.some(([von, bis]) => von < i && i < bis);
+        if (imImport && !/^\s+as(?![A-Za-z0-9_$])/.test(q.slice(i + m[0].length))) continue;
+        klasseSonst.add(`${datei}|${zeileBei(q, i)}`);
+      }
+    }
+    expect(mitCode.sort()).toEqual(
+      [
+        "lib/quantenS.ts|| 'anker_beschaedigt'|anker_beschaedigt",
+        "lib/quantenS.ts|| 'chiffrat_ausgetauscht'|chiffrat_ausgetauscht",
+        "lib/quantenS.ts|| 'rest_ohne_anker'|rest_ohne_anker",
+        "lib/quantenS.ts|| 'zustand_unlesbar'|zustand_unlesbar",
+        "lib/quantenS.ts|| 'keine_ablage'|keine_ablage",
+        "lib/quantenS.ts|| 'kein_schluessel';|kein_schluessel",
+        "lib/quantenSInhaberin.ts|return verloren('Zustand im Geraet beschaedigt (Anker)', 'anker_beschaedigt');|anker_beschaedigt",
+        "lib/quantenSInhaberin.ts|verloren('Zustand im Geraet beschaedigt (Anker)', 'anker_beschaedigt');|anker_beschaedigt",
+        "lib/quantenSInhaberin.ts|if (!u.ablage) fehler('Zustand liegt in der Ablage, aber keine Ablage', 'keine_ablage');|keine_ablage",
+        "lib/quantenSInhaberin.ts|verloren('Zustand im Geraet beschaedigt oder ausgetauscht', 'chiffrat_ausgetauscht');|chiffrat_ausgetauscht",
+        "lib/quantenSInhaberin.ts|return verloren('Zustand im Geraet beschaedigt oder ausgetauscht', 'chiffrat_ausgetauscht');|chiffrat_ausgetauscht",
+        "lib/quantenSInhaberin.ts|return fehler('Zustand im Geraet unlesbar', 'zustand_unlesbar');|zustand_unlesbar",
+        "lib/quantenSInhaberin.ts|fehler('Zustand im Geraet unlesbar', 'zustand_unlesbar');|zustand_unlesbar",
+        "lib/quantenSInhaberin.ts|if (!s || !/^[0-9a-f]{64}$/.test(s)) fehler('kein Schluessel der Inhaberin im Geraet', 'kein_schluessel');|kein_schluessel",
+        "lib/quantenSInhaberin.ts|if (await zustandRest(u)) fehler('Zustand im Geraet nicht lesbar: Anker fehlt, Chiffrat liegt noch in der Ablage', 'rest_ohne_anker');|rest_ohne_anker",
+        "lib/quantenSInhaberin.ts|fehler('Zustand im Geraet nicht lesbar: Anker fehlt, Chiffrat liegt noch in der Ablage', 'rest_ohne_anker');|rest_ohne_anker",
+        "app/quanten-token.tsx|anker_beschaedigt: 'node.qtGrundAnker',|anker_beschaedigt",
+        "app/quanten-token.tsx|chiffrat_ausgetauscht: 'node.qtGrundChiffrat',|chiffrat_ausgetauscht",
+        "app/quanten-token.tsx|rest_ohne_anker: 'node.qtGrundRest',|rest_ohne_anker",
+        "app/quanten-token.tsx|zustand_unlesbar: 'node.qtGrundForm',|zustand_unlesbar",
+        "app/quanten-token.tsx|keine_ablage: 'node.qtGrundAblage',|keine_ablage",
+        "app/quanten-token.tsx|kein_schluessel: 'node.qtGrundSchluessel',|kein_schluessel",
+        // Ergebnisse des Servers aus anderen Abläufen (Biometrie, Lebensnachweis, Zwilling), kein QuantenSFehler.
+        'lib/biometricIdentity.ts|// signatur_ungueltig | nonce_ungueltig | kein_schluessel | capture_failed ||kein_schluessel',
+        'lib/biometricIdentity.ts|// signatur_ungueltig | nonce_ungueltig | kein_schluessel | missing_consent ||kein_schluessel',
+        "lib/lebensnachweis.ts|case 'kein_schluessel': return { key: 'lnErgebnisKeinSchluessel' };|kein_schluessel",
+        "lib/zwilling.ts|case 'kein_schluessel': return 'zwErgebnisKeinSchluessel';|kein_schluessel",
+      ].sort(),
+    );
+    expect(mitTyp.sort()).toEqual(
+      [
+        'lib/quantenS.ts|export type QuantenSCode =',
+        'lib/quantenS.ts|readonly code?: QuantenSCode;',
+        'lib/quantenS.ts|constructor(text: string, code?: QuantenSCode) {',
+        'lib/quantenSInhaberin.ts|type QuantenSCode,',
+        'lib/quantenSInhaberin.ts|function fehler(text: string, code?: QuantenSCode): never {',
+        'lib/quantenSInhaberin.ts|function verloren(text: string, code: QuantenSCode): never {',
+        "app/quanten-token.tsx|import { QuantenSFehler, type Bestellung, type QuantenSCode } from '@/lib/quantenS';",
+        'app/quanten-token.tsx|const GRUND_TEXT: Record<QuantenSCode, TranslationKey> = {',
+        'app/quanten-token.tsx|type Grund = { text: string; code?: QuantenSCode };',
+      ].sort(),
+    );
+    expect(zweitesArgument.sort()).toEqual(['lib/quantenSInhaberin.ts|throw new QuantenSFehler(text, code);', 'lib/quantenSInhaberin.ts|throw new ZustandVerloren(text, code);']);
+    // AbweisungFehler und WalletGesperrt rufen super nur mit einer Meldung, ohne
+    // Code. ZustandVerloren hat keinen eigenen Konstruktor; ihre Aufrufe mit
+    // Code stehen in der Liste davor.
+    expect([...klasseSonst].sort()).toEqual(
+      [
+        'lib/quantenS.ts|export class QuantenSFehler extends Error {',
+        'lib/quantenSInhaberin.ts|export class ZustandVerloren extends QuantenSFehler {}',
+        'lib/quantenSAusgeber.ts|export class AbweisungFehler extends QuantenSFehler {',
+        'lib/quantenSAutomatik.ts|export class WalletGesperrt extends QuantenSFehler {',
+      ].sort(),
+    );
+
+    const q = readFileSync(join(wurzel, 'lib/quantenSInhaberin.ts'), 'utf8');
+    const fest = /^('[^'\n\\]*'|`[^`\n\\$]*(\$\{[^`{}\n]*\}[^`\n\\$]*)*`)$/;
+    const verstoesse: string[] = [];
+    let mitCodeArgument = 0;
+    let aufrufe = 0;
+    for (const m of q.matchAll(/(?<![A-Za-z0-9_.])(fehler|verloren)\(/g)) {
+      if (imKommentar(q, m.index!) || /function\s+$/.test(q.slice(Math.max(0, m.index! - 10), m.index!))) continue;
+      aufrufe++;
+      const a = argumente(q, m.index! + m[0].length);
+      const gut = (a.length === 1 || a.length === 2) && fest.test(a[0]) && (a.length === 1 || codes.some((c) => a[1] === `'${c}'`));
+      if (!gut) verstoesse.push(zeileBei(q, m.index!));
+      if (a.length === 2) mitCodeArgument++;
+    }
+    expect(verstoesse).toEqual([]);
+    expect(mitCodeArgument).toBe(10);
+    expect(aufrufe).toBeGreaterThan(70);
+  });
+
+  test('H1 der Prüfung von #211: Zustand null, Zahl, Text oder Liste ist zustand_unlesbar, kein TypeError', async () => {
+    for (const roh of ['null', '5', '"x"', '[]', 'true']) {
+      const w = welt(false);
+      w.speicher.m.set(ALT, roh);
+      expect(await fehlerVon(zustandLesen(w.u))).toEqual({ code: 'zustand_unlesbar', meldung: 'Zustand im Geraet unlesbar' });
+      expect(await fehlerVon(zustandAnzeigen(w.u))).toEqual({ code: 'zustand_unlesbar', meldung: 'Zustand im Geraet unlesbar' });
+    }
+  });
+
+  test('die Meldung bleibt unverändert; ohne Code ist code nicht gesetzt', () => {
+    const f = new QuantenSFehler('Zustand im Geraet unlesbar', 'zustand_unlesbar');
+    expect(f.message).toBe('Zustand im Geraet unlesbar');
+    expect(f.code).toBe('zustand_unlesbar');
+    expect(new ZustandVerloren('x', 'anker_beschaedigt')).toBeInstanceOf(QuantenSFehler);
+    expect(Object.prototype.hasOwnProperty.call(new QuantenSFehler('x'), 'code')).toBe(false);
   });
 });

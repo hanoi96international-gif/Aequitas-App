@@ -4,7 +4,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { useFocusEffect } from 'expo-router';
 import * as Clipboard from 'expo-clipboard';
 import QRCode from 'react-native-qrcode-svg';
-import { useLanguage } from '@/contexts/LanguageContext';
+import { useLanguage, type TranslationKey } from '@/contexts/LanguageContext';
 import {
   abholen,
   bestellungAnzeigen,
@@ -22,7 +22,7 @@ import {
   type Vorlage,
   SCHLUESSEL_WEG,
 } from '@/lib/quantenSInhaberin';
-import type { Bestellung } from '@/lib/quantenS';
+import { QuantenSFehler, type Bestellung, type QuantenSCode } from '@/lib/quantenS';
 import { paketAbholen } from '@/lib/quantenSInhaberinPaket';
 import { annahmeWegBStand, annehmenWegB, istWegBVorlage, oeffnungenAnfordern, oeffnungenSammeln } from '@/lib/quantenSStelleWegB';
 import { annehmenAlsStelle, stelleKennung, stelleSchluesselHolen, validatorKennung, type AnnahmeErgebnis, type AnnahmeSchritt } from '@/lib/quantenSStelle';
@@ -43,18 +43,40 @@ import { theme, goldTint, goldTintBorder } from '@/constants/aequitas-theme';
 type Anzeige = Awaited<ReturnType<typeof zustandAnzeigen>>;
 const QR_MAX = 2900;
 
+/**
+ * Nr. 140: Text je festem Code der Bibliothek (QuantenSFehler.code). Die
+ * Meldungen der Bibliothek selbst sind deutsch und erscheinen nur, wenn ein
+ * Fehler keinen Code hat.
+ */
+const GRUND_TEXT: Record<QuantenSCode, TranslationKey> = {
+  anker_beschaedigt: 'node.qtGrundAnker',
+  chiffrat_ausgetauscht: 'node.qtGrundChiffrat',
+  rest_ohne_anker: 'node.qtGrundRest',
+  zustand_unlesbar: 'node.qtGrundForm',
+  keine_ablage: 'node.qtGrundAblage',
+  kein_schluessel: 'node.qtGrundSchluessel',
+};
+
+/** Grund eines Fehlers: die Meldung und, wenn die Bibliothek einen gesetzt hat, ihr bekannter Code. */
+type Grund = { text: string; code?: QuantenSCode };
+function grundAus(e: unknown): Grund {
+  const text = typeof (e as { message?: unknown } | null)?.message === 'string' ? (e as Error).message : '';
+  const code = e instanceof QuantenSFehler ? e.code : undefined;
+  return code !== undefined && Object.prototype.hasOwnProperty.call(GRUND_TEXT, code) ? { text, code } : { text };
+}
+
 export default function QuantenToken() {
   const { t, lang } = useLanguage();
   const u = React.useMemo(() => standardUmgebung(), []);
   const [zustand, setZustand] = useState<Anzeige>(null);
   // Nr. 138: Der Zustand der Inhaberin ist nicht lesbar (zustandAnzeigen wirft,
   // etwa wenn nur noch ein Chiffrat ohne Anker in der Ablage liegt). Dann ist
-  // offen, ob es einen Token gibt: Die Seite zeigt das mit dem Grund (die
-  // Meldung des Fehlers), bietet keine neue Bestellung an und "Vergessen" nur
-  // mit eigener Rueckfrage. null = lesbar.
-  const [unlesbar, setUnlesbar] = useState<string | null>(null);
+  // offen, ob es einen Token gibt: Die Seite zeigt das mit dem Grund
+  // (grundText), bietet keine neue Bestellung an und "Vergessen" nur mit
+  // eigener Rueckfrage. null = lesbar.
+  const [unlesbar, setUnlesbar] = useState<Grund | null>(null);
   // Die offene Bestellung liess sich nicht lesen (Grund), der Zustand aber schon.
-  const [bestellungFehler, setBestellungFehler] = useState<string | null>(null);
+  const [bestellungFehler, setBestellungFehler] = useState<Grund | null>(null);
   const [n, setN] = useState('1104');
   const [v, setV] = useState('1');
   const [stelle0, setStelle0] = useState('');
@@ -95,18 +117,18 @@ export default function QuantenToken() {
       z = await zustandAnzeigen(u);
       setZustand(z);
       setUnlesbar(null);
-    } catch (e: any) {
+    } catch (e: unknown) {
       setZustand(null);
-      setUnlesbar(typeof e?.message === 'string' ? e.message : '');
+      setUnlesbar(grundAus(e));
     }
     // Eine offene Bestellung (noch kein Token) wieder zeigen, etwa nach einem Neustart.
     if (z && !z.k) {
       try {
         setBestellung(await bestellungAnzeigen(u));
         setBestellungFehler(null);
-      } catch (e: any) {
+      } catch (e: unknown) {
         setBestellung(null);
-        setBestellungFehler(typeof e?.message === 'string' ? e.message : '');
+        setBestellungFehler(grundAus(e));
       }
     } else {
       setBestellungFehler(null);
@@ -134,17 +156,19 @@ export default function QuantenToken() {
   }, [u]);
   useFocusEffect(useCallback(() => void laden(), [laden]));
 
-  // SCHLUESSEL_WEG ist ein fester deutscher Text; die Seite zeigt dafuer den
-  // Text der gewaehlten Sprache.
-  const grundText = (m: string) => (m === SCHLUESSEL_WEG ? t('node.qtSchluesselWeg') : m);
+  // Ein Grund mit bekanntem Code (GRUND_TEXT) und SCHLUESSEL_WEG (ein fester
+  // deutscher Text) erscheinen im Text der gewaehlten Sprache, jeder andere
+  // Grund mit der Meldung des Fehlers.
+  const grundText = (g: Grund) =>
+    g.code !== undefined ? t(GRUND_TEXT[g.code]) : g.text === SCHLUESSEL_WEG ? t('node.qtSchluesselWeg') : g.text;
 
   const schritt = async (name: string, f: () => Promise<void>) => {
     setLaeuft(name);
     setMeldung(null);
     try {
       await f();
-    } catch (e: any) {
-      const grund = grundText(e?.message ?? '');
+    } catch (e: unknown) {
+      const grund = grundText(grundAus(e));
       const text = `${t('node.qtFehler')} ${grund}`.trim();
       setMeldung({ ok: false, text });
       // Auch als Fenster: die Meldung unten auf der Seite sieht man nicht, wenn
@@ -367,7 +391,7 @@ export default function QuantenToken() {
           {unlesbar !== null ? (
             <>
               <Text style={S.fehler}>{t('node.qtUnlesbar')}</Text>
-              {unlesbar ? <Text style={[S.muted, { marginTop: 6 }]}>{grundText(unlesbar)}</Text> : null}
+              {grundText(unlesbar) ? <Text style={[S.muted, { marginTop: 6 }]}>{grundText(unlesbar)}</Text> : null}
             </>
           ) : !zustand ? (
             <Text style={S.muted}>{t('node.qtKeiner')}</Text>

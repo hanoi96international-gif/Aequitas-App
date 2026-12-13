@@ -58,9 +58,12 @@ const ADRESSE_MERK = 'aequitas_pq_tresor_';
  * eigenen Ablage der App (lib/eigeneAblage.ts, AsyncStorage): Der Name endet
  * auf einen Hash der Wallet, der Wert ist "1"; keine Adresse, kein Geheimnis.
  * Unter Android gibt expo-secure-store einen Eintrag, den es nicht mehr
- * entschluesseln kann (etwa nach einer Wiederherstellung aus der Sicherung),
- * als null zurueck und loescht ihn. Steht dann die Spur noch, ist der Tresor
- * nicht lesbar und nicht "keiner" (tresorAdresseGelesen).
+ * entschluesseln kann, als null zurueck. Passt sein Schluessel im
+ * Android-Keystore nicht mehr zum Eintrag, loescht es den Eintrag dabei.
+ * Fehlt der Schluessel, loescht es ihn beim heutigen Verfahren (AES) und
+ * laesst ihn beim aelteren (hybrid) stehen. Ist der Schluessel ungueltig
+ * geworden, bleibt der Eintrag stehen. Steht dann die Spur noch, ist der
+ * Tresor nicht lesbar und nicht "keiner" (tresorAdresseGelesen).
  */
 const SPUR = 'aequitas.tresor.spur.';
 /** Ein Senden ohne sichere Antwort je Tresor-Adresse (ausTresorSenden). */
