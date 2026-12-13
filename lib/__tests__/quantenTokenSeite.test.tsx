@@ -621,3 +621,77 @@ describe('Nr. 138: Zustand nicht lesbar', () => {
     expect(texte(root)).not.toContain('node.qtPfandTitel');
   });
 });
+
+// Nr. 140 Teil 1: Gruende mit festem Code (QuantenSFehler.code) erscheinen im
+// Text der Sprache, nicht als deutsche Meldung der Bibliothek. Fehler ohne
+// bekannten Code zeigen ihre Meldung wie bisher.
+describe('Nr. 140 Teil 1: Gründe in der Sprache der App', () => {
+  const { QuantenSFehler } = jest.requireActual('@/lib/quantenS');
+  const GRUENDE: [string, string, string][] = [
+    ['anker_beschaedigt', 'node.qtGrundAnker', 'Zustand im Geraet beschaedigt (Anker)'],
+    ['chiffrat_ausgetauscht', 'node.qtGrundChiffrat', 'Zustand im Geraet beschaedigt oder ausgetauscht'],
+    ['rest_ohne_anker', 'node.qtGrundRest', 'Zustand im Geraet nicht lesbar: Anker fehlt, Chiffrat liegt noch in der Ablage'],
+    ['zustand_unlesbar', 'node.qtGrundForm', 'Zustand im Geraet unlesbar'],
+    ['keine_ablage', 'node.qtGrundAblage', 'Zustand liegt in der Ablage, aber keine Ablage'],
+    ['kein_schluessel', 'node.qtGrundSchluessel', 'kein Schluessel der Inhaberin im Geraet'],
+  ];
+  let alert: jest.SpyInstance;
+  beforeEach(() => {
+    alert = jest.spyOn(RN.Alert, 'alert').mockImplementation(() => {});
+  });
+  afterEach(() => alert.mockRestore());
+
+  test.each(GRUENDE)('Zustand nicht lesbar (%s): Text der Sprache statt der Meldung', async (code, schluessel, meldung) => {
+    mockZustand.mockRejectedValue(new QuantenSFehler(meldung, code));
+    const root = await zeigen();
+    expect(texte(root)).toContain('node.qtUnlesbar');
+    expect(texte(root)).toContain(schluessel);
+    expect(texte(root).join(' ')).not.toContain(meldung);
+    expect(texte(root)).not.toContain('node.qtKeiner');
+  });
+
+  test('Bestellung nicht lesbar (kein_schluessel): Text der Sprache, der Zustand bleibt stehen', async () => {
+    mockZustand.mockResolvedValue({ n: 10, v: 2, stellen: ['0x1', '0x2'], gebunden: false });
+    mockBestellung.mockRejectedValue(new QuantenSFehler('kein Schluessel der Inhaberin im Geraet', 'kein_schluessel'));
+    const root = await zeigen();
+    expect(texte(root)).toContain('node.qtBestellt');
+    expect(texte(root)).toContain('node.qtGrundSchluessel');
+    expect(texte(root).join(' ')).not.toContain('kein Schluessel der Inhaberin');
+    expect(texte(root)).not.toContain('node.qtUnlesbar');
+  });
+
+  test('ein Schritt scheitert mit Code: Meldung und Fenster in der Sprache', async () => {
+    mockBestellung.mockResolvedValue(null);
+    mockZustand.mockResolvedValue({ n: 10, v: 2, stellen: ['0x1', '0x2'], gebunden: false });
+    mockAbholen.mockRejectedValueOnce(new QuantenSFehler('kein Schluessel der Inhaberin im Geraet', 'kein_schluessel'));
+    const r = await zeigen();
+    const eingaben = r.findAllByType(RN.TextInput);
+    await act(async () => {
+      eingaben[0].props.onChangeText('ab'.repeat(32));
+      eingaben[1].props.onChangeText('0x' + 'c'.repeat(40) + '=https://v.test/api');
+    });
+    await act(async () => knopf(r, 'node.qtAbholen').props.onPress());
+    expect(alert).toHaveBeenCalledWith('node.qtFehler', 'node.qtGrundSchluessel');
+    expect(texte(r).join(' ')).toContain('node.qtFehler node.qtGrundSchluessel');
+  });
+
+  test('Missbrauch: ein Code an einem fremden Fehler gilt nicht -- die Meldung steht da, kein Text der Sprache', async () => {
+    const fremd = Object.assign(new Error('fremde Meldung'), { code: 'anker_beschaedigt' });
+    mockZustand.mockRejectedValue(fremd);
+    const root = await zeigen();
+    expect(texte(root)).toContain('fremde Meldung');
+    expect(texte(root)).not.toContain('node.qtGrundAnker');
+  });
+
+  test.each(['toString', '__proto__', 'constructor', 'unbekannt'])(
+    'Missbrauch: unbekannter Code (%s) -- die Meldung steht da, nie ein fehlender Schlüssel',
+    async (code) => {
+      mockZustand.mockRejectedValue(new QuantenSFehler('Meldung ohne Text der Sprache', code));
+      const root = await zeigen();
+      expect(texte(root)).toContain('node.qtUnlesbar');
+      expect(texte(root)).toContain('Meldung ohne Text der Sprache');
+      expect(texte(root).filter((x: string) => x.startsWith('node.qtGrund'))).toEqual([]);
+      expect(texte(root)).not.toContain('undefined');
+    },
+  );
+});

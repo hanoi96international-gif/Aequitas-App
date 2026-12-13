@@ -46,6 +46,7 @@ import {
   V_MAX,
   pubVon,
   QuantenSFehler,
+  type QuantenSCode,
   unterschreiben,
   vorlageText,
   wahlNachricht,
@@ -90,8 +91,8 @@ const ADRESSE = /^0x[0-9a-f]{40}$/;
 const PUB = /^04[0-9a-f]{128}$/;
 const N_KURVE = BigInt('0xfffffffffffffffffffffffffffffffebaaedce6af48a03bbfd25e8cd0364141');
 
-function fehler(text: string): never {
-  throw new QuantenSFehler(text);
+function fehler(text: string, code?: QuantenSCode): never {
+  throw new QuantenSFehler(text, code);
 }
 
 /**
@@ -104,8 +105,8 @@ function fehler(text: string): never {
  */
 export class ZustandVerloren extends QuantenSFehler {}
 
-function verloren(text: string): never {
-  throw new ZustandVerloren(text);
+function verloren(text: string, code: QuantenSCode): never {
+  throw new ZustandVerloren(text, code);
 }
 
 export interface Stelle {
@@ -497,12 +498,12 @@ async function ankerLesen(u: Umgebung): Promise<Anker | null> {
   try {
     a = JSON.parse(roh);
   } catch {
-    return verloren('Zustand im Geraet beschaedigt (Anker)');
+    return verloren('Zustand im Geraet beschaedigt (Anker)', 'anker_beschaedigt');
   }
   const o = a as Record<string, unknown>;
   if (!o || typeof o !== 'object' || Array.isArray(o) || Object.keys(o).sort().join(',') !== 'hash,key,platz' ||
     typeof o.key !== 'string' || !K_FORM.test(o.key) || (o.platz !== 0 && o.platz !== 1) || typeof o.hash !== 'string' || !K_FORM.test(o.hash)) {
-    verloren('Zustand im Geraet beschaedigt (Anker)');
+    verloren('Zustand im Geraet beschaedigt (Anker)', 'anker_beschaedigt');
   }
   return o as unknown as Anker;
 }
@@ -512,21 +513,21 @@ export async function zustandLesen(u: Umgebung): Promise<Zustand | null> {
   const anker = await ankerLesen(u);
   let roh: string | null;
   if (anker) {
-    if (!u.ablage) fehler('Zustand liegt in der Ablage, aber keine Ablage');
+    if (!u.ablage) fehler('Zustand liegt in der Ablage, aber keine Ablage', 'keine_ablage');
     const ct = await u.ablage.lesen(ZUSTAND_CT + anker.platz);
     // Fehlt das Chiffrat, passt es nicht zum Hash im Anker oder laesst es sich
     // nicht entschluesseln, ist der Zustand nicht wiederherzustellen
     // (ZustandVerloren). Wirft die Ablage selbst, geht ihr Fehler unveraendert
     // weiter.
     if (ct === null || ct.length > 2 * (ZUSTAND_MAX + 64) || !/^[0-9a-f]+$/.test(ct) || ethers.sha256('0x' + ct).slice(2) !== anker.hash) {
-      verloren('Zustand im Geraet beschaedigt oder ausgetauscht');
+      verloren('Zustand im Geraet beschaedigt oder ausgetauscht', 'chiffrat_ausgetauscht');
     }
     const b = ethers.getBytes('0x' + ct);
     try {
       const klar = gcm(ethers.getBytes('0x' + anker.key), b.slice(0, 12), ethers.toUtf8Bytes(`${DOM_ZUSTAND}|${anker.platz}`)).decrypt(b.slice(12));
       roh = ethers.toUtf8String(klar);
     } catch {
-      return verloren('Zustand im Geraet beschaedigt oder ausgetauscht');
+      return verloren('Zustand im Geraet beschaedigt oder ausgetauscht', 'chiffrat_ausgetauscht');
     }
   } else {
     roh = await u.speicher.lesen(ZUSTAND);
@@ -536,10 +537,10 @@ export async function zustandLesen(u: Umgebung): Promise<Zustand | null> {
   try {
     z = JSON.parse(roh) as Zustand;
   } catch {
-    return fehler('Zustand im Geraet unlesbar');
+    return fehler('Zustand im Geraet unlesbar', 'zustand_unlesbar');
   }
   if (!Number.isInteger(z.n) || !Number.isInteger(z.v) || typeof z.y !== 'string' || !Array.isArray(z.stellen) || !Array.isArray(z.stellenSchluessel)) {
-    fehler('Zustand im Geraet unlesbar');
+    fehler('Zustand im Geraet unlesbar', 'zustand_unlesbar');
   }
   return z;
 }
@@ -601,7 +602,7 @@ async function zustandLoeschen(u: Umgebung): Promise<void> {
 /** Schluessel der Inhaberin aus dem SecureStore (auch fuer quantenSInhaberinPaket.ts). */
 export async function schluesselLesen(u: Umgebung): Promise<string> {
   const s = await u.speicher.lesen(SCHLUESSEL);
-  if (!s || !/^[0-9a-f]{64}$/.test(s)) fehler('kein Schluessel der Inhaberin im Geraet');
+  if (!s || !/^[0-9a-f]{64}$/.test(s)) fehler('kein Schluessel der Inhaberin im Geraet', 'kein_schluessel');
   return s;
 }
 
@@ -958,7 +959,7 @@ export async function einloesen(
 export async function zustandAnzeigen(u: Umgebung): Promise<{ n: number; v: number; k?: string; stellen: [string, string]; gebunden: boolean; wegB: boolean } | null> {
   const z = await zustandLesen(u);
   if (!z) {
-    if (await zustandRest(u)) fehler('Zustand im Geraet nicht lesbar: Anker fehlt, Chiffrat liegt noch in der Ablage');
+    if (await zustandRest(u)) fehler('Zustand im Geraet nicht lesbar: Anker fehlt, Chiffrat liegt noch in der Ablage', 'rest_ohne_anker');
     return null;
   }
   return { n: z.n, v: z.v, k: z.k, stellen: z.stellen, gebunden: z.z !== undefined, wegB: !!z.wegB };
@@ -999,7 +1000,7 @@ export async function vergessen(u: Umgebung, opt?: { verlorenAufraeumen?: boolea
   }
   if (z?.k && (await stand(u, z.k)) != null) fehler('der Token steht noch auf der Kette -- erst einloesen');
   if (!z && !aufraeumen && (await zustandRest(u))) {
-    fehler('Zustand im Geraet nicht lesbar: Anker fehlt, Chiffrat liegt noch in der Ablage');
+    fehler('Zustand im Geraet nicht lesbar: Anker fehlt, Chiffrat liegt noch in der Ablage', 'rest_ohne_anker');
   }
   await u.speicher.loeschen(SCHLUESSEL);
   await zustandLoeschen(u);

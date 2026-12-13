@@ -8,7 +8,7 @@ jest.mock('expo-crypto', () => ({ getRandomBytes: () => new Uint8Array(0) }));
 jest.mock('../config', () => ({ API_BASE: 'https://knoten.test/api' }));
 
 import { QuantenSFehler, adresseVon, hexZuBits, pubVon } from '../quantenS';
-import { ZUSTAND_MAX_SECURESTORE, ZustandVerloren, neu, vergessen, zustandAnzeigen, zustandLesen, zustandSchreiben, type Speicher, type Umgebung } from '../quantenSInhaberin';
+import { ZUSTAND_MAX_SECURESTORE, ZustandVerloren, bestellungAnzeigen, neu, vergessen, zustandAnzeigen, zustandLesen, zustandSchreiben, type Speicher, type Umgebung } from '../quantenSInhaberin';
 import { drbg } from '../quantenSPraepTresor';
 import { gesamt, tokenFachLaden, tokenTeil } from '../walletFaecher';
 
@@ -468,5 +468,88 @@ describe('Nr. 139: Zustand nachweislich nicht wiederherzustellen', () => {
 
   test('ZustandVerloren ist ein QuantenSFehler: bestehende Fänge behandeln ihn wie bisher', () => {
     expect(new ZustandVerloren('x')).toBeInstanceOf(QuantenSFehler);
+  });
+});
+
+// Nr. 140 Teil 1: Die Gruende, aus denen Zustand oder Bestellung nicht zu lesen
+// sind, tragen einen festen Code; die Token-Seite zeigt dazu den Text der
+// Sprache. Die Meldung selbst bleibt, wie sie war.
+describe('Nr. 140 Teil 1: feste Codes der Lesefehler', () => {
+  async function codeVon(p: Promise<unknown>): Promise<string | undefined> {
+    try {
+      await p;
+    } catch (e) {
+      if (!(e instanceof QuantenSFehler)) return `kein QuantenSFehler: ${String(e)}`;
+      return e.code;
+    }
+    return 'kein Fehler';
+  }
+
+  test('Anker beschädigt: anker_beschaedigt (kein JSON und falsche Form)', async () => {
+    const w = welt();
+    w.speicher.m.set(ANKER, 'kaputt');
+    expect(await codeVon(zustandLesen(w.u))).toBe('anker_beschaedigt');
+    w.speicher.m.set(ANKER, '{"key":"00","platz":0}');
+    expect(await codeVon(zustandAnzeigen(w.u))).toBe('anker_beschaedigt');
+  });
+
+  test('Chiffrat fehlt, ist getauscht oder lässt sich nicht entschlüsseln: chiffrat_ausgetauscht', async () => {
+    const w = welt();
+    await neu(w.u, 64, 2, STELLEN);
+    const anker = w.speicher.m.get(ANKER)!;
+    w.speicher.m.set(ANKER, JSON.stringify({ ...JSON.parse(anker), key: 'ab'.repeat(32) }));
+    expect(await codeVon(zustandLesen(w.u))).toBe('chiffrat_ausgetauscht');
+    w.speicher.m.set(ANKER, anker);
+    w.ablage.m.delete(CT + 0);
+    expect(await codeVon(zustandAnzeigen(w.u))).toBe('chiffrat_ausgetauscht');
+  });
+
+  test('Anker fehlt, Rest liegt in der Ablage: rest_ohne_anker (Anzeige und Vergessen ohne Option)', async () => {
+    const w = welt();
+    await neu(w.u, 64, 2, STELLEN);
+    w.speicher.m.delete(ANKER);
+    expect(await codeVon(zustandAnzeigen(w.u))).toBe('rest_ohne_anker');
+    expect(await codeVon(vergessen(w.u))).toBe('rest_ohne_anker');
+    expect(w.ablage.m.has(CT + 0)).toBe(true);
+  });
+
+  test('Zustand ohne lesbare Form (alte Form im SecureStore): zustand_unlesbar', async () => {
+    const w = welt(false);
+    w.speicher.m.set(ALT, 'kaputt');
+    expect(await codeVon(zustandLesen(w.u))).toBe('zustand_unlesbar');
+    w.speicher.m.set(ALT, '{"n":1}');
+    expect(await codeVon(zustandAnzeigen(w.u))).toBe('zustand_unlesbar');
+  });
+
+  test('Anker steht, aber keine Ablage: keine_ablage', async () => {
+    const w = welt();
+    await neu(w.u, 64, 2, STELLEN);
+    const { ablage: _weg, ...ohne } = w.u;
+    expect(await codeVon(zustandAnzeigen(ohne))).toBe('keine_ablage');
+  });
+
+  test('Schlüssel der Inhaberin fehlt: kein_schluessel (Bestellung)', async () => {
+    const w = welt();
+    await neu(w.u, 64, 2, STELLEN);
+    w.speicher.m.delete('aequitas.quantenS.inhaberin.schluessel');
+    expect(await codeVon(bestellungAnzeigen(w.u))).toBe('kein_schluessel');
+  });
+
+  test('Missbrauch: andere Fehler tragen keinen Code, ein Lesefehler des Speichers bleibt, wie er ist', async () => {
+    const w = welt();
+    await neu(w.u, 64, 2, STELLEN);
+    expect(await codeVon(neu(w.u, 64, 2, STELLEN))).toBeUndefined();
+    w.speicher.lesen = async () => {
+      throw new Error('Schluesselbund gesperrt');
+    };
+    expect(await codeVon(zustandAnzeigen(w.u))).toBe('kein QuantenSFehler: Error: Schluesselbund gesperrt');
+  });
+
+  test('die Meldung bleibt unverändert; ohne Code ist code nicht gesetzt', () => {
+    const f = new QuantenSFehler('Zustand im Geraet unlesbar', 'zustand_unlesbar');
+    expect(f.message).toBe('Zustand im Geraet unlesbar');
+    expect(f.code).toBe('zustand_unlesbar');
+    expect(new ZustandVerloren('x', 'anker_beschaedigt')).toBeInstanceOf(QuantenSFehler);
+    expect(Object.prototype.hasOwnProperty.call(new QuantenSFehler('x'), 'code')).toBe(false);
   });
 });

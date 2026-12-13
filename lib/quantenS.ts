@@ -55,7 +55,28 @@ const ADRESSE = /^0x[0-9a-f]{40}$/;
 const SIG = /^0x[0-9a-f]{128}(1b|1c)$/;
 const BITS = /^[01]*$/;
 
-export class QuantenSFehler extends Error {}
+/**
+ * Feste Codes fuer Gruende, aus denen der Zustand der Inhaberin oder ihre
+ * Bestellung nicht zu lesen ist. Die Token-Seite zeigt zu einem Code den Text
+ * in der Sprache der App (app/quanten-token.tsx), sonst die Meldung des
+ * Fehlers.
+ */
+export type QuantenSCode =
+  | 'anker_beschaedigt'
+  | 'chiffrat_ausgetauscht'
+  | 'rest_ohne_anker'
+  | 'zustand_unlesbar'
+  | 'keine_ablage'
+  | 'kein_schluessel';
+
+/** Fehler des Quantengelds; code ist gesetzt, wenn die Seite den Grund uebersetzen kann. */
+export class QuantenSFehler extends Error {
+  readonly code?: QuantenSCode;
+  constructor(text: string, code?: QuantenSCode) {
+    super(text);
+    if (code !== undefined) this.code = code;
+  }
+}
 function fehler(text: string): never {
   throw new QuantenSFehler(text);
 }
