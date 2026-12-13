@@ -10,6 +10,7 @@ jest.mock('../config', () => ({ API_BASE: 'https://knoten.test/api' }));
 import { adresseVon, hexZuBits, pubVon } from '../quantenS';
 import { ZUSTAND_MAX_SECURESTORE, neu, vergessen, zustandAnzeigen, zustandLesen, zustandSchreiben, type Speicher, type Umgebung } from '../quantenSInhaberin';
 import { drbg } from '../quantenSPraepTresor';
+import { gesamt, tokenFachLaden, tokenTeil } from '../walletFaecher';
 
 const ANKER = 'aequitas.quantenS.inhaberin.anker';
 const ALT = 'aequitas.quantenS.inhaberin.zustand';
@@ -242,5 +243,65 @@ describe('B4b-4c-2b′: Zustand der Inhaberin verschlüsselt in der Ablage', () 
     await neu(w.u, 64, 2, STELLEN);
     expect(w.speicher.m.has(ALT)).toBe(true);
     expect(w.speicher.m.has(ANKER)).toBe(false);
+  });
+
+  // Android: expo-secure-store gibt null zurück und löscht einen Eintrag, den
+  // es nicht mehr entschlüsseln kann (etwa nach einer Wiederherstellung aus
+  // der Sicherung). Dann fehlt der Anker, das Chiffrat liegt noch in der Ablage.
+  test('Missbrauch: Anker fehlt, Chiffrat liegt noch in der Ablage -- nicht lesbar, nie „keine Bestellung“, keine Summe', async () => {
+    const w = welt();
+    await neu(w.u, 64, 2, STELLEN);
+    expect(await zustandAnzeigen(w.u)).toMatchObject({ n: 64 });
+    const ct0 = w.ablage.m.get(CT + 0)!;
+    w.speicher.m.delete(ANKER);
+    await expect(zustandAnzeigen(w.u)).rejects.toThrow('nicht lesbar');
+    const nieGefragt = jest.fn(async () => ({ ok: false, grund: 'netz' }) as const);
+    const f = await tokenFachLaden(() => zustandAnzeigen(w.u), nieGefragt);
+    expect(f).toEqual({ art: 'unlesbar' });
+    expect(gesamt([5, tokenTeil(f)])).toBeNull();
+    expect(nieGefragt).not.toHaveBeenCalled();
+    // Ebenso, wenn der Rest auf Platz 1 liegt.
+    w.ablage.m.delete(CT + 0);
+    w.ablage.m.set(CT + 1, ct0);
+    await expect(zustandAnzeigen(w.u)).rejects.toThrow('nicht lesbar');
+    // zustandLesen bleibt bei null: vergessen räumt den Rest auf.
+    expect(await zustandLesen(w.u)).toBeNull();
+    await vergessen(w.u);
+    expect(w.ablage.m.size).toBe(0);
+    expect(await zustandAnzeigen(w.u)).toBeNull();
+  });
+
+  test('nach einem Rest ohne Anker: eine neue Bestellung überschreibt ihn und ist lesbar', async () => {
+    const w = welt();
+    await neu(w.u, 64, 2, STELLEN);
+    w.speicher.m.delete(ANKER);
+    await expect(zustandAnzeigen(w.u)).rejects.toThrow('nicht lesbar');
+    await neu(w.u, 64, 2, STELLEN);
+    expect(await zustandAnzeigen(w.u)).toMatchObject({ n: 64 });
+    expect([...w.ablage.m.keys()]).toEqual([CT + 0]);
+  });
+
+  test('ohne Anker und ohne Rest: keine Bestellung; ohne Ablage wie bisher', async () => {
+    expect(await zustandAnzeigen(welt().u)).toBeNull();
+    const ohne = welt(false);
+    expect(await zustandAnzeigen(ohne.u)).toBeNull();
+    await neu(ohne.u, 64, 2, STELLEN);
+    expect(await zustandAnzeigen(ohne.u)).toMatchObject({ n: 64 });
+  });
+
+  test('scheitert beim Vergessen das Löschen eines Platzes nach dem Anker, ist der Rest nicht lesbar; ein zweites Vergessen räumt auf', async () => {
+    const w = welt();
+    await neu(w.u, 64, 2, STELLEN);
+    const loeschen = w.ablage.loeschen;
+    w.ablage.loeschen = async (k) => {
+      if (k === CT + 0) throw new Error('Ablage');
+      return loeschen(k);
+    };
+    await expect(vergessen(w.u)).rejects.toThrow('Ablage');
+    expect(w.speicher.m.has(ANKER)).toBe(false);
+    await expect(zustandAnzeigen(w.u)).rejects.toThrow('nicht lesbar');
+    w.ablage.loeschen = loeschen;
+    await vergessen(w.u);
+    expect(await zustandAnzeigen(w.u)).toBeNull();
   });
 });

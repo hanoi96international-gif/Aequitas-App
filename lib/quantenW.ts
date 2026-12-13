@@ -57,6 +57,9 @@ export type QuantenWStand =
       gewaehlt: boolean;
       fehl: number;
       wertMikro: number;
+      /** Die beiden Annahmestellen des Tokens (Adressen, klein geschrieben);
+       *  null, wenn die Antwort sie nicht nennt. */
+      stellen: [string, string] | null;
       /** Laufende Einloesung: so viele Stellen der Stichprobe, so viele offen. */
       anmeldung: { probe: number; offen: number } | null;
       /** Stichprobe v2 (probe_art 2): vor Bindung und Wahl kannte keine
@@ -103,6 +106,9 @@ export function leseQuantenWStand(j: any, k: string): QuantenWStand | null {
     // v fehlt bei aelteren Knoten (dann leer); ist es da, muss es passen.
     if (j.v !== undefined && !ganz(j.v, j.t, V_MAX)) return null;
     const v: number | null = j.v === undefined ? null : j.v;
+    // stellen fehlt (dann null); ist es da, sind es genau zwei Adressen.
+    if (j.stellen !== undefined && !(Array.isArray(j.stellen) && j.stellen.length === 2 && j.stellen.every((x: unknown) => typeof x === 'string' && ADRESSE.test(x)))) return null;
+    const stellen: [string, string] | null = j.stellen === undefined ? null : [j.stellen[0], j.stellen[1]];
     let anmeldung: { probe: number; offen: number } | null = null;
     if (j.anmeldung != null) {
       const a = j.anmeldung;
@@ -113,7 +119,7 @@ export function leseQuantenWStand(j: any, k: string): QuantenWStand | null {
     // jede andere Angabe passt nicht -- dann nichts anzeigen statt halb.
     if (j.probe_art !== undefined && j.probe_art !== 2) return null;
     const stichprobeNachBindung = j.probe_art === 2;
-    return { art: 's', k, aktiv: j.aktiv, n: j.n, t: j.t, v, tol: j.tol, inhaber: j.inhaber, gebunden: j.gebunden, gewaehlt: j.gewaehlt, fehl: j.fehl, wertMikro: j.wert_mikro, anmeldung, stichprobeNachBindung };
+    return { art: 's', k, aktiv: j.aktiv, n: j.n, t: j.t, v, tol: j.tol, inhaber: j.inhaber, gebunden: j.gebunden, gewaehlt: j.gewaehlt, fehl: j.fehl, wertMikro: j.wert_mikro, stellen, anmeldung, stichprobeNachBindung };
   }
   if (j.art !== undefined) return null;
   const v = Array.isArray(j.validatoren) ? j.validatoren.length : -1;

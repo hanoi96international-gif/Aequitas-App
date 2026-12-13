@@ -177,6 +177,9 @@ const pt: Translations = {
     altInTresor: "Seu endereço antigo tem {betrag} AEQ. Coloque-os na sua conta (cofre) para gastá-los com segurança quântica.",
     wcHinweis: "Com WalletConnect você ainda envia do jeito clássico. Para enviar com segurança quântica, use a conta (cofre) de uma carteira neste app.",
     kontoUnlesbar: "Este telefone não consegue ler agora se esta carteira tem uma conta (cofre). Até lá, o app não mostra nenhum endereço aqui e não envia. Abra o cofre e configure-o novamente com sua frase de recuperação.",
+    fachToken: "Token quântico",
+    tokenUnlesbar: "Este telefone não consegue ler agora se guarda um token quântico. Até lá, o app não mostra o saldo total.",
+    tokenOeffnen: "Abrir o token quântico",
   },
   network: {
     settingUpTitle: 'CONFIGURANDO REDE',

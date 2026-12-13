@@ -177,6 +177,9 @@ const en: Translations = {
     altInTresor: "Your old address holds {betrag} AEQ. Put it into your account (vault) to spend it quantum-safe.",
     wcHinweis: "With WalletConnect you still send the classic way. To send quantum-safe, use the account (vault) of a wallet in this app.",
     kontoUnlesbar: "This phone can't read right now whether this wallet has an account (vault). Until it can, the app shows no address here and does not send. Open the vault and set it up again with your seed phrase.",
+    fachToken: "Quantum token",
+    tokenUnlesbar: "This phone can't read right now whether it holds a quantum token. Until it can, the app shows no total balance.",
+    tokenOeffnen: "Open quantum token",
   },
   network: {
     settingUpTitle: 'SETTING UP NETWORK',

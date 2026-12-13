@@ -177,6 +177,9 @@ const id: Translations = {
     altInTresor: "Alamat lamamu menyimpan {betrag} AEQ. Masukkan ke akunmu (brankas) agar bisa dibelanjakan dengan aman-kuantum.",
     wcHinweis: "Dengan WalletConnect kamu masih mengirim dengan cara klasik. Untuk mengirim aman-kuantum, gunakan akun (brankas) dari wallet di aplikasi ini.",
     kontoUnlesbar: "Ponsel ini saat ini tidak dapat membaca apakah wallet ini punya akun (brankas). Sampai bisa, aplikasi tidak menampilkan alamat di sini dan tidak mengirim. Buka brankas dan siapkan lagi dengan frasa seed kamu.",
+    fachToken: "Token kuantum",
+    tokenUnlesbar: "Ponsel ini saat ini tidak dapat membaca apakah ia menyimpan token kuantum. Sampai bisa, aplikasi tidak menampilkan saldo total.",
+    tokenOeffnen: "Buka token kuantum",
   },
   network: {
     settingUpTitle: 'MENYIAPKAN JARINGAN',

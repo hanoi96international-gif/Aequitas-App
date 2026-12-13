@@ -177,6 +177,9 @@ const fr: Translations = {
     altInTresor: "Ton ancienne adresse contient {betrag} AEQ. Mets-les dans ton compte (coffre) pour les dépenser en sécurité quantique.",
     wcHinweis: "Avec WalletConnect, tu envoies encore de façon classique. Pour envoyer en sécurité quantique, utilise le compte (coffre) d'un wallet dans cette app.",
     kontoUnlesbar: "Ce téléphone ne peut pas lire pour l'instant si ce wallet a un compte (coffre). D'ici là, l'app n'affiche ici aucune adresse et n'envoie rien. Ouvre le coffre et configure-le à nouveau avec ta phrase de récupération.",
+    fachToken: "Jeton quantique",
+    tokenUnlesbar: "Ce téléphone ne peut pas lire pour l'instant s'il détient un jeton quantique. D'ici là, l'app n'affiche pas le solde total.",
+    tokenOeffnen: "Ouvrir le jeton quantique",
   },
   network: {
     settingUpTitle: 'CONFIGURATION DU RÉSEAU',
