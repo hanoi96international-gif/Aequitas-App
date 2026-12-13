@@ -20,6 +20,7 @@ import {
   vergessen,
   zustandAnzeigen,
   type Vorlage,
+  SCHLUESSEL_WEG,
 } from '@/lib/quantenSInhaberin';
 import type { Bestellung } from '@/lib/quantenS';
 import { paketAbholen } from '@/lib/quantenSInhaberinPaket';
@@ -59,6 +60,9 @@ export default function QuantenToken() {
   const [laeuft, setLaeuft] = useState<string | null>(null);
   const [meldung, setMeldung] = useState<{ ok: boolean; text: string } | null>(null);
   const [kennung, setKennung] = useState<string | null>(null);
+  // Nr. 135: der Schluessel der Annahmestelle ist nicht mehr lesbar; die
+  // Rueckfrage zeigt einen eigenen Knopf, nur der legt einen neuen an.
+  const [stelleWeg, setStelleWeg] = useState(false);
   const [stelleValidatoren, setStelleValidatoren] = useState('');
   const [scannen, setScannen] = useState(false);
   const [annahme, setAnnahme] = useState<AnnahmeErgebnis | null>(null);
@@ -106,11 +110,14 @@ export default function QuantenToken() {
     try {
       await f();
     } catch (e: any) {
-      const text = `${t('node.qtFehler')} ${e?.message ?? ''}`.trim();
+      // SCHLUESSEL_WEG ist ein fester deutscher Text; die Seite zeigt dafuer
+      // den Text der gewaehlten Sprache.
+      const grund = e?.message === SCHLUESSEL_WEG ? t('node.qtSchluesselWeg') : (e?.message ?? '');
+      const text = `${t('node.qtFehler')} ${grund}`.trim();
       setMeldung({ ok: false, text });
       // Auch als Fenster: die Meldung unten auf der Seite sieht man nicht, wenn
       // man weiter oben auf einen Knopf getippt hat.
-      Alert.alert(t('node.qtFehler'), e?.message ?? '');
+      Alert.alert(t('node.qtFehler'), grund);
     } finally {
       setLaeuft(null);
       void laden();
@@ -177,11 +184,24 @@ export default function QuantenToken() {
       else setStelleValidatoren(k.validator);
     });
   // Schluessel der Annahmestelle: die Wallet der App, sonst ein eigener des Geraets.
-  const stelleSchluessel = async () => {
-    const s = await stelleSchluesselHolen(u, { vorhanden: hasStoredWallet, entsperren: unlockWallet });
+  // Ist der eigene nicht mehr lesbar (SCHLUESSEL_WEG), zeigt die Seite die
+  // Rueckfrage; einen neuen legt nur stelleNeu an (neuAnlegen genau true).
+  const stelleSchluessel = async (neuAnlegen?: boolean) => {
+    let s: Awaited<ReturnType<typeof stelleSchluesselHolen>>;
+    try {
+      s = await stelleSchluesselHolen(u, { vorhanden: hasStoredWallet, entsperren: unlockWallet }, { neuAnlegen: neuAnlegen === true });
+    } catch (e) {
+      if (e instanceof Error && e.message === SCHLUESSEL_WEG) setStelleWeg(true);
+      throw e;
+    }
+    setStelleWeg(false);
     if (s.quelle === 'geraet') setMeldung({ ok: true, text: t('node.qtGeraeteStelle').replace('{adresse}', adresseVon(s.schluessel)) });
     return s.schluessel;
   };
+  const stelleNeu = () =>
+    schritt('stelleNeu', async () => {
+      setKennung(stelleKennung(await stelleSchluessel(true)));
+    });
   const meinKonto = () =>
     schritt('konto', async () => {
       setStelle1(stelleKennung(await stelleSchluessel()));
@@ -522,6 +542,16 @@ export default function QuantenToken() {
         {meldung ? (
           <View style={S.card}>
             <Text style={meldung.ok ? S.ok : S.fehler}>{meldung.text}</Text>
+          </View>
+        ) : null}
+
+        {stelleWeg ? (
+          <View style={S.card}>
+            <Text style={S.fehler}>{t('node.qtSchluesselWeg')}</Text>
+            <Text style={S.muted}>{t('node.qtStelleNeuHinweis')}</Text>
+            <TouchableOpacity style={S.btnZweit} onPress={stelleNeu} disabled={beschaeftigt} accessibilityRole="button" testID="stelle-neu">
+              <Text style={S.btnZweitText}>{t('node.qtStelleNeuBtn')}</Text>
+            </TouchableOpacity>
           </View>
         ) : null}
 

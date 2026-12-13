@@ -39,27 +39,53 @@ jest.mock('expo-clipboard', () => ({ setStringAsync: jest.fn() }));
 jest.mock('react-native-qrcode-svg', () => (p: any) => require('react').createElement('QR', p));
 jest.mock('react-native-safe-area-context', () => ({ SafeAreaView: ({ children }: any) => children }));
 jest.mock('@/contexts/LanguageContext', () => ({ useLanguage: () => ({ t: (k: string) => k, lang: 'de' }) }));
-jest.mock('@/lib/quantenSInhaberin', () => ({
-  ...jest.requireActual('@/lib/quantenSInhaberin'),
-  standardUmgebung: () => {
-    const m = new Map<string, string>();
-    return {
-      speicher: { lesen: async (k: string) => m.get(k) ?? null, schreiben: async (k: string, v: string) => void m.set(k, v), loeschen: async () => {} },
-      zufall: (n: number) => new Uint8Array(n).fill(9),
-    };
-  },
-  zustandAnzeigen: (...a: any[]) => mockZustand(...a),
-  neu: (...a: any[]) => mockNeu(...a),
-  neuWegB: (...a: any[]) => mockNeuWegB(...a),
-  abholen: (...a: any[]) => mockAbholen(...a),
-  einloesen: (...a: any[]) => mockEinloesen(...a),
-  bestellungAnzeigen: (...a: any[]) => mockBestellung(...a),
-  vergessen: jest.fn(),
-  // P3/P5b: Pfand der Inhaberin.
-  pfandVorBindung: (...a: any[]) => (mockPfandVor as any)(...a),
-  stand: (...a: any[]) => (mockStand as any)(...a),
-  ipfandZurueck: (...a: any[]) => (mockIPfandZurueck as any)(...a),
-}));
+// Namen, deren Lesen SCHLUESSEL_WEG meldet (Schluessel nach einer Aenderung der
+// Biometrie nicht mehr lesbar), bis unter dem Namen neu geschrieben wird.
+const mockWeg = new Set<string>();
+// Namen, deren Lesen mit einem anderen Fehler des Speichers scheitert.
+const mockKaputt = new Set<string>();
+const mockGeschrieben: string[] = [];
+// quantenSInhaberin und quantenSStelle importieren sich im Kreis (ueber
+// quantenSPraepAuftrag und quantenSPraeparieren). Ein Ersatz aus
+// { ...requireActual(...) } gaebe quantenSStelle dann eine Kopie des halb
+// geladenen Moduls, in der etwa STELLE_SCHLUESSEL noch undefined ist. Der Proxy
+// liest jeden nicht ersetzten Namen erst beim Zugriff aus dem echten Modul.
+jest.mock('@/lib/quantenSInhaberin', () => {
+  const echt = jest.requireActual('@/lib/quantenSInhaberin');
+  const ersatz: Record<string, unknown> = {
+    standardUmgebung: () => {
+      const m = new Map<string, string>();
+      return {
+        speicher: {
+          lesen: async (k: string) => {
+            if (mockWeg.has(k)) throw new Error(echt.SCHLUESSEL_WEG);
+            if (mockKaputt.has(k)) throw new Error('Schluesselbund nicht lesbar');
+            return m.get(k) ?? null;
+          },
+          schreiben: async (k: string, v: string) => {
+            mockGeschrieben.push(k);
+            mockWeg.delete(k);
+            m.set(k, v);
+          },
+          loeschen: async () => {},
+        },
+        zufall: (n: number) => new Uint8Array(n).fill(9),
+      };
+    },
+    zustandAnzeigen: (...a: any[]) => mockZustand(...a),
+    neu: (...a: any[]) => mockNeu(...a),
+    neuWegB: (...a: any[]) => mockNeuWegB(...a),
+    abholen: (...a: any[]) => mockAbholen(...a),
+    einloesen: (...a: any[]) => mockEinloesen(...a),
+    bestellungAnzeigen: (...a: any[]) => mockBestellung(...a),
+    vergessen: jest.fn(),
+    // P3/P5b: Pfand der Inhaberin.
+    pfandVorBindung: (...a: any[]) => (mockPfandVor as any)(...a),
+    stand: (...a: any[]) => (mockStand as any)(...a),
+    ipfandZurueck: (...a: any[]) => (mockIPfandZurueck as any)(...a),
+  };
+  return new Proxy(ersatz, { get: (z, k: string) => (k in z ? z[k] : echt[k]) });
+});
 const mockPfandVor = jest.fn(async (_u: any): Promise<any> => ({ noetig: false, betrag: 0 }));
 const mockStand = jest.fn(async (_u: any, _k: string): Promise<any> => null);
 const mockIPfandZurueck = jest.fn(async (_u: any, _k: string) => {});
@@ -103,7 +129,12 @@ async function zeigen() {
   return r.root;
 }
 
-beforeEach(() => jest.clearAllMocks());
+beforeEach(() => {
+  jest.clearAllMocks();
+  mockWeg.clear();
+  mockKaputt.clear();
+  mockGeschrieben.length = 0;
+});
 
 test('ohne Bestellung: nur Bestellen; die Bestellung geht mit den gelesenen Stellen an neu', async () => {
   mockZustand.mockResolvedValue(null);
@@ -213,6 +244,79 @@ describe('Annahmestelle', () => {
     const geraet = w.address.toLowerCase() + '=' + w.signingKey.publicKey.slice(2);
     const eingaben = r.findAllByType(RN.TextInput).map((x: any) => x.props.value);
     expect(eingaben).toContain(geraet);
+  });
+
+  describe('Nr. 135: eigener Schluessel des Geraets nicht mehr lesbar', () => {
+    const { SCHLUESSEL_WEG, STELLE_SCHLUESSEL } = jest.requireActual('@/lib/quantenSInhaberin');
+    let alert: jest.SpyInstance;
+    beforeEach(() => {
+      mockZustand.mockResolvedValue(null);
+      mockWalletDa.mockResolvedValue(false);
+      mockWeg.add(STELLE_SCHLUESSEL);
+      alert = jest.spyOn(RN.Alert, 'alert').mockImplementation(() => {});
+    });
+    afterEach(() => {
+      mockWalletDa.mockResolvedValue(true);
+      alert.mockRestore();
+    });
+    const rueckfrage = (r: any) => r.findAll((x: any) => x.props.testID === 'stelle-neu' && x.type === RN.TouchableOpacity);
+
+    test.each(['node.qtMeinKonto', 'node.qtKennung'])('Missbrauch: %s legt keinen neuen an: Text der Sprache und Rueckfrage', async (knopfText) => {
+      const r = await zeigen();
+      expect(rueckfrage(r)).toHaveLength(0);
+      await act(async () => knopf(r, knopfText).props.onPress());
+      expect(alert).toHaveBeenCalledWith('node.qtFehler', 'node.qtSchluesselWeg');
+      expect(texte(r).join(' ')).not.toContain(SCHLUESSEL_WEG);
+      expect(texte(r)).toContain('node.qtStelleNeuHinweis');
+      expect(rueckfrage(r)).toHaveLength(1);
+      expect(mockGeschrieben).toEqual([]);
+      expect(r.findAllByType('QR' as any)).toHaveLength(0);
+      expect(r.findAllByType(RN.TextInput).map((x: any) => x.props.value).join()).not.toMatch(/=04/);
+    });
+
+    test('nur die Rueckfrage legt einen neuen an; danach ist sie weg und die Kennung steht da', async () => {
+      const r = await zeigen();
+      await act(async () => knopf(r, 'node.qtMeinKonto').props.onPress());
+      await act(async () => rueckfrage(r)[0].props.onPress());
+      expect(mockGeschrieben).toEqual([STELLE_SCHLUESSEL]);
+      expect(rueckfrage(r)).toHaveLength(0);
+      expect(texte(r).join(' ')).toContain('node.qtGeraeteStelle');
+      const w = new ethers.Wallet('0x' + '09'.repeat(32)); // Zufall des Geraets im Test: lauter 0x09
+      const qrs = r.findAllByType('QR' as any).map((q: any) => q.props.value);
+      expect(qrs).toContain(w.address.toLowerCase() + '=' + w.signingKey.publicKey.slice(2));
+      // Mein Konto nimmt danach den neuen, ohne weitere Rueckfrage.
+      await act(async () => knopf(r, 'node.qtMeinKonto').props.onPress());
+      expect(mockGeschrieben).toEqual([STELLE_SCHLUESSEL]);
+      expect(rueckfrage(r)).toHaveLength(0);
+    });
+
+    test('Missbrauch: SCHLUESSEL_WEG aus einem anderen Schritt (Schluessel der Inhaberin) zeigt keine Rueckfrage der Annahmestelle', async () => {
+      mockWeg.clear();
+      mockBestellung.mockResolvedValue(null);
+      mockZustand.mockResolvedValue({ n: 10, v: 2, stellen: ['0x1', '0x2'], gebunden: false });
+      mockAbholen.mockRejectedValueOnce(new Error(SCHLUESSEL_WEG));
+      const r = await zeigen();
+      const eingaben = r.findAllByType(RN.TextInput);
+      await act(async () => {
+        eingaben[0].props.onChangeText('ab'.repeat(32));
+        eingaben[1].props.onChangeText('0x' + 'c'.repeat(40) + '=https://v.test/api');
+      });
+      await act(async () => knopf(r, 'node.qtAbholen').props.onPress());
+      expect(mockAbholen).toHaveBeenCalledTimes(1);
+      expect(alert).toHaveBeenCalledWith('node.qtFehler', 'node.qtSchluesselWeg');
+      expect(rueckfrage(r)).toHaveLength(0);
+      expect(mockGeschrieben).toEqual([]);
+    });
+
+    test('Missbrauch: ein anderer Fehler beim Lesen des Schluessels zeigt keine Rueckfrage und legt nichts an', async () => {
+      mockWeg.clear();
+      mockKaputt.add(STELLE_SCHLUESSEL);
+      const r = await zeigen();
+      await act(async () => knopf(r, 'node.qtMeinKonto').props.onPress());
+      expect(alert).toHaveBeenCalledWith('node.qtFehler', 'Schluesselbund nicht lesbar');
+      expect(rueckfrage(r)).toHaveLength(0);
+      expect(mockGeschrieben).toEqual([]);
+    });
   });
 
   test('Fehler beim Eintragen: als Fenster, nicht nur unten auf der Seite', async () => {

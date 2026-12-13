@@ -30,6 +30,8 @@ const mockAndroid = new Map<string, { wert: string; pflicht: boolean }>();
 const mockLog: string[] = [];
 const mockKlemmt = new Set<string>();
 const mockUngueltig = new Set<string>();
+// Namen, deren Lesen mit einem Fehler des Speichers scheitert.
+const mockLeseFehler = new Set<string>();
 // Namen, unter denen setItemAsync wirft, und solche, unter denen es still nichts ablegt.
 const mockSetzenWirft = new Set<string>();
 const mockSetzenVerliert = new Set<string>();
@@ -49,6 +51,7 @@ jest.mock('expo-secure-store', () => ({
   canUseBiometricAuthentication: jest.fn(() => mockZustand.kannBio),
   getItemAsync: jest.fn(async (k: string) => {
     mockLog.push('lesen:' + k);
+    if (mockLeseFehler.has(k)) throw new Error('Schluesselbund nicht lesbar');
     const wert = ((): string | null | undefined => {
       if (mockZustand.plattform === 'android') {
         const e = mockAndroid.get(k);
@@ -113,7 +116,7 @@ jest.mock('expo-file-system', () => ({ Directory: class {}, File: class {}, Path
 jest.mock('../config', () => ({ API_BASE: 'https://knoten.test/api', API_FALLBACKS: [] }));
 
 import * as SecureStore from 'expo-secure-store';
-import { BIO_MERK, OHNE_PFLICHT, sicherSpeicher, STELLE_SCHLUESSEL } from '../quantenSInhaberin';
+import { BIO_MERK, OHNE_PFLICHT, SCHLUESSEL_WEG, schluesselLesen, sicherSpeicher, STELLE_SCHLUESSEL } from '../quantenSInhaberin';
 import { stelleSchluesselHolen } from '../quantenSStelle';
 
 const INHABERIN = 'aequitas.quantenS.inhaberin.schluessel';
@@ -139,11 +142,11 @@ function liegt(name: string): { wert: string; pflicht: boolean } | null {
   return null;
 }
 
-/** Ein Schluessel aus der Zeit mit Pflicht: unter dem alten Namen mit Pflicht, Merker "1". */
+/** Ein Schluessel aus der Zeit mit Pflicht: unter dem alten Namen mit Pflicht, Merker "1" (ohne Pflicht, wie geraetSpeicher ihn ablegt). */
 function alterSchluessel(name: string) {
   mockZustand.kannBio = true;
   ablegen(name, GEHEIM, true);
-  mockOhne.set(merk(name), '1');
+  ablegen(merk(name), '1', false);
 }
 
 /** Nur die Schritte an den beiden Namen des Schluessels und seinem Merker, und die Abfragen der Geraetesperre. */
@@ -164,6 +167,7 @@ beforeEach(() => {
   mockLog.length = 0;
   mockKlemmt.clear();
   mockUngueltig.clear();
+  mockLeseFehler.clear();
   mockSetzenWirft.clear();
   mockSetzenVerliert.clear();
   Object.assign(mockZustand, { plattform: 'ios', kannBio: false, sperreOk: true, abbruchBeiFrage: false });
@@ -203,7 +207,7 @@ describe.each(FAELLE)('Lesen (%s) von %s', (plattform, name) => {
 
   it('kein Eintrag: null nach der Geraetesperre; nichts geaendert', async () => {
     await expect(sicherSpeicher().lesen(name)).resolves.toBeNull();
-    expect(schritte(name)).toEqual(['sperre', 'lesen:' + neu(name), 'lesen:' + name]);
+    expect(schritte(name)).toEqual(['sperre', 'lesen:' + neu(name), 'lesen:' + name, 'lesen:' + merk(name)]);
     nichtsVeraendert();
   });
 
@@ -224,7 +228,7 @@ describe.each(FAELLE)('Lesen (%s) von %s', (plattform, name) => {
     // Das Loeschen des alten Namens laesst den neuen Eintrag stehen.
     expect(liegt(neu(name))).toEqual({ wert: GEHEIM, pflicht: false });
     expect(liegt(name)).toBeNull();
-    expect(mockOhne.has(merk(name))).toBe(false);
+    expect(liegt(merk(name))).toBeNull();
     const [, , o] = (SecureStore.setItemAsync as jest.Mock).mock.calls.find(([k]) => k === neu(name))!;
     expect(o).toEqual({ keychainAccessible: 'WHEN_UNLOCKED_THIS_DEVICE_ONLY' });
   });
@@ -259,7 +263,7 @@ describe.each(FAELLE)('Lesen (%s) von %s', (plattform, name) => {
     await expect(sicherSpeicher().lesen(name)).rejects.toThrow('canceled');
     nichtsVeraendert();
     expect(liegt(name)).toEqual({ wert: GEHEIM, pflicht: true });
-    expect(mockOhne.get(merk(name))).toBe('1');
+    expect(liegt(merk(name))?.wert).toBe('1');
   });
 
   it('Missbrauch: scheitert das Ablegen unter dem neuen Namen, geht kein Schluessel verloren; das naechste Lesen zieht um', async () => {
@@ -268,7 +272,7 @@ describe.each(FAELLE)('Lesen (%s) von %s', (plattform, name) => {
     await expect(sicherSpeicher().lesen(name)).resolves.toBe(GEHEIM);
     expect(SecureStore.deleteItemAsync).not.toHaveBeenCalled();
     expect(liegt(name)).toEqual({ wert: GEHEIM, pflicht: true });
-    expect(mockOhne.get(merk(name))).toBe('1');
+    expect(liegt(merk(name))?.wert).toBe('1');
     expect(liegt(neu(name))).toBeNull();
 
     mockSetzenWirft.clear();
@@ -283,7 +287,7 @@ describe.each(FAELLE)('Lesen (%s) von %s', (plattform, name) => {
     await expect(sicherSpeicher().lesen(name)).resolves.toBe(GEHEIM);
     expect(SecureStore.deleteItemAsync).not.toHaveBeenCalled();
     expect(liegt(name)).toEqual({ wert: GEHEIM, pflicht: true });
-    expect(mockOhne.get(merk(name))).toBe('1');
+    expect(liegt(merk(name))?.wert).toBe('1');
   });
 
   it('Missbrauch: Abbruch zwischen Ablegen und Loeschen verliert keinen Schluessel; danach gilt der neue Eintrag', async () => {
@@ -322,7 +326,7 @@ describe.each(FAELLE)('Schreiben (%s) von %s', (plattform, name) => {
     await sicherSpeicher().schreiben(name, ANDERS, true);
     expect(liegt(neu(name))).toEqual({ wert: ANDERS, pflicht: false });
     expect(liegt(name)).toBeNull();
-    expect(mockOhne.has(merk(name))).toBe(false);
+    expect(liegt(merk(name))).toBeNull();
     expect(schritte(name)).toEqual([
       'loeschen:' + merk(name),
       'lesen:' + merk(name),
@@ -365,7 +369,7 @@ describe.each(FAELLE)('Loeschen (%s) von %s', (plattform, name) => {
     await sicherSpeicher().loeschen(name);
     expect(liegt(name)).toBeNull();
     expect(liegt(neu(name))).toBeNull();
-    expect(mockOhne.has(merk(name))).toBe(false);
+    expect(liegt(merk(name))).toBeNull();
   });
 
   it('Missbrauch: scheitert das Loeschen still (iOS), wirft es; die Meldung nennt den Schluessel nicht', async () => {
@@ -426,7 +430,100 @@ describe('Annahmestelle ohne eigene Wallet (stelleSchluesselHolen)', () => {
     const r = await stelleSchluesselHolen(umgebung(), keineWallet);
     expect(r).toEqual({ schluessel: '33'.repeat(32), quelle: 'geraet' });
     expect(liegt(neu(STELLE_SCHLUESSEL))).toEqual({ wert: '33'.repeat(32), pflicht: false });
-    expect(mockOhne.has(merk(STELLE_SCHLUESSEL))).toBe(false);
+    expect(liegt(merk(STELLE_SCHLUESSEL))).toBeNull();
+  });
+});
+
+describe.each(FAELLE)('Nr. 135: alter Schluessel ungueltig geworden (%s), %s', (plattform, name) => {
+  beforeEach(() => {
+    mockZustand.plattform = plattform;
+    alterSchluessel(name);
+    mockUngueltig.add(name);
+  });
+
+  it('Missbrauch: kein stilles null: SCHLUESSEL_WEG nach der Geraetesperre, nichts geschrieben oder geloescht', async () => {
+    await expect(sicherSpeicher().lesen(name)).rejects.toThrow(SCHLUESSEL_WEG);
+    expect(mockLog[0]).toBe('sperre');
+    nichtsVeraendert();
+    expect(liegt(merk(name))?.wert).toBe('1');
+  });
+
+  it.each(['0', 'ja', ''])('Missbrauch: Merker mit dem Wert "%s" zaehlt ebenso', async (wert) => {
+    ablegen(merk(name), wert, false);
+    await expect(sicherSpeicher().lesen(name)).rejects.toThrow(SCHLUESSEL_WEG);
+    nichtsVeraendert();
+  });
+
+  it('Missbrauch: laesst sich der Merker nicht lesen, wirft es und gibt kein null', async () => {
+    mockLeseFehler.add(merk(name));
+    await expect(sicherSpeicher().lesen(name)).rejects.toThrow('nicht lesbar');
+    nichtsVeraendert();
+  });
+
+  it('ohne Merker und ohne Eintrag bleibt es bei null (erste Nutzung)', async () => {
+    mockOhne.clear();
+    mockMit.clear();
+    mockAndroid.clear();
+    await expect(sicherSpeicher().lesen(name)).resolves.toBeNull();
+  });
+});
+
+describe('Nr. 135: Annahmestelle und Inhaberin mit ungueltig gewordenem Schluessel', () => {
+  const umgebung = () => ({ speicher: sicherSpeicher(), zufall: (n: number) => new Uint8Array(n).fill(0x33) }) as any;
+  const keineWallet = { vorhanden: async () => false, entsperren: async () => { throw new Error('keine Wallet'); } };
+  const NEU = '33'.repeat(32);
+
+  beforeEach(() => {
+    mockZustand.plattform = 'android';
+    alterSchluessel(STELLE_SCHLUESSEL);
+    mockUngueltig.add(STELLE_SCHLUESSEL);
+  });
+
+  it('Missbrauch: stelleSchluesselHolen legt nicht still einen neuen an: SCHLUESSEL_WEG, nichts geschrieben', async () => {
+    await expect(stelleSchluesselHolen(umgebung(), keineWallet)).rejects.toThrow(SCHLUESSEL_WEG);
+    nichtsVeraendert();
+  });
+
+  it.each([undefined, {}, { neuAnlegen: false }, { neuAnlegen: 'ja' }, { neuAnlegen: 1 }])(
+    'Missbrauch: nur neuAnlegen genau true legt an (%p)',
+    async (optionen) => {
+      await expect(stelleSchluesselHolen(umgebung(), keineWallet, optionen as any)).rejects.toThrow(SCHLUESSEL_WEG);
+      nichtsVeraendert();
+    },
+  );
+
+  it('mit Rueckfrage: legt nach der Geraetesperre einen neuen an; Merker und alter Eintrag weg', async () => {
+    await expect(stelleSchluesselHolen(umgebung(), keineWallet, { neuAnlegen: true })).resolves.toEqual({ schluessel: NEU, quelle: 'geraet' });
+    expect(mockLog[0]).toBe('sperre');
+    expect(liegt(neu(STELLE_SCHLUESSEL))).toEqual({ wert: NEU, pflicht: false });
+    expect(liegt(STELLE_SCHLUESSEL)).toBeNull();
+    expect(liegt(merk(STELLE_SCHLUESSEL))).toBeNull();
+    // Danach liest es den neuen ohne Rueckfrage.
+    await expect(stelleSchluesselHolen(umgebung(), keineWallet)).resolves.toEqual({ schluessel: NEU, quelle: 'geraet' });
+  });
+
+  it('Missbrauch: mit Rueckfrage, aber Geraetesperre abgelehnt: wirft, nichts angelegt', async () => {
+    mockZustand.sperreOk = false;
+    await expect(stelleSchluesselHolen(umgebung(), keineWallet, { neuAnlegen: true })).rejects.toThrow('Authentifizierung erforderlich');
+    nichtsVeraendert();
+  });
+
+  it('Missbrauch: mit Rueckfrage, aber ein anderer Fehler (Merker unlesbar): wirft, nichts angelegt', async () => {
+    mockLeseFehler.add(merk(STELLE_SCHLUESSEL));
+    await expect(stelleSchluesselHolen(umgebung(), keineWallet, { neuAnlegen: true })).rejects.toThrow('nicht lesbar');
+    nichtsVeraendert();
+  });
+
+  it('mit Rueckfrage, aber der Schluessel ist lesbar: er bleibt, nichts neu', async () => {
+    mockUngueltig.clear();
+    await expect(stelleSchluesselHolen(umgebung(), keineWallet, { neuAnlegen: true })).resolves.toEqual({ schluessel: GEHEIM, quelle: 'geraet' });
+    expect(liegt(neu(STELLE_SCHLUESSEL))).toEqual({ wert: GEHEIM, pflicht: false });
+  });
+
+  it('Inhaberin: schluesselLesen meldet SCHLUESSEL_WEG statt "kein Schluessel"', async () => {
+    alterSchluessel(INHABERIN);
+    mockUngueltig.add(INHABERIN);
+    await expect(schluesselLesen(umgebung())).rejects.toThrow(SCHLUESSEL_WEG);
   });
 });
 
