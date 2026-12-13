@@ -171,6 +171,12 @@ const fr: Translations = {
     err_nichtAngenommen: 'Le nœud atteint n’accepte pas de virements pour le moment. Réessaie dans un instant.',
     err_netz: 'Pas de connexion au réseau. Vérifie ta connexion internet.',
     unklar: "Pas de réponse fiable du réseau. Le virement est peut-être arrivé. Si tu envoies à nouveau depuis ce téléphone, l'app vérifie d'abord s'il a été enregistré et ne paie pas deux fois.",
+    fachKonto: "Compte (coffre)",
+    fachAlt: "Ancienne adresse",
+    kontoEinrichten: "Configure ton compte (coffre) pour envoyer et recevoir en sécurité quantique. Il te faut une fois ta phrase de récupération.",
+    altInTresor: "Ton ancienne adresse contient {betrag} AEQ. Mets-les dans ton compte (coffre) pour les dépenser en sécurité quantique.",
+    wcHinweis: "Avec WalletConnect, tu envoies encore de façon classique. Pour envoyer en sécurité quantique, utilise le compte (coffre) d'un wallet dans cette app.",
+    kontoUnlesbar: "Ce téléphone ne peut pas lire pour l'instant si ce wallet a un compte (coffre). D'ici là, l'app n'affiche ici aucune adresse et n'envoie rien. Ouvre le coffre et configure-le à nouveau avec ta phrase de récupération.",
   },
   network: {
     settingUpTitle: 'CONFIGURATION DU RÉSEAU',

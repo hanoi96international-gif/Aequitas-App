@@ -171,6 +171,12 @@ const it: Translations = {
     err_nichtAngenommen: 'Il nodo raggiunto non accetta trasferimenti in questo momento. Riprova tra poco.',
     err_netz: 'Nessuna connessione alla rete. Controlla la connessione internet.',
     unklar: "Nessuna risposta affidabile dalla rete. Il trasferimento potrebbe essere arrivato. Se invii di nuovo da questo telefono, l'app controlla prima se è stato registrato e non paga due volte.",
+    fachKonto: "Conto (cassaforte)",
+    fachAlt: "Vecchio indirizzo",
+    kontoEinrichten: "Configura il tuo conto (cassaforte) per inviare e ricevere in sicurezza quantistica. Ti serve una volta la tua frase seme.",
+    altInTresor: "Il tuo vecchio indirizzo contiene {betrag} AEQ. Mettili nel tuo conto (cassaforte) per spenderli in sicurezza quantistica.",
+    wcHinweis: "Con WalletConnect invii ancora in modo classico. Per inviare in sicurezza quantistica usa il conto (cassaforte) di un wallet in questa app.",
+    kontoUnlesbar: "Questo telefono non riesce a leggere ora se questo wallet ha un conto (cassaforte). Fino ad allora l'app non mostra qui alcun indirizzo e non invia. Apri la cassaforte e configurala di nuovo con la tua frase seme.",
   },
   network: {
     settingUpTitle: 'CONFIGURAZIONE RETE',

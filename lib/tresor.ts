@@ -123,11 +123,27 @@ export async function tresorEinrichten(phrase: string, wallet: string): Promise<
   return adresse;
 }
 
-/** Die Tresor-Adresse dieser Wallet (oeffentlich, ohne Biometrie) -- null, wenn noch nicht eingerichtet. */
+/**
+ * Die Tresor-Adresse dieser Wallet (oeffentlich, ohne Biometrie): null, wenn
+ * keine gemerkt ist. Wirft, wenn der Speicher nicht lesbar ist oder der
+ * Eintrag keine Adresse ist; dann ist offen, ob die Wallet einen Tresor hat.
+ * Der Wallet-Tab sendet und empfaengt dann nicht (lib/walletFaecher.ts).
+ */
+export async function tresorAdresseGelesen(wallet: string): Promise<string | null> {
+  const a = await geraetLesen(ADRESSE_MERK + wallet.toLowerCase());
+  if (a === null) return null;
+  if (!ADRESSE.test(a)) throw new Error('tresor_adresse_unlesbar');
+  return a;
+}
+
+/**
+ * Die Tresor-Adresse dieser Wallet -- null, wenn noch nicht eingerichtet und
+ * auch, wenn sie nicht lesbar ist (tresorAdresseGelesen wirft): Die
+ * Tresor-Seite bietet dann das Einrichten an, das den Eintrag neu schreibt.
+ */
 export async function tresorAdresse(wallet: string): Promise<string | null> {
   try {
-    const a = await geraetLesen(ADRESSE_MERK + wallet.toLowerCase());
-    return a && ADRESSE.test(a) ? a : null;
+    return await tresorAdresseGelesen(wallet);
   } catch {
     return null;
   }

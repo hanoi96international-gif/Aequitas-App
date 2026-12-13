@@ -176,6 +176,15 @@ export interface Translations {
     err_netz: string;
     /** Senden aus dem Tresor ohne sichere Antwort: kann angekommen sein (lib/tresorSenden.ts). */
     unklar: string;
+    /** Faecher der Wallet (app/(tabs)/wallet.tsx, lib/walletFaecher.ts). */
+    fachKonto: string;
+    fachAlt: string;
+    kontoEinrichten: string;
+    /** {betrag}: Guthaben der alten Adresse. */
+    altInTresor: string;
+    wcHinweis: string;
+    /** Ob es einen Tresor gibt, ist nicht lesbar: keine Adresse, kein Senden. */
+    kontoUnlesbar: string;
   };
   network: {
     settingUpTitle: string;

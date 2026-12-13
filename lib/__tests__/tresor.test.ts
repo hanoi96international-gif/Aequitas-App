@@ -36,6 +36,7 @@ import {
   prueferPQTeil,
   tresorAdresse,
   tresorAdresseAusSchluessel,
+  tresorAdresseGelesen,
   tresorEinrichten,
   tresorNachricht,
   tresorSchluessel,
@@ -409,6 +410,38 @@ describe('Einrichten', () => {
     const a = await tresorEinrichten(PHRASE, WALLET);
     expect(a).toMatch(/^0x[0-9a-f]{40}$/);
     expect(await tresorAdresse(WALLET)).toBe(a);
+  });
+});
+
+// Der Wallet-Tab muss wissen, ob es einen Tresor gibt (lib/walletFaecher.ts):
+// Ein unlesbarer Speicher oder ein kaputter Eintrag ist nie "keiner", sonst
+// saehe der Tab eine Wallet mit Tresor als eine ohne und sendete klassisch.
+describe('Tresor-Adresse lesen', () => {
+  const SecureStore = require('expo-secure-store');
+  const merk = 'aequitas_pq_tresor_' + WALLET;
+
+  it('null ohne Eintrag, die Adresse nach dem Einrichten, auch mit grossgeschriebener Wallet', async () => {
+    expect(await tresorAdresseGelesen(WALLET)).toBeNull();
+    const a = await tresorEinrichten(PHRASE, WALLET);
+    expect(await tresorAdresseGelesen(WALLET.toUpperCase().replace('0X', '0x'))).toBe(a);
+  });
+
+  it('wirft, wenn der Speicher nicht lesbar ist; tresorAdresse gibt dann null', async () => {
+    await tresorEinrichten(PHRASE, WALLET);
+    SecureStore.getItemAsync.mockImplementationOnce(async () => {
+      throw new Error('Schluesselbund gesperrt');
+    });
+    await expect(tresorAdresseGelesen(WALLET)).rejects.toThrow();
+    SecureStore.getItemAsync.mockImplementationOnce(async () => {
+      throw new Error('Schluesselbund gesperrt');
+    });
+    expect(await tresorAdresse(WALLET)).toBeNull();
+  });
+
+  it.each(['', 'unsinn', '0x' + 'AB'.repeat(20), '0x' + 'ab'.repeat(19), ' 0x' + 'ab'.repeat(20)])('wirft bei einem Eintrag, der keine Adresse ist: %j', async (roh) => {
+    await geraetSchreiben(merk, roh);
+    await expect(tresorAdresseGelesen(WALLET)).rejects.toThrow('tresor_adresse_unlesbar');
+    expect(await tresorAdresse(WALLET)).toBeNull();
   });
 });
 

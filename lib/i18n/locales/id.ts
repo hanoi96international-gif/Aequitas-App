@@ -171,6 +171,12 @@ const id: Translations = {
     err_nichtAngenommen: 'Node yang terhubung sedang tidak menerima transfer. Coba lagi sebentar lagi.',
     err_netz: 'Tidak ada koneksi ke jaringan. Periksa koneksi internetmu.',
     unklar: "Tidak ada jawaban pasti dari jaringan. Transfer mungkin sudah sampai. Jika kamu mengirim lagi dari ponsel ini, aplikasi memeriksa dulu apakah sudah tercatat dan tidak membayar dua kali.",
+    fachKonto: "Akun (brankas)",
+    fachAlt: "Alamat lama",
+    kontoEinrichten: "Siapkan akunmu (brankas) agar bisa mengirim dan menerima dengan aman-kuantum. Kamu perlu frasa seed kamu sekali.",
+    altInTresor: "Alamat lamamu menyimpan {betrag} AEQ. Masukkan ke akunmu (brankas) agar bisa dibelanjakan dengan aman-kuantum.",
+    wcHinweis: "Dengan WalletConnect kamu masih mengirim dengan cara klasik. Untuk mengirim aman-kuantum, gunakan akun (brankas) dari wallet di aplikasi ini.",
+    kontoUnlesbar: "Ponsel ini saat ini tidak dapat membaca apakah wallet ini punya akun (brankas). Sampai bisa, aplikasi tidak menampilkan alamat di sini dan tidak mengirim. Buka brankas dan siapkan lagi dengan frasa seed kamu.",
   },
   network: {
     settingUpTitle: 'MENYIAPKAN JARINGAN',
