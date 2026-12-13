@@ -1,0 +1,384 @@
+/**
+ * app/(tabs)/wallet.tsx, Fach Konto (Tresor): Eine Wallet in der App mit
+ * Tresor sendet nur aus dem Tresor (ausTresorSenden mit von = Tresor) und
+ * empfaengt dort. Missbrauchsfaelle: Antwortet der Knoten nicht, sendet der
+ * Tab nicht, auch nicht klassisch. Ist offen, ob es einen Tresor gibt (noch
+ * nicht gelesen, Speicher nicht lesbar, nach einem Wechsel der Wallet), sendet
+ * und empfaengt er nicht; eine spaete Antwort zur vorigen Wallet zaehlt
+ * nicht. Ein zweites Bestaetigen, waehrend ein Senden laeuft, tut nichts.
+ * Klassisch senden nur WalletConnect und eine Wallet ohne Tresor.
+ */
+import React from 'react';
+import { Alert } from 'react-native';
+const TestRenderer: any = require('react-test-renderer');
+const { act } = TestRenderer;
+
+const ALT = '0x' + '11'.repeat(20);
+const ALT_B = '0x' + '33'.repeat(20);
+const TRESOR = '0x' + '22'.repeat(20);
+const AN = '0x' + 'AB'.repeat(20);
+
+let mockWallet: any = {};
+const mockGelesen = jest.fn();
+const mockStand = jest.fn();
+const mockSenden = jest.fn();
+const mockKonten = new Map<string, any>();
+jest.mock('expo-router', () => ({
+  router: { push: jest.fn(), canGoBack: () => false, back: jest.fn() },
+  useFocusEffect: (cb: () => void) => require('react').useEffect(() => cb(), [cb]),
+}));
+jest.mock('expo-clipboard', () => ({ setStringAsync: jest.fn() }));
+jest.mock('react-native-safe-area-context', () => ({ SafeAreaView: ({ children }: any) => children }));
+jest.mock('@/contexts/LanguageContext', () => ({ useLanguage: () => ({ t: (k: string) => k, lang: 'de' }) }));
+jest.mock('@/contexts/WalletContext', () => ({ useWallet: () => mockWallet }));
+jest.mock('@/lib/signer', () => ({ withTimeout: (p: Promise<any>) => p }));
+jest.mock('@/lib/api', () => ({
+  getWirtschaftKonto: jest.fn(async (a: string) => mockKonten.get(a) ?? null),
+  getWirtschaftRegeln: jest.fn(async () => null),
+  postFaucet: jest.fn(),
+}));
+jest.mock('@/lib/tresor', () => ({
+  tresorAdresseGelesen: (w: string) => mockGelesen(w),
+  tresorStand: (a: string) => mockStand(a),
+  ausTresorSenden: (...a: unknown[]) => mockSenden(...a),
+}));
+jest.mock('react-native-qrcode-svg', () => () => null);
+jest.mock('@/components/QrScanner', () => ({ QrScanner: () => null }));
+jest.mock('@/components/Kasse', () => ({ Kasse: () => null }));
+jest.mock('@/components/Verlauf', () => ({ Verlauf: () => null }));
+
+import Wallet from '../../app/(tabs)/wallet';
+
+function wallet(mode: string, address: string) {
+  return { address, mode, balance: { balance: 5, tusd_balance: 0 }, signer: { address, sendTransaction: jest.fn(async () => '0x' + 'cd'.repeat(32)), signMessage: jest.fn() }, refreshBalance: jest.fn(), disconnectWallet: jest.fn() };
+}
+function aufschub<T>() {
+  let weiter!: (v: T) => void;
+  const p = new Promise<T>((r) => (weiter = r));
+  return { p, weiter };
+}
+
+const fertig = () => act(async () => new Promise<void>((weiter) => setImmediate(weiter)));
+const offen: any[] = [];
+async function tab() {
+  let r: any;
+  await act(async () => {
+    r = TestRenderer.create(<Wallet />);
+  });
+  offen.push(r);
+  await fertig();
+  return r;
+}
+const mitId = (r: any, id: string) => r.root.findAll((n: any) => n.props?.testID === id && typeof n.type !== 'string');
+const sendeKnopf = (r: any) => mitId(r, 'wallet-senden')[0];
+// Drueckt den Knopf mit diesem Text (etwa "Empfangen").
+async function druecke(r: any, text: string) {
+  const knopf = r.root.findAll((n: any) => typeof n.type !== 'string' && n.props?.onPress && n.findAll((m: any) => m.type === 'Text' && m.props.children === text).length > 0)[0];
+  await act(async () => {
+    knopf.props.onPress();
+  });
+}
+const texte = (r: any): string[] =>
+  r.root.findAll((n: any) => n.type === 'Text').map((n: any) => [].concat(n.props.children).filter((c) => typeof c === 'string').join(''));
+async function eingeben(r: any, an: string, betrag: string) {
+  const feld = (ph: string) => r.root.find((n: any) => n.props?.placeholder === ph && n.props.onChangeText);
+  await act(async () => {
+    feld('wallet.recipientPlaceholder').props.onChangeText(an);
+    feld('wallet.amountPlaceholder').props.onChangeText(betrag);
+  });
+}
+// Drueckt Senden; gibt den Knopf zum Bestaetigen des Dialogs zurueck (oder null ohne Dialog).
+async function senden(r: any, alert: jest.SpyInstance) {
+  const vorher = alert.mock.calls.length;
+  await act(async () => {
+    sendeKnopf(r).props.onPress();
+  });
+  if (alert.mock.calls.length === vorher) return null;
+  const knoepfe = alert.mock.calls[alert.mock.calls.length - 1][2] as any[];
+  return knoepfe.find((k) => k.style !== 'cancel');
+}
+
+let alert: jest.SpyInstance;
+// Uhren der Tests: Das Neuladen 3 s nach einem Senden laeuft im Test, nicht danach.
+beforeEach(() => {
+  jest.useFakeTimers({ doNotFake: ['setImmediate', 'nextTick', 'queueMicrotask'] });
+  mockGelesen.mockReset();
+  mockStand.mockReset().mockImplementation(async () => ({ ab: 1, nonce: '0', guthaben: 100 }));
+  mockSenden.mockReset().mockImplementation(async () => ({ ok: true, txHash: '0x' + 'ef'.repeat(32) }));
+  mockKonten.clear();
+  alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+});
+afterEach(async () => {
+  await act(async () => {
+    jest.runOnlyPendingTimers();
+  });
+  for (const r of offen.splice(0)) {
+    await act(async () => {
+      r.unmount();
+    });
+  }
+  jest.useRealTimers();
+  jest.restoreAllMocks();
+});
+
+describe('Wallet-Tab mit Tresor', () => {
+  it('sendet aus dem Tresor, nie klassisch, und laedt danach neu', async () => {
+    mockWallet = wallet('local', ALT);
+    mockGelesen.mockImplementation(async () => TRESOR);
+    const r = await tab();
+    expect(mitId(r, 'wallet-summe')[0].props.children).toBe('105');
+    await eingeben(r, AN, '1');
+    const los = await senden(r, alert);
+    expect(los.text).toBe('tresor.sendenKnopf');
+    await act(async () => {
+      await los.onPress();
+    });
+    await fertig();
+    expect(mockSenden).toHaveBeenCalledTimes(1);
+    const [an, wei, opts] = mockSenden.mock.calls[0];
+    expect([an, wei, opts.von]).toEqual([AN.toLowerCase(), 10n ** 18n, TRESOR]);
+    expect(mockWallet.signer.sendTransaction).not.toHaveBeenCalled();
+    expect(texte(r)).toContain('wallet.sentTx0xefefefefef…');
+    const gelesen = mockGelesen.mock.calls.length;
+    await act(async () => {
+      jest.advanceTimersByTime(3000);
+    });
+    await fertig();
+    expect(mockWallet.refreshBalance).toHaveBeenCalled();
+    expect(mockGelesen.mock.calls.length).toBe(gelesen + 1);
+  });
+
+  it.each([TRESOR, ALT])('Missbrauch: an eine eigene Adresse (%s) geht aus dem Tresor nichts', async (an) => {
+    mockWallet = wallet('local', ALT);
+    mockGelesen.mockImplementation(async () => TRESOR);
+    const r = await tab();
+    await eingeben(r, an, '1');
+    expect(await senden(r, alert)).toBeNull();
+    expect(texte(r)).toContain('✗ wallet.sendToSelf');
+    expect(mockSenden).not.toHaveBeenCalled();
+  });
+
+  it('zeigt "unklar", wenn das Senden ohne sichere Antwort endet, und laedt neu, wenn ein frueheres gebucht ist', async () => {
+    mockWallet = wallet('local', ALT);
+    mockGelesen.mockImplementation(async () => TRESOR);
+    mockSenden.mockImplementation(async () => {
+      throw new Error('kaputt');
+    });
+    const r = await tab();
+    await eingeben(r, AN, '1');
+    let los = await senden(r, alert);
+    await act(async () => {
+      await los.onPress();
+    });
+    expect(texte(r)).toContain('✗ wallet.unklar');
+    mockSenden.mockImplementation(async () => ({ ok: false, meldung: 'offen_gebucht' }));
+    const gelesen = mockGelesen.mock.calls.length;
+    los = await senden(r, alert);
+    await act(async () => {
+      await los.onPress();
+    });
+    await fertig();
+    expect(texte(r)).toContain('✗ tresor.offenGebucht');
+    expect(mockGelesen.mock.calls.length).toBe(gelesen + 1);
+    expect(mockWallet.signer.sendTransaction).not.toHaveBeenCalled();
+  });
+
+  it('Missbrauch: antwortet der Knoten nicht, sendet der Tab nicht, auch nicht klassisch', async () => {
+    mockWallet = wallet('local', ALT);
+    mockGelesen.mockImplementation(async () => TRESOR);
+    mockStand.mockImplementation(async () => null);
+    const r = await tab();
+    expect(mitId(r, 'wallet-summe')[0].props.children).toBe('—');
+    await eingeben(r, AN, '1');
+    expect(await senden(r, alert)).toBeNull();
+    expect(texte(r)).toContain('✗ wallet.err_netz');
+    expect(mockSenden).not.toHaveBeenCalled();
+    expect(mockWallet.signer.sendTransaction).not.toHaveBeenCalled();
+  });
+
+  it('Missbrauch: nimmt die Kette aus dem Tresor noch nicht an, ist Senden aus', async () => {
+    mockWallet = wallet('local', ALT);
+    mockGelesen.mockImplementation(async () => TRESOR);
+    mockStand.mockImplementation(async () => ({ ab: 0, nonce: '0', guthaben: 100 }));
+    const r = await tab();
+    expect(sendeKnopf(r).props.disabled).toBe(true);
+    expect(texte(r)).toContain('tresor.inaktiv');
+    await eingeben(r, AN, '1');
+    expect(await senden(r, alert)).toBeNull();
+    expect(mockSenden).not.toHaveBeenCalled();
+    expect(mockWallet.signer.sendTransaction).not.toHaveBeenCalled();
+  });
+
+  it('empfaengt im Tresor; liegt das Menschsein noch auf der alten Adresse und ist der Tresor frei, dort', async () => {
+    mockWallet = wallet('local', ALT);
+    mockGelesen.mockImplementation(async () => TRESOR);
+    const r = await tab();
+    await druecke(r, 'wallet.receive');
+    const empfang = () => mitId(r, 'empfangsadresse')[0]?.props.children;
+    expect(empfang()).toBe(TRESOR);
+    mockKonten.set(ALT, { aktiv: true, art: 'mensch' });
+    mockKonten.set(TRESOR, { aktiv: true, art: 'frei', grenze: 250 });
+    await act(async () => {
+      r.update(<Wallet />);
+    });
+    mockWallet = { ...mockWallet, balance: { balance: 6, tusd_balance: 0 } };
+    await act(async () => {
+      r.update(<Wallet />);
+    });
+    await fertig();
+    expect(empfang()).toBe(ALT);
+  });
+
+  it('Missbrauch: ein zweites Bestaetigen, waehrend ein Senden laeuft, sendet nicht noch einmal', async () => {
+    mockWallet = wallet('local', ALT);
+    mockGelesen.mockImplementation(async () => TRESOR);
+    const d = aufschub<any>();
+    mockSenden.mockImplementation(() => d.p);
+    const r = await tab();
+    await eingeben(r, AN, '1');
+    const erster = await senden(r, alert);
+    const zweiter = await senden(r, alert);
+    await act(async () => {
+      void erster.onPress();
+    });
+    await act(async () => {
+      void zweiter.onPress();
+    });
+    expect(mockSenden).toHaveBeenCalledTimes(1);
+    await act(async () => {
+      d.weiter({ ok: false, meldung: 'abgebrochen' });
+    });
+    await fertig();
+    // Danach geht ein gewolltes neues Senden wieder.
+    mockSenden.mockImplementation(async () => ({ ok: false, meldung: 'abgebrochen' }));
+    const dritter = await senden(r, alert);
+    await act(async () => {
+      await dritter.onPress();
+    });
+    expect(mockSenden).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe('Wallet-Tab, solange offen ist, ob es einen Tresor gibt', () => {
+  it('Missbrauch: Speicher nicht lesbar: kein Senden, keine Adresse, Hinweis zum Neu-Einrichten', async () => {
+    mockWallet = wallet('local', ALT);
+    mockGelesen.mockImplementation(async () => {
+      throw new Error('Schluesselbund gesperrt');
+    });
+    const r = await tab();
+    expect(sendeKnopf(r).props.disabled).toBe(true);
+    expect(mitId(r, 'konto-unlesbar')).toHaveLength(1);
+    expect(texte(r)).not.toContain('0x11111111...111111');
+    await eingeben(r, AN, '1');
+    expect(await senden(r, alert)).toBeNull();
+    expect(mockSenden).not.toHaveBeenCalled();
+    expect(mockWallet.signer.sendTransaction).not.toHaveBeenCalled();
+    await druecke(r, 'wallet.receive');
+    expect(mitId(r, 'empfangsadresse')).toHaveLength(0);
+  });
+
+  it('Missbrauch: noch nicht gelesen: kein Senden', async () => {
+    mockWallet = wallet('local', ALT);
+    mockGelesen.mockImplementation(() => new Promise(() => {}));
+    const r = await tab();
+    expect(sendeKnopf(r).props.disabled).toBe(true);
+    await eingeben(r, AN, '1');
+    expect(await senden(r, alert)).toBeNull();
+    expect(mockSenden).not.toHaveBeenCalled();
+    expect(mockWallet.signer.sendTransaction).not.toHaveBeenCalled();
+  });
+
+  it('Missbrauch: nach einem Wechsel der Wallet gilt der Tresor der vorigen nicht', async () => {
+    mockWallet = wallet('local', ALT);
+    mockGelesen.mockImplementation(async () => TRESOR);
+    const r = await tab();
+    expect(sendeKnopf(r).props.disabled).toBe(false);
+    mockWallet = wallet('local', ALT_B);
+    mockGelesen.mockImplementation(() => new Promise(() => {}));
+    await act(async () => {
+      r.update(<Wallet />);
+    });
+    await fertig();
+    expect(sendeKnopf(r).props.disabled).toBe(true);
+    await eingeben(r, AN, '1');
+    expect(await senden(r, alert)).toBeNull();
+    expect(mockSenden).not.toHaveBeenCalled();
+  });
+
+  it('Missbrauch: eine spaete Antwort zur vorigen Wallet zaehlt nicht', async () => {
+    const spaet = aufschub<string | null>();
+    mockWallet = wallet('local', ALT);
+    mockGelesen.mockImplementation(() => spaet.p);
+    const r = await tab();
+    mockWallet = wallet('local', ALT_B);
+    mockGelesen.mockImplementation(async () => null);
+    await act(async () => {
+      r.update(<Wallet />);
+    });
+    await fertig();
+    await act(async () => {
+      spaet.weiter(TRESOR);
+    });
+    await fertig();
+    expect(mitId(r, 'konto-keiner')).toHaveLength(1);
+    await eingeben(r, AN, '1');
+    const los = await senden(r, alert);
+    expect(los.text).toBe('wallet.send');
+    await act(async () => {
+      await los.onPress();
+    });
+    expect(mockSenden).not.toHaveBeenCalled();
+    expect(mockWallet.signer.sendTransaction).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('Wallet-Tab, klassisch', () => {
+  it('eine Wallet in der App ohne Tresor sendet klassisch und bekommt den Hinweis zum Einrichten', async () => {
+    mockWallet = wallet('local', ALT);
+    mockGelesen.mockImplementation(async () => null);
+    const r = await tab();
+    expect(mitId(r, 'konto-keiner')).toHaveLength(1);
+    await eingeben(r, AN, '1');
+    const los = await senden(r, alert);
+    await act(async () => {
+      await los.onPress();
+    });
+    expect(mockWallet.signer.sendTransaction).toHaveBeenCalledWith({ to: AN, value: 10n ** 18n });
+    expect(mockSenden).not.toHaveBeenCalled();
+  });
+
+  it('WalletConnect sendet klassisch, liest keinen Tresor und zeigt den Hinweis', async () => {
+    mockWallet = wallet('walletconnect', ALT);
+    const r = await tab();
+    expect(mockGelesen).not.toHaveBeenCalled();
+    expect(texte(r)).toContain('wallet.wcHinweis');
+    expect(mitId(r, 'konto-keiner')).toHaveLength(0);
+    await eingeben(r, AN, '1');
+    const los = await senden(r, alert);
+    await act(async () => {
+      await los.onPress();
+    });
+    expect(mockWallet.signer.sendTransaction).toHaveBeenCalledTimes(1);
+  });
+
+  it('Missbrauch: ein zweites Bestaetigen, waehrend ein klassisches Senden laeuft, sendet nicht noch einmal', async () => {
+    mockWallet = wallet('local', ALT);
+    mockGelesen.mockImplementation(async () => null);
+    const d = aufschub<string>();
+    mockWallet.signer.sendTransaction.mockImplementation(() => d.p);
+    const r = await tab();
+    await eingeben(r, AN, '1');
+    const erster = await senden(r, alert);
+    const zweiter = await senden(r, alert);
+    await act(async () => {
+      void erster.onPress();
+    });
+    await act(async () => {
+      void zweiter.onPress();
+    });
+    expect(mockWallet.signer.sendTransaction).toHaveBeenCalledTimes(1);
+    await act(async () => {
+      d.weiter('0x' + 'cd'.repeat(32));
+    });
+  });
+});
