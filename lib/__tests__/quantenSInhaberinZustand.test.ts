@@ -264,11 +264,32 @@ describe('B4b-4c-2b′: Zustand der Inhaberin verschlüsselt in der Ablage', () 
     w.ablage.m.delete(CT + 0);
     w.ablage.m.set(CT + 1, ct0);
     await expect(zustandAnzeigen(w.u)).rejects.toThrow('nicht lesbar');
-    // zustandLesen bleibt bei null: vergessen räumt den Rest auf.
+    // zustandLesen bleibt bei null. vergessen räumt den Rest nur mit
+    // verlorenAufraeumen auf; ohne die Option wirft es und löscht nichts.
     expect(await zustandLesen(w.u)).toBeNull();
-    await vergessen(w.u);
+    await expect(vergessen(w.u)).rejects.toThrow('nicht lesbar');
+    await expect(vergessen(w.u, {})).rejects.toThrow('nicht lesbar');
+    expect(w.ablage.m.get(CT + 1)).toBe(ct0);
+    await vergessen(w.u, { verlorenAufraeumen: true });
     expect(w.ablage.m.size).toBe(0);
     expect(await zustandAnzeigen(w.u)).toBeNull();
+  });
+
+  test('Missbrauch (H1 der Prüfung von #207): fehlt der Anker erst nach dem Laden der Seite, löscht vergessen ohne die Option nichts', async () => {
+    const w = welt();
+    await neu(w.u, 64, 2, STELLEN);
+    w.speicher.m.delete(ANKER);
+    const speicherVorher = new Map(w.speicher.m);
+    const ablageVorher = new Map(w.ablage.m);
+    await expect(vergessen(w.u)).rejects.toThrow('nicht lesbar');
+    await expect(vergessen(w.u, { verlorenAufraeumen: false })).rejects.toThrow('nicht lesbar');
+    expect(w.speicher.m).toEqual(speicherVorher);
+    expect(w.ablage.m).toEqual(ablageVorher);
+  });
+
+  test('ohne Anker und ohne Rest geht vergessen auch ohne die Option, ebenso ohne Ablage', async () => {
+    await expect(vergessen(welt().u)).resolves.toBeUndefined();
+    await expect(vergessen(welt(false).u)).resolves.toBeUndefined();
   });
 
   test('nach einem Rest ohne Anker: eine neue Bestellung überschreibt ihn und ist lesbar', async () => {
@@ -289,7 +310,7 @@ describe('B4b-4c-2b′: Zustand der Inhaberin verschlüsselt in der Ablage', () 
     expect(await zustandAnzeigen(ohne.u)).toMatchObject({ n: 64 });
   });
 
-  test('scheitert beim Vergessen das Löschen eines Platzes nach dem Anker, ist der Rest nicht lesbar; ein zweites Vergessen räumt auf', async () => {
+  test('scheitert beim Vergessen das Löschen eines Platzes nach dem Anker, ist der Rest nicht lesbar; ein zweites Vergessen räumt nur mit verlorenAufraeumen auf', async () => {
     const w = welt();
     await neu(w.u, 64, 2, STELLEN);
     const loeschen = w.ablage.loeschen;
@@ -301,7 +322,9 @@ describe('B4b-4c-2b′: Zustand der Inhaberin verschlüsselt in der Ablage', () 
     expect(w.speicher.m.has(ANKER)).toBe(false);
     await expect(zustandAnzeigen(w.u)).rejects.toThrow('nicht lesbar');
     w.ablage.loeschen = loeschen;
-    await vergessen(w.u);
+    await expect(vergessen(w.u)).rejects.toThrow('nicht lesbar');
+    expect(w.ablage.m.has(CT + 0)).toBe(true);
+    await vergessen(w.u, { verlorenAufraeumen: true });
     expect(await zustandAnzeigen(w.u)).toBeNull();
   });
 });

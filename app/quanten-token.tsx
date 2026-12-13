@@ -325,10 +325,12 @@ export default function QuantenToken() {
 
   // Ist der Zustand lesbar, prueft vergessen selbst, ob der Token noch auf der
   // Kette steht, und laesst das dann nicht zu. Ist er nicht lesbar und fehlt der
-  // Anker, loescht vergessen den Rest ohne diese Pruefung: Darum dann eine
-  // eigene Rueckfrage, die das sagt, mit eigenem Knopf. Ist er aus einem anderen
-  // Grund nicht lesbar (etwa ein beschaedigter Anker), wirft vergessen, und der
-  // Fehler steht da.
+  // Anker, laesst sich das nicht pruefen: Darum dann eine eigene Rueckfrage, die
+  // das sagt, mit eigenem Knopf, und nur von dort ruft die Seite vergessen mit
+  // verlorenAufraeumen auf. Ohne die Option loescht vergessen keinen Rest ohne
+  // Anker, auch wenn der Anker erst nach dem Laden der Seite verschwunden ist.
+  // Ist der Zustand aus einem anderen Grund nicht lesbar (etwa ein beschaedigter
+  // Anker), wirft vergessen, und der Fehler steht da.
   const loeschen = () => {
     const ungeprueft = unlesbar !== null;
     Alert.alert(t('node.qtVergessen'), t(ungeprueft ? 'node.qtVergessenUnlesbarFrage' : 'node.qtVergessenFrage'), [
@@ -336,7 +338,12 @@ export default function QuantenToken() {
       {
         text: t(ungeprueft ? 'node.qtVergessenEndgueltig' : 'node.qtVergessen'),
         style: 'destructive',
-        onPress: () => void schritt('vergessen', async () => { await vergessen(u); setBestellung(null); setVorlage(null); }),
+        onPress: () =>
+          void schritt('vergessen', async () => {
+            await (ungeprueft ? vergessen(u, { verlorenAufraeumen: true }) : vergessen(u));
+            setBestellung(null);
+            setVorlage(null);
+          }),
       },
     ]);
   };

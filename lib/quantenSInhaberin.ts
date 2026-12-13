@@ -935,7 +935,7 @@ export async function einloesen(
  * Sicherung), loescht und null zurueckgibt, oder wenn beim Vergessen das
  * Loeschen eines Platzes nach dem Anker scheitert. zustandLesen selbst bleibt
  * dabei: null. So koennen neu (ueberschreibt die Plaetze) und vergessen (loescht
- * sie) einen solchen Rest aufraeumen.
+ * sie, nur mit { verlorenAufraeumen: true }) einen solchen Rest aufraeumen.
  */
 export async function zustandAnzeigen(u: Umgebung): Promise<{ n: number; v: number; k?: string; stellen: [string, string]; gebunden: boolean; wegB: boolean } | null> {
   const z = await zustandLesen(u);
@@ -952,10 +952,22 @@ async function zustandRest(u: Umgebung): Promise<boolean> {
   return (await u.ablage.lesen(ZUSTAND_CT + 0)) !== null || (await u.ablage.lesen(ZUSTAND_CT + 1)) !== null;
 }
 
-/** vergessen: nur, wenn kein Token angenommen ist oder er nicht mehr auf der Kette steht. */
-export async function vergessen(u: Umgebung): Promise<void> {
+/**
+ * vergessen: nur, wenn kein Token angenommen ist oder er nicht mehr auf der
+ * Kette steht. Fehlt der Anker und liegt noch ein Rest des Zustands in der
+ * Ablage (zustandAnzeigen wirft dann), laesst sich das nicht pruefen: Einen
+ * solchen Rest loescht vergessen nur mit { verlorenAufraeumen: true }. Die
+ * Token-Seite uebergibt die Option nur aus ihrer eigenen Rueckfrage fuer einen
+ * Zustand, der nicht lesbar ist (app/quanten-token.tsx). Ohne die Option wirft
+ * vergessen dann und loescht nichts, auch wenn der Anker erst nach dem Laden
+ * der Seite verschwunden ist.
+ */
+export async function vergessen(u: Umgebung, opt?: { verlorenAufraeumen?: boolean }): Promise<void> {
   const z = await zustandLesen(u);
   if (z?.k && (await stand(u, z.k)) != null) fehler('der Token steht noch auf der Kette -- erst einloesen');
+  if (!z && opt?.verlorenAufraeumen !== true && (await zustandRest(u))) {
+    fehler('Zustand im Geraet nicht lesbar: Anker fehlt, Chiffrat liegt noch in der Ablage');
+  }
   await u.speicher.loeschen(SCHLUESSEL);
   await zustandLoeschen(u);
   await u.ablage?.loeschen(CHIFFRATE);

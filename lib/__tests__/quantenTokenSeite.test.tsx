@@ -86,7 +86,7 @@ jest.mock('@/lib/quantenSInhaberin', () => {
   };
   return new Proxy(ersatz, { get: (z, k: string) => (k in z ? z[k] : echt[k]) });
 });
-const mockVergessen = jest.fn(async (_u: any) => {});
+const mockVergessen = jest.fn(async (_u: any, _opt?: { verlorenAufraeumen?: boolean }) => {});
 const mockPfandVor = jest.fn(async (_u: any): Promise<any> => ({ noetig: false, betrag: 0 }));
 const mockStand = jest.fn(async (_u: any, _k: string): Promise<any> => null);
 const mockIPfandZurueck = jest.fn(async (_u: any, _k: string) => {});
@@ -563,12 +563,14 @@ describe('Nr. 138: Zustand nicht lesbar', () => {
     await act(async () => wahl[1].onPress());
     await act(async () => {});
     expect(mockVergessen).toHaveBeenCalledTimes(1);
+    // Nur nach dieser Rückfrage löscht vergessen einen Rest ohne Anker.
+    expect(mockVergessen.mock.calls[0][1]).toEqual({ verlorenAufraeumen: true });
     expect(texte(root)).toContain('node.qtKeiner');
     expect(texte(root)).not.toContain('node.qtUnlesbar');
     expect(root.findAllByProps({ testID: 'vergessen' }).length).toBe(0);
   });
 
-  test('lesbarer Zustand: Vergessen mit der bisherigen Rückfrage (vergessen prüft die Kette selbst)', async () => {
+  test('lesbarer Zustand: Vergessen mit der bisherigen Rückfrage (vergessen prüft die Kette selbst), ohne verlorenAufraeumen', async () => {
     mockZustand.mockResolvedValue({ n: 10, v: 2, stellen: ['0x1', '0x2'], gebunden: false });
     mockBestellung.mockResolvedValue(null);
     const root = await zeigen();
@@ -576,6 +578,10 @@ describe('Nr. 138: Zustand nicht lesbar', () => {
     const [, text, wahl] = alert.mock.calls.at(-1) as any[];
     expect(text).toBe('node.qtVergessenFrage');
     expect(wahl[1].text).toBe('node.qtVergessen');
+    await act(async () => wahl[1].onPress());
+    await act(async () => {});
+    expect(mockVergessen).toHaveBeenCalledTimes(1);
+    expect(mockVergessen.mock.calls[0][1]).toBeUndefined();
   });
 
   test('scheitert vergessen (etwa ein beschädigter Anker), steht der Fehler da und die Seite bleibt „nicht lesbar“', async () => {
