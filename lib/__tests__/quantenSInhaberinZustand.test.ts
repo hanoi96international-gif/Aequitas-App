@@ -775,9 +775,9 @@ describe('Nr. 140 Teil 1: feste Codes der Lesefehler', () => {
         'lib/quantenSInhaberin.ts|type QuantenSCode,',
         'lib/quantenSInhaberin.ts|function fehler(text: string, grund: QuantenSArt | QuantenSCode): never {',
         'lib/quantenSInhaberin.ts|function verloren(text: string, code: QuantenSCode): never {',
-        "app/quanten-token.tsx|import { QuantenSFehler, type Bestellung, type QuantenSCode } from '@/lib/quantenS';",
+        "app/quanten-token.tsx|import { QuantenSFehler, type Bestellung, type QuantenSArt, type QuantenSCode } from '@/lib/quantenS';",
         'app/quanten-token.tsx|const GRUND_TEXT: Record<QuantenSCode, TranslationKey> = {',
-        'app/quanten-token.tsx|type Grund = { text: string; code?: QuantenSCode };',
+        'app/quanten-token.tsx|type Grund = { text: string; code?: QuantenSCode; art?: QuantenSArt };',
       ].sort(),
     );
     expect(mitArtTyp.sort()).toEqual(
