@@ -178,7 +178,7 @@ const id: Translations = {
     wcHinweis: "Dengan WalletConnect kamu masih mengirim dengan cara klasik. Untuk mengirim aman-kuantum, gunakan akun (brankas) dari wallet di aplikasi ini.",
     kontoUnlesbar: "Ponsel ini saat ini tidak dapat membaca apakah wallet ini punya akun (brankas). Sampai bisa, aplikasi tidak menampilkan alamat di sini dan tidak mengirim. Buka brankas dan siapkan lagi dengan frasa seed kamu.",
     fachToken: "Token kuantum",
-    tokenUnlesbar: "Ponsel ini saat ini tidak dapat membaca apakah ia menyimpan token kuantum. Sampai bisa, aplikasi tidak menampilkan saldo total.",
+    tokenUnlesbar: "Ponsel ini saat ini tidak dapat membaca apakah ia menyimpan token kuantum. Sampai bisa, aplikasi tidak menampilkan saldo total. Apa yang harus dilakukan ada di “Buka token kuantum”.",
     tokenOeffnen: "Buka token kuantum",
   },
   network: {
@@ -821,6 +821,9 @@ const id: Translations = {
     qtVorlageHinweis: "Tunjukkan kode ini hanya ke titik penerimaan {b} – siapa pun yang memilikinya bisa menukar di sana. Titik itu memeriksanya sendiri terhadap rantai.",
     qtVergessen: "Lupakan",
     qtVergessenFrage: "Hapus kunci dan status? Token yang masih di rantai akan hilang – aplikasi tidak mengizinkannya.",
+    qtVergessenUnlesbarFrage: "Status tidak dapat dibaca. Jadi aplikasi tidak dapat memeriksa apakah di dalamnya ada token yang masih di rantai. Jika ada, dengan melupakannya token itu hilang permanen di ponsel ini.",
+    qtVergessenEndgueltig: "Lupakan permanen",
+    qtUnlesbar: "Status token kuantum di ponsel ini tidak dapat dibaca. Jadi tidak jelas apakah ada token di sini. Coba lagi nanti; jika tetap begitu, Anda bisa melupakan status di bawah.",
     qtFehler: "Dihentikan:",
     qtC1: "Masukkan C1",
     qtMeinKonto: "Masukkan akun saya",

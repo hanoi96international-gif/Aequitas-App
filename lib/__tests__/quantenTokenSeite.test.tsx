@@ -78,7 +78,7 @@ jest.mock('@/lib/quantenSInhaberin', () => {
     abholen: (...a: any[]) => mockAbholen(...a),
     einloesen: (...a: any[]) => mockEinloesen(...a),
     bestellungAnzeigen: (...a: any[]) => mockBestellung(...a),
-    vergessen: jest.fn(),
+    vergessen: (...a: any[]) => (mockVergessen as any)(...a),
     // P3/P5b: Pfand der Inhaberin.
     pfandVorBindung: (...a: any[]) => (mockPfandVor as any)(...a),
     stand: (...a: any[]) => (mockStand as any)(...a),
@@ -86,6 +86,7 @@ jest.mock('@/lib/quantenSInhaberin', () => {
   };
   return new Proxy(ersatz, { get: (z, k: string) => (k in z ? z[k] : echt[k]) });
 });
+const mockVergessen = jest.fn(async (_u: any, _opt?: { verlorenAufraeumen?: boolean }) => {});
 const mockPfandVor = jest.fn(async (_u: any): Promise<any> => ({ noetig: false, betrag: 0 }));
 const mockStand = jest.fn(async (_u: any, _k: string): Promise<any> => null);
 const mockIPfandZurueck = jest.fn(async (_u: any, _k: string) => {});
@@ -521,4 +522,102 @@ test('P5c: Nachweise erst auf Knopfdruck pruefen; Faelschung nachweisen erst nac
   expect(texte(root)).toContain('node.qfOk');
   expect(knoepfe(root, 'node.qfFuehren').length).toBe(0); // erledigt
   alert.mockRestore();
+});
+
+describe('Nr. 138: Zustand nicht lesbar', () => {
+  const REST = 'Zustand im Geraet nicht lesbar: Anker fehlt, Chiffrat liegt noch in der Ablage';
+  const { SCHLUESSEL_WEG } = jest.requireActual('@/lib/quantenSInhaberin');
+  let alert: jest.SpyInstance;
+  beforeEach(() => {
+    alert = jest.spyOn(RN.Alert, 'alert').mockImplementation(() => {});
+  });
+  afterEach(() => alert.mockRestore());
+
+  test('Missbrauch: Anker fehlt, Rest liegt -- „nicht lesbar“ mit Grund, nie „keine Bestellung“, keine neue Bestellung', async () => {
+    mockZustand.mockRejectedValue(new Error(REST));
+    const root = await zeigen();
+    expect(texte(root)).toContain('node.qtUnlesbar');
+    expect(texte(root)).toContain(REST);
+    expect(texte(root)).not.toContain('node.qtKeiner');
+    expect(texte(root)).not.toContain('node.qtSchritt1');
+    expect(knoepfe(root, 'node.qtAnlegen').length).toBe(0);
+    expect(mockBestellung).not.toHaveBeenCalled();
+    expect(mockStand).not.toHaveBeenCalled();
+  });
+
+  test('Missbrauch: Vergessen ohne lesbaren Zustand nur nach eigener Rückfrage; Abbrechen löscht nichts', async () => {
+    mockZustand.mockRejectedValue(new Error(REST));
+    const root = await zeigen();
+    await act(async () => root.findByProps({ testID: 'vergessen' }).props.onPress());
+    expect(mockVergessen).not.toHaveBeenCalled();
+    const [titel, text, wahl] = alert.mock.calls.at(-1) as any[];
+    expect(titel).toBe('node.qtVergessen');
+    expect(text).toBe('node.qtVergessenUnlesbarFrage');
+    expect(wahl.map((w: any) => w.text)).toEqual(['common.cancel', 'node.qtVergessenEndgueltig']);
+    expect(wahl[1].style).toBe('destructive');
+    // Abbrechen: der Knopf hat kein onPress, es geschieht nichts.
+    expect(wahl[0].onPress).toBeUndefined();
+    expect(mockVergessen).not.toHaveBeenCalled();
+    // Bestätigt: vergessen räumt auf, danach zeigt die Seite „keine Bestellung“.
+    mockZustand.mockResolvedValue(null);
+    await act(async () => wahl[1].onPress());
+    await act(async () => {});
+    expect(mockVergessen).toHaveBeenCalledTimes(1);
+    // Nur nach dieser Rückfrage löscht vergessen einen Rest ohne Anker.
+    expect(mockVergessen.mock.calls[0][1]).toEqual({ verlorenAufraeumen: true });
+    expect(texte(root)).toContain('node.qtKeiner');
+    expect(texte(root)).not.toContain('node.qtUnlesbar');
+    expect(root.findAllByProps({ testID: 'vergessen' }).length).toBe(0);
+  });
+
+  test('lesbarer Zustand: Vergessen mit der bisherigen Rückfrage (vergessen prüft die Kette selbst), ohne verlorenAufraeumen', async () => {
+    mockZustand.mockResolvedValue({ n: 10, v: 2, stellen: ['0x1', '0x2'], gebunden: false });
+    mockBestellung.mockResolvedValue(null);
+    const root = await zeigen();
+    await act(async () => root.findByProps({ testID: 'vergessen' }).props.onPress());
+    const [, text, wahl] = alert.mock.calls.at(-1) as any[];
+    expect(text).toBe('node.qtVergessenFrage');
+    expect(wahl[1].text).toBe('node.qtVergessen');
+    await act(async () => wahl[1].onPress());
+    await act(async () => {});
+    expect(mockVergessen).toHaveBeenCalledTimes(1);
+    expect(mockVergessen.mock.calls[0][1]).toBeUndefined();
+  });
+
+  test('scheitert vergessen (etwa ein beschädigter Anker), steht der Fehler da und die Seite bleibt „nicht lesbar“', async () => {
+    mockZustand.mockRejectedValue(new Error('Zustand im Geraet beschaedigt (Anker)'));
+    mockVergessen.mockRejectedValueOnce(new Error('Zustand im Geraet beschaedigt (Anker)'));
+    const root = await zeigen();
+    await act(async () => root.findByProps({ testID: 'vergessen' }).props.onPress());
+    const [, , wahl] = alert.mock.calls.at(-1) as any[];
+    await act(async () => wahl[1].onPress());
+    await act(async () => {});
+    expect(texte(root).join(' ')).toContain('node.qtFehler Zustand im Geraet beschaedigt (Anker)');
+    expect(texte(root)).toContain('node.qtUnlesbar');
+    expect(texte(root)).not.toContain('node.qtKeiner');
+  });
+
+  test('Lesefehler der Bestellung: der Zustand bleibt stehen, der Grund steht da, kein Schritt 1', async () => {
+    mockZustand.mockResolvedValue({ n: 10, v: 2, stellen: ['0x1', '0x2'], gebunden: false });
+    mockBestellung.mockRejectedValue(new Error(SCHLUESSEL_WEG));
+    const root = await zeigen();
+    expect(texte(root)).toContain('node.qtBestellt');
+    expect(texte(root)).toContain('node.qtSchluesselWeg');
+    expect(texte(root)).not.toContain('node.qtKeiner');
+    expect(texte(root)).not.toContain('node.qtUnlesbar');
+    expect(knoepfe(root, 'node.qtAnlegen').length).toBe(0);
+    expect(knoepfe(root, 'node.qtVergessen').length).toBe(1);
+  });
+
+  test('Netzfehler beim Stand: der Token bleibt stehen, nur kein Pfand', async () => {
+    const K = 'ab'.repeat(32);
+    mockZustand.mockResolvedValue({ n: 10, v: 2, k: K, stellen: ['0x1', '0x2'], gebunden: false });
+    mockStand.mockRejectedValueOnce(new Error('Netz'));
+    const root = await zeigen();
+    expect(texte(root)).toContain('node.qtToken');
+    expect(texte(root)).toContain('node.qtSchritt3');
+    expect(texte(root)).not.toContain('node.qtKeiner');
+    expect(texte(root)).not.toContain('node.qtUnlesbar');
+    expect(texte(root)).not.toContain('node.qtPfandTitel');
+  });
 });

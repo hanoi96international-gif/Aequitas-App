@@ -178,7 +178,7 @@ const tr: Translations = {
     wcHinweis: "WalletConnect ile hâlâ klasik yolla gönderiyorsun. Kuantum güvenli göndermek için bu uygulamadaki bir cüzdanın hesabını (kasa) kullan.",
     kontoUnlesbar: "Bu telefon, bu cüzdanın bir hesabı (kasa) olup olmadığını şu an okuyamıyor. O zamana kadar uygulama burada adres göstermez ve gönderim yapmaz. Kasayı aç ve kurtarma ifadenle yeniden kur.",
     fachToken: "Kuantum jetonu",
-    tokenUnlesbar: "Bu telefon, bir kuantum jetonu tutup tutmadığını şu an okuyamıyor. O zamana kadar uygulama toplam bakiyeyi göstermez.",
+    tokenUnlesbar: "Bu telefon, bir kuantum jetonu tutup tutmadığını şu an okuyamıyor. O zamana kadar uygulama toplam bakiyeyi göstermez. Ne yapılacağı “Kuantum jetonunu aç” altında.",
     tokenOeffnen: "Kuantum jetonunu aç",
   },
   network: {
@@ -821,6 +821,9 @@ const tr: Translations = {
     qtVorlageHinweis: "Bu kodu yalnızca kabul noktası {b}'ye göster – kimde varsa orada bozdurabilir. Nokta kodu zincire karşı kendisi denetler.",
     qtVergessen: "Unut",
     qtVergessenFrage: "Anahtar ve durum silinsin mi? Hâlâ zincirde olan bir jeton kaybolurdu – uygulama buna izin vermez.",
+    qtVergessenUnlesbarFrage: "Durum okunamıyor. Bu yüzden uygulama, içinde hâlâ zincirde olan bir jeton olup olmadığını kontrol edemez. Varsa, unutmakla o jeton bu telefonda kalıcı olarak kaybolur.",
+    qtVergessenEndgueltig: "Kalıcı olarak unut",
+    qtUnlesbar: "Bu telefondaki kuantum jetonunun durumu okunamıyor. Bu yüzden burada bir jeton olup olmadığı belirsiz. Daha sonra tekrar dene; böyle kalırsa durumu aşağıdan unutabilirsin.",
     qtFehler: "Durduruldu:",
     qtC1: "C1'i gir",
     qtMeinKonto: "Hesabımı gir",

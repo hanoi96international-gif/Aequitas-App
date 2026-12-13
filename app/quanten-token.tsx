@@ -47,6 +47,14 @@ export default function QuantenToken() {
   const { t, lang } = useLanguage();
   const u = React.useMemo(() => standardUmgebung(), []);
   const [zustand, setZustand] = useState<Anzeige>(null);
+  // Nr. 138: Der Zustand der Inhaberin ist nicht lesbar (zustandAnzeigen wirft,
+  // etwa wenn nur noch ein Chiffrat ohne Anker in der Ablage liegt). Dann ist
+  // offen, ob es einen Token gibt: Die Seite zeigt das mit dem Grund (die
+  // Meldung des Fehlers), bietet keine neue Bestellung an und "Vergessen" nur
+  // mit eigener Rueckfrage. null = lesbar.
+  const [unlesbar, setUnlesbar] = useState<string | null>(null);
+  // Die offene Bestellung liess sich nicht lesen (Grund), der Zustand aber schon.
+  const [bestellungFehler, setBestellungFehler] = useState<string | null>(null);
   const [n, setN] = useState('1104');
   const [v, setV] = useState('1');
   const [stelle0, setStelle0] = useState('');
@@ -77,14 +85,36 @@ export default function QuantenToken() {
   // P5c: Nachweise einer Faelschung, die diese Stelle fuehren kann (null = noch nicht geprueft).
   const [nachweise, setNachweise] = useState<{ k: string; lage: NachweisLage }[] | null>(null);
 
+  // Drei getrennte Lesevorgaenge: Scheitert das Lesen der Bestellung oder des
+  // Pfands (etwa das Netz), bleibt der gelesene Zustand stehen. Nur wenn der
+  // Zustand selbst nicht lesbar ist, gilt die Seite als "nicht lesbar"; nie
+  // zeigt ein Lesefehler "keine Bestellung".
   const laden = useCallback(async () => {
+    let z: Anzeige = null;
     try {
-      const z = await zustandAnzeigen(u);
+      z = await zustandAnzeigen(u);
       setZustand(z);
-      // Eine offene Bestellung (noch kein Token) wieder zeigen, etwa nach einem Neustart.
-      if (z && !z.k) setBestellung(await bestellungAnzeigen(u));
-      // Pfand der Inhaberin: nur zur Anzeige und fuer den Knopf "zurueckholen";
-      // die Kette prueft Frist und Empfaenger selbst.
+      setUnlesbar(null);
+    } catch (e: any) {
+      setZustand(null);
+      setUnlesbar(typeof e?.message === 'string' ? e.message : '');
+    }
+    // Eine offene Bestellung (noch kein Token) wieder zeigen, etwa nach einem Neustart.
+    if (z && !z.k) {
+      try {
+        setBestellung(await bestellungAnzeigen(u));
+        setBestellungFehler(null);
+      } catch (e: any) {
+        setBestellung(null);
+        setBestellungFehler(typeof e?.message === 'string' ? e.message : '');
+      }
+    } else {
+      setBestellungFehler(null);
+    }
+    // Pfand der Inhaberin: nur zur Anzeige und fuer den Knopf "zurueckholen";
+    // die Kette prueft Frist und Empfaenger selbst. Ist der Stand nicht zu
+    // lesen, zeigt die Seite kein Pfand.
+    try {
       const st = z?.k ? await stand(u, z.k) : null;
       const betrag = st?.pfand_inhaberin;
       const nach = st?.pfand_inhaberin_zurueck_nach;
@@ -94,7 +124,7 @@ export default function QuantenToken() {
           : null,
       );
     } catch {
-      setZustand(null);
+      setPfandI(null);
     }
     try {
       setAnnahmeB(await annahmeWegBStand(u));
@@ -104,15 +134,17 @@ export default function QuantenToken() {
   }, [u]);
   useFocusEffect(useCallback(() => void laden(), [laden]));
 
+  // SCHLUESSEL_WEG ist ein fester deutscher Text; die Seite zeigt dafuer den
+  // Text der gewaehlten Sprache.
+  const grundText = (m: string) => (m === SCHLUESSEL_WEG ? t('node.qtSchluesselWeg') : m);
+
   const schritt = async (name: string, f: () => Promise<void>) => {
     setLaeuft(name);
     setMeldung(null);
     try {
       await f();
     } catch (e: any) {
-      // SCHLUESSEL_WEG ist ein fester deutscher Text; die Seite zeigt dafuer
-      // den Text der gewaehlten Sprache.
-      const grund = e?.message === SCHLUESSEL_WEG ? t('node.qtSchluesselWeg') : (e?.message ?? '');
+      const grund = grundText(e?.message ?? '');
       const text = `${t('node.qtFehler')} ${grund}`.trim();
       setMeldung({ ok: false, text });
       // Auch als Fenster: die Meldung unten auf der Seite sieht man nicht, wenn
@@ -291,11 +323,30 @@ export default function QuantenToken() {
       },
     ]);
 
-  const loeschen = () =>
-    Alert.alert(t('node.qtVergessen'), t('node.qtVergessenFrage'), [
+  // Ist der Zustand lesbar, prueft vergessen selbst, ob der Token noch auf der
+  // Kette steht, und laesst das dann nicht zu. Ist er nicht lesbar und fehlt der
+  // Anker, laesst sich das nicht pruefen: Darum dann eine eigene Rueckfrage, die
+  // das sagt, mit eigenem Knopf, und nur von dort ruft die Seite vergessen mit
+  // verlorenAufraeumen auf. Ohne die Option loescht vergessen keinen Rest ohne
+  // Anker, auch wenn der Anker erst nach dem Laden der Seite verschwunden ist.
+  // Ist der Zustand aus einem anderen Grund nicht lesbar (etwa ein beschaedigter
+  // Anker), wirft vergessen, und der Fehler steht da.
+  const loeschen = () => {
+    const ungeprueft = unlesbar !== null;
+    Alert.alert(t('node.qtVergessen'), t(ungeprueft ? 'node.qtVergessenUnlesbarFrage' : 'node.qtVergessenFrage'), [
       { text: t('common.cancel'), style: 'cancel' },
-      { text: t('node.qtVergessen'), style: 'destructive', onPress: () => void schritt('vergessen', async () => { await vergessen(u); setBestellung(null); setVorlage(null); }) },
+      {
+        text: t(ungeprueft ? 'node.qtVergessenEndgueltig' : 'node.qtVergessen'),
+        style: 'destructive',
+        onPress: () =>
+          void schritt('vergessen', async () => {
+            await (ungeprueft ? vergessen(u, { verlorenAufraeumen: true }) : vergessen(u));
+            setBestellung(null);
+            setVorlage(null);
+          }),
+      },
     ]);
+  };
 
   const bestellungText = bestellung ? JSON.stringify(bestellung) : '';
   const vorlageText = vorlage ? JSON.stringify(vorlage) : '';
@@ -310,18 +361,24 @@ export default function QuantenToken() {
 
         <View style={S.card}>
           <Text style={S.title}>{t('node.qtStand')}</Text>
-          {!zustand ? (
+          {unlesbar !== null ? (
+            <>
+              <Text style={S.fehler}>{t('node.qtUnlesbar')}</Text>
+              {unlesbar ? <Text style={[S.muted, { marginTop: 6 }]}>{grundText(unlesbar)}</Text> : null}
+            </>
+          ) : !zustand ? (
             <Text style={S.muted}>{t('node.qtKeiner')}</Text>
           ) : (
             <>
               <Text style={S.body}>{zustand.k ? t('node.qtToken').replace('{k}', zustand.k.slice(0, 12) + '…') : t('node.qtBestellt')}</Text>
               <Text style={S.muted}>{t('node.qtGroesse').replace('{n}', String(zustand.n)).replace('{v}', String(zustand.v))}</Text>
               {zustand.gebunden ? <Text style={S.muted}>{t('node.qwGebunden')}</Text> : null}
+              {bestellungFehler !== null ? <Text style={[S.fehler, { marginTop: 6 }]}>{grundText(bestellungFehler)}</Text> : null}
             </>
           )}
         </View>
 
-        {!zustand ? (
+        {!zustand && unlesbar === null ? (
           <View style={S.card}>
             <Text style={S.title}>{t('node.qtSchritt1')}</Text>
             <Text style={S.body}>{t('node.qtBestellenText')}</Text>
@@ -555,8 +612,8 @@ export default function QuantenToken() {
           </View>
         ) : null}
 
-        {zustand ? (
-          <TouchableOpacity style={[S.card, { alignItems: 'center' }]} onPress={loeschen} disabled={beschaeftigt} accessibilityRole="button">
+        {zustand || unlesbar !== null ? (
+          <TouchableOpacity style={[S.card, { alignItems: 'center' }]} onPress={loeschen} disabled={beschaeftigt} accessibilityRole="button" testID="vergessen">
             <Text style={S.muted}>{t('node.qtVergessen')}</Text>
           </TouchableOpacity>
         ) : null}

@@ -178,7 +178,7 @@ const en: Translations = {
     wcHinweis: "With WalletConnect you still send the classic way. To send quantum-safe, use the account (vault) of a wallet in this app.",
     kontoUnlesbar: "This phone can't read right now whether this wallet has an account (vault). Until it can, the app shows no address here and does not send. Open the vault and set it up again with your seed phrase.",
     fachToken: "Quantum token",
-    tokenUnlesbar: "This phone can't read right now whether it holds a quantum token. Until it can, the app shows no total balance.",
+    tokenUnlesbar: "This phone can't read right now whether it holds a quantum token. Until it can, the app shows no total balance. What to do is under “Open quantum token”.",
     tokenOeffnen: "Open quantum token",
   },
   network: {
@@ -821,6 +821,9 @@ const en: Translations = {
     qtVorlageHinweis: "Show this code only to acceptance point {b} – whoever has it can redeem there. The point checks it itself against the chain.",
     qtVergessen: "Forget",
     qtVergessenFrage: "Delete key and state? A token still on the chain would be lost – the app does not allow that.",
+    qtVergessenUnlesbarFrage: "The state can't be read. So the app can't check whether it holds a token that is still on the chain. If it does, forgetting loses that token on this phone for good.",
+    qtVergessenEndgueltig: "Forget for good",
+    qtUnlesbar: "The state of the quantum token on this phone can't be read. So it is unclear whether a token is held here. Try again later; if it stays this way, you can forget the state below.",
     qtFehler: "Stopped:",
     qtC1: "Enter C1",
     qtMeinKonto: "Enter my account",

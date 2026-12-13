@@ -178,7 +178,7 @@ const zh: Translations = {
     wcHinweis: "使用 WalletConnect 时，你仍以传统方式转出。要抗量子转出，请使用本应用中钱包的账户（保险库）。",
     kontoUnlesbar: "此手机目前无法读取该钱包是否有账户（保险库）。在此之前，应用不会在这里显示地址，也不会转出。请打开保险库，用你的助记词重新设置。",
     fachToken: "量子代币",
-    tokenUnlesbar: "此手机目前无法读取其中是否有量子代币。在此之前，应用不会显示总余额。",
+    tokenUnlesbar: "此手机目前无法读取其中是否有量子代币。在此之前，应用不会显示总余额。处理方法见“打开量子代币”。",
     tokenOeffnen: "打开量子代币",
   },
   network: {
@@ -821,6 +821,9 @@ const zh: Translations = {
     qtVorlageHinweis: "只向受理点 {b} 出示此码——谁拿到它，谁就能在那里兑换。受理点会自行对照链检查。",
     qtVergessen: "忘记",
     qtVergessenFrage: "删除密钥和状态？仍在链上的代币将会丢失——应用不允许这样做。",
+    qtVergessenUnlesbarFrage: "状态无法读取，因此应用无法检查其中是否有仍在链上的代币。如果有，忘记后该代币在此手机上将永久丢失。",
+    qtVergessenEndgueltig: "永久忘记",
+    qtUnlesbar: "无法读取此手机上量子代币的状态，因此不确定这里是否有代币。请稍后再试；如果一直如此，可以在下方忘记该状态。",
     qtFehler: "已中止：",
     qtC1: "填入 C1",
     qtMeinKonto: "填入我的账户",
