@@ -4,7 +4,8 @@
 // ist offen, ob es einen Tresor gibt (noch nicht gelesen, Speicher nicht
 // lesbar), sendet und empfaengt der Tab nicht; Werte vom Knoten, die nicht
 // passen, zaehlen als unbekannt, nie als 0.
-import { empfangsAdresse, gesamt, sendeQuelle, wert, type TresorFach } from '../walletFaecher';
+import { empfangsAdresse, gesamt, sendeQuelle, tokenFachLaden, tokenTeil, tokenWert, wert, type TresorFach } from '../walletFaecher';
+import type { QuantenWErgebnis, QuantenWStand } from '../quantenW';
 
 const ALT = '0x' + '11'.repeat(20);
 const TRESOR = '0x' + '22'.repeat(20);
@@ -90,5 +91,107 @@ describe('gesamt', () => {
     expect(gesamt([10, NaN])).toBeNull();
     expect(gesamt([10, -1])).toBeNull();
     expect(gesamt([10, Infinity])).toBeNull();
+  });
+});
+
+const K = 'ab'.repeat(32);
+function sStand(wertMikro: number, k = K): QuantenWErgebnis {
+  return {
+    ok: true,
+    stand: {
+      art: 's', k, aktiv: true, n: 8, t: 2, v: 3, tol: 10, inhaber: ALT, gebunden: true, gewaehlt: false,
+      fehl: 0, wertMikro, anmeldung: null, stichprobeNachBindung: true,
+    } as QuantenWStand,
+  };
+}
+
+describe('tokenWert', () => {
+  it('Wert eines Tokens der Variante S, in AEQ', () => {
+    expect(tokenWert(sStand(12_500_000), K)).toBe(12.5);
+    expect(tokenWert(sStand(0), K)).toBe(0);
+  });
+  it('die Kennung wird wie beim Abfragen klein geschrieben verglichen', () => {
+    expect(tokenWert(sStand(1_000_000), K.toUpperCase())).toBe(1);
+  });
+  it('ein toter Token (eingeloest oder erloschen) ist 0 wert', () => {
+    for (const urteil of ['eingeloest', 'tot', null] as const) {
+      expect(tokenWert({ ok: true, stand: { art: 'tot', k: K, aktiv: true, urteil } }, K)).toBe(0);
+    }
+  });
+  it('Missbrauch: eine Antwort zu einer anderen Kennung zaehlt nicht', () => {
+    expect(tokenWert(sStand(5_000_000, 'cd'.repeat(32)), K)).toBeNull();
+    expect(tokenWert({ ok: true, stand: { art: 'tot', k: 'cd'.repeat(32), aktiv: true, urteil: 'eingeloest' } }, K)).toBeNull();
+  });
+  it('Missbrauch: eine Note statt eines Tokens zaehlt nicht', () => {
+    const note = {
+      ok: true,
+      stand: { art: 'w', k: K, aktiv: true, n: 8, t: 2, v: 3, tol: 10, kNote: 1, frei: 8, fehl: 0, gesperrt: false, wertMikro: 9_000_000, anfrage: null },
+    } as QuantenWErgebnis;
+    expect(tokenWert(note, K)).toBeNull();
+  });
+  it('kein Netz, falsche Eingabe und eine unbekannte Kennung: unbekannt, nie 0', () => {
+    for (const grund of ['netz', 'eingabe', 'unbekannt'] as const) expect(tokenWert({ ok: false, grund }, K)).toBeNull();
+  });
+  it('Missbrauch: ein unmoeglicher Wert zaehlt als unbekannt', () => {
+    expect(tokenWert(sStand(-1), K)).toBeNull();
+    expect(tokenWert(sStand(Number.NaN), K)).toBeNull();
+    expect(tokenWert(sStand(Number.POSITIVE_INFINITY), K)).toBeNull();
+  });
+});
+
+describe('tokenTeil', () => {
+  it('ohne angenommenen Token gibt es das Fach nicht', () => {
+    expect(tokenTeil({ art: 'leer' })).toBeUndefined();
+    expect(tokenTeil({ art: 'bestellt' })).toBeUndefined();
+  });
+  it('mit Token sein Wert', () => {
+    expect(tokenTeil({ art: 'token', k: K, wert: 3 })).toBe(3);
+    expect(tokenTeil({ art: 'token', k: K, wert: 0 })).toBe(0);
+  });
+  it('Missbrauch: nicht gelesen, nicht lesbar oder Wert unbekannt: keine Summe', () => {
+    for (const f of [{ art: 'laedt' }, { art: 'unlesbar' }, { art: 'token', k: K, wert: null }] as const) {
+      expect(tokenTeil(f)).toBeNull();
+      expect(gesamt([1, 2, tokenTeil(f)])).toBeNull();
+    }
+  });
+  it('die Summe aus allen drei Faechern', () => {
+    expect(gesamt([1.5, 2, tokenTeil({ art: 'token', k: K, wert: 0.25 })])).toBe(3.75);
+    expect(gesamt([1.5, undefined, tokenTeil({ art: 'leer' })])).toBe(1.5);
+  });
+});
+
+describe('tokenFachLaden', () => {
+  const nieGefragt = jest.fn(async () => sStand(1));
+  beforeEach(() => nieGefragt.mockClear());
+  it('ohne Zustand: keine Bestellung, die Kette wird nicht gefragt', async () => {
+    expect(await tokenFachLaden(async () => null, nieGefragt)).toEqual({ art: 'leer' });
+    expect(nieGefragt).not.toHaveBeenCalled();
+  });
+  it('bestellt, noch kein Token angenommen: die Kette wird nicht gefragt', async () => {
+    expect(await tokenFachLaden(async () => ({}), nieGefragt)).toEqual({ art: 'bestellt' });
+    expect(await tokenFachLaden(async () => ({ k: '' }), nieGefragt)).toEqual({ art: 'bestellt' });
+    expect(nieGefragt).not.toHaveBeenCalled();
+  });
+  it('mit Token: sein Wert von der Kette, zu seiner Kennung', async () => {
+    const stand = jest.fn(async () => sStand(2_000_000));
+    expect(await tokenFachLaden(async () => ({ k: K }), stand)).toEqual({ art: 'token', k: K, wert: 2 });
+    expect(stand).toHaveBeenCalledWith(K);
+  });
+  it('Missbrauch: Zustand im Geraet nicht lesbar: offen, nie "keine Bestellung"', async () => {
+    const f = await tokenFachLaden(async () => {
+      throw new Error('Zustand im Geraet beschaedigt oder ausgetauscht');
+    }, nieGefragt);
+    expect(f).toEqual({ art: 'unlesbar' });
+    expect(nieGefragt).not.toHaveBeenCalled();
+  });
+  it('Missbrauch: die Kette antwortet nicht oder die Frist laeuft ab: Wert unbekannt, das Fach bleibt', async () => {
+    const f = await tokenFachLaden(async () => ({ k: K }), async () => {
+      throw new Error('frist');
+    });
+    expect(f).toEqual({ art: 'token', k: K, wert: null });
+    expect(gesamt([1, tokenTeil(f)])).toBeNull();
+  });
+  it('Missbrauch: eine Antwort zu einer anderen Kennung zaehlt nicht', async () => {
+    expect(await tokenFachLaden(async () => ({ k: K }), async () => sStand(9_000_000, 'cd'.repeat(32)))).toEqual({ art: 'token', k: K, wert: null });
   });
 });

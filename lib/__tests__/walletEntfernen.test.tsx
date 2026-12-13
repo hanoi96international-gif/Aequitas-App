@@ -24,6 +24,8 @@ jest.mock('@/lib/api', () => ({
 jest.mock('react-native-qrcode-svg', () => () => null);
 // Fach Konto (lib/walletFaecher.ts): diese Wallet hat keinen Tresor.
 jest.mock('@/lib/tresor', () => ({ tresorAdresseGelesen: jest.fn(async () => null), tresorStand: jest.fn(async () => null), ausTresorSenden: jest.fn() }));
+jest.mock('@/lib/quantenSInhaberin', () => ({ standardUmgebung: () => ({}), zustandAnzeigen: jest.fn(async () => null) }));
+jest.mock('@/lib/quantenW', () => ({ holeQuantenWStand: jest.fn() }));
 jest.mock('@/components/QrScanner', () => ({ QrScanner: () => null }));
 jest.mock('@/components/Kasse', () => ({ Kasse: () => null }));
 jest.mock('@/components/Verlauf', () => ({ Verlauf: () => null }));

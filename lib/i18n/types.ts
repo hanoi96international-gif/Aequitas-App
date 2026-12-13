@@ -185,6 +185,8 @@ export interface Translations {
     wcHinweis: string;
     /** Ob es einen Tresor gibt, ist nicht lesbar: keine Adresse, kein Senden. */
     kontoUnlesbar: string;
+    fachToken: string;
+    tokenUnlesbar: string;
   };
   network: {
     settingUpTitle: string;

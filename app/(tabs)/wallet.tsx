@@ -17,7 +17,10 @@ import { leseQr as leseBuergschaftsQr } from '@/lib/altersbuergschaft';
 import { aufgabeAusLink } from '@/lib/anmelden';
 import { tresorAdresseGelesen, tresorStand, type TresorStand } from '@/lib/tresor';
 import { pruefeSenden, SENDE_FEHLER_TEXT, tresorFehler } from '@/lib/tresorSenden';
-import { empfangsAdresse, gesamt, sendeQuelle, wert, type TresorFach } from '@/lib/walletFaecher';
+import { empfangsAdresse, gesamt, sendeQuelle, tokenFachLaden, tokenTeil, wert, type TokenFach, type TresorFach } from '@/lib/walletFaecher';
+import { standardUmgebung, zustandAnzeigen } from '@/lib/quantenSInhaberin';
+import { holeQuantenWStand } from '@/lib/quantenW';
+import { fetchMitFrist, FRIST_MS } from '@/lib/frist';
 import { useTresorSenden } from '@/hooks/use-tresor-senden';
 import { QrScanner } from '@/components/QrScanner';
 import { Kasse } from '@/components/Kasse';
@@ -53,6 +56,9 @@ export default function Wallet() {
   const [fach, setFach] = useState<{ fuer: string; tresor: TresorFach; stand: TresorStand | null; konto: WirtschaftKonto | null } | null>(null);
   const [neuLaden, setNeuLaden] = useState(0);
   const ladeNr = useRef(0);
+  // Fach Token: der Quanten-Token dieser App; nur die zuletzt begonnene Ladung zaehlt.
+  const [token, setToken] = useState<TokenFach>({ art: 'laedt' });
+  const tokenNr = useRef(0);
   // Ein Senden zur Zeit: Ein zweites Bestaetigen (etwa im zweiten Dialog nach
   // doppeltem Tippen) tut nichts, solange eines laeuft.
   const sendet = useRef(false);
@@ -80,6 +86,18 @@ export default function Wallet() {
     const [stand, kt] = neu.art === 'da' ? await Promise.all([tresorStand(neu.adresse), getWirtschaftKonto(neu.adresse).catch(() => null)]) : [null, null];
     if (nr === ladeNr.current) setFach({ fuer, tresor: neu, stand, konto: kt });
   }, [fuer]);
+  // Der Quanten-Token gehoert dem Geraet, nicht der Wallet (lib/walletFaecher.ts).
+  // Ist der Zustand im Geraet nicht lesbar, ist offen, ob es einen Token gibt
+  // ('unlesbar'). Den Wert fragt die App die Kette, hoechstens FRIST_MS lang;
+  // ohne Antwort ist er unbekannt.
+  const ladeToken = useCallback(async () => {
+    const nr = ++tokenNr.current;
+    const neu = await tokenFachLaden(
+      () => zustandAnzeigen(standardUmgebung()),
+      (k) => withTimeout(holeQuantenWStand(k, (u, i) => fetchMitFrist(String(u), i ?? {})), FRIST_MS, 'frist'),
+    );
+    if (nr === tokenNr.current) setToken(neu);
+  }, []);
   // Geladen wird beim Oeffnen des Tabs (etwa zurueck vom Einrichten des
   // Tresors), nach einem Wechsel der Wallet, wenn sich das Guthaben aendert
   // und nach einem Senden; vor dem ersten Oeffnen nicht.
@@ -89,8 +107,11 @@ export default function Wallet() {
     }, []),
   );
   useEffect(() => {
-    if (neuLaden > 0) void ladeTresor();
-  }, [ladeTresor, neuLaden, balance?.balance]);
+    if (neuLaden > 0) {
+      void ladeTresor();
+      void ladeToken();
+    }
+  }, [ladeTresor, ladeToken, neuLaden, balance?.balance]);
 
   // Wirtschaftsregeln dieses Kontos (gebuehrenfreier Monatsrest,
   // Umlaufabgabe). Faellt die Auskunft aus, rechnet die App mit der vollen
@@ -122,7 +143,8 @@ export default function Wallet() {
   const quelle = sendeQuelle(mode, tresor);
   const altGuthaben = wert(balance?.balance);
   const tresorGuthaben = tresor.art === 'keiner' ? undefined : tresorSt ? tresorSt.guthaben : null;
-  const summe = gesamt([altGuthaben, tresorGuthaben]);
+  const tokenGuthaben = tokenTeil(token);
+  const summe = gesamt([altGuthaben, tresorGuthaben, tokenGuthaben]);
   const empfang = empfangsAdresse(mode, address, tresor, konto?.art, tresorKonto?.art);
   // Das Menschsein liegt auf der alten Adresse oder, nach dem Umzug, im Tresor.
   const mensch = tresorKonto?.art === 'mensch' ? tresorKonto : konto;
@@ -382,9 +404,14 @@ export default function Wallet() {
         <View style={S.balanceCard}>
           <Text style={S.balanceLabel}>AEQ</Text>
           <Text style={S.balanceValue} testID="wallet-summe">{summe === null ? '—' : formatBalance(summe)}</Text>
-          {tresor.art === 'da' ? (
+          {/* Die Faecher, sobald es mehr als die alte Adresse gibt oder ein Fach die Summe offen laesst. */}
+          {tresor.art === 'da' || (tokenGuthaben !== undefined && token.art !== 'laedt') ? (
             <View style={S.faecher}>
-              {([[t('wallet.fachKonto'), tresorGuthaben], [t('wallet.fachAlt'), altGuthaben]] as const).map(([name, v]) => (
+              {[
+                ...(tresor.art === 'da' ? [[t('wallet.fachKonto'), tresorGuthaben] as const] : []),
+                ...(tokenGuthaben !== undefined && token.art !== 'laedt' ? [[t('wallet.fachToken'), tokenGuthaben] as const] : []),
+                [t('wallet.fachAlt'), altGuthaben] as const,
+              ].map(([name, v]) => (
                 <View key={name} style={S.row}>
                   <Text style={S.rowLabel}>{name}</Text>
                   <Text style={S.rowValue}>{v === null || v === undefined ? '—' : formatBalance(v) + ' AEQ'}</Text>
@@ -471,6 +498,25 @@ export default function Wallet() {
             </TouchableOpacity>
           </View>
         ) : null}
+
+        {/* Fach Token: der Quanten-Token dieser App (app/quanten-token.tsx). */}
+        <View style={S.card} testID={'fach-token-' + token.art}>
+          <Text style={S.cardTitle}>{t('wallet.fachToken').toLocaleUpperCase(lang)}</Text>
+          <Text style={[S.fachText, S.abstandUnten]}>
+            {token.art === 'token'
+              ? t('node.qtToken', { k: token.k.slice(0, 12) + '…' }) + ' ' + (token.wert === null ? '—' : formatBalance(token.wert) + ' AEQ')
+              : token.art === 'bestellt'
+                ? t('node.qtBestellt')
+                : token.art === 'unlesbar'
+                  ? t('wallet.tokenUnlesbar')
+                  : token.art === 'leer'
+                    ? t('node.qtKeiner')
+                    : '—'}
+          </Text>
+          <TouchableOpacity style={S.fachKnopf} onPress={() => router.push('/quanten-token')} activeOpacity={0.85}>
+            <Text style={S.einstiegText}>{t('node.qtOeffnen')}</Text>
+          </TouchableOpacity>
+        </View>
 
         {mensch?.aktiv && mensch.art === 'mensch' && (
           <View style={S.card}>
