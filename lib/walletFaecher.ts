@@ -43,9 +43,10 @@ export function sendeQuelle(modus: string | null | undefined, tresor: TresorFach
  * alten Adresse -- dann dorthin, bis es in den Tresor umzieht. Eine unbekannte
  * Kontoart zaehlt wie ein Tresor ohne Grenze; eine Zahlung ueber die Grenze
  * weist die Kette ab, verloren geht dabei nichts. Ohne Tresor und mit
- * WalletConnect: die alte Adresse. Ist offen, ob es einen Tresor gibt: keine
- * (null), damit keine Zahlung an die alte Adresse geht, die in den Tresor
- * gehoert.
+ * WalletConnect: die alte Adresse. Ist offen, ob es einen Tresor gibt, oder
+ * ist der Modus weder 'local' noch 'walletconnect' (etwa 'none' vor dem Laden
+ * oder nach dem Trennen): keine (null), wie bei sendeQuelle, damit keine
+ * Zahlung an die alte Adresse geht, die in den Tresor gehoert.
  */
 export function empfangsAdresse(
   modus: string | null | undefined,
@@ -55,7 +56,9 @@ export function empfangsAdresse(
   artTresor?: string,
 ): string | null {
   if (!alt) return null;
-  if (modus !== 'local' || tresor.art === 'keiner') return alt;
+  if (modus === 'walletconnect') return alt;
+  if (modus !== 'local') return null;
+  if (tresor.art === 'keiner') return alt;
   if (tresor.art !== 'da') return null;
   if (artTresor === 'frei' && artAlt === 'mensch') return alt;
   return tresor.adresse;

@@ -56,6 +56,14 @@ describe('empfangsAdresse', () => {
     expect(empfangsAdresse('local', null, DA)).toBeNull();
     expect(empfangsAdresse('walletconnect', '', KEINER)).toBeNull();
   });
+  it('Missbrauch: ohne bekannten Modus keine Adresse, auch mit alter Adresse und ohne Tresor', () => {
+    for (const modus of ['none', null, undefined, 'LOCAL', 'unsinn']) {
+      for (const tresor of [KEINER, DA, LAEDT, UNLESBAR]) {
+        expect(empfangsAdresse(modus, ALT, tresor)).toBeNull();
+        expect(empfangsAdresse(modus, ALT, tresor, 'mensch', 'frei')).toBeNull();
+      }
+    }
+  });
 });
 
 describe('wert', () => {
