@@ -178,7 +178,7 @@ const de: Translations = {
     wcHinweis: "Mit WalletConnect sendest du noch klassisch. Quantensicher sendest du aus dem Konto (Tresor) einer Wallet in dieser App.",
     kontoUnlesbar: "Ob diese Wallet ein Konto (Tresor) hat, lässt sich auf diesem Telefon gerade nicht lesen. Bis dahin zeigt die App hier keine Adresse und sendet nicht. Öffne den Tresor und richte ihn mit deiner Seed-Phrase neu ein.",
     fachToken: "Quanten-Token",
-    tokenUnlesbar: "Ob auf diesem Telefon ein Quanten-Token liegt, lässt sich gerade nicht lesen. Bis dahin zeigt die App keinen Kontostand.",
+    tokenUnlesbar: "Ob auf diesem Telefon ein Quanten-Token liegt, lässt sich gerade nicht lesen. Bis dahin zeigt die App keinen Gesamtstand.",
     tokenOeffnen: "Quanten-Token öffnen",
   },
   network: {
