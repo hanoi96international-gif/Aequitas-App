@@ -550,11 +550,17 @@ export async function zustandSchreiben(u: Umgebung, z: Zustand): Promise<void> {
   // Erst der neue Platz, dann der Anker (gilt erst ab hier), dann aufraeumen.
   await u.ablage.schreiben(ZUSTAND_CT + platz, ct, false);
   await u.speicher.schreiben(ANKER, JSON.stringify({ key, platz, hash: ethers.sha256('0x' + ct).slice(2) }), false);
-  await u.ablage.loeschen(ZUSTAND_CT + (1 - platz));
-  // Der neue Stand gilt schon. Bleibt die alte Form liegen (das Loeschen
-  // wirft dann), gilt sie nicht, solange der Anker steht, und zustandLoeschen
-  // loescht sie vor dem Anker. Ein Fehler hier meldet darum keinen
-  // gescheiterten Schreibvorgang.
+  // Der neue Stand gilt schon. Ein Fehler beim Aufraeumen meldet darum keinen
+  // gescheiterten Schreibvorgang:
+  // - Bleibt der andere Platz liegen, gilt er nicht: Der Anker nennt Platz und
+  //   Hash, und das naechste Schreiben ueberschreibt ihn.
+  // - Bleibt die alte Form liegen (das Loeschen wirft dann), gilt sie nicht,
+  //   solange der Anker steht, und zustandLoeschen loescht sie vor dem Anker.
+  try {
+    await u.ablage.loeschen(ZUSTAND_CT + (1 - platz));
+  } catch {
+    // Der andere Platz bleibt liegen; das naechste Schreiben ueberschreibt ihn.
+  }
   try {
     await u.speicher.loeschen(ZUSTAND);
   } catch {
