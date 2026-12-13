@@ -1,7 +1,7 @@
 /**
  * contexts/WalletContext.tsx, Wallet entfernen (disconnectWallet mit der
- * lokalen Wallet): Erst loescht der Kontext Seed, seinen Merker und gemerkte
- * Adresse des Tresors (tresorVergessen in lib/tresor.ts), dann die Wallet. Meldet das
+ * lokalen Wallet): Erst loescht der Kontext Seed, seinen Merker, gemerkte
+ * Adresse und Spur des Tresors (tresorVergessen in lib/tresor.ts), dann die Wallet. Meldet das
  * Loeschen des Tresors einen Fehler, wirft disconnectWallet; Schluessel und
  * Adresse der Wallet bleiben dann stehen, die Wallet bleibt angezeigt, und
  * ein neuer Versuch loescht den Rest. Der sichere Speicher ist ein Ersatz je
@@ -25,6 +25,17 @@ jest.mock('expo-secure-store', () => ({
     mockAblage.delete(k);
   }),
   WHEN_UNLOCKED_THIS_DEVICE_ONLY: 'WHEN_UNLOCKED_THIS_DEVICE_ONLY',
+}));
+// Die eigene Ablage der App (lib/eigeneAblage.ts) haelt die Spur des Tresors
+// (Nr. 137); hier ein Ersatz fuer AsyncStorage je Name.
+const mockAsyncAblage = new Map<string, string>();
+jest.mock('@react-native-async-storage/async-storage', () => ({
+  __esModule: true,
+  default: {
+    getItem: jest.fn(async (k: string) => mockAsyncAblage.get(k) ?? null),
+    setItem: jest.fn(async (k: string, v: string) => void mockAsyncAblage.set(k, v)),
+    removeItem: jest.fn(async (k: string) => void mockAsyncAblage.delete(k)),
+  },
 }));
 jest.mock('expo-local-authentication', () => ({
   getEnrolledLevelAsync: jest.fn(async () => 2),
@@ -78,6 +89,7 @@ describe('WalletContext: Wallet entfernen', () => {
 
   beforeEach(async () => {
     mockAblage.clear();
+    mockAsyncAblage.clear();
     mockKlemmt.clear();
     mockAblage.set(SCHLUESSEL_NAME, W.privateKey);
     mockAblage.set(ADRESSE_NAME, W.address);
@@ -105,6 +117,8 @@ describe('WalletContext: Wallet entfernen', () => {
     expect(mockAblage.has(SEED_NAME)).toBe(false);
     expect([...mockAblage.keys()].filter((k) => k.startsWith('aequitas_pq_seed_bio_v1'))).toEqual([]);
     expect(await tresorAdresse(W.address)).toBeNull();
+    // Die Spur des Tresors in der eigenen Ablage ist ebenso weg (Nr. 137).
+    expect([...mockAsyncAblage.keys()].filter((k) => k.startsWith('aequitas.tresor.spur.'))).toEqual([]);
     expect(mockAblage.has(SCHLUESSEL_NAME)).toBe(false);
     expect([...mockAblage.keys()].filter((k) => k.startsWith(ADRESSE_NAME))).toEqual([]);
     expect(mockAblage.get(offenName)).toBe(JSON.stringify({ nonce: '4' }));
