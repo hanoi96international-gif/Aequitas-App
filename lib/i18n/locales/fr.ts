@@ -829,7 +829,7 @@ const fr: Translations = {
     qtGrundRest: "La clé de l'état enregistré manque ; une partie de l'état se trouve encore sur ce téléphone.",
     qtGrundForm: "L'état enregistré n'a pas de forme lisible.",
     qtGrundAblage: "L'état se trouve dans le stockage de l'app, qui n'est pas disponible pour le moment.",
-    qtGrundSchluessel: "La clé de la titulaire manque sur ce téléphone.",
+    qtGrundSchluessel: "La clé de la titulaire manque sur ce téléphone ou est endommagée.",
     qtFehler: "Interrompu :",
     qtC1: "Saisir C1",
     qtMeinKonto: "Saisir mon compte",

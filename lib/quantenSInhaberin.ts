@@ -539,7 +539,18 @@ export async function zustandLesen(u: Umgebung): Promise<Zustand | null> {
   } catch {
     return fehler('Zustand im Geraet unlesbar', 'zustand_unlesbar');
   }
-  if (!Number.isInteger(z.n) || !Number.isInteger(z.v) || typeof z.y !== 'string' || !Array.isArray(z.stellen) || !Array.isArray(z.stellenSchluessel)) {
+  // JSON.parse liefert auch null, eine Zahl, einen Text oder eine Liste. Nur
+  // ein Objekt hat die Felder; alles andere ist unlesbar wie eine falsche Form.
+  if (
+    typeof z !== 'object' ||
+    z === null ||
+    Array.isArray(z) ||
+    !Number.isInteger(z.n) ||
+    !Number.isInteger(z.v) ||
+    typeof z.y !== 'string' ||
+    !Array.isArray(z.stellen) ||
+    !Array.isArray(z.stellenSchluessel)
+  ) {
     fehler('Zustand im Geraet unlesbar', 'zustand_unlesbar');
   }
   return z;

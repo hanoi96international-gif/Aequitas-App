@@ -829,7 +829,7 @@ const it: Translations = {
     qtGrundRest: "Manca la chiave dello stato salvato; una parte dello stato è ancora su questo telefono.",
     qtGrundForm: "Lo stato salvato non ha una forma leggibile.",
     qtGrundAblage: "Lo stato si trova nella memoria dell'app, che al momento non è disponibile.",
-    qtGrundSchluessel: "Su questo telefono manca la chiave della titolare.",
+    qtGrundSchluessel: "Su questo telefono manca la chiave della titolare o è danneggiata.",
     qtFehler: "Interrotto:",
     qtC1: "Inserisci C1",
     qtMeinKonto: "Inserisci il mio conto",

@@ -829,7 +829,7 @@ const de: Translations = {
     qtGrundRest: "Der Schlüssel zum gespeicherten Zustand fehlt; ein Rest des Zustands liegt noch auf diesem Telefon.",
     qtGrundForm: "Der gespeicherte Zustand hat keine lesbare Form.",
     qtGrundAblage: "Der Zustand liegt im Speicher der App, der gerade nicht bereitsteht.",
-    qtGrundSchluessel: "Der Schlüssel der Inhaberin fehlt auf diesem Telefon.",
+    qtGrundSchluessel: "Der Schlüssel der Inhaberin fehlt auf diesem Telefon oder ist beschädigt.",
     qtFehler: "Abgebrochen:",
     qtC1: "C1 eintragen",
     qtMeinKonto: "Mein Konto eintragen",

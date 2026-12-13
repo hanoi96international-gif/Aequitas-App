@@ -829,7 +829,7 @@ const tr: Translations = {
     qtGrundRest: "Kayıtlı durumun anahtarı eksik; durumun bir kısmı hâlâ bu telefonda.",
     qtGrundForm: "Kayıtlı durum okunabilir bir biçimde değil.",
     qtGrundAblage: "Durum, uygulamanın şu anda kullanılamayan depolama alanında.",
-    qtGrundSchluessel: "Sahibin anahtarı bu telefonda yok.",
+    qtGrundSchluessel: "Sahibin anahtarı bu telefonda yok ya da bozuk.",
     qtFehler: "Durduruldu:",
     qtC1: "C1'i gir",
     qtMeinKonto: "Hesabımı gir",

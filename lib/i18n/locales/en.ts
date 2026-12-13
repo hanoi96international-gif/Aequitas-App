@@ -829,7 +829,7 @@ const en: Translations = {
     qtGrundRest: "The key to the stored state is missing; part of the state is still on this phone.",
     qtGrundForm: "The stored state is not in a readable form.",
     qtGrundAblage: "The state is kept in the app's storage, which is not available right now.",
-    qtGrundSchluessel: "The holder's key is missing on this phone.",
+    qtGrundSchluessel: "The holder's key is missing on this phone or damaged.",
     qtFehler: "Stopped:",
     qtC1: "Enter C1",
     qtMeinKonto: "Enter my account",

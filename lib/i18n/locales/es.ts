@@ -829,7 +829,7 @@ const es: Translations = {
     qtGrundRest: "Falta la clave del estado guardado; una parte del estado sigue en este teléfono.",
     qtGrundForm: "El estado guardado no tiene una forma legible.",
     qtGrundAblage: "El estado está en el almacenamiento de la app, que ahora no está disponible.",
-    qtGrundSchluessel: "Falta en este teléfono la clave de la titular.",
+    qtGrundSchluessel: "Falta en este teléfono la clave de la titular o está dañada.",
     qtFehler: "Interrumpido:",
     qtC1: "Introducir C1",
     qtMeinKonto: "Introducir mi cuenta",

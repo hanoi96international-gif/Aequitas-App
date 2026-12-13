@@ -829,7 +829,7 @@ const id: Translations = {
     qtGrundRest: "Kunci status yang tersimpan hilang; sebagian status masih ada di ponsel ini.",
     qtGrundForm: "Status yang tersimpan tidak dalam bentuk yang bisa dibaca.",
     qtGrundAblage: "Status ada di penyimpanan aplikasi, yang saat ini tidak tersedia.",
-    qtGrundSchluessel: "Kunci pemegang tidak ada di ponsel ini.",
+    qtGrundSchluessel: "Kunci pemegang tidak ada di ponsel ini atau rusak.",
     qtFehler: "Dihentikan:",
     qtC1: "Masukkan C1",
     qtMeinKonto: "Masukkan akun saya",

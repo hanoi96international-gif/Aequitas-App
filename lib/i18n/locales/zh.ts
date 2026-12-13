@@ -829,7 +829,7 @@ const zh: Translations = {
     qtGrundRest: "已保存状态的密钥缺失；部分状态仍在此手机上。",
     qtGrundForm: "已保存的状态格式无法读取。",
     qtGrundAblage: "状态存放在应用的存储中，但该存储目前不可用。",
-    qtGrundSchluessel: "此手机上缺少持有人的密钥。",
+    qtGrundSchluessel: "此手机上缺少持有人的密钥，或密钥已损坏。",
     qtFehler: "已中止：",
     qtC1: "填入 C1",
     qtMeinKonto: "填入我的账户",
