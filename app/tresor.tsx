@@ -9,18 +9,18 @@
 // Stufe 3.6 (Kette: umzug_pq.go): das Menschsein -- und mit ihm das
 // Grundeinkommen -- kann in den Tresor umziehen (Gesicht, mit Code sofort).
 // Liegt es dort, macht der Tresor auch Lebensnachweis und Code.
-import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, Alert, AppState, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View, type AppStateStatus } from 'react-native';
+import React, { useCallback, useEffect, useState } from 'react';
+import { ActivityIndicator, Alert, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import * as Clipboard from 'expo-clipboard';
 import { router, useFocusEffect } from 'expo-router';
 import { useLanguage } from '@/contexts/LanguageContext';
 import { useWallet } from '@/contexts/WalletContext';
 import { theme } from '@/constants/aequitas-theme';
+import { useTresorSenden } from '@/hooks/use-tresor-senden';
 import { formatWeiToAEQ, parseAEQToWei } from '@/lib/format';
-import { FRIST_MS } from '@/lib/frist';
 import { withTimeout } from '@/lib/signer';
-import { ausTresorSenden, tresorAdresse, tresorEinrichten, tresorStand, type TresorStand } from '@/lib/tresor';
+import { tresorAdresse, tresorEinrichten, tresorStand, type TresorStand } from '@/lib/tresor';
 import { pruefeSenden, SENDE_FEHLER_TEXT, tresorFehler } from '@/lib/tresorSenden';
 import { betragText, type WirtschaftKonto } from '@/lib/ueberweisung';
 import { getBalance, getWirtschaftKonto } from '@/lib/api';
@@ -36,14 +36,8 @@ interface MenschStand {
   tresorCode: boolean;
 }
 
-// Senden: Biometrie, Nonce, Unterschrift und Einreichen. Nach dieser Frist
-// reicht ausTresorSenden nichts mehr ein.
+// Einzahlen: so lange wartet die Seite auf die Unterschrift der Wallet.
 const TIMEOUT_MS = 120_000;
-// So lange wartet die Seite auf das Ergebnis: bis TIMEOUT_MS wird
-// eingereicht, danach wartet ausTresorSenden hoechstens FRIST_MS auf die
-// Kopfzeilen und FRIST_MS auf den Koerper der Antwort (lib/tresor.ts), dazu
-// 5 s Spielraum. Danach ist der Ausgang unklar.
-const SEITE_MS = TIMEOUT_MS + 2 * FRIST_MS + 5_000;
 
 export default function Tresor() {
   const { t } = useLanguage();
@@ -69,31 +63,9 @@ export default function Tresor() {
     setNeuEinrichten(false);
   }, [signer?.address]);
 
-  // Zu sehen ist die Seite, solange sie den Fokus der Navigation hat und die
-  // App im Vordergrund ist (AppState 'active'). Kommt das Ergebnis eines
-  // Sendens, waehrend ein anderer Bildschirm die Seite verdeckt oder die App
-  // im Hintergrund ist, wartet sein erledigt() hier, bis beides wieder gilt.
-  // Wird die Seite vorher geschlossen, ruft es niemand: Das offene Senden
-  // bleibt gemerkt (lib/tresor.ts).
-  const fokus = useRef(false);
-  const wartet = useRef<(() => Promise<void>) | null>(null);
-  const nachholen = useCallback((app: AppStateStatus) => {
-    if (!fokus.current || app !== 'active') return;
-    const erledigt = wartet.current;
-    wartet.current = null;
-    if (erledigt) void erledigt();
-  }, []);
-  useFocusEffect(
-    useCallback(() => {
-      fokus.current = true;
-      nachholen(AppState.currentState);
-      const abo = AppState.addEventListener('change', nachholen);
-      return () => {
-        fokus.current = false;
-        abo.remove();
-      };
-    }, [nachholen]),
-  );
+  // Senden aus dem Tresor mit Frist und Freigabe des offenen Sendens, erst
+  // wenn die Seite das Ergebnis zeigt (hooks/use-tresor-senden.ts).
+  const { senden } = useTresorSenden();
 
   const laden = useCallback(() => {
     if (!signer) return;
@@ -196,34 +168,24 @@ export default function Tresor() {
             setLaeuft(true);
             setMeldung(null);
             try {
-              const r = await withTimeout(ausTresorSenden(p.an, p.wei, { von, bis: Date.now() + TIMEOUT_MS }), SEITE_MS, 'frist');
-              if (r.ok) {
-                setAn('');
-                setBetrag('');
-                setMeldung({ ok: true, text: t('tresor.fertig') });
-                setTimeout(laden, 3000);
-              } else {
-                if (r.meldung === 'kein_tresor') setNeuEinrichten(true);
-                const f = tresorFehler(r);
-                setMeldung({ ok: false, text: t(f.key, f.grund !== undefined ? { grund: f.grund } : undefined) });
-                // Ein frueheres Senden ist oder kann gebucht sein: Guthaben
-                // neu laden, damit die Person es pruefen kann.
-                if (r.meldung === 'offen_gebucht' || r.meldung === 'offen_unklar') laden();
-              }
-              // Erst jetzt, da die Seite das Ergebnis zeigt, ist nichts mehr
-              // offen. Ist die Seite nicht zu sehen, wartet erledigt() (oben).
-              // Hoechstens FRIST_MS; bleibt der Eintrag, zahlt das naechste
-              // Senden trotzdem nicht doppelt.
-              if (r.erledigt) {
-                if (fokus.current && AppState.currentState === 'active') await withTimeout(r.erledigt(), FRIST_MS, 'speicher').catch(() => undefined);
-                else wartet.current = r.erledigt;
-              }
-            } catch {
-              // Die Frist der Seite ist um, oder etwas Unerwartetes ist
-              // geschehen: Eingereicht sein kann die Ueberweisung trotzdem.
-              // Ein spaeteres Ergebnis verwirft die Seite und ruft sein
-              // erledigt() nie; das offene Senden bleibt gemerkt.
-              setMeldung({ ok: false, text: t('wallet.unklar') });
+              await senden(p.an, p.wei, von, (r) => {
+                if (r === 'unklar') {
+                  // Eingereicht sein kann die Ueberweisung trotzdem.
+                  setMeldung({ ok: false, text: t('wallet.unklar') });
+                } else if (r.ok) {
+                  setAn('');
+                  setBetrag('');
+                  setMeldung({ ok: true, text: t('tresor.fertig') });
+                  setTimeout(laden, 3000);
+                } else {
+                  if (r.meldung === 'kein_tresor') setNeuEinrichten(true);
+                  const f = tresorFehler(r);
+                  setMeldung({ ok: false, text: t(f.key, f.grund !== undefined ? { grund: f.grund } : undefined) });
+                  // Ein frueheres Senden ist oder kann gebucht sein: Guthaben
+                  // neu laden, damit die Person es pruefen kann.
+                  if (r.meldung === 'offen_gebucht' || r.meldung === 'offen_unklar') laden();
+                }
+              });
             } finally {
               setLaeuft(false);
             }
