@@ -584,15 +584,15 @@ describe('Nr. 138: Zustand nicht lesbar', () => {
     expect(mockVergessen.mock.calls[0][1]).toBeUndefined();
   });
 
-  test('scheitert vergessen (etwa ein beschädigter Anker), steht der Fehler da und die Seite bleibt „nicht lesbar“', async () => {
-    mockZustand.mockRejectedValue(new Error('Zustand im Geraet beschaedigt (Anker)'));
-    mockVergessen.mockRejectedValueOnce(new Error('Zustand im Geraet beschaedigt (Anker)'));
+  test('scheitert vergessen (etwa ein gesperrter Schlüsselbund), steht der Fehler da und die Seite bleibt „nicht lesbar“', async () => {
+    mockZustand.mockRejectedValue(new Error('Schluesselbund gesperrt'));
+    mockVergessen.mockRejectedValueOnce(new Error('Schluesselbund gesperrt'));
     const root = await zeigen();
     await act(async () => root.findByProps({ testID: 'vergessen' }).props.onPress());
     const [, , wahl] = alert.mock.calls.at(-1) as any[];
     await act(async () => wahl[1].onPress());
     await act(async () => {});
-    expect(texte(root).join(' ')).toContain('node.qtFehler Zustand im Geraet beschaedigt (Anker)');
+    expect(texte(root).join(' ')).toContain('node.qtFehler Schluesselbund gesperrt');
     expect(texte(root)).toContain('node.qtUnlesbar');
     expect(texte(root)).not.toContain('node.qtKeiner');
   });
