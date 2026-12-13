@@ -213,6 +213,8 @@ const FREIGEBEN = 'Quantengeld: Schlüssel freigeben';
  *              ergab).
  *   loeschen   loescht den Merker, dann die Eintraege unter beiden Namen, und
  *              liest jeweils nach.
+ * Lesen, schreiben und loeschen eines geheimen Namens laufen nacheinander
+ * (nacheinander), auch ueber verschiedene Speicher hinweg.
  * Ohne jede Bildschirmsperre gibt es nichts abzufragen
  * (ensureDeviceAuthentication). Alle anderen Namen sind nicht geheim: ohne
  * Pflicht, ohne Abfrage, nur dieses Geraet, wie bisher.
@@ -221,26 +223,58 @@ export function sicherSpeicher(): Speicher {
   return {
     lesen: async (key) => {
       if (!GEHEIM.has(key)) return SecureStore.getItemAsync(key);
-      await ensureDeviceAuthentication(FREIGEBEN);
-      const wert = await SecureStore.getItemAsync(ohnePflicht(key));
-      if (wert !== null) return wert;
-      return umziehen(key);
+      return nacheinander(key, async () => {
+        await ensureDeviceAuthentication(FREIGEBEN);
+        const wert = await SecureStore.getItemAsync(ohnePflicht(key));
+        if (wert !== null) return wert;
+        return umziehen(key);
+      });
     },
     schreiben: async (key, wert, geheim) => {
       if (geheim !== GEHEIM.has(key)) fehler('Speicher: geheim nur unter den Namen der Schluessel');
       if (!geheim) return SecureStore.setItemAsync(key, wert, { keychainAccessible: SecureStore.WHEN_UNLOCKED_THIS_DEVICE_ONLY });
-      await geraetLoeschen(merker(key));
-      await geheimLoeschen(key);
-      await geheimLoeschen(ohnePflicht(key));
-      await SecureStore.setItemAsync(ohnePflicht(key), wert, { keychainAccessible: SecureStore.WHEN_UNLOCKED_THIS_DEVICE_ONLY });
+      return nacheinander(key, async () => {
+        await geraetLoeschen(merker(key));
+        await geheimLoeschen(key);
+        await geheimLoeschen(ohnePflicht(key));
+        await SecureStore.setItemAsync(ohnePflicht(key), wert, { keychainAccessible: SecureStore.WHEN_UNLOCKED_THIS_DEVICE_ONLY });
+      });
     },
     loeschen: async (key) => {
       if (!GEHEIM.has(key)) return SecureStore.deleteItemAsync(key);
-      await geraetLoeschen(merker(key));
-      await geheimLoeschen(key);
-      await geheimLoeschen(ohnePflicht(key));
+      return nacheinander(key, async () => {
+        await geraetLoeschen(merker(key));
+        await geheimLoeschen(key);
+        await geheimLoeschen(ohnePflicht(key));
+      });
     },
   };
+}
+
+/**
+ * Die Zugriffe auf einen geheimen Namen laufen nacheinander, in der
+ * Reihenfolge ihres Aufrufs, ueber alle Speicher dieser App (sicherSpeicher
+ * legt bei jedem Aufruf einen neuen an). Sonst legte ein Umzug beim Lesen den
+ * Schluessel unter dem neuen Namen wieder ab, den ein gleichzeitiges loeschen
+ * gerade entfernt hatte, oder er ueberschriebe den, den ein gleichzeitiges
+ * schreiben gerade abgelegt hatte. Ein Zugriff, der wirft, haelt die naechsten
+ * nicht auf. Die Map haelt je Name hoechstens einen Eintrag (das Ende des
+ * letzten Zugriffs), nur fuer die Namen in GEHEIM, und gibt ihn frei, wenn
+ * kein Zugriff mehr folgt.
+ */
+const geheimReihe = new Map<string, Promise<void>>();
+function nacheinander<T>(key: string, f: () => Promise<T>): Promise<T> {
+  const vorher = geheimReihe.get(key) ?? Promise.resolve();
+  const lauf = vorher.then(f);
+  const ende = lauf.then(
+    () => undefined,
+    () => undefined,
+  );
+  geheimReihe.set(key, ende);
+  void ende.then(() => {
+    if (geheimReihe.get(key) === ende) geheimReihe.delete(key);
+  });
+  return lauf;
 }
 
 /**

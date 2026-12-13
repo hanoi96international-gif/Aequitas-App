@@ -34,6 +34,10 @@ const mockUngueltig = new Set<string>();
 const mockSetzenWirft = new Set<string>();
 const mockSetzenVerliert = new Set<string>();
 const mockZustand = { plattform: 'ios' as Plattform, kannBio: false, sperreOk: true, abbruchBeiFrage: false };
+// Haltepunkt: Das naechste Lesen dieses Namens haelt an, nachdem es den Wert
+// gelesen hat, bis warten erfuellt ist (einmalig). So liest ein Umzug den
+// alten Eintrag, und ein anderer Zugriff kann dazwischen laufen.
+const mockHalt: { name: string; warten: Promise<void> | null } = { name: '', warten: null };
 
 function mockFrage(k: string): void {
   mockLog.push('frage:' + k);
@@ -45,18 +49,27 @@ jest.mock('expo-secure-store', () => ({
   canUseBiometricAuthentication: jest.fn(() => mockZustand.kannBio),
   getItemAsync: jest.fn(async (k: string) => {
     mockLog.push('lesen:' + k);
-    if (mockZustand.plattform === 'android') {
-      const e = mockAndroid.get(k);
-      if (!e) return null;
-      if (!e.pflicht) return e.wert;
-      if (mockUngueltig.has(k)) return null;
+    const wert = ((): string | null | undefined => {
+      if (mockZustand.plattform === 'android') {
+        const e = mockAndroid.get(k);
+        if (!e) return null;
+        if (!e.pflicht) return e.wert;
+        if (mockUngueltig.has(k)) return null;
+        mockFrage(k);
+        return e.wert;
+      }
+      if (mockOhne.has(k)) return mockOhne.get(k);
+      if (!mockMit.has(k) || mockUngueltig.has(k)) return null;
       mockFrage(k);
-      return e.wert;
+      return mockMit.get(k);
+    })();
+    if (mockHalt.warten && mockHalt.name === k) {
+      const warten = mockHalt.warten;
+      mockHalt.warten = null;
+      mockLog.push('halt:' + k);
+      await warten;
     }
-    if (mockOhne.has(k)) return mockOhne.get(k);
-    if (!mockMit.has(k) || mockUngueltig.has(k)) return null;
-    mockFrage(k);
-    return mockMit.get(k);
+    return wert;
   }),
   setItemAsync: jest.fn(async (k: string, v: string, o?: { requireAuthentication?: boolean }) => {
     if (mockSetzenWirft.has(k)) throw new Error('Schluesselbund voll');
@@ -144,6 +157,7 @@ function nichtsVeraendert() {
 }
 
 beforeEach(() => {
+  Object.assign(mockHalt, { name: '', warten: null });
   mockMit.clear();
   mockOhne.clear();
   mockAndroid.clear();
@@ -413,5 +427,79 @@ describe('Annahmestelle ohne eigene Wallet (stelleSchluesselHolen)', () => {
     expect(r).toEqual({ schluessel: '33'.repeat(32), quelle: 'geraet' });
     expect(liegt(neu(STELLE_SCHLUESSEL))).toEqual({ wert: '33'.repeat(32), pflicht: false });
     expect(mockOhne.has(merk(STELLE_SCHLUESSEL))).toBe(false);
+  });
+});
+
+/** Haelt das naechste Lesen von name an; zurueck kommt die Freigabe. */
+function anhalten(name: string): () => void {
+  let los!: () => void;
+  Object.assign(mockHalt, { name, warten: new Promise<void>((r) => (los = r)) });
+  return los;
+}
+
+/** Wartet, bis ein Lesen von name am Haltepunkt steht (hoechstens 200 Runden). */
+async function bisAngehalten(name: string): Promise<void> {
+  for (let i = 0; i < 200 && !mockLog.includes('halt:' + name); i++) await new Promise((r) => setImmediate(r));
+  expect(mockLog).toContain('halt:' + name);
+}
+
+/** Laesst wartende Zugriffe laufen, soweit sie nicht an etwas anderem haengen. */
+async function laufenLassen(): Promise<void> {
+  for (let i = 0; i < 20; i++) await new Promise((r) => setImmediate(r));
+}
+
+describe.each(FAELLE)('Zugriffe nacheinander (%s), %s (Pruefung von App #197, B1)', (plattform, name) => {
+  beforeEach(() => {
+    mockZustand.plattform = plattform;
+    alterSchluessel(name);
+  });
+
+  it('Missbrauch: loeschen waehrend eines Umzugs wartet; danach steht der Schluessel unter keinem Namen', async () => {
+    const los = anhalten(name);
+    const gelesen = sicherSpeicher().lesen(name);
+    await bisAngehalten(name);
+    const weg = sicherSpeicher().loeschen(name);
+    await laufenLassen();
+    expect(mockLog.filter((e) => e.startsWith('loeschen:'))).toEqual([]);
+    los();
+    await expect(gelesen).resolves.toBe(GEHEIM);
+    await expect(weg).resolves.toBeUndefined();
+    expect(liegt(name)).toBeNull();
+    expect(liegt(neu(name))).toBeNull();
+    expect(mockOhne.has(merk(name)) || mockAndroid.has(merk(name))).toBe(false);
+  });
+
+  it('Missbrauch: schreiben waehrend eines Umzugs wartet; der neue Schluessel wird nicht vom alten ueberschrieben', async () => {
+    const los = anhalten(name);
+    const gelesen = sicherSpeicher().lesen(name);
+    await bisAngehalten(name);
+    const neuGeschrieben = sicherSpeicher().schreiben(name, ANDERS, true);
+    await laufenLassen();
+    los();
+    await expect(gelesen).resolves.toBe(GEHEIM);
+    await expect(neuGeschrieben).resolves.toBeUndefined();
+    expect(liegt(neu(name))).toEqual({ wert: ANDERS, pflicht: false });
+    expect(liegt(name)).toBeNull();
+    await expect(sicherSpeicher().lesen(name)).resolves.toBe(ANDERS);
+  });
+
+  it('ein Zugriff, der wirft, haelt den naechsten nicht auf', async () => {
+    mockZustand.sperreOk = false;
+    const gelesen = sicherSpeicher().lesen(name);
+    const weg = sicherSpeicher().loeschen(name);
+    await expect(gelesen).rejects.toThrow('Authentifizierung erforderlich');
+    await expect(weg).resolves.toBeUndefined();
+    expect(liegt(name)).toBeNull();
+  });
+
+  it('ein anderer Name wartet nicht', async () => {
+    const anderer = name === INHABERIN ? STELLE_SCHLUESSEL : INHABERIN;
+    const los = anhalten(name);
+    const gelesen = sicherSpeicher().lesen(name);
+    await bisAngehalten(name);
+    await expect(sicherSpeicher().schreiben(anderer, ANDERS, true)).resolves.toBeUndefined();
+    expect(liegt(neu(anderer))).toEqual({ wert: ANDERS, pflicht: false });
+    los();
+    await expect(gelesen).resolves.toBe(GEHEIM);
   });
 });
