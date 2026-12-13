@@ -1,20 +1,24 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Alert, ScrollView, StatusBar, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { router } from 'expo-router';
+import { router, useFocusEffect } from 'expo-router';
 import { LinearGradient } from 'expo-linear-gradient';
 import * as Clipboard from 'expo-clipboard';
 import QRCode from 'react-native-qrcode-svg';
 import { useWallet } from '@/contexts/WalletContext';
 import { useLanguage } from '@/contexts/LanguageContext';
 import type { TranslationKey } from '@/contexts/LanguageContext';
-import { formatBalance, isValidAddress, parseAEQToWei, shortWallet } from '@/lib/format';
+import { formatBalance, formatWeiToAEQ, isValidAddress, parseAEQToWei, shortWallet } from '@/lib/format';
 import { getWirtschaftKonto, getWirtschaftRegeln, postFaucet } from '@/lib/api';
 import { anteilProzent, leseRegeln, nettoMonat, zweiStellen, type WirtschaftRegeln } from '@/lib/fairerAnteil';
 import { betragText, fehlerArt, freierRest, gebuehrFuer, hoechstbetrag, imGleichgewicht, type WirtschaftKonto } from '@/lib/ueberweisung';
 import { leseZahlungsziel } from '@/lib/zahlungslink';
 import { leseQr as leseBuergschaftsQr } from '@/lib/altersbuergschaft';
 import { aufgabeAusLink } from '@/lib/anmelden';
+import { tresorAdresseGelesen, tresorStand, type TresorStand } from '@/lib/tresor';
+import { pruefeSenden, SENDE_FEHLER_TEXT, tresorFehler } from '@/lib/tresorSenden';
+import { empfangsAdresse, gesamt, sendeQuelle, wert, type TresorFach } from '@/lib/walletFaecher';
+import { useTresorSenden } from '@/hooks/use-tresor-senden';
 import { QrScanner } from '@/components/QrScanner';
 import { Kasse } from '@/components/Kasse';
 import { Verlauf } from '@/components/Verlauf';
@@ -30,7 +34,7 @@ const SIGN_TIMEOUT_MS = 60_000;
 
 export default function Wallet() {
   const { address, mode, balance, signer, refreshBalance, disconnectWallet } = useWallet();
-  const { t } = useLanguage();
+  const { t, lang } = useLanguage();
   const [showReceive, setShowReceive] = useState(false);
   const [kasseFehler, setKasseFehler] = useState('');
   const [sendTo, setSendTo] = useState('');
@@ -42,6 +46,51 @@ export default function Wallet() {
   const [scannerOffen, setScannerOffen] = useState(false);
   const [konto, setKonto] = useState<WirtschaftKonto | null>(null);
   const [regeln, setRegeln] = useState<WirtschaftRegeln | null>(null);
+  // Fach Konto (Tresor): was der Tab fuer die Wallet fuer gelesen hat. Gehoert
+  // es zu einer anderen Wallet (nach einem Wechsel), gilt es als 'laedt', bis
+  // es fuer diese gelesen ist; bis dahin sendet und empfaengt der Tab nicht
+  // (lib/walletFaecher.ts). WalletConnect hat keinen Tresor.
+  const [fach, setFach] = useState<{ fuer: string; tresor: TresorFach; stand: TresorStand | null; konto: WirtschaftKonto | null } | null>(null);
+  const [neuLaden, setNeuLaden] = useState(0);
+  const ladeNr = useRef(0);
+  // Ein Senden zur Zeit: Ein zweites Bestaetigen (etwa im zweiten Dialog nach
+  // doppeltem Tippen) tut nichts, solange eines laeuft.
+  const sendet = useRef(false);
+  // Senden aus dem Tresor mit Frist und Schutz vor doppeltem Zahlen (hooks/use-tresor-senden.ts).
+  const { senden } = useTresorSenden();
+  const fuer = mode === 'local' && address ? address.toLowerCase() : '';
+  const gelesen = fach && fach.fuer === fuer ? fach : null;
+  const tresor: TresorFach = mode !== 'local' ? { art: 'keiner' } : gelesen ? gelesen.tresor : { art: 'laedt' };
+  const tresorSt = gelesen ? gelesen.stand : null;
+  const tresorKonto = gelesen ? gelesen.konto : null;
+
+  // Tresor-Adresse aus dem Speicher, Stand und Kontoauskunft vom Knoten. Nur
+  // die zuletzt begonnene Ladung zaehlt. Ist der Speicher nicht lesbar, ist
+  // offen, ob es einen Tresor gibt ('unlesbar'), nie 'keiner'.
+  const ladeTresor = useCallback(async () => {
+    const nr = ++ladeNr.current;
+    if (!fuer) return;
+    let neu: TresorFach;
+    try {
+      const a = await tresorAdresseGelesen(fuer);
+      neu = a ? { art: 'da', adresse: a } : { art: 'keiner' };
+    } catch {
+      neu = { art: 'unlesbar' };
+    }
+    const [stand, kt] = neu.art === 'da' ? await Promise.all([tresorStand(neu.adresse), getWirtschaftKonto(neu.adresse).catch(() => null)]) : [null, null];
+    if (nr === ladeNr.current) setFach({ fuer, tresor: neu, stand, konto: kt });
+  }, [fuer]);
+  // Geladen wird beim Oeffnen des Tabs (etwa zurueck vom Einrichten des
+  // Tresors), nach einem Wechsel der Wallet, wenn sich das Guthaben aendert
+  // und nach einem Senden; vor dem ersten Oeffnen nicht.
+  useFocusEffect(
+    useCallback(() => {
+      setNeuLaden((n) => n + 1);
+    }, []),
+  );
+  useEffect(() => {
+    if (neuLaden > 0) void ladeTresor();
+  }, [ladeTresor, neuLaden, balance?.balance]);
 
   // Wirtschaftsregeln dieses Kontos (gebuehrenfreier Monatsrest,
   // Umlaufabgabe). Faellt die Auskunft aus, rechnet die App mit der vollen
@@ -68,14 +117,29 @@ export default function Wallet() {
   }, []);
 
   const guthaben = Number(balance?.balance ?? 0);
-  const prozent = balance?.balance !== undefined ? anteilProzent(guthaben, regeln) : null;
-  const netto = nettoMonat(regeln, konto);
+  // Die Faecher (lib/walletFaecher.ts). Guthaben im Tresor: undefined ohne
+  // Tresor, null, solange es unbekannt oder offen ist, ob es ihn gibt.
+  const quelle = sendeQuelle(mode, tresor);
+  const altGuthaben = wert(balance?.balance);
+  const tresorGuthaben = tresor.art === 'keiner' ? undefined : tresorSt ? tresorSt.guthaben : null;
+  const summe = gesamt([altGuthaben, tresorGuthaben]);
+  const empfang = empfangsAdresse(mode, address, tresor, konto?.art, tresorKonto?.art);
+  // Das Menschsein liegt auf der alten Adresse oder, nach dem Umzug, im Tresor.
+  const mensch = tresorKonto?.art === 'mensch' ? tresorKonto : konto;
+  const quellKonto = quelle === 'tresor' ? tresorKonto : konto;
+  const quellGuthaben = quelle === 'tresor' ? (tresorSt ? tresorSt.guthaben : null) : guthaben;
+  // Aus dem Tresor nimmt die Kette erst ab stand.ab an (wie app/tresor.tsx).
+  const tresorAb = tresorSt?.ab ?? 0;
+  const tresorInaktiv = quelle === 'tresor' && tresorSt !== null && !(tresorAb > 0 && tresorAb <= Date.now() / 1000);
+  const ohneQuelle = quelle === 'keine' || tresorInaktiv;
+  const prozent = summe !== null ? anteilProzent(summe, regeln) : null;
+  const netto = nettoMonat(regeln, mensch);
   const betragZahl = Number(String(sendAmount).replace(',', '.'));
   const betragGueltig = Number.isFinite(betragZahl) && betragZahl > 0;
-  const gebuehr = betragGueltig ? gebuehrFuer(betragZahl, konto) : 0;
-  const frei = freierRest(konto);
-  const gg = imGleichgewicht(konto);
-  const zuWenig = betragGueltig && betragZahl + gebuehr > guthaben + 1e-9;
+  const gebuehr = betragGueltig ? gebuehrFuer(betragZahl, quellKonto) : 0;
+  const frei = freierRest(mensch);
+  const gg = imGleichgewicht(mensch) || imGleichgewicht(quellKonto);
+  const zuWenig = betragGueltig && quellGuthaben !== null && betragZahl + gebuehr > quellGuthaben + 1e-9;
 
   function fehlerText(e: unknown): string {
     const art = fehlerArt(e);
@@ -119,18 +183,70 @@ export default function Wallet() {
   }
 
   function setzeMaximum() {
-    const max = hoechstbetrag(guthaben, konto);
+    const max = hoechstbetrag(quellGuthaben ?? 0, quellKonto);
     setSendAmount(max > 0 ? String(max) : '');
   }
 
   async function copyAddress() {
-    if (!address) return;
-    await Clipboard.setStringAsync(address);
+    if (!empfang) return;
+    await Clipboard.setStringAsync(empfang);
     Alert.alert(t('common.copied'), t('wallet.addressCopiedMsg'));
   }
 
+  // Senden aus dem Konto (Tresor): erst pruefen (lib/tresorSenden.ts), dann
+  // bestaetigen lassen, dann mit dem ML-DSA-Schluessel unterschreiben.
+  function doSendTresor() {
+    if (tresor.art !== 'da' || tresorInaktiv || sendet.current) return;
+    const von = tresor.adresse;
+    const p = pruefeSenden({ an: sendTo, betrag: sendAmount, eigene: [address, von], guthaben: tresorSt ? tresorSt.guthaben : null, konto: tresorKonto });
+    if (!p.ok) {
+      setSendStatus('✗ ' + t(SENDE_FEHLER_TEXT[p.fehler]));
+      return;
+    }
+    Alert.alert(
+      t('wallet.confirmSendTitle'),
+      t('wallet.confirmSendDetail', { amount: formatWeiToAEQ(p.wei, 18), fee: betragText(p.gebuehr), total: betragText(p.betrag + p.gebuehr), address: p.an }),
+      [
+        { text: t('common.cancel'), style: 'cancel' },
+        { text: t('tresor.sendenKnopf'), onPress: () => void sendeTresor(p.an, p.wei, von) },
+      ]
+    );
+  }
+
+  async function sendeTresor(ziel: string, wei: bigint, von: string) {
+    if (sendet.current) return;
+    sendet.current = true;
+    setSendBusy(true);
+    setSendStatus(t('wallet.sendingTx'));
+    try {
+      await senden(ziel, wei, von, (r) => {
+        if (r === 'unklar') {
+          // Eingereicht sein kann die Ueberweisung trotzdem.
+          setSendStatus('✗ ' + t('wallet.unklar'));
+        } else if (r.ok) {
+          setSendStatus(r.txHash ? t('wallet.sentTx') + r.txHash.slice(0, 12) + '…' : t('tresor.fertig'));
+          setSendTo('');
+          setSendAmount('');
+          setTimeout(() => {
+            refreshBalance();
+            setNeuLaden((n) => n + 1);
+          }, 3000);
+        } else {
+          const f = tresorFehler(r);
+          setSendStatus('✗ ' + t(f.key, f.grund !== undefined ? { grund: f.grund } : undefined));
+          // Ein frueheres Senden ist oder kann gebucht sein: Guthaben neu laden.
+          if (r.meldung === 'offen_gebucht' || r.meldung === 'offen_unklar') setNeuLaden((n) => n + 1);
+        }
+      });
+    } finally {
+      sendet.current = false;
+      setSendBusy(false);
+    }
+  }
+
+  // Klassisch senden: nur WalletConnect und eine Wallet in der App ohne Tresor (sendeQuelle).
   function doSend() {
-    if (!signer) return;
+    if (!signer || quelle !== 'klassisch' || sendet.current) return;
     const ziel = sendTo.trim();
     if (!isValidAddress(ziel)) {
       setSendStatus('✗ ' + t('wallet.invalidRecipient'));
@@ -167,7 +283,8 @@ export default function Wallet() {
   }
 
   async function sende(ziel: string, amountWei: bigint) {
-    if (!signer) return;
+    if (!signer || sendet.current) return;
+    sendet.current = true;
     setSendBusy(true);
     setSendStatus(t('wallet.sendingTx'));
     try {
@@ -182,6 +299,7 @@ export default function Wallet() {
     } catch (e: unknown) {
       setSendStatus('✗ ' + fehlerText(e));
     } finally {
+      sendet.current = false;
       setSendBusy(false);
     }
   }
@@ -256,14 +374,24 @@ export default function Wallet() {
         <View style={S.header}>
           <Text style={S.title}>{t('wallet.title')}</Text>
           <TouchableOpacity onPress={copyAddress} style={S.addressRow} activeOpacity={0.7}>
-            <Text style={S.address}>{shortWallet(address)}</Text>
+            <Text style={S.address}>{shortWallet(empfang)}</Text>
             <Text style={S.copyHint}>{t('wallet.copyHint')}</Text>
           </TouchableOpacity>
         </View>
 
         <View style={S.balanceCard}>
           <Text style={S.balanceLabel}>AEQ</Text>
-          <Text style={S.balanceValue}>{formatBalance(balance?.balance)}</Text>
+          <Text style={S.balanceValue} testID="wallet-summe">{summe === null ? '—' : formatBalance(summe)}</Text>
+          {tresor.art === 'da' ? (
+            <View style={S.faecher}>
+              {([[t('wallet.fachKonto'), tresorGuthaben], [t('wallet.fachAlt'), altGuthaben]] as const).map(([name, v]) => (
+                <View key={name} style={S.row}>
+                  <Text style={S.rowLabel}>{name}</Text>
+                  <Text style={S.rowValue}>{v === null || v === undefined ? '—' : formatBalance(v) + ' AEQ'}</Text>
+                </View>
+              ))}
+            </View>
+          ) : null}
           {prozent !== null && regeln ? (
             <Text style={S.fairAnteil}>
               {t('wallet.fairAnteil', { p: String(prozent), fair: betragText(regeln.fairerAnteil) })}
@@ -281,10 +409,10 @@ export default function Wallet() {
           <View style={S.divider} />
           <Text style={S.balanceLabel}>tUSD</Text>
           <Text style={S.balanceValueSmall}>{formatBalance(balance?.tusd_balance)}</Text>
-          {(konto?.abgabe_pro_monat_bei_diesem_stand ?? 0) > 0 && (
+          {(mensch?.abgabe_pro_monat_bei_diesem_stand ?? 0) > 0 && (
             <View style={S.demurrageWarn}>
               <Text style={S.demurrageText}>
-                {t(gg ? 'wallet.levyNoticeGG' : 'wallet.levyNotice', { levy: betragText(konto?.abgabe_pro_monat_bei_diesem_stand ?? 0) })}
+                {t(gg ? 'wallet.levyNoticeGG' : 'wallet.levyNotice', { levy: betragText(mensch?.abgabe_pro_monat_bei_diesem_stand ?? 0) })}
               </Text>
             </View>
           )}
@@ -300,20 +428,51 @@ export default function Wallet() {
         </View>
         {faucetStatus ? <Text style={S.statusText}>{faucetStatus}</Text> : null}
 
-        {showReceive && address && (
+        {/* Empfangen: ins Konto (Tresor), ausser das Menschsein liegt noch auf der alten Adresse (empfangsAdresse). */}
+        {showReceive && empfang && (
           <View style={S.card}>
             <Text style={S.cardTitle}>{t('wallet.yourAddress')}</Text>
             <View style={S.qrWrap}>
-              <QRCode value={address} size={180} backgroundColor={theme.card} color={theme.text} />
+              <QRCode value={empfang} size={180} backgroundColor={theme.card} color={theme.text} />
             </View>
-            <Text style={S.fullAddress}>{address}</Text>
+            <Text style={S.fullAddress} testID="empfangsadresse">{empfang}</Text>
           </View>
         )}
         {/* Betrag anfordern (Kasse) auch auf dem eigenen Konto -- fuer den Pilotladen ohne Unternehmenskonto. */}
-        {showReceive && address && <Kasse adresse={address} setFehler={setKasseFehler} />}
+        {showReceive && empfang && <Kasse adresse={empfang} setFehler={setKasseFehler} />}
         {showReceive && kasseFehler ? <Text style={S.statusText}>{'✗ ' + kasseFehler}</Text> : null}
 
-        {konto?.aktiv && konto.art === 'mensch' && (
+        {/* Fach Konto (Tresor): einrichten oder neu einrichten (app/tresor.tsx), Grenze bis zum Umzug des Menschseins, Rest der alten Adresse. */}
+        {mode === 'local' && (tresor.art === 'keiner' || tresor.art === 'unlesbar') ? (
+          <View style={[S.card, S.hinweisKarte]} testID={'konto-' + tresor.art}>
+            <Text style={[S.hinweisText, S.abstandUnten]}>{t(tresor.art === 'keiner' ? 'wallet.kontoEinrichten' : 'wallet.kontoUnlesbar')}</Text>
+            <TouchableOpacity style={S.fachKnopf} onPress={() => router.push('/tresor')} activeOpacity={0.85}>
+              <Text style={S.einstiegText}>{t('tresor.einrichtenKnopf')}</Text>
+            </TouchableOpacity>
+          </View>
+        ) : null}
+        {tresor.art === 'da' && tresorKonto?.aktiv && tresorKonto.art === 'frei' ? (
+          <View style={[S.card, S.hinweisKarte]}>
+            <Text style={[S.hinweisText, konto?.art === 'mensch' && S.abstandUnten]}>
+              {konto?.art === 'mensch' ? t('tresor.menschText') : t('wallet.freeAddressNote', { limit: betragText(tresorKonto.grenze ?? 250) })}
+            </Text>
+            {konto?.art === 'mensch' ? (
+              <TouchableOpacity style={S.fachKnopf} onPress={() => router.push('/tresor')} activeOpacity={0.85}>
+                <Text style={S.einstiegText}>{t('tresor.menschKnopf')}</Text>
+              </TouchableOpacity>
+            ) : null}
+          </View>
+        ) : null}
+        {tresor.art === 'da' && (altGuthaben ?? 0) > 0 ? (
+          <View style={S.card}>
+            <Text style={[S.fachText, S.abstandUnten]}>{t('wallet.altInTresor', { betrag: formatBalance(altGuthaben) })}</Text>
+            <TouchableOpacity style={S.fachKnopf} onPress={() => router.push('/tresor')} activeOpacity={0.85}>
+              <Text style={S.einstiegText}>{t('tresor.einzahlen')}</Text>
+            </TouchableOpacity>
+          </View>
+        ) : null}
+
+        {mensch?.aktiv && mensch.art === 'mensch' && (
           <View style={S.card}>
             <Text style={S.cardTitle}>{t('wallet.monthTitle')}</Text>
             {!gg && (
@@ -324,19 +483,24 @@ export default function Wallet() {
             )}
             <View style={S.row}>
               <Text style={S.rowLabel}>{t('wallet.monthLevy')}</Text>
-              <Text style={S.rowValue}>{betragText(konto.abgabe_pro_monat_bei_diesem_stand ?? 0)} AEQ</Text>
+              <Text style={S.rowValue}>{betragText(mensch.abgabe_pro_monat_bei_diesem_stand ?? 0)} AEQ</Text>
             </View>
             <Text style={S.monthNote}>{t(gg ? 'wallet.monthNoteGG' : 'wallet.monthNote')}</Text>
           </View>
         )}
-        {konto?.aktiv && konto.art === 'frei' && (
+        {tresor.art !== 'da' && konto?.aktiv && konto.art === 'frei' && (
           <View style={[S.card, S.hinweisKarte]}>
             <Text style={S.hinweisText}>{t('wallet.freeAddressNote', { limit: betragText(konto.grenze ?? 250) })}</Text>
           </View>
         )}
 
+        {/* Senden: aus dem Konto (Tresor), klassisch nur WalletConnect und eine Wallet in der App ohne Tresor (sendeQuelle). */}
         <View style={S.card}>
-          <Text style={S.cardTitle}>{t('wallet.sendAeq')}</Text>
+          <Text style={S.cardTitle}>{quelle === 'tresor' ? t('tresor.senden').toLocaleUpperCase(lang) : t('wallet.sendAeq')}</Text>
+          {mode === 'walletconnect' ? <Text style={[S.fachText, S.abstandUnten]}>{t('wallet.wcHinweis')}</Text> : null}
+          {tresorInaktiv ? (
+            <Text style={[S.fachText, S.abstandUnten]}>{t('tresor.inaktiv', { datum: tresorAb ? new Date(tresorAb * 1000).toLocaleString() : '—' })}</Text>
+          ) : null}
           <View style={S.inputRow}>
             <TextInput
               style={[S.input, S.inputFlex]}
@@ -378,14 +542,24 @@ export default function Wallet() {
             </View>
           )}
           {sendStatus ? <Text style={S.statusText}>{sendStatus}</Text> : null}
-          <TouchableOpacity onPress={doSend} disabled={sendBusy || zuWenig} activeOpacity={0.85}>
-            <LinearGradient colors={theme.buttonGradient} start={theme.gradientAngle.start} end={theme.gradientAngle.end} style={[S.btnPrimary, (sendBusy || zuWenig) && S.btnDisabled]}>
-              {sendBusy ? <ActivityIndicator color="#fff" /> : <Text style={S.btnPrimaryText}>{t('wallet.send')}</Text>}
+          <TouchableOpacity
+            onPress={quelle === 'tresor' ? doSendTresor : doSend}
+            disabled={sendBusy || zuWenig || ohneQuelle}
+            activeOpacity={0.85}
+            testID="wallet-senden"
+          >
+            <LinearGradient colors={theme.buttonGradient} start={theme.gradientAngle.start} end={theme.gradientAngle.end} style={[S.btnPrimary, (sendBusy || zuWenig || ohneQuelle) && S.btnDisabled]}>
+              {sendBusy ? <ActivityIndicator color="#fff" /> : <Text style={S.btnPrimaryText}>{quelle === 'tresor' ? t('tresor.sendenKnopf') : t('wallet.send')}</Text>}
             </LinearGradient>
           </TouchableOpacity>
         </View>
 
-        {address ? <Verlauf address={address} neuLaden={balance?.balance} /> : null}
+        {tresor.art === 'da' ? (
+          <Verlauf address={tresor.adresse} neuLaden={tresorSt?.guthaben} titel={t('history.title') + ' · ' + t('wallet.fachKonto').toLocaleUpperCase(lang)} />
+        ) : null}
+        {address ? (
+          <Verlauf address={address} neuLaden={balance?.balance} titel={tresor.art === 'da' ? t('history.title') + ' · ' + t('wallet.fachAlt').toLocaleUpperCase(lang) : undefined} />
+        ) : null}
 
         {/* Unternehmen: Verzeichnis fuer alle, eigenes Unternehmen fuer Laeden (app/verzeichnis.tsx, app/unternehmen.tsx). */}
         <View style={S.einstiege}>
@@ -471,6 +645,10 @@ const S = StyleSheet.create({
   monthNote: { color: theme.muted, fontSize: 12, marginTop: 8, lineHeight: 17 },
   hinweisKarte: { backgroundColor: goldTint, borderColor: goldTintBorder },
   hinweisText: { color: theme.gold, fontSize: 13, lineHeight: 19 },
+  faecher: { width: '100%', marginTop: 14 },
+  fachText: { color: theme.text, fontSize: 13, lineHeight: 19 },
+  abstandUnten: { marginBottom: 12 },
+  fachKnopf: { borderWidth: 1, borderColor: theme.border, borderRadius: theme.radiusPill, padding: 13, alignItems: 'center' },
 
   einstiege: { flexDirection: 'row', gap: 10, marginHorizontal: 20, marginTop: 16 },
   einstieg: { flex: 1, borderWidth: 1, borderColor: theme.border, borderRadius: theme.radiusPill, padding: 13, alignItems: 'center' },
