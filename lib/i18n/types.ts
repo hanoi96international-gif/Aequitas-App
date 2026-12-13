@@ -850,6 +850,12 @@ export interface Translations {
     qtVergessenUnlesbarFrage: string;
     qtVergessenEndgueltig: string;
     qtUnlesbar: string;
+    qtGrundAnker: string;
+    qtGrundChiffrat: string;
+    qtGrundRest: string;
+    qtGrundForm: string;
+    qtGrundAblage: string;
+    qtGrundSchluessel: string;
     qtFehler: string;
     qtC1: string;
     qtMeinKonto: string;
