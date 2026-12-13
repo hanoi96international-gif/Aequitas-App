@@ -38,7 +38,9 @@ jest.mock('expo-router', () => {
 jest.mock('expo-clipboard', () => ({ setStringAsync: jest.fn() }));
 jest.mock('react-native-qrcode-svg', () => (p: any) => require('react').createElement('QR', p));
 jest.mock('react-native-safe-area-context', () => ({ SafeAreaView: ({ children }: any) => children }));
-jest.mock('@/contexts/LanguageContext', () => ({ useLanguage: () => ({ t: (k: string) => k, lang: 'de' }) }));
+// Sprache der App; Deutsch, ausser ein Test stellt sie um (Nr. 140 Teil 2).
+let mockLang = 'de';
+jest.mock('@/contexts/LanguageContext', () => ({ useLanguage: () => ({ t: (k: string) => k, lang: mockLang }) }));
 // Namen, deren Lesen SCHLUESSEL_WEG meldet (Schluessel nach einer Aenderung der
 // Biometrie nicht mehr lesbar), bis unter dem Namen neu geschrieben wird.
 const mockWeg = new Set<string>();
@@ -692,6 +694,105 @@ describe('Nr. 140 Teil 1: Gründe in der Sprache der App', () => {
       expect(texte(root)).toContain('Meldung ohne Text der Sprache');
       expect(texte(root).filter((x: string) => x.startsWith('node.qtGrund'))).toEqual([]);
       expect(texte(root)).not.toContain('undefined');
+    },
+  );
+});
+
+// Nr. 140 Teil 2a: Ein Fehler ohne Code erscheint in jeder Sprache ausser
+// Deutsch mit dem Text seiner Art und darunter der Meldung als technische
+// Angabe; auf Deutsch mit der Meldung wie bisher.
+describe('Nr. 140 Teil 2a: Art des Fehlers in der Sprache der App', () => {
+  const { QuantenSFehler } = jest.requireActual('@/lib/quantenS');
+  const { SCHLUESSEL_WEG } = jest.requireActual('@/lib/quantenSInhaberin');
+  const ARTEN: [string, string][] = [
+    ['netz', 'node.qtArtNetz'],
+    ['antwort', 'node.qtArtAntwort'],
+    ['eingabe', 'node.qtArtEingabe'],
+    ['reihenfolge', 'node.qtArtReihenfolge'],
+    ['kette', 'node.qtArtKette'],
+    ['pruefung', 'node.qtArtPruefung'],
+    ['geraet', 'node.qtArtGeraet'],
+  ];
+  let alert: jest.SpyInstance;
+  beforeEach(() => {
+    mockLang = 'en';
+    alert = jest.spyOn(RN.Alert, 'alert').mockImplementation(() => {});
+    mockBestellung.mockResolvedValue(null);
+    mockZustand.mockResolvedValue({ n: 10, v: 2, stellen: ['0x1', '0x2'], gebunden: false });
+  });
+  afterEach(() => {
+    mockLang = 'de';
+    alert.mockRestore();
+  });
+
+  // Laesst "Abholen" mit dem Fehler e scheitern; gibt die Seite und den Text des Fensters zurueck.
+  async function abholenScheitert(e: unknown): Promise<{ r: any; fenster: string }> {
+    mockAbholen.mockRejectedValueOnce(e);
+    const r = await zeigen();
+    const eingaben = r.findAllByType(RN.TextInput);
+    await act(async () => {
+      eingaben[0].props.onChangeText('ab'.repeat(32));
+      eingaben[1].props.onChangeText('0x' + 'c'.repeat(40) + '=https://v.test/api');
+    });
+    await act(async () => knopf(r, 'node.qtAbholen').props.onPress());
+    expect(alert).toHaveBeenCalledTimes(1);
+    expect(alert.mock.calls[0][0]).toBe('node.qtFehler');
+    return { r, fenster: alert.mock.calls[0][1] };
+  }
+
+  test.each(ARTEN)('Art %s: Text der Art und die Meldung als technische Angabe, im Fenster und auf der Seite', async (art, schluessel) => {
+    const { r, fenster } = await abholenScheitert(new QuantenSFehler('Meldung der Bibliothek', art));
+    expect(fenster).toBe(`${schluessel}\nnode.qtTechnisch Meldung der Bibliothek`);
+    expect(texte(r)).toContain(`node.qtFehler ${schluessel}\nnode.qtTechnisch Meldung der Bibliothek`);
+  });
+
+  test('auf Deutsch: die Meldung der Bibliothek wie bisher, kein Text der Art', async () => {
+    mockLang = 'de';
+    const { r, fenster } = await abholenScheitert(new QuantenSFehler('erst eine Bestellung anlegen', 'reihenfolge'));
+    expect(fenster).toBe('erst eine Bestellung anlegen');
+    expect(texte(r).join(' ')).not.toContain('node.qtArt');
+    expect(texte(r).join(' ')).not.toContain('node.qtTechnisch');
+  });
+
+  test('ein Code geht der Art vor: nur der Text des Codes, keine technische Angabe', async () => {
+    const { fenster } = await abholenScheitert(new QuantenSFehler('kein Schluessel der Inhaberin im Geraet', 'kein_schluessel'));
+    expect(fenster).toBe('node.qtGrundSchluessel');
+  });
+
+  test('SCHLUESSEL_WEG bleibt der feste Text der Sprache', async () => {
+    const { fenster } = await abholenScheitert(new Error(SCHLUESSEL_WEG));
+    expect(fenster).toBe('node.qtSchluesselWeg');
+  });
+
+  test('ohne Art (anderer Fehler, QuantenSFehler ohne Art): qtArtUnbekannt und die Meldung; ohne Meldung leer', async () => {
+    expect((await abholenScheitert(new Error('Network request failed'))).fenster).toBe('node.qtArtUnbekannt\nnode.qtTechnisch Network request failed');
+    alert.mockClear();
+    expect((await abholenScheitert(new QuantenSFehler('Bits: Form'))).fenster).toBe('node.qtArtUnbekannt\nnode.qtTechnisch Bits: Form');
+    alert.mockClear();
+    expect((await abholenScheitert(new Error(''))).fenster).toBe('');
+  });
+
+  test('Zustand nicht lesbar mit Art: der Text der Art unter qtUnlesbar', async () => {
+    mockZustand.mockRejectedValue(new QuantenSFehler('Netz oder Antwort nicht lesbar', 'netz'));
+    const root = await zeigen();
+    expect(texte(root)).toContain('node.qtUnlesbar');
+    expect(texte(root)).toContain('node.qtArtNetz\nnode.qtTechnisch Netz oder Antwort nicht lesbar');
+  });
+
+  test('Missbrauch: eine Art an einem fremden Fehler gilt nicht -- qtArtUnbekannt und die Meldung', async () => {
+    const fremd = Object.assign(new Error('fremde Meldung'), { art: 'netz' });
+    const { fenster } = await abholenScheitert(fremd);
+    expect(fenster).toBe('node.qtArtUnbekannt\nnode.qtTechnisch fremde Meldung');
+  });
+
+  test.each(['toString', '__proto__', 'constructor', 'hasOwnProperty', 'unbekannt'])(
+    'Missbrauch: nachträglich gesetzte unbekannte Art (%s) -- qtArtUnbekannt, nie ein fehlender Schlüssel',
+    async (art) => {
+      const f = new QuantenSFehler('Meldung mit verbogener Art', 'netz');
+      Object.defineProperty(f, 'art', { value: art });
+      const { r, fenster } = await abholenScheitert(f);
+      expect(fenster).toBe('node.qtArtUnbekannt\nnode.qtTechnisch Meldung mit verbogener Art');
+      expect(texte(r).join(' ')).not.toContain('undefined');
     },
   );
 });

@@ -58,9 +58,9 @@ const BITS = /^[01]*$/;
 /**
  * Feste Codes fuer Gruende, aus denen der Zustand der Inhaberin oder ihre
  * Bestellung nicht zu lesen ist. Die Token-Seite zeigt zu einem Code den Text
- * in der Sprache der App (app/quanten-token.tsx), sonst die Meldung des
- * Fehlers. Jeder Code ist ein Zustand im Geraet, der nicht zu lesen ist, und
- * gehoert darum zur Art geraet.
+ * in der Sprache der App (app/quanten-token.tsx), sonst den Text der Art oder
+ * die Meldung des Fehlers. Jeder Code ist ein Zustand im Geraet, der nicht zu
+ * lesen ist, und gehoert darum zur Art geraet.
  */
 const CODES = [
   'anker_beschaedigt',
@@ -81,6 +81,8 @@ export type QuantenSCode = (typeof CODES)[number];
  * (der Stand auf der Kette laesst den Schritt nicht zu), pruefung (Daten passen
  * nicht zusammen) und geraet (Speicher, Schluessel oder Zufall des Geraets).
  * Jeder Fehler aus lib/quantenSInhaberin.ts nennt seine Art oder einen Code.
+ * Die Token-Seite zeigt in jeder Sprache ausser Deutsch den Text der Art und
+ * darunter die Meldung als technische Angabe.
  */
 const ARTEN = ['netz', 'antwort', 'eingabe', 'reihenfolge', 'kette', 'pruefung', 'geraet'] as const;
 export type QuantenSArt = (typeof ARTEN)[number];
