@@ -171,6 +171,12 @@ const pt: Translations = {
     err_nichtAngenommen: 'O nó alcançado não está aceitando transferências agora. Tente novamente em instantes.',
     err_netz: 'Sem conexão com a rede. Verifique sua conexão com a internet.',
     unklar: "Sem resposta confiável da rede. A transferência pode ter chegado. Se enviar de novo deste telefone, o app verifica primeiro se ela foi registrada e não paga duas vezes.",
+    fachKonto: "Conta (cofre)",
+    fachAlt: "Endereço antigo",
+    kontoEinrichten: "Configure sua conta (cofre) para enviar e receber com segurança quântica. Você precisa da sua frase de recuperação uma vez.",
+    altInTresor: "Seu endereço antigo tem {betrag} AEQ. Coloque-os na sua conta (cofre) para gastá-los com segurança quântica.",
+    wcHinweis: "Com WalletConnect você ainda envia do jeito clássico. Para enviar com segurança quântica, use a conta (cofre) de uma carteira neste app.",
+    kontoUnlesbar: "Este telefone não consegue ler agora se esta carteira tem uma conta (cofre). Até lá, o app não mostra nenhum endereço aqui e não envia. Abra o cofre e configure-o novamente com sua frase de recuperação.",
   },
   network: {
     settingUpTitle: 'CONFIGURANDO REDE',

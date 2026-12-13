@@ -28,6 +28,8 @@ const NENNT_PHRASE = [
   'wallet.schluesselText',
   'wallet.schluesselFremd',
   'wallet.schluesselWeg',
+  'wallet.kontoEinrichten',
+  'wallet.kontoUnlesbar',
   'node.dienstPQDesc',
   'pq.nichtsNeues',
   'pq.phraseHinweis',

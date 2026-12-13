@@ -171,6 +171,12 @@ const tr: Translations = {
     err_nichtAngenommen: 'Bağlanılan düğüm şu anda transfer kabul etmiyor. Birazdan tekrar dene.',
     err_netz: 'Ağa bağlantı yok. Lütfen internet bağlantını kontrol et.',
     unklar: "Ağdan güvenilir bir yanıt yok. Transfer ulaşmış olabilir. Bu telefondan tekrar gönderirsen uygulama önce işlenip işlenmediğini kontrol eder ve iki kez ödemez.",
+    fachKonto: "Hesap (kasa)",
+    fachAlt: "Eski adres",
+    kontoEinrichten: "Kuantum güvenli gönderip almak için hesabını (kasa) kur. Bunun için bir kez kurtarma ifaden gerekir.",
+    altInTresor: "Eski adresinde {betrag} AEQ var. Kuantum güvenli harcamak için bunları hesabına (kasa) koy.",
+    wcHinweis: "WalletConnect ile hâlâ klasik yolla gönderiyorsun. Kuantum güvenli göndermek için bu uygulamadaki bir cüzdanın hesabını (kasa) kullan.",
+    kontoUnlesbar: "Bu telefon, bu cüzdanın bir hesabı (kasa) olup olmadığını şu an okuyamıyor. O zamana kadar uygulama burada adres göstermez ve gönderim yapmaz. Kasayı aç ve kurtarma ifadenle yeniden kur.",
   },
   network: {
     settingUpTitle: 'AĞ AYARLANIYOR',

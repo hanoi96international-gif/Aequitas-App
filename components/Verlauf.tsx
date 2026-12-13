@@ -25,7 +25,8 @@ export function artSchluessel(e: Pick<VerlaufEintrag, 'art' | 'richtung'>): Tran
   return (ARTEN.has(e.art) ? 'history.art_' + e.art : 'history.art_other') as TranslationKey;
 }
 
-export function Verlauf({ address, neuLaden }: { address: string; neuLaden: unknown }) {
+/** titel: Ueberschrift statt "Verlauf" -- die Wallet zeigt je Fach einen Verlauf (Konto und alte Adresse). */
+export function Verlauf({ address, neuLaden, titel }: { address: string; neuLaden: unknown; titel?: string }) {
   const { t, lang } = useLanguage();
   const [eintraege, setEintraege] = useState<VerlaufEintrag[]>([]);
   const [laedt, setLaedt] = useState(false);
@@ -70,7 +71,7 @@ export function Verlauf({ address, neuLaden }: { address: string; neuLaden: unkn
 
   return (
     <View style={S.card}>
-      <Text style={S.cardTitle}>{t('history.title')}</Text>
+      <Text style={S.cardTitle}>{titel ?? t('history.title')}</Text>
       {eintraege.length === 0 && !laedt ? (
         <Text style={S.leer}>{fehler ? t('history.error') : t('history.empty')}</Text>
       ) : null}
