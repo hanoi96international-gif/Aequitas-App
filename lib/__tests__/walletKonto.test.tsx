@@ -7,6 +7,10 @@
  * und empfaengt er nicht; eine spaete Antwort zur vorigen Wallet zaehlt
  * nicht. Ein zweites Bestaetigen, waehrend ein Senden laeuft, tut nichts.
  * Klassisch senden nur WalletConnect und eine Wallet ohne Tresor.
+ *
+ * Fach Token: Der Quanten-Token der App zaehlt zum Kontostand. Ist sein
+ * Zustand im Geraet nicht lesbar oder sein Wert unbekannt, gibt es keine
+ * Summe ("—"), nie eine zu kleine.
  */
 import React from 'react';
 import { Alert } from 'react-native';
@@ -23,6 +27,8 @@ const mockGelesen = jest.fn();
 const mockStand = jest.fn();
 const mockSenden = jest.fn();
 const mockKonten = new Map<string, any>();
+const mockZustand = jest.fn();
+const mockWStand = jest.fn();
 jest.mock('expo-router', () => ({
   router: { push: jest.fn(), canGoBack: () => false, back: jest.fn() },
   useFocusEffect: (cb: () => void) => require('react').useEffect(() => cb(), [cb]),
@@ -42,6 +48,8 @@ jest.mock('@/lib/tresor', () => ({
   tresorStand: (a: string) => mockStand(a),
   ausTresorSenden: (...a: unknown[]) => mockSenden(...a),
 }));
+jest.mock('@/lib/quantenSInhaberin', () => ({ standardUmgebung: () => ({}), zustandAnzeigen: () => mockZustand() }));
+jest.mock('@/lib/quantenW', () => ({ holeQuantenWStand: (k: string) => mockWStand(k) }));
 jest.mock('react-native-qrcode-svg', () => () => null);
 jest.mock('@/components/QrScanner', () => ({ QrScanner: () => null }));
 jest.mock('@/components/Kasse', () => ({ Kasse: () => null }));
@@ -106,6 +114,8 @@ beforeEach(() => {
   mockStand.mockReset().mockImplementation(async () => ({ ab: 1, nonce: '0', guthaben: 100 }));
   mockSenden.mockReset().mockImplementation(async () => ({ ok: true, txHash: '0x' + 'ef'.repeat(32) }));
   mockKonten.clear();
+  mockZustand.mockReset().mockImplementation(async () => null);
+  mockWStand.mockReset();
   alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
 });
 afterEach(async () => {
@@ -380,5 +390,89 @@ describe('Wallet-Tab, klassisch', () => {
     await act(async () => {
       d.weiter('0x' + 'cd'.repeat(32));
     });
+  });
+});
+
+const K = 'ab'.repeat(32);
+const sStand = (wertMikro: number) => ({
+  ok: true,
+  stand: { art: 's', k: K, aktiv: true, n: 8, t: 2, v: 3, tol: 10, inhaber: ALT, gebunden: true, gewaehlt: false, fehl: 0, wertMikro, anmeldung: null, stichprobeNachBindung: true },
+});
+
+describe('Wallet-Tab, Fach Token', () => {
+  it('der Wert des Tokens zaehlt zum Kontostand', async () => {
+    mockWallet = wallet('local', ALT);
+    mockGelesen.mockImplementation(async () => TRESOR);
+    mockZustand.mockImplementation(async () => ({ k: K }));
+    mockWStand.mockImplementation(async () => sStand(2_500_000));
+    const r = await tab();
+    expect(mitId(r, 'fach-token-token')).toHaveLength(1);
+    expect(mitId(r, 'wallet-summe')[0].props.children).toBe('107.5');
+    expect(mockWStand).toHaveBeenCalledWith(K);
+    expect(texte(r)).toContain('wallet.fachToken');
+  });
+  it('ohne Bestellung und bestellt: kein Fach in der Summe, die Kette wird nicht gefragt', async () => {
+    mockWallet = wallet('local', ALT);
+    mockGelesen.mockImplementation(async () => null);
+    const r = await tab();
+    expect(mitId(r, 'fach-token-leer')).toHaveLength(1);
+    expect(mitId(r, 'wallet-summe')[0].props.children).toBe('5');
+    mockZustand.mockImplementation(async () => ({}));
+    const r2 = await tab();
+    expect(mitId(r2, 'fach-token-bestellt')).toHaveLength(1);
+    expect(mitId(r2, 'wallet-summe')[0].props.children).toBe('5');
+    expect(mockWStand).not.toHaveBeenCalled();
+  });
+  it('Missbrauch: Zustand im Geraet nicht lesbar: keine Summe, Hinweis', async () => {
+    mockWallet = wallet('local', ALT);
+    mockGelesen.mockImplementation(async () => null);
+    mockZustand.mockImplementation(async () => {
+      throw new Error('Zustand im Geraet beschaedigt oder ausgetauscht');
+    });
+    const r = await tab();
+    expect(mitId(r, 'fach-token-unlesbar')).toHaveLength(1);
+    expect(mitId(r, 'wallet-summe')[0].props.children).toBe('—');
+    expect(texte(r)).toContain('wallet.tokenUnlesbar');
+  });
+  it('Missbrauch: die Kette antwortet nicht oder zu einer anderen Kennung: keine Summe', async () => {
+    mockWallet = wallet('local', ALT);
+    mockGelesen.mockImplementation(async () => null);
+    mockZustand.mockImplementation(async () => ({ k: K }));
+    mockWStand.mockImplementation(async () => ({ ok: false, grund: 'netz' }));
+    const r = await tab();
+    expect(mitId(r, 'wallet-summe')[0].props.children).toBe('—');
+    mockWStand.mockImplementation(async () => ({ ...sStand(1_000_000), stand: { ...sStand(1_000_000).stand, k: 'cd'.repeat(32) } }));
+    const r2 = await tab();
+    expect(mitId(r2, 'wallet-summe')[0].props.children).toBe('—');
+  });
+  it('Missbrauch: eine spaete Antwort einer frueheren Ladung zaehlt nicht', async () => {
+    mockWallet = wallet('local', ALT);
+    mockGelesen.mockImplementation(async () => null);
+    const frueh = aufschub<any>();
+    mockZustand.mockImplementationOnce(() => frueh.p).mockImplementation(async () => null);
+    const r = await tab();
+    // Ein zweites Laden (Guthaben geaendert) ist schneller: keine Bestellung.
+    mockWallet = { ...mockWallet, balance: { balance: 6, tusd_balance: 0 } };
+    await act(async () => {
+      r.update(<Wallet />);
+    });
+    await fertig();
+    expect(mitId(r, 'fach-token-leer')).toHaveLength(1);
+    // Jetzt kommt die erste Ladung mit einem Token -- sie zaehlt nicht mehr.
+    mockWStand.mockImplementation(async () => sStand(50_000_000));
+    await act(async () => {
+      frueh.weiter({ k: K });
+    });
+    await fertig();
+    expect(mitId(r, 'fach-token-leer')).toHaveLength(1);
+    expect(mitId(r, 'wallet-summe')[0].props.children).toBe('6');
+  });
+  it('WalletConnect zeigt den Token der App ebenso', async () => {
+    mockWallet = wallet('walletconnect', ALT);
+    mockZustand.mockImplementation(async () => ({ k: K }));
+    mockWStand.mockImplementation(async () => sStand(1_000_000));
+    const r = await tab();
+    expect(mitId(r, 'fach-token-token')).toHaveLength(1);
+    expect(mitId(r, 'wallet-summe')[0].props.children).toBe('6');
   });
 });

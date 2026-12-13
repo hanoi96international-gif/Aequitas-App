@@ -1,3 +1,5 @@
+import type { QuantenWErgebnis } from './quantenW';
+
 // Die Wallet mit Faechern (Auftrag des Betreibers vom 11.12.2026, Schritt
 // QA1 in docs/OFFEN.md im Haupt-Repo):
 //
@@ -6,6 +8,9 @@
 //     hier.
 //   - Alte Adresse: die klassische Adresse der Wallet (secp256k1). Ihr Rest
 //     geht mit einer gewoehnlichen Ueberweisung ins Konto (app/tresor.tsx).
+//   - Token: der Quanten-Token dieser App (lib/quantenSInhaberin.ts). Er
+//     gehoert dem Geraet, nicht einer Wallet; die App zeigt ihn bei jeder
+//     Wallet und zaehlt seinen Wert zum Kontostand.
 //
 // Die Pruefung vor dem Senden aus dem Konto steht in lib/tresorSenden.ts.
 // Hier steht nur Rechnung ohne Netz und ohne Geraet, damit jede Pruefung
@@ -72,7 +77,7 @@ export function wert(x: unknown): number | null {
 
 /**
  * Der Kontostand aus den Faechern. undefined: das Fach gibt es nicht (kein
- * Tresor). null: das Fach gibt es, sein Wert ist unbekannt -- dann gibt es
+ * Tresor, kein angenommener Token). null: das Fach gibt es, sein Wert ist unbekannt -- dann gibt es
  * keine Summe (null), lieber keine Zahl als eine zu kleine.
  */
 export function gesamt(teile: (number | null | undefined)[]): number | null {
@@ -83,4 +88,71 @@ export function gesamt(teile: (number | null | undefined)[]): number | null {
     summe += v;
   }
   return Math.round(summe * 1_000_000) / 1_000_000;
+}
+
+/**
+ * Was der Wallet-Tab ueber den Quanten-Token dieser App weiss: 'laedt' (noch
+ * nicht gelesen), 'leer' (keine Bestellung), 'bestellt' (bestellt, noch kein
+ * Token angenommen), 'unlesbar' (der Zustand im Geraet ist nicht lesbar; ob
+ * es einen Token gibt, ist offen) oder 'token' mit seiner Kennung K und
+ * seinem Wert auf der Kette (null: unbekannt).
+ */
+export type TokenFach =
+  | { art: 'laedt' }
+  | { art: 'leer' }
+  | { art: 'bestellt' }
+  | { art: 'unlesbar' }
+  | { art: 'token'; k: string; wert: number | null };
+
+/**
+ * Der Wert des Tokens k nach der Antwort der Kette: 0, wenn die Kette ihn tot
+ * nennt (eingeloest oder erloschen; sein Wert liegt nicht mehr im Token). Bei
+ * einem Token der Variante S sein Wert. Sonst unbekannt (null): kein Netz,
+ * eine Antwort zu einer anderen Kennung, eine Note statt eines Tokens, und
+ * auch, wenn die Kette die Kennung nicht kennt -- was dann zu tun ist, zeigt
+ * die Token-Seite (app/quanten-token.tsx).
+ */
+export function tokenWert(e: QuantenWErgebnis, k: string): number | null {
+  if (!e.ok || e.stand.k !== k.trim().toLowerCase()) return null;
+  if (e.stand.art === 'tot') return 0;
+  if (e.stand.art === 's') return wert(e.stand.wertMikro / 1_000_000);
+  return null;
+}
+
+/**
+ * Das Fach Token laden. zustand liest den Zustand der App im Geraet
+ * (zustandAnzeigen); wirft es, ist der Zustand nicht lesbar ('unlesbar'). Hat
+ * die App einen angenommenen Token (Kennung k), fragt stand die Kette nach
+ * ihm (holeQuantenWStand mit Frist); wirft das, ist sein Wert unbekannt, das
+ * Fach bleibt 'token'. Wirft nie.
+ */
+export async function tokenFachLaden(
+  zustand: () => Promise<{ k?: string } | null>,
+  stand: (k: string) => Promise<QuantenWErgebnis>,
+): Promise<TokenFach> {
+  let z: { k?: string } | null;
+  try {
+    z = await zustand();
+  } catch {
+    return { art: 'unlesbar' };
+  }
+  if (!z) return { art: 'leer' };
+  if (!z.k) return { art: 'bestellt' };
+  let e: QuantenWErgebnis;
+  try {
+    e = await stand(z.k);
+  } catch {
+    e = { ok: false, grund: 'netz' };
+  }
+  return { art: 'token', k: z.k, wert: tokenWert(e, z.k) };
+}
+
+/**
+ * Der Teil des Tokens am Kontostand (gesamt): undefined ohne angenommenen
+ * Token ('leer', 'bestellt'; das Fach zaehlt nicht), null solange er nicht
+ * gelesen oder sein Wert unbekannt ist -- dann gibt es keine Summe.
+ */
+export function tokenTeil(f: TokenFach): number | null | undefined {
+  if (f.art === 'leer' || f.art === 'bestellt') return undefined;
+  return f.art === 'token' ? f.wert : null;
 }
