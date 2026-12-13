@@ -864,6 +864,11 @@ export interface Translations {
     qtNachweisWarten: string;
     qtNachweisOk: string;
     qtGeraeteStelle: string;
+    /** Ein Schluessel des Quantengelds ist nicht mehr lesbar (SCHLUESSEL_WEG, lib/quantenSInhaberin.ts). */
+    qtSchluesselWeg: string;
+    /** Rueckfrage, bevor die Annahmestelle einen neuen Schluessel anlegt (stelleSchluesselHolen, neuAnlegen). */
+    qtStelleNeuHinweis: string;
+    qtStelleNeuBtn: string;
     bindTitle: string;
     bindDesc: string;
     bindBtn: string;

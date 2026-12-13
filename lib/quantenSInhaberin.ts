@@ -27,7 +27,7 @@ import { ethers } from 'ethers';
 import { API_BASE } from './config';
 import { eigeneAblage } from './eigeneAblage';
 import { ensureDeviceAuthentication } from './geraetesperre';
-import { geraetLoeschen } from './geraetSpeicher';
+import { geraetLesen, geraetLoeschen } from './geraetSpeicher';
 import {
   abschnitt,
   adresseVon,
@@ -201,7 +201,8 @@ const FREIGEBEN = 'Quantengeld: Schlüssel freigeben';
  *              es unter dem neuen Namen. Steht dort nichts, liest es unter dem
  *              alten Namen (ein Schluessel aus der Zeit mit Pflicht; dann
  *              fragt das Geraet nach der Biometrie) und zieht ihn um
- *              (umziehen). Steht auch dort nichts, gibt es null.
+ *              (umziehen). Steht auch dort nichts, gibt es null, ausser der Merker
+ *              des alten Namens steht noch: dann wirft es SCHLUESSEL_WEG.
  *   schreiben  loescht erst den Merker, dann die Eintraege unter beiden
  *              Namen, und liest jeweils nach (geheimLoeschen); scheitert das,
  *              wirft es und schreibt nichts. Dann legt es den Schluessel unter
@@ -278,13 +279,25 @@ function nacheinander<T>(key: string, f: () => Promise<T>): Promise<T> {
 }
 
 /**
+ * Meldung von sicherSpeicher().lesen fuer einen geheimen Schluessel, der mit
+ * Biometrie-Pflicht lag und sich nicht mehr lesen laesst (umziehen). Ein
+ * fester Text ohne den Namen oder Wert des Schluessels.
+ */
+export const SCHLUESSEL_WEG = 'Schluessel im Geraet nicht mehr lesbar (etwa nach einer Aenderung der Biometrie)';
+
+/**
  * Liest einen geheimen Schluessel unter dem alten Namen und zieht ihn unter
  * den neuen Namen ohne Pflicht um (sicherSpeicher). Nur nach der
  * Geraetesperre und nur, wenn unter dem neuen Namen nichts steht. Der Eintrag
  * unter dem alten Namen fragt, wenn er mit Pflicht liegt, selbst nach der
  * Biometrie; bricht die Person ab, wirft es, und nichts aendert sich. Gibt es
- * keinen alten Eintrag (oder hat das Geraet ihn ungueltig gemacht), gibt es
- * null.
+ * keinen alten Eintrag, gibt es null. Ergibt das Lesen nichts, obwohl der
+ * Merker (Name + BIO_MERK) steht (mit jedem Wert), wirft es SCHLUESSEL_WEG:
+ * Dann lag der Schluessel mit Biometrie-Pflicht, und das Geraet hat ihn
+ * ungueltig gemacht (etwa nach einer Aenderung der Biometrie vor diesem
+ * Umzug), oder er wurde geloescht. Laesst sich der Merker nicht lesen, wirft
+ * es ebenfalls. So legt niemand still einen neuen Schluessel an seiner Stelle
+ * an (stelleSchluesselHolen, Nr. 135).
  *
  * Der Umzug: unter dem neuen Namen ablegen und nachlesen; erst wenn dort
  * derselbe Wert steht, den Merker und den alten Eintrag loeschen. Scheitert
@@ -301,7 +314,10 @@ async function umziehen(key: string): Promise<string | null> {
     requireAuthentication: SecureStore.canUseBiometricAuthentication(),
     authenticationPrompt: FREIGEBEN,
   });
-  if (alt === null) return null;
+  if (alt === null) {
+    if ((await geraetLesen(merker(key))) !== null) throw new Error(SCHLUESSEL_WEG);
+    return null;
+  }
   try {
     await SecureStore.setItemAsync(ohnePflicht(key), alt, { keychainAccessible: SecureStore.WHEN_UNLOCKED_THIS_DEVICE_ONLY });
     if ((await SecureStore.getItemAsync(ohnePflicht(key))) !== alt) return alt;

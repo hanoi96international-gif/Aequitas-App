@@ -58,6 +58,7 @@ import {
   type Umgebung,
   type ValidatorAngabe,
   type Vorlage,
+  SCHLUESSEL_WEG,
 } from './quantenSInhaberin';
 
 const DOM_POS = 'aequitas-quanten-w-pos-v1|chain:1926|';
@@ -388,17 +389,30 @@ const N_KURVE = BigInt('0xfffffffffffffffffffffffffffffffebaaedce6af48a03bbfd25e
  * (sicherSpeicher in lib/quantenSInhaberin.ts): ohne Biometrie-Pflicht, nur
  * auf diesem Geraet, gelesen nur nach der Geraetesperre. Scheitert die
  * Geraetesperre, wirft es und legt keinen an. Einen Schluessel aus der Zeit
- * mit Pflicht zieht das Lesen um. Ergibt das Lesen keinen Schluessel, legt es
- * einen neuen an, auch wenn ein alter mit Pflicht nach einer Aenderung der
- * Biometrie ungueltig wurde.
+ * mit Pflicht zieht das Lesen um. Hat das Geraet einen solchen schon
+ * ungueltig gemacht (etwa nach einer Aenderung der Biometrie), wirft das
+ * Lesen SCHLUESSEL_WEG, und es legt keinen neuen an, ausser der Aufrufer
+ * verlangt es (neuAnlegen genau true, nach einer Rueckfrage bei der Person):
+ * Token an den alten Schluessel sind verloren, und eine neue Kennung soll
+ * die Person nicht unbemerkt weitergeben.
  */
-export async function stelleSchluesselHolen(u: Umgebung, w: WalletZugang): Promise<{ schluessel: string; quelle: 'konto' | 'geraet' }> {
+export async function stelleSchluesselHolen(
+  u: Umgebung,
+  w: WalletZugang,
+  optionen?: { neuAnlegen?: boolean },
+): Promise<{ schluessel: string; quelle: 'konto' | 'geraet' }> {
   if (await w.vorhanden()) {
     const k = (await w.entsperren()).privateKey.replace(/^0x/, '').toLowerCase();
     if (!HEX64.test(k)) fehler('Wallet: Schluessel unlesbar');
     return { schluessel: k, quelle: 'konto' };
   }
-  const alt = await u.speicher.lesen(STELLE_SCHLUESSEL);
+  let alt: string | null;
+  try {
+    alt = await u.speicher.lesen(STELLE_SCHLUESSEL);
+  } catch (e) {
+    if (optionen?.neuAnlegen !== true || !(e instanceof Error) || e.message !== SCHLUESSEL_WEG) throw e;
+    alt = null;
+  }
   if (alt) {
     if (!HEX64.test(alt)) fehler('Schluessel der Annahmestelle im Geraet unlesbar');
     return { schluessel: alt, quelle: 'geraet' };
