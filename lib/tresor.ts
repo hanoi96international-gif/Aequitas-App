@@ -167,17 +167,27 @@ export async function tresorAdresseGelesen(wallet: string): Promise<string | nul
     return null;
   }
   if (!ADRESSE.test(a)) throw new Error('tresor_adresse_unlesbar');
-  await spurNachtragen(wallet);
+  await spurNachtragen(wallet, a);
   return a;
 }
 
-/** Legt die Spur an, wenn sie fehlt; wirft nie. */
-async function spurNachtragen(wallet: string): Promise<void> {
+/**
+ * Legt die Spur an, wenn sie fehlt; wirft nie. a ist die eben gelesene
+ * Adresse. Nach dem Schreiben liest die Funktion die Adresse noch einmal: Ist
+ * sie nicht mehr a (etwa weil tresorVergessen inzwischen Adresse und Spur
+ * geloescht hat), loescht sie die Spur wieder. Sonst bliebe fuer eine
+ * entfernte Wallet eine Spur ohne Adresse stehen, und nach einem neuen Import
+ * derselben Wallet hiesse ihr Tresor "nicht lesbar" statt "keiner".
+ */
+async function spurNachtragen(wallet: string, a: string): Promise<void> {
   try {
     const ablage = eigeneAblage();
-    if ((await ablage.lesen(spurName(wallet))) === null) await ablage.schreiben(spurName(wallet), '1');
+    const name = spurName(wallet);
+    if ((await ablage.lesen(name)) !== null) return;
+    await ablage.schreiben(name, '1');
+    if ((await geraetLesen(ADRESSE_MERK + wallet.toLowerCase())) !== a) await ablage.loeschen(name);
   } catch {
-    // Die Spur fehlt weiter; das naechste Lesen versucht es wieder.
+    // Die Spur fehlt weiter oder bleibt stehen; das naechste Lesen versucht es wieder.
   }
 }
 

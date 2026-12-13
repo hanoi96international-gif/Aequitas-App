@@ -589,6 +589,58 @@ describe('Nr. 137: Spur des Tresors in der eigenen Ablage', () => {
     await tresorVergessen(WALLET);
     expect(await tresorAdresseGelesen(WALLET)).toBeNull();
   });
+
+  // H2 der Pruefung von App #209: Das Lesen hat die Adresse schon, da entfernt
+  // die Person die Wallet (tresorVergessen loescht Adresse und Spur). Das
+  // Nachtragen darf die Spur dann nicht stehen lassen.
+  it.each([
+    ['waehrend die Spur gelesen wird', 'getItem'],
+    ['waehrend die Spur geschrieben wird', 'setItem'],
+  ])('Missbrauch: Wallet entfernt %s -- keine Spur ohne Adresse, danach "kein Tresor"', async (_wann, schritt) => {
+    const a = await tresorEinrichten(PHRASE, WALLET);
+    mockAsyncAblage.clear(); // ein Tresor von vor der Spur: das Lesen traegt sie nach
+    let einmal = true;
+    const echt = AsyncStorage[schritt].getMockImplementation();
+    AsyncStorage[schritt].mockImplementation(async (k: string, v?: string) => {
+      if (einmal && k.startsWith('aequitas.tresor.spur.')) {
+        einmal = false;
+        AsyncStorage[schritt].mockImplementation(echt);
+        await tresorVergessen(WALLET);
+      }
+      return echt(k, v);
+    });
+    expect(await tresorAdresseGelesen(WALLET)).toBe(a);
+    expect(einmal).toBe(false);
+    expect(spuren()).toEqual([]);
+    expect(await tresorAdresseGelesen(WALLET)).toBeNull();
+  });
+
+  it('laesst sich die Adresse nach dem Schreiben der Spur nicht lesen, bleibt die Spur (nie "keiner"), und das Lesen gibt die Adresse', async () => {
+    const a = await tresorEinrichten(PHRASE, WALLET);
+    mockAsyncAblage.clear();
+    const lesen = SecureStore.getItemAsync.getMockImplementation();
+    let sperre = false;
+    let geworfen = false;
+    SecureStore.getItemAsync.mockImplementation(async (k: string, o?: unknown) => {
+      if (sperre && k.startsWith('aequitas_pq_tresor_')) {
+        sperre = false;
+        geworfen = true;
+        throw new Error('Schluesselbund gesperrt');
+      }
+      return lesen(k, o);
+    });
+    AsyncStorage.setItem.mockImplementationOnce(async (k: string, v: string) => {
+      mockAsyncAblage.set(k, v);
+      sperre = true;
+    });
+    try {
+      expect(await tresorAdresseGelesen(WALLET)).toBe(a);
+    } finally {
+      SecureStore.getItemAsync.mockImplementation(lesen);
+    }
+    expect(geworfen).toBe(true);
+    expect(spuren()).toHaveLength(1);
+  });
 });
 
 // Der Seed gilt fuer das ganze Geraet, die Tresor-Adresse je Wallet. Nach
