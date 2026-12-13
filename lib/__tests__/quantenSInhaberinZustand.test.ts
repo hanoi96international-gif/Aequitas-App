@@ -624,31 +624,39 @@ describe('Nr. 140 Teil 1: feste Codes der Lesefehler', () => {
 
   test('Missbrauch (N1 der Prüfung von #211, #212 und #213): ein Code entsteht nur an den bekannten Stellen', () => {
     // Durchsucht alle .ts- und .tsx-Dateien der App ab dem Wurzelordner, außer
-    // node_modules, Tests (__tests__), vendor, docs, store, assets, patches und
-    // Ordnern, deren Name mit einem Punkt beginnt. Festgehalten wird jeweils
-    // die ganze Zeile:
+    // in den Ordnern node_modules, __tests__ (Tests), vendor, docs, store,
+    // assets, patches, .git und .expo (von Expo erzeugt). Andere Ordner mit
+    // einem Punkt am Anfang durchsucht er mit. Festgehalten wird jeweils die
+    // ganze Zeile:
     // 1. jede Zeile mit einem der sechs Code-Wörter, gleich wie es dort steht
     //    (in einfachen, doppelten oder schrägen Anführungszeichen, in einer
     //    Konstanten, mitten in einer Meldung oder einem Kommentar);
     // 2. jede Zeile mit QuantenSCode, also auch jede Umwandlung „as QuantenSCode“;
     // 3. jeder Aufruf von new QuantenSFehler, new ZustandVerloren und super mit
-    //    einem zweiten Argument.
+    //    einem zweiten Argument;
+    // 4. jede Zeile außerhalb eines Kommentars, in der QuantenSFehler oder
+    //    ZustandVerloren anders steht als nach new oder instanceof oder als
+    //    Name in einem Import ohne „as“: die Erklärung einer Klasse, eine
+    //    Unterklasse (extends), ein anderer Name für die Klasse
+    //    (const F = QuantenSFehler, import … as F), ein Zugriff über ein
+    //    Modul (m.QuantenSFehler) oder eine Übergabe als Wert.
     // Dazu muss in lib/quantenSInhaberin.ts jeder Aufruf von fehler und
     // verloren als erstes Argument einen festen Text haben und als zweites,
     // wenn es da ist, einen der sechs Codes als festen Text (nie eine
     // Variable, Verkettung oder Umwandlung). Ein neuer Code-Weg über eine
-    // dieser Stellen ändert eine der Listen; ein Code, den jemand an allen
-    // vorbei setzt (etwa mit Object.assign), fällt diesem Test nicht auf.
+    // dieser Stellen ändert eine der Listen. Ein Code, den jemand erst an ein
+    // fertiges Fehlerobjekt hängt (etwa mit Object.assign oder einer
+    // Zuweisung an code), fällt diesem Test nicht auf.
     const codes = ['anker_beschaedigt', 'chiffrat_ausgetauscht', 'rest_ohne_anker', 'zustand_unlesbar', 'keine_ablage', 'kein_schluessel'];
     const wort = new RegExp(`(?<![A-Za-z0-9_])(${codes.join('|')})(?![A-Za-z0-9_])`);
     const wurzel = join(__dirname, '..', '..');
-    const aussen = new Set(['node_modules', '__tests__', 'vendor', 'docs', 'store', 'assets', 'patches']);
+    const aussen = new Set(['node_modules', '__tests__', 'vendor', 'docs', 'store', 'assets', 'patches', '.git', '.expo']);
     function dateien(ordner: string): string[] {
       const liste: string[] = [];
       for (const e of readdirSync(join(wurzel, ordner), { withFileTypes: true })) {
         const pfad = ordner === '' ? e.name : `${ordner}/${e.name}`;
         if (e.isDirectory()) {
-          if (!aussen.has(e.name) && !e.name.startsWith('.')) liste.push(...dateien(pfad));
+          if (!aussen.has(e.name)) liste.push(...dateien(pfad));
         } else if (/\.tsx?$/.test(e.name)) {
           liste.push(pfad);
         }
@@ -662,6 +670,7 @@ describe('Nr. 140 Teil 1: feste Codes der Lesefehler', () => {
     const mitCode: string[] = [];
     const mitTyp: string[] = [];
     const zweitesArgument: string[] = [];
+    const klasseSonst = new Set<string>();
     for (const datei of alle) {
       const q = readFileSync(join(wurzel, datei), 'utf8');
       for (const zeile of q.split('\n')) {
@@ -671,6 +680,15 @@ describe('Nr. 140 Teil 1: feste Codes der Lesefehler', () => {
       for (const m of q.matchAll(/(?<![A-Za-z0-9_.])(?:new\s+(?:QuantenSFehler|ZustandVerloren)|super)\s*\(/g)) {
         if (imKommentar(q, m.index!)) continue;
         if (argumente(q, m.index! + m[0].length).length >= 2) zweitesArgument.push(`${datei}|${zeileBei(q, m.index!)}`);
+      }
+      const importe = [...q.matchAll(/^import\s+(?:type\s+)?\{[^}]*\}\s*from\s*['"][^'"\n]*['"];?$/gm)].map((m) => [m.index!, m.index! + m[0].length]);
+      for (const m of q.matchAll(/(?<![A-Za-z0-9_$])(?:QuantenSFehler|ZustandVerloren)(?![A-Za-z0-9_$])/g)) {
+        const i = m.index!;
+        if (imKommentar(q, i)) continue;
+        if (/(?<![A-Za-z0-9_$.])(?:new|instanceof)\s+$/.test(q.slice(Math.max(0, i - 20), i))) continue;
+        const imImport = importe.some(([von, bis]) => von < i && i < bis);
+        if (imImport && !/^\s+as(?![A-Za-z0-9_$])/.test(q.slice(i + m[0].length))) continue;
+        klasseSonst.add(`${datei}|${zeileBei(q, i)}`);
       }
     }
     expect(mitCode.sort()).toEqual(
@@ -718,6 +736,17 @@ describe('Nr. 140 Teil 1: feste Codes der Lesefehler', () => {
       ].sort(),
     );
     expect(zweitesArgument.sort()).toEqual(['lib/quantenSInhaberin.ts|throw new QuantenSFehler(text, code);', 'lib/quantenSInhaberin.ts|throw new ZustandVerloren(text, code);']);
+    // AbweisungFehler und WalletGesperrt rufen super nur mit einer Meldung, ohne
+    // Code. ZustandVerloren hat keinen eigenen Konstruktor; ihre Aufrufe mit
+    // Code stehen in der Liste davor.
+    expect([...klasseSonst].sort()).toEqual(
+      [
+        'lib/quantenS.ts|export class QuantenSFehler extends Error {',
+        'lib/quantenSInhaberin.ts|export class ZustandVerloren extends QuantenSFehler {}',
+        'lib/quantenSAusgeber.ts|export class AbweisungFehler extends QuantenSFehler {',
+        'lib/quantenSAutomatik.ts|export class WalletGesperrt extends QuantenSFehler {',
+      ].sort(),
+    );
 
     const q = readFileSync(join(wurzel, 'lib/quantenSInhaberin.ts'), 'utf8');
     const fest = /^('[^'\n\\]*'|`[^`\n\\$]*(\$\{[^`{}\n]*\}[^`\n\\$]*)*`)$/;
