@@ -188,9 +188,19 @@ export class Zusammensetzer {
   private offenBytes = 0;
   private gesehen = new Map<string, number>(); // Schlüssel -> Zeit der Hülle
 
+  /**
+   * gesehen kommt aus dem Speicher des Geraets (gesehenListe eines frueheren
+   * Laufs) und wird so geprueft, als kaeme es von aussen: eine Liste mit
+   * hoechstens GESEHEN_MAX Eintraegen, jeder Eintrag eine Liste aus genau zwei
+   * Teilen, Schluessel (Absender|Kennung) und Zeit. Alles andere wirft
+   * 'gespeicherte Liste: Form' bzw. 'gespeicherte Liste zu lang'.
+   */
   constructor(gesehen: [string, number][] = []) {
+    if (!Array.isArray(gesehen)) fehler('gespeicherte Liste: Form');
     if (gesehen.length > GESEHEN_MAX) fehler('gespeicherte Liste zu lang');
-    for (const [k, z] of gesehen) {
+    for (const e of gesehen as unknown[]) {
+      if (!Array.isArray(e) || e.length !== 2) fehler('gespeicherte Liste: Form');
+      const [k, z] = e as unknown[];
       if (typeof k !== 'string' || !/^0x[0-9a-f]{40}\|[0-9a-f]{32}$/.test(k) || !ganz(z)) fehler('gespeicherte Liste: Form');
       this.gesehen.set(k, z);
     }

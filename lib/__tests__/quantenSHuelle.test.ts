@@ -3,7 +3,7 @@
 // begrenzt und gegen Wiederholung.
 import { ethers } from 'ethers';
 import { INHALT_MAX } from '../briefkasten';
-import { adresseVon, eciesVerschluesseln, pubVon, unterschreiben } from '../quantenS';
+import { QuantenSFehler, adresseVon, eciesVerschluesseln, pubVon, unterschreiben } from '../quantenS';
 import {
   ALTER_MAX,
   GESEHEN_MAX,
@@ -219,5 +219,20 @@ describe('Zusammensetzer', () => {
   it('liest keine kaputte gespeicherte Liste', () => {
     expect(() => new Zusammensetzer([['x', 1]])).toThrow('Form');
     expect(() => new Zusammensetzer(Array.from({ length: GESEHEN_MAX + 1 }, () => [`${adresseVon(C)}|${'00'.repeat(16)}`, 1] as [string, number]))).toThrow('zu lang');
+    // Missbrauch: Die Liste kommt aus dem Speicher des Geraets und wird wie
+    // eine Eingabe von aussen geprueft. Ein gueltiger Schluessel mit einem
+    // dritten Teil, ein Eintrag ohne Zeit, keine Liste oder ein Eintrag, der
+    // keine Liste ist: immer 'Form' (ein QuantenSFehler, kein TypeError).
+    const k = `${adresseVon(C)}|${'00'.repeat(16)}`;
+    expect(new Zusammensetzer([[k, 1]]).stand().gesehen).toBe(1);
+    for (const kaputt of [[[k, 1, 2]], [[k]], [[k, 1], [k, 1, 'x']], null, 5, '', 'ab', {}, { length: 1 }, [null], [5], ['ab'], [{ 0: k, 1: 1, length: 2 }]]) {
+      let fehlerArt = '';
+      try {
+        new Zusammensetzer(kaputt as unknown as [string, number][]);
+      } catch (e) {
+        fehlerArt = e instanceof QuantenSFehler ? e.message : `kein QuantenSFehler: ${String(e)}`;
+      }
+      expect([JSON.stringify(kaputt), fehlerArt]).toEqual([JSON.stringify(kaputt), 'gespeicherte Liste: Form']);
+    }
   });
 });

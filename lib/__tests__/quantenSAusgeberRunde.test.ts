@@ -12,11 +12,11 @@ jest.mock('../config', () => ({ API_BASE: 'https://knoten.test/api' }));
 import { ethers } from 'ethers';
 import fs from 'fs';
 import path from 'path';
-import { abschnitt, adresseVon, antwortNachricht, basenHash, fuerInhaberinOeffnen, hashListe, merkleWurzel, probeHashV2, pubVon, unterschreiben, type Bestellung } from '../quantenS';
+import { QuantenSFehler, abschnitt, adresseVon, antwortNachricht, basenHash, fuerInhaberinOeffnen, hashListe, merkleWurzel, probeHashV2, pubVon, unterschreiben, type Bestellung } from '../quantenS';
 import { ANTWORT, BESTAETIGUNG, RAHMEN, bestellPfand, losRunde, vergessen, zustandLesen, zustandSchreiben, type AusgeberZustand } from '../quantenSAusgeber';
 import { ANTWORTEN_MAX, antwortenStand, rahmenPruefen, auftraegeSenden, auftragBauen, beauftragen, ausgeben, bestaetigenAnfrageBauen, paketSenden, bestaetigungenAnfordern, bestaetigungenStand, sAusgabeNachricht, type Rahmen } from '../quantenSAusgeberRunde';
 import { Zusammensetzer, einpacken, oeffnen, type Nachricht } from '../quantenSHuelle';
-import { einloesen, neuWegB, zustandLesen as inhaberinZustand, type Speicher, type Umgebung } from '../quantenSInhaberin';
+import { PAKET_GESEHEN, PAKET_NACH, einloesen, neuWegB, zustandLesen as inhaberinZustand, type Speicher, type Umgebung } from '../quantenSInhaberin';
 import { PAKET as STELLE_PAKET, annehmenWegB, oeffnungenAnfordern, oeffnungenSammeln } from '../quantenSStelleWegB';
 import { paketAbholen } from '../quantenSInhaberinPaket';
 import { runde, type Messer, type PraepUmgebung } from '../quantenSPraepAblauf';
@@ -771,7 +771,7 @@ async function bisAusgegeben() {
 describe('B4b-4c-2f: Paket an die Inhaberin', () => {
   test('Gutfall: die Inhaberin holt das Paket aus ihrem Kasten und nimmt den Token an', async () => {
     const w = await bisAusgegeben();
-    expect(await paketAbholen(w.ui)).toEqual({ stand: 'warten', grund: 'noch kein Paket', abgewiesen: [] });
+    expect(await paketAbholen(w.ui)).toEqual({ stand: 'warten', warten: 'keins', abgewiesen: [] });
     expect((await paketSenden(w.ua, wallet(AUSGEBER))).briefe).toBeGreaterThan(0);
     expect(await paketAbholen(w.ui)).toEqual({ stand: 'angenommen', k: K, n: N });
     const z = (await inhaberinZustand(w.ui))!;
@@ -789,7 +789,7 @@ describe('B4b-4c-2f: Paket an die Inhaberin', () => {
     const token = w.k.kette.token;
     w.k.kette.token = null;
     const r = await paketAbholen(w.ui);
-    expect(r).toEqual({ stand: 'warten', grund: 'der Token steht noch nicht auf der Kette', abgewiesen: [] });
+    expect(r).toEqual({ stand: 'warten', warten: 'kette', abgewiesen: [] });
     expect(w.k.kasten.filter((b) => b.an === w.best.inhaberin).length).toBeGreaterThan(0);
     w.k.kette.token = token;
     expect((await paketAbholen(w.ui)).stand).toBe('angenommen');
@@ -827,6 +827,8 @@ describe('B4b-4c-2f: Paket an die Inhaberin', () => {
     senden(FREMD, { k: K, validatoren: [LOS[0], adresseVon(FREMD), LOS[2], LOS[3]], abschnitte: [echt[0], fremd2, echt[2], echt[3]] }, '88');
     const r1 = await paketAbholen(w.ui);
     expect(r1.stand).toBe('warten');
+    // Ganze Nachrichten lagen im Kasten, aber keine liess sich annehmen (Nr. 140 Teil 2b).
+    expect((r1 as { warten: string }).warten).toBe('ungueltig');
     const grund = (r1 as { abgewiesen: string[] }).abgewiesen.join(' | ');
     for (const g of ['nicht von Validator 2 unterschrieben', 'nicht von Validator 3 unterschrieben', 'Chiffrat getauscht', 'nicht die Form', 'anderes K', 'Zahl der Abschnitte', 'Felder']) expect(grund).toContain(g);
     expect((await inhaberinZustand(w.ui))!.k).toBeUndefined();
@@ -849,6 +851,42 @@ describe('B4b-4c-2f: Paket an die Inhaberin', () => {
     expect(r.stand).toBe('warten');
     expect((r as { abgewiesen: string[] }).abgewiesen.join()).toContain('Wurzel');
     expect((await inhaberinZustand(w.ui))!.k).toBeUndefined();
+  });
+});
+
+describe('Nr. 140 Teil 2b: Arten der Fehler beim Abholen des Pakets', () => {
+  async function artVon(p: Promise<unknown>): Promise<{ art: string | undefined; meldung: string }> {
+    try {
+      await p;
+    } catch (e) {
+      if (!(e instanceof QuantenSFehler)) return { art: `kein QuantenSFehler: ${String(e)}`, meldung: '' };
+      return { art: e.art, meldung: e.message };
+    }
+    return { art: 'kein Fehler', meldung: '' };
+  }
+
+  test('Gerät, Reihenfolge: ohne Ablage, ohne Bestellung, beschädigte Listen im Gerät', async () => {
+    const w = await bisAusgegeben();
+    expect(await artVon(paketAbholen({ ...w.ui, ablage: undefined }))).toEqual({ art: 'geraet', meldung: 'ohne Ablage kein Weg B' });
+    expect(await artVon(paketAbholen({ ...w.ui, speicher: speicher(), ablage: speicher() }))).toEqual({ art: 'reihenfolge', meldung: 'keine Bestellung in Weg B' });
+    // Missbrauch: jede Liste, die keine ist oder deren Eintraege nicht die
+    // Form haben, ist beschaedigt -- auch null, eine Zahl oder ein Objekt
+    // (vorher ein TypeError ohne Art); abgeholt wird dann nichts.
+    const abfragen: string[] = [];
+    const f = w.ui.fetchFn;
+    const ui = { ...w.ui, fetchFn: (async (url: string, init?: RequestInit) => (abfragen.push(String(url)), f(url, init))) as typeof fetch };
+    // '""' ginge ohne die Prüfung auf eine Liste als leere Liste durch; ein
+    // gültiger Schlüssel mit einem dritten Teil ohne die Prüfung der Länge
+    // jedes Eintrags.
+    const k = `${adresseVon(FREMD)}|${'00'.repeat(16)}`;
+    for (const kaputt of ['kein json', 'null', '5', '"x"', '""', '{}', '{"length":1}', '[["fremd",1]]', '[[1,2,3]]', JSON.stringify([[k, 1, 2]]), JSON.stringify([[k]])]) {
+      await w.ui.ablage!.schreiben(PAKET_GESEHEN, kaputt, false);
+      expect(await artVon(paketAbholen(ui))).toEqual({ art: 'geraet', meldung: 'Liste erledigter Huellen beschaedigt' });
+    }
+    expect(abfragen.filter((a) => a.includes('briefkasten'))).toEqual([]);
+    await w.ui.ablage!.loeschen(PAKET_GESEHEN);
+    await w.ui.ablage!.schreiben(PAKET_NACH, '-1', false);
+    expect(await artVon(paketAbholen(w.ui))).toEqual({ art: 'geraet', meldung: 'Zaehler beschaedigt' });
   });
 });
 

@@ -40,7 +40,11 @@ jest.mock('react-native-qrcode-svg', () => (p: any) => require('react').createEl
 jest.mock('react-native-safe-area-context', () => ({ SafeAreaView: ({ children }: any) => children }));
 // Sprache der App; Deutsch, ausser ein Test stellt sie um (Nr. 140 Teil 2).
 let mockLang = 'de';
-jest.mock('@/contexts/LanguageContext', () => ({ useLanguage: () => ({ t: (k: string) => k, lang: mockLang }) }));
+// t gibt den Schluessel zurueck; nur qbPaketWarten traegt wie in den Sprachen
+// die Stelle {grund}, damit der Test sieht, was die Seite dort einsetzt.
+jest.mock('@/contexts/LanguageContext', () => ({
+  useLanguage: () => ({ t: (k: string) => (k === 'node.qbPaketWarten' ? `${k}: {grund}` : k), lang: mockLang }),
+}));
 // Namen, deren Lesen SCHLUESSEL_WEG meldet (Schluessel nach einer Aenderung der
 // Biometrie nicht mehr lesbar), bis unter dem Namen neu geschrieben wird.
 const mockWeg = new Set<string>();
@@ -418,13 +422,37 @@ describe('Weg B (4c-3c/d)', () => {
   test('offene Bestellung in Weg B: Paket abholen statt K und Validatoren; Warten mit Grund', async () => {
     mockZustand.mockResolvedValue({ n: 2822, v: 7, stellen: ['0x1', '0x2'], gebunden: false, wegB: true });
     mockBestellung.mockResolvedValue(null);
-    mockPaket.mockResolvedValue({ stand: 'warten', grund: 'Token noch nicht auf der Kette', abgewiesen: [] });
+    mockPaket.mockResolvedValue({ stand: 'warten', warten: 'kette', abgewiesen: [] });
     const r = await zeigen();
     expect(knopf(r, 'node.qtAbholen')).toBeUndefined();
     await act(async () => knopf(r, 'node.qbPaketAbholen').props.onPress());
     expect(mockPaket).toHaveBeenCalledTimes(1);
     expect(mockAbholen).not.toHaveBeenCalled();
-    expect(texte(r).join(' ')).toContain('node.qbPaketWarten');
+    expect(texte(r)).toContain('node.qbPaketWarten: node.qbWartenKette');
+  });
+
+  test('Nr. 140 Teil 2b: der Grund des Wartens erscheint im Text der Sprache, nie als Text der Bibliothek', async () => {
+    mockZustand.mockResolvedValue({ n: 2822, v: 7, stellen: ['0x1', '0x2'], gebunden: false, wegB: true });
+    mockBestellung.mockResolvedValue(null);
+    const r = await zeigen();
+    for (const [warten, text] of [
+      ['kette', 'node.qbWartenKette'],
+      ['ungueltig', 'node.qbWartenUngueltig'],
+      ['keins', 'node.qbWartenKeins'],
+    ]) {
+      mockPaket.mockResolvedValue({ stand: 'warten', warten, abgewiesen: [] });
+      await act(async () => knopf(r, 'node.qbPaketAbholen').props.onPress());
+      expect(texte(r)).toContain(`node.qbPaketWarten: ${text}`);
+    }
+    // Missbrauch: ein unbekannter Wert, ein Name aus dem Prototyp oder ein
+    // deutscher Text der Bibliothek wählt keinen Text und erscheint nicht.
+    for (const warten of ['der Token steht noch nicht auf der Kette', 'toString', '__proto__', 'constructor', undefined]) {
+      mockPaket.mockResolvedValue({ stand: 'warten', warten, grund: 'roher Grund', abgewiesen: ['roh'] });
+      await act(async () => knopf(r, 'node.qbPaketAbholen').props.onPress());
+      const alle = texte(r).join(' ');
+      expect(texte(r)).toContain('node.qbPaketWarten: ');
+      for (const roh of ['der Token steht', 'toString', '__proto__', 'constructor', 'roher Grund', 'undefined']) expect(alle).not.toContain(roh);
+    }
   });
 
   test('Annahmestelle: Weg-B-Scan nimmt nur Vorlagen mit Gelosten, fordert Öffnungen an, sammelt, nimmt an', async () => {
