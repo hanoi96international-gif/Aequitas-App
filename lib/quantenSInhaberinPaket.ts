@@ -73,16 +73,18 @@ export async function paketAbholen(u: Umgebung): Promise<{ stand: 'angenommen'; 
   const best = await bestellungAus(u, z, schl);
   const signer = { signMessage: async (m: string) => unterschreiben(schl, m) };
   const jetzt = () => Math.floor(u.jetzt() / 1000);
-  let gesehen: [string, number][] = [];
+  // Die Liste erledigter Huellen: eine Liste, die der Zusammensetzer annimmt
+  // (Laenge und Form jedes Eintrags prueft er selbst). Alles andere,
+  // auch null, eine Zahl oder ein Objekt, ist beschaedigt.
   const roh = await u.ablage.lesen(PAKET_GESEHEN);
-  if (roh !== null) {
-    try {
-      gesehen = JSON.parse(roh) as [string, number][];
-    } catch {
-      fehler('Liste erledigter Huellen beschaedigt', 'geraet');
-    }
+  let zs: Zusammensetzer | null = null;
+  try {
+    const gesehen: unknown = roh === null ? [] : JSON.parse(roh);
+    if (Array.isArray(gesehen)) zs = new Zusammensetzer(gesehen as [string, number][]);
+  } catch {
+    zs = null;
   }
-  const zs = new Zusammensetzer(gesehen);
+  if (!zs) fehler('Liste erledigter Huellen beschaedigt', 'geraet');
   zs.aufraeumen(jetzt());
   const nachRoh = await u.ablage.lesen(PAKET_NACH);
   if (nachRoh !== null && !/^\d{1,15}$/.test(nachRoh)) fehler('Zaehler beschaedigt', 'geraet');
