@@ -700,10 +700,13 @@ describe('Nr. 140 Teil 1: Gründe in der Sprache der App', () => {
 
 // Nr. 140 Teil 2a: Ein Fehler ohne Code erscheint in jeder Sprache ausser
 // Deutsch mit dem Text seiner Art und darunter der Meldung als technische
-// Angabe; auf Deutsch mit der Meldung wie bisher.
+// Angabe; auf Deutsch mit der Meldung wie bisher. Ohne Meldung erscheint nur
+// der Text der Art, in jeder Sprache.
 describe('Nr. 140 Teil 2a: Art des Fehlers in der Sprache der App', () => {
   const { QuantenSFehler } = jest.requireActual('@/lib/quantenS');
   const { SCHLUESSEL_WEG } = jest.requireActual('@/lib/quantenSInhaberin');
+  const { LOCALES } = jest.requireActual('@/lib/i18n/languages');
+  const OHNE_DEUTSCH: string[] = LOCALES.filter((l: string) => l !== 'de');
   const ARTEN: [string, string][] = [
     ['netz', 'node.qtArtNetz'],
     ['antwort', 'node.qtArtAntwort'],
@@ -740,10 +743,28 @@ describe('Nr. 140 Teil 2a: Art des Fehlers in der Sprache der App', () => {
     return { r, fenster: alert.mock.calls[0][1] };
   }
 
-  test.each(ARTEN)('Art %s: Text der Art und die Meldung als technische Angabe, im Fenster und auf der Seite', async (art, schluessel) => {
-    const { r, fenster } = await abholenScheitert(new QuantenSFehler('Meldung der Bibliothek', art));
-    expect(fenster).toBe(`${schluessel}\nnode.qtTechnisch Meldung der Bibliothek`);
-    expect(texte(r)).toContain(`node.qtFehler ${schluessel}\nnode.qtTechnisch Meldung der Bibliothek`);
+  test('jede Sprache ausser Deutsch wird geprueft (elf Sprachen)', () => {
+    expect(OHNE_DEUTSCH).toHaveLength(11);
+  });
+
+  describe.each(OHNE_DEUTSCH)('Sprache %s', (sprache) => {
+    beforeEach(() => {
+      mockLang = sprache;
+    });
+
+    test.each(ARTEN)('Art %s: Text der Art und die Meldung als technische Angabe, im Fenster und auf der Seite', async (art, schluessel) => {
+      const { r, fenster } = await abholenScheitert(new QuantenSFehler('Meldung der Bibliothek', art));
+      expect(fenster).toBe(`${schluessel}\nnode.qtTechnisch Meldung der Bibliothek`);
+      expect(texte(r)).toContain(`node.qtFehler ${schluessel}\nnode.qtTechnisch Meldung der Bibliothek`);
+    });
+  });
+
+  test.each(['de', ...OHNE_DEUTSCH])('Art bekannt, Meldung leer (%s): nur der Text der Art, keine technische Angabe', async (sprache) => {
+    mockLang = sprache;
+    const { r, fenster } = await abholenScheitert(new QuantenSFehler('', 'netz'));
+    expect(fenster).toBe('node.qtArtNetz');
+    expect(texte(r)).toContain('node.qtFehler node.qtArtNetz');
+    expect(texte(r).join(' ')).not.toContain('node.qtTechnisch');
   });
 
   test('auf Deutsch: die Meldung der Bibliothek wie bisher, kein Text der Art', async () => {
@@ -795,4 +816,14 @@ describe('Nr. 140 Teil 2a: Art des Fehlers in der Sprache der App', () => {
       expect(texte(r).join(' ')).not.toContain('undefined');
     },
   );
+
+  test('Missbrauch: Art oder Code, die kein Text sind (Objekt mit passendem toString), gelten nicht', async () => {
+    const f = new QuantenSFehler('Meldung mit Objekt als Art', 'netz');
+    Object.defineProperty(f, 'art', { value: { toString: () => 'netz' } });
+    expect((await abholenScheitert(f)).fenster).toBe('node.qtArtUnbekannt\nnode.qtTechnisch Meldung mit Objekt als Art');
+    alert.mockClear();
+    const g = new QuantenSFehler('Meldung mit Objekt als Code');
+    Object.defineProperty(g, 'code', { value: { toString: () => 'kein_schluessel' } });
+    expect((await abholenScheitert(g)).fenster).toBe('node.qtArtUnbekannt\nnode.qtTechnisch Meldung mit Objekt als Code');
+  });
 });

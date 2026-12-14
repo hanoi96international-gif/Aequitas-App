@@ -71,17 +71,17 @@ const ART_TEXT: Record<QuantenSArt, TranslationKey> = {
 /**
  * Grund eines Fehlers: die Meldung und, wenn die Bibliothek sie gesetzt hat,
  * ihr bekannter Code und ihre bekannte Art. Code und Art kommen nur aus einem
- * QuantenSFehler und nur, wenn GRUND_TEXT oder ART_TEXT sie als eigenen
- * Schluessel fuehrt; ein anderer Fehler mit solchen Feldern gibt nur seine
- * Meldung.
+ * QuantenSFehler, nur als Text und nur, wenn GRUND_TEXT oder ART_TEXT sie als
+ * eigenen Schluessel fuehrt; ein anderer Fehler mit solchen Feldern gibt nur
+ * seine Meldung.
  */
 type Grund = { text: string; code?: QuantenSCode; art?: QuantenSArt };
 function grundAus(e: unknown): Grund {
   const text = typeof (e as { message?: unknown } | null)?.message === 'string' ? (e as Error).message : '';
   const g: Grund = { text };
   if (!(e instanceof QuantenSFehler)) return g;
-  if (e.code !== undefined && Object.prototype.hasOwnProperty.call(GRUND_TEXT, e.code)) g.code = e.code;
-  if (e.art !== undefined && Object.prototype.hasOwnProperty.call(ART_TEXT, e.art)) g.art = e.art;
+  if (typeof e.code === 'string' && Object.prototype.hasOwnProperty.call(GRUND_TEXT, e.code)) g.code = e.code;
+  if (typeof e.art === 'string' && Object.prototype.hasOwnProperty.call(ART_TEXT, e.art)) g.art = e.art;
   return g;
 }
 
@@ -177,17 +177,19 @@ export default function QuantenToken() {
   useFocusEffect(useCallback(() => void laden(), [laden]));
 
   // Ein Grund mit bekanntem Code (GRUND_TEXT) und SCHLUESSEL_WEG (ein fester
-  // deutscher Text) erscheinen im Text der gewaehlten Sprache. Jeder andere
-  // Grund erscheint auf Deutsch mit der Meldung des Fehlers; in jeder anderen
-  // Sprache mit dem Text seiner Art (ohne bekannte Art: qtArtUnbekannt) und
-  // darunter der Meldung als technische Angabe. Ein Grund ohne Art und ohne
-  // Meldung bleibt leer.
+  // deutscher Text) erscheinen im Text der gewaehlten Sprache. Ohne Meldung
+  // erscheint der Text der Art in jeder Sprache; ohne Meldung und ohne Art
+  // bleibt der Grund leer. Mit Meldung erscheint der Grund auf Deutsch als
+  // die Meldung des Fehlers; in jeder anderen Sprache als der Text seiner Art
+  // (ohne bekannte Art: qtArtUnbekannt) und darunter die Meldung als
+  // technische Angabe.
   const grundText = (g: Grund): string => {
     if (g.code !== undefined) return t(GRUND_TEXT[g.code]);
     if (g.text === SCHLUESSEL_WEG) return t('node.qtSchluesselWeg');
-    if (lang === 'de' || (g.art === undefined && g.text === '')) return g.text;
+    if (g.text === '') return g.art !== undefined ? t(ART_TEXT[g.art]) : '';
+    if (lang === 'de') return g.text;
     const art = t(g.art !== undefined ? ART_TEXT[g.art] : 'node.qtArtUnbekannt');
-    return g.text === '' ? art : `${art}\n${t('node.qtTechnisch')} ${g.text}`;
+    return `${art}\n${t('node.qtTechnisch')} ${g.text}`;
   };
 
   const schritt = async (name: string, f: () => Promise<void>) => {

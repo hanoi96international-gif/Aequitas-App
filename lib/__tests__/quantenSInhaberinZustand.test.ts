@@ -798,14 +798,15 @@ describe('Nr. 140 Teil 1: feste Codes der Lesefehler', () => {
     // Zeilen aus lib/biometricIdentity.ts füllen ein Ergebnis der Biometrie,
     // keinen Fehler. Die zwei Zeilen aus app/quanten-token.tsx füllen den
     // Grund der Seite (grundAus), auch keinen Fehler: aus einem
-    // QuantenSFehler, nur mit einem Wert, den GRUND_TEXT oder ART_TEXT führt.
+    // QuantenSFehler, nur mit einem Text, den GRUND_TEXT oder ART_TEXT als
+    // Schlüssel führt.
     expect(anhaengen.sort()).toEqual(
       [
         'lib/quantenS.ts|this.art = art;',
         'lib/quantenS.ts|this.code = code;',
         "lib/quantenS.ts|this.art = 'geraet';",
-        'app/quanten-token.tsx|if (e.code !== undefined && Object.prototype.hasOwnProperty.call(GRUND_TEXT, e.code)) g.code = e.code;',
-        'app/quanten-token.tsx|if (e.art !== undefined && Object.prototype.hasOwnProperty.call(ART_TEXT, e.art)) g.art = e.art;',
+        "app/quanten-token.tsx|if (typeof e.code === 'string' && Object.prototype.hasOwnProperty.call(GRUND_TEXT, e.code)) g.code = e.code;",
+        "app/quanten-token.tsx|if (typeof e.art === 'string' && Object.prototype.hasOwnProperty.call(ART_TEXT, e.art)) g.art = e.art;",
         'lib/biometricIdentity.ts|Object.assign(ergebnis, await lebensnachweisAnKette(nachweis));',
         'lib/biometricIdentity.ts|Object.assign(ergebnis, ketteAntwortDeuten(await submitLivenessRenewal(ergebnis.erneuerung)));',
       ].sort(),
