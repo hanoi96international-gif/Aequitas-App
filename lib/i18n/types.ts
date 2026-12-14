@@ -798,6 +798,9 @@ export interface Translations {
     qbPaketText: string;
     qbPaketAbholen: string;
     qbPaketWarten: string;
+    qbWartenKette: string;
+    qbWartenUngueltig: string;
+    qbWartenKeins: string;
     qbAngefordert: string;
     qbAnnahmeTitel: string;
     qbAnnahmeText: string;
