@@ -869,8 +869,18 @@ describe('Nr. 140 Teil 2b: Arten der Fehler beim Abholen des Pakets', () => {
     const w = await bisAusgegeben();
     expect(await artVon(paketAbholen({ ...w.ui, ablage: undefined }))).toEqual({ art: 'geraet', meldung: 'ohne Ablage kein Weg B' });
     expect(await artVon(paketAbholen({ ...w.ui, speicher: speicher(), ablage: speicher() }))).toEqual({ art: 'reihenfolge', meldung: 'keine Bestellung in Weg B' });
-    await w.ui.ablage!.schreiben(PAKET_GESEHEN, 'kein json', false);
-    expect(await artVon(paketAbholen(w.ui))).toEqual({ art: 'geraet', meldung: 'Liste erledigter Huellen beschaedigt' });
+    // Missbrauch: jede Liste, die keine ist oder deren Eintraege nicht die
+    // Form haben, ist beschaedigt -- auch null, eine Zahl oder ein Objekt
+    // (vorher ein TypeError ohne Art); abgeholt wird dann nichts.
+    const abfragen: string[] = [];
+    const f = w.ui.fetchFn;
+    const ui = { ...w.ui, fetchFn: (async (url: string, init?: RequestInit) => (abfragen.push(String(url)), f(url, init))) as typeof fetch };
+    // '""' ginge ohne die Prüfung auf eine Liste als leere Liste durch.
+    for (const kaputt of ['kein json', 'null', '5', '"x"', '""', '{}', '{"length":1}', '[["fremd",1]]', '[[1,2,3]]']) {
+      await w.ui.ablage!.schreiben(PAKET_GESEHEN, kaputt, false);
+      expect(await artVon(paketAbholen(ui))).toEqual({ art: 'geraet', meldung: 'Liste erledigter Huellen beschaedigt' });
+    }
+    expect(abfragen.filter((a) => a.includes('briefkasten'))).toEqual([]);
     await w.ui.ablage!.loeschen(PAKET_GESEHEN);
     await w.ui.ablage!.schreiben(PAKET_NACH, '-1', false);
     expect(await artVon(paketAbholen(w.ui))).toEqual({ art: 'geraet', meldung: 'Zaehler beschaedigt' });

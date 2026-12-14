@@ -92,7 +92,8 @@ export type QuantenSCode = (typeof CODES)[number];
  * - geraet: Speicher, Schluessel oder Zufall des Geraets.
  * Jeder Fehler, den lib/quantenSInhaberin.ts selbst wirft (dort fehler und
  * verloren), nennt seine Art oder einen Code; ebenso jeder Fehler aus
- * lib/quantenSNachweis.ts und lib/quantenSStelleNachweis.ts (Teil 2b-1).
+ * lib/quantenSNachweis.ts und lib/quantenSStelleNachweis.ts (Teil 2b-1) und
+ * aus lib/quantenSInhaberinPaket.ts (Teil 2b-2).
  * Fehler, die nur durch ihre Funktionen laufen, bleiben, wie sie sind: die
  * Fehler dieser Datei (fehler ohne Art, etwa aus annehmen oder hexZuBits) und
  * fremde Fehler, etwa aus SecureStore oder der Ablage, haben keine Art. Die
