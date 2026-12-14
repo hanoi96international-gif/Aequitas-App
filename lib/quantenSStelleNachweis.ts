@@ -29,7 +29,7 @@
 // Antworten des Knotens höchstens ANTWORT_MAX Zeichen.
 
 import { ethers } from 'ethers';
-import { CHAIN_ID, QuantenSFehler, adresseVon, bestuende, merklePfade, unterschreiben, type KettenStand } from './quantenS';
+import { CHAIN_ID, QuantenSFehler, adresseVon, bestuende, merklePfade, unterschreiben, type KettenStand, type QuantenSArt } from './quantenS';
 import { TAKT_MS, WARTEN_MAX_MS, stand, type Umgebung } from './quantenSInhaberin';
 import { nachweisLaden, nachweisVergessen, nachweiseGesichert, type NachweisStoff } from './quantenSStelle';
 
@@ -40,8 +40,9 @@ const FEHL_MAX = 3; // quantenWFehlMax
 const FRIST_MS = 30_000;
 const ANTWORT_MAX = 64 * 1024;
 
-function fehler(text: string): never {
-  throw new QuantenSFehler(text);
+/** Jeder Fehler dieser Datei nennt seine Art (Nr. 140 Teil 2b, Arten in lib/quantenS.ts). */
+function fehler(text: string, art: QuantenSArt): never {
+  throw new QuantenSFehler(text, art);
 }
 
 const utf8 = (s: string) => ethers.toUtf8Bytes(s);
@@ -141,11 +142,11 @@ async function senden(u: Umgebung, art: 's_faelschung_anmelden' | 's_faelschung_
     status = r.status;
     text = await r.text();
   } catch {
-    fehler('Netz');
+    fehler('Netz', 'netz');
   } finally {
     clearTimeout(t);
   }
-  if (text.length > ANTWORT_MAX) fehler('Antwort des Knotens zu gross');
+  if (text.length > ANTWORT_MAX) fehler('Antwort des Knotens zu gross', 'antwort');
   let j: unknown = null;
   try {
     j = JSON.parse(text);
@@ -153,8 +154,13 @@ async function senden(u: Umgebung, art: 's_faelschung_anmelden' | 's_faelschung_
     // unten
   }
   if (status !== 200) {
+    // Art nach dem Status wie httpFehler in lib/quantenSInhaberin.ts: 409 die
+    // Kette, jeder andere 4xx ausser 408 und 429 die Antwort, sonst das Netz.
     const grund = (j as { error?: unknown } | null)?.error;
-    fehler(`Knoten: HTTP ${status}${typeof grund === 'string' ? ` – ${grund.slice(0, 200)}` : ''}`);
+    const zusatz = typeof grund === 'string' ? ` – ${grund.slice(0, 200)}` : '';
+    if (status === 409) fehler(`Knoten: HTTP ${status}${zusatz}`, 'kette');
+    if (status >= 400 && status < 500 && status !== 408 && status !== 429) fehler(`Knoten: HTTP ${status}${zusatz}`, 'antwort');
+    fehler(`Knoten: HTTP ${status}${zusatz}`, 'netz');
   }
   const g = (j as { gerechnet?: unknown } | null)?.gerechnet;
   return g && typeof g === 'object' && !Array.isArray(g) ? (g as Record<string, unknown>) : {};
@@ -165,7 +171,7 @@ async function lageWarten(u: Umgebung, K: string, b: 0 | 1, fertig: (l: Nachweis
   for (;;) {
     const l = lageAus(await stand(u, K), b, Math.floor(u.jetzt() / 1000));
     if (fertig(l)) return l;
-    if (u.jetzt() >= ende) fehler(`${was}: nicht in ${WARTEN_MAX_MS / 60_000} Minuten auf der Kette`);
+    if (u.jetzt() >= ende) fehler(`${was}: nicht in ${WARTEN_MAX_MS / 60_000} Minuten auf der Kette`, 'kette');
     await u.warten(TAKT_MS);
   }
 }
@@ -187,13 +193,12 @@ export interface NachweisErgebnis {
 export async function nachweisFuehren(u: Umgebung, schluesselHex: string, K: string, fortschritt: (s: NachweisSchritt, teil?: { offen: number; von: number }) => void = () => {}): Promise<NachweisErgebnis> {
   fortschritt('pruefen');
   const s = await nachweisLaden(u, schluesselHex, K);
-  if (!s) fehler('zu diesem Token liegt kein Stoff für einen Nachweis im Gerät');
+  if (!s) fehler('zu diesem Token liegt kein Stoff für einen Nachweis im Gerät', 'reihenfolge');
   const ich = adresseVon(schluesselHex);
-  if (s.vorab !== 'besteht' || !nachweisBestuende(s)) fehler('die Vorlage bestand die Stichprobe dieser Stelle nicht -- ein Nachweis gelänge nicht');
+  if (s.vorab !== 'besteht' || !nachweisBestuende(s)) fehler('die Vorlage bestand die Stichprobe dieser Stelle nicht -- ein Nachweis gelänge nicht', 'reihenfolge');
   let lage = lageAus(await stand(u, K), s.b, Math.floor(u.jetzt() / 1000));
-  if (lage.art !== 'moeglich' && lage.art !== 'angemeldet') {
-    fehler(lage.art === 'laeuft' ? 'der Token läuft noch -- ein Nachweis gibt es erst, wenn er an der anderen Stelle eingelöst ist' : 'die Kette bietet diesen Nachweis nicht (mehr) an');
-  }
+  if (lage.art === 'laeuft') fehler('der Token läuft noch -- ein Nachweis gibt es erst, wenn er an der anderen Stelle eingelöst ist', 'kette');
+  if (lage.art !== 'moeglich' && lage.art !== 'angemeldet') fehler('die Kette bietet diesen Nachweis nicht (mehr) an', 'kette');
 
   if (lage.art === 'moeglich') {
     fortschritt('anmelden');
@@ -201,12 +206,12 @@ export async function nachweisFuehren(u: Umgebung, schluesselHex: string, K: str
     const sig = unterschreiben(schluesselHex, faelschungAnmeldenNachricht(ich, K, bs, s.x, s.probe, lage.fehl));
     await senden(u, 's_faelschung_anmelden', ich, { k: K, b: bs, x: s.x, probe: s.probe, vorlage: s.vorlage, salze: s.salze, wallet_sig: sig });
     lage = await lageWarten(u, K, s.b, (l) => l.art === 'angemeldet' || l.art === 'vorbei', 'Anmeldung des Nachweises');
-    if (lage.art !== 'angemeldet') fehler('die Anmeldung des Nachweises steht nicht auf der Kette');
+    if (lage.art !== 'angemeldet') fehler('die Anmeldung des Nachweises steht nicht auf der Kette', 'kette');
   }
 
   // Offenlegen ab dem Stand der Kette, in Teilen; je Stelle w und Merkle-Pfad.
   const offenAb = (lage as { offen: number }).offen;
-  if (offenAb > s.probe.length) fehler('die Kette nennt mehr offene Stellen, als die Stichprobe hat');
+  if (offenAb > s.probe.length) fehler('die Kette nennt mehr offene Stellen, als die Stichprobe hat', 'pruefung');
   const pfade = merklePfade(s.blaetter, s.probe.slice(offenAb));
   let letzt: Record<string, unknown> = {};
   for (let ab = offenAb; ab < s.probe.length; ab += TEIL) {
@@ -215,15 +220,15 @@ export async function nachweisFuehren(u: Umgebung, schluesselHex: string, K: str
     const offen = [];
     for (let j = ab; j < bis; j++) offen.push({ anteile: [], pfad: pfade.get(s.probe[j]) as string[], w: s.werte[j].toString(16) });
     letzt = await senden(u, 's_faelschung_offenlegen', '', { k: K, ab, offen });
-    if (bis < s.probe.length && letzt.urteil !== 'teil') fehler(`Teil ab ${ab}: die Kette antwortet ${String(letzt.urteil)}`);
+    if (bis < s.probe.length && letzt.urteil !== 'teil') fehler(`Teil ab ${ab}: die Kette antwortet ${String(letzt.urteil)}`, 'kette');
   }
   const urteil = letzt.urteil;
   if (urteil === 'faelschung') {
     const pfand = letzt.pfand;
-    if (!ganz(pfand) || letzt.pfand_an !== ich) fehler('BEFUND: der Nachweis bestand, aber das Pfand ging nicht an diese Stelle');
+    if (!ganz(pfand) || letzt.pfand_an !== ich) fehler('BEFUND: der Nachweis bestand, aber das Pfand ging nicht an diese Stelle', 'pruefung');
     await nachweisVergessen(u, K);
     return { k: K, urteil, pfand };
   }
   if (urteil === 'abgewiesen') return { k: K, urteil, pfand: 0 };
-  return fehler(`unerwartetes Urteil der Kette: ${String(urteil)}`);
+  return fehler(`unerwartetes Urteil der Kette: ${String(urteil)}`, 'antwort');
 }
