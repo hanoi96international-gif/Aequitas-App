@@ -241,14 +241,14 @@ export async function oeffnungenSammeln(u: Umgebung, schluessel: string): Promis
   const v = a.validatoren.length;
   const signer = { signMessage: async (m: string) => unterschreiben(schluessel, m) };
   const jetzt = () => Math.floor(u.jetzt() / 1000);
-  // Die Liste erledigter Hüllen: eine Liste, die der Zusammensetzer annimmt
-  // (Länge und Form jedes Eintrags prüft er selbst). Alles andere, auch
-  // null, eine Zahl oder ein Objekt, ist beschädigt.
+  // Die Liste erledigter Hüllen gilt nur, wenn der Zusammensetzer sie annimmt:
+  // eine Liste mit höchstens GESEHEN_MAX Einträgen, jeder genau ein Paar aus
+  // Schlüssel und Zeit (prüft er selbst). Alles andere, auch kein JSON, null,
+  // eine Zahl, ein Text oder ein Objekt, ist beschädigt.
   const g = await ablage.lesen(GESEHEN);
   let zs: Zusammensetzer | null = null;
   try {
-    const gesehen: unknown = g === null ? [] : JSON.parse(g);
-    if (Array.isArray(gesehen)) zs = new Zusammensetzer(gesehen as [string, number][]);
+    zs = new Zusammensetzer(g === null ? [] : JSON.parse(g));
   } catch {
     zs = null;
   }
