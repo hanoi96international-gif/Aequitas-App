@@ -86,17 +86,23 @@ export type QuantenSCode = (typeof CODES)[number];
  *   Validatoren antwortet (HTTP 404).
  * - reihenfolge: der Schritt passt nicht zum Stand im Geraet.
  * - kette: der Stand auf der Kette laesst den Schritt nicht zu, auch wenn
- *   Knoten oder Validator die Anfrage deshalb mit HTTP 409 ablehnen.
+ *   Knoten oder Validator die Anfrage deshalb mit HTTP 409 ablehnen, oder
+ *   ein Schritt ist in der Wartezeit nicht auf der Kette erschienen.
  * - pruefung: Daten passen nicht zusammen.
  * - geraet: Speicher, Schluessel oder Zufall des Geraets.
  * Jeder Fehler, den lib/quantenSInhaberin.ts selbst wirft (dort fehler und
- * verloren), nennt seine Art oder einen Code. Fehler, die nur durch ihre
- * Funktionen laufen, bleiben, wie sie sind: die Fehler dieser Datei (fehler
- * ohne Art, etwa aus annehmen oder hexZuBits) und fremde Fehler, etwa aus
- * SecureStore oder der Ablage, haben keine Art. Die Formfehler dieser Datei
- * und die Bibliotheken der anderen Schritte folgen in Nr. 140 Teil 2b.
+ * verloren), nennt seine Art oder einen Code; ebenso jeder Fehler, den
+ * lib/quantenSNachweis.ts und lib/quantenSStelleNachweis.ts selbst werfen
+ * (Teil 2b-1). Fehler, die nur durch ihre Funktionen laufen, bleiben, wie sie
+ * sind: die Fehler dieser Datei (fehler ohne Art, etwa aus annehmen oder
+ * hexZuBits), die aus nachweisLaden in lib/quantenSStelle.ts (etwa
+ * "Nachweis im Geraet unlesbar") und fremde Fehler, etwa aus SecureStore oder
+ * der Ablage, haben keine Art. Die
+ * Formfehler dieser Datei und die Bibliotheken der uebrigen Schritte folgen
+ * in weiteren Teilen von Nr. 140 Teil 2b.
  * Die Token-Seite zeigt in jeder Sprache ausser Deutsch den Text der Art und
- * darunter die Meldung als technische Angabe.
+ * darunter die Meldung als technische Angabe; hat ein Fehler mit Art keine
+ * Meldung, zeigt sie in jeder Sprache nur den Text der Art.
  */
 const ARTEN = ['netz', 'antwort', 'eingabe', 'reihenfolge', 'kette', 'pruefung', 'geraet'] as const;
 export type QuantenSArt = (typeof ARTEN)[number];

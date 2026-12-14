@@ -13,7 +13,7 @@
 // Das zeigt: genau diese Praeparation war bei der Ausgabe festgelegt, so viele
 // Messfehler gab es. Es zeigt NICHT, dass ein Quantenrechner gemessen hat.
 import { ethers } from 'ethers';
-import { CHAIN_ID, QuantenSFehler, abschnitt, kanonisch, merkleWurzel, probeHashV2, unterschriftVon } from './quantenS';
+import { CHAIN_ID, QuantenSFehler, abschnitt, kanonisch, merkleWurzel, probeHashV2, unterschriftVon, type QuantenSArt } from './quantenS';
 import { ABSCHNITT_MAX, apiPruefen, holeJson, type Umgebung, type ValidatorAngabe } from './quantenSInhaberin';
 import { probeTeilHash, pruefsumme } from './quantenSStelle';
 
@@ -22,8 +22,9 @@ const SALZ_BITS = 124n;
 const HEX64 = /^[0-9a-f]{64}$/;
 const BITS = /^[01]+$/;
 
-function fehler(text: string): never {
-  throw new QuantenSFehler(text);
+/** Jeder Fehler dieser Datei nennt seine Art (Nr. 140 Teil 2b, Arten in lib/quantenS.ts). */
+function fehler(text: string, art: QuantenSArt): never {
+  throw new QuantenSFehler(text, art);
 }
 
 /** QuantenSNachweis (quanten_s_nachweis.go), Felder in der Reihenfolge des Knotens. */
@@ -83,21 +84,48 @@ export function nachweisNachricht(n: Nachweis): string {
   return `${DOM}|chain:${CHAIN_ID}|${n.validator}|${n.k}|${n.x}|${h}`;
 }
 
-/** Streng wie DisallowUnknownFields: nur bekannte Felder, Pflichtfelder vorhanden. */
+const TEXTE = ['dom', 'k', 'validator', 'wurzel', 'x_inhaberin', 'sig'] as const;
+const ZAHLEN = ['n', 't', 'x', 'von', 'bis', 'zeit'] as const;
+const LISTEN = ['validatoren', 'proben', 'werte', 'salze'] as const;
+const ganzOderLeer = (w: unknown) => w === undefined || w === null || Number.isSafeInteger(w);
+
+/**
+ * Streng wie DisallowUnknownFields: nur bekannte Felder, Pflichtfelder
+ * vorhanden, und jedes Feld mit dem Typ des Knotens: Texte, ganze Zahlen,
+ * Listen von Texten; d ein Text, c und stelle ganze Zahlen, die drei auch
+ * leer (fehlt oder null). Ein Feld mit anderem Typ ist ein Fehler der Art
+ * antwort, nie ein TypeError beim Pruefen.
+ */
 export function nachweisLesen(roh: unknown): Nachweis {
-  if (!roh || typeof roh !== 'object' || Array.isArray(roh)) fehler('Nachweis: kein Objekt');
+  if (!roh || typeof roh !== 'object' || Array.isArray(roh)) fehler('Nachweis: kein Objekt', 'antwort');
   const keys = Object.keys(roh as object);
   const pflicht = FELDER.split(',');
-  if (pflicht.some((f) => !keys.includes(f)) || keys.some((f) => !pflicht.includes(f) && f !== 'd' && f !== 'c' && f !== 'stelle')) fehler('Nachweis: Felder');
+  if (pflicht.some((f) => !keys.includes(f)) || keys.some((f) => !pflicht.includes(f) && f !== 'd' && f !== 'c' && f !== 'stelle')) fehler('Nachweis: Felder', 'antwort');
+  const o = roh as Record<string, unknown>;
+  const typenStimmen =
+    TEXTE.every((f) => typeof o[f] === 'string') &&
+    ZAHLEN.every((f) => Number.isSafeInteger(o[f])) &&
+    LISTEN.every((f) => Array.isArray(o[f]) && (o[f] as unknown[]).every((w) => typeof w === 'string')) &&
+    (o.d === undefined || o.d === null || typeof o.d === 'string') &&
+    ganzOderLeer(o.c) &&
+    ganzOderLeer(o.stelle);
+  if (!typenStimmen) fehler('Nachweis: Typen', 'antwort');
   return roh as Nachweis;
+}
+
+/** K gibt der Aufrufer: 64 Hexziffern in Kleinbuchstaben, sonst ein Fehler der Art eingabe. */
+function kPruefen(K: string): void {
+  if (!HEX64.test(K)) fehler('K hat nicht die Form eines Tokens', 'eingabe');
 }
 
 /** quantenSNachweisePruefen: alle Validatoren zusammen, optional gegen Wurzel und Proben der Ausgabe. */
 export function nachweisePruefen(K: string, validatoren: string[], nw: Nachweis[], soll: string | null, sollProben: string[] | null): NachweisBericht {
   const v = validatoren.length;
-  if (v === 0 || nw.length !== v) fehler(`${nw.length} Nachweise fuer ${v} Validatoren`);
+  if (v === 0 || nw.length !== v) fehler(`${nw.length} Nachweise fuer ${v} Validatoren`, 'eingabe');
+  // K gibt der Aufrufer, n kommt aus der Antwort des ersten Validators.
+  kPruefen(K);
   const n = nw[0].n;
-  if (!Number.isInteger(n) || n < 2 || n > 16384 || !HEX64.test(K)) fehler('n oder K');
+  if (!Number.isInteger(n) || n < 2 || n > 16384) fehler('Nachweis: n ausserhalb von 2 bis 16384', 'antwort');
   const ber: NachweisBericht = { k: K, n, v, wurzel: '', proben: [], wurzel_gegen: '', stichprobe: [0, 0], basen_bekannt: 0, treffer: 0, fehler: 0, treffer_stelle: 0, fehler_stelle: 0 };
   const blaetter: string[] = [];
   const werte: bigint[] = [];
@@ -110,31 +138,31 @@ export function nachweisePruefen(K: string, validatoren: string[], nw: Nachweis[
   nw.forEach((a, j) => {
     const x = j + 1;
     const ab = abschnitt(n, v, x);
-    if (a.dom !== DOM || a.k !== K || a.n !== n || a.x !== x || !ab || a.von !== ab.von || a.bis !== ab.bis) fehler(`Nachweis ${x}: K, n oder Abschnitt passen nicht`);
-    if (a.validator !== validatoren[j] || !kanonisch(a.sig) || !unterschriftVon(nachweisNachricht(a), a.sig, validatoren[j])) fehler(`Nachweis ${x}: nicht von Validator ${validatoren[j]} unterschrieben`);
+    if (a.dom !== DOM || a.k !== K || a.n !== n || a.x !== x || !ab || a.von !== ab.von || a.bis !== ab.bis) fehler(`Nachweis ${x}: K, n oder Abschnitt passen nicht`, 'pruefung');
+    if (a.validator !== validatoren[j] || !kanonisch(a.sig) || !unterschriftVon(nachweisNachricht(a), a.sig, validatoren[j])) fehler(`Nachweis ${x}: nicht von Validator ${validatoren[j]} unterschrieben`, 'pruefung');
     const laenge = ab.bis - ab.von;
-    if (!Array.isArray(a.werte) || a.werte.length !== laenge || !Array.isArray(a.salze) || a.salze.length !== 2 || a.x_inhaberin.length !== laenge) fehler(`Nachweis ${x}: Laengen`);
+    if (!Array.isArray(a.werte) || a.werte.length !== laenge || !Array.isArray(a.salze) || a.salze.length !== 2 || a.x_inhaberin.length !== laenge) fehler(`Nachweis ${x}: Laengen`, 'antwort');
     if (j > 0 && (a.wurzel !== nw[0].wurzel || a.proben.join(',') !== nw[0].proben.join(',') || a.validatoren.join(',') !== validatoren.join(','))) {
-      fehler(`Nachweis ${x}: Wurzel, Proben oder Validatoren anders als bei Validator 1`);
+      fehler(`Nachweis ${x}: Wurzel, Proben oder Validatoren anders als bei Validator 1`, 'pruefung');
     }
-    if (!BITS.test(a.x_inhaberin)) fehler(`Nachweis ${x}: x`);
+    if (!BITS.test(a.x_inhaberin)) fehler(`Nachweis ${x}: x`, 'antwort');
     let da: string | null = null;
     if (a.d || (a.c !== undefined && a.c !== null)) {
-      if (!a.d || a.d.length !== laenge || !BITS.test(a.d) || (a.c !== 0 && a.c !== 1)) fehler(`Nachweis ${x}: Bindung oder Wahl`);
+      if (!a.d || a.d.length !== laenge || !BITS.test(a.d) || (a.c !== 0 && a.c !== 1)) fehler(`Nachweis ${x}: Bindung oder Wahl`, 'antwort');
       if (wahl === -2) wahl = a.c!;
-      else if (wahl !== a.c) fehler('die Nachweise nennen verschiedene Wahlen');
+      else if (wahl !== a.c) fehler('die Nachweise nennen verschiedene Wahlen', 'pruefung');
       da = a.d;
     }
     if (a.stelle !== undefined && a.stelle !== null) {
-      if (a.stelle !== 0 && a.stelle !== 1) fehler(`Nachweis ${x}: Stelle`);
+      if (a.stelle !== 0 && a.stelle !== 1) fehler(`Nachweis ${x}: Stelle`, 'antwort');
       if (stelle === -2) stelle = a.stelle;
       else if (stelle !== a.stelle) ber.stellen_uneinheitlich = true;
     }
     const stellen: [number[], number[]] = [[], []];
     a.werte.forEach((wh, i) => {
-      if (typeof wh !== 'string' || !/^[0-9a-f]{1,33}$/.test(wh)) fehler(`Nachweis ${x}: Wert ${i}`);
+      if (typeof wh !== 'string' || !/^[0-9a-f]{1,33}$/.test(wh)) fehler(`Nachweis ${x}: Wert ${i}`, 'antwort');
       const w = BigInt('0x' + wh);
-      if (w >= grenze) fehler(`Nachweis ${x}: Wert ${i}`);
+      if (w >= grenze) fehler(`Nachweis ${x}: Wert ${i}`, 'antwort');
       blaetter.push(pruefsumme(K, ab.von + i, w));
       werte.push(w);
       stellen[Number((w >> 2n) & 1n)].push(ab.von + i);
@@ -142,21 +170,21 @@ export function nachweisePruefen(K: string, validatoren: string[], nw: Nachweis[
     });
     for (let i = 0; i < laenge; i++) xs.push(Number(a.x_inhaberin[i]));
     for (const s of [0, 1] as const) {
-      if (!HEX64.test(a.salze[s])) fehler(`Nachweis ${x}: Salz`);
+      if (!HEX64.test(a.salze[s])) fehler(`Nachweis ${x}: Salz`, 'antwort');
       teile[s].push(probeTeilHash(K, s, x, a.salze[s], stellen[s]));
       ber.stichprobe[s] += stellen[s].length;
     }
   });
   ber.wurzel = merkleWurzel(blaetter);
-  if (ber.wurzel !== nw[0].wurzel) fehler('die Werte ergeben nicht die Wurzel, die der Validator nennt');
+  if (ber.wurzel !== nw[0].wurzel) fehler('die Werte ergeben nicht die Wurzel, die der Validator nennt', 'pruefung');
   ber.proben = [probeHashV2(K, 0, teile[0]), probeHashV2(K, 1, teile[1])];
-  if (nw[0].proben.length !== 2 || ber.proben[0] !== nw[0].proben[0] || ber.proben[1] !== nw[0].proben[1]) fehler('Werte und Salze ergeben nicht die Proben, die der Validator nennt');
+  if (nw[0].proben.length !== 2 || ber.proben[0] !== nw[0].proben[0] || ber.proben[1] !== nw[0].proben[1]) fehler('Werte und Salze ergeben nicht die Proben, die der Validator nennt', 'pruefung');
   if (soll !== null) {
-    if (ber.wurzel !== soll) fehler('BEFUND: die offengelegte Praeparation ergibt nicht die Wurzel der Ausgabe');
+    if (ber.wurzel !== soll) fehler('BEFUND: die offengelegte Praeparation ergibt nicht die Wurzel der Ausgabe', 'pruefung');
     ber.wurzel_gegen = 'kette';
   }
   if (sollProben !== null && (sollProben.length !== 2 || sollProben[0] !== ber.proben[0] || sollProben[1] !== ber.proben[1])) {
-    fehler('BEFUND: die offengelegten Salze ergeben nicht die Proben der Ausgabe');
+    fehler('BEFUND: die offengelegten Salze ergeben nicht die Proben der Ausgabe', 'pruefung');
   }
   if (ber.stellen_uneinheitlich) stelle = -2;
   werte.forEach((w, i) => {
@@ -181,12 +209,20 @@ export function nachweisePruefen(K: string, validatoren: string[], nw: Nachweis[
 /**
  * nachweisAbwarten: von jedem Validator den Nachweis holen (bis er ihn nach
  * der Finalitaet herausgibt, hoechstens maxMs) und gegen Wurzel und Proben der
- * Ausgabe pruefen.
+ * Ausgabe pruefen. Scheitert ein Versuch mit einem QuantenSFehler (Netz,
+ * Antwort, Form des Nachweises), fragt es nach 10 s noch einmal. Laeuft die
+ * Zeit ab, kommt der Fehler des letzten Versuchs mit seiner Art; nur wenn der
+ * Validator zuletzt ohne Fehler noch nichts herausgab (HTTP 404), heisst es,
+ * er lege (noch) nicht offen (Art kette). Eine andere Antwort ohne Fehler als
+ * 200 und 404 (etwa 201) ist ein Fehler der Antwort. Hat K nicht die Form
+ * eines Tokens, scheitert es vor der ersten Anfrage (Art eingabe).
  */
 export async function nachweisAbwarten(u: Umgebung, K: string, validatoren: ValidatorAngabe[], wurzel: string, proben: string[], maxMs: number): Promise<NachweisBericht> {
+  kPruefen(K);
   const ende = u.jetzt() + maxMs;
   const nw: Nachweis[] = [];
   for (const v of validatoren) {
+    let zuletzt: unknown = null; // der Fehler des letzten Versuchs, sonst null
     for (;;) {
       try {
         const { status, json } = await holeJson(u, `${apiPruefen(v.api)}/quanten-w/validator/nachweis?k=${K}`, ABSCHNITT_MAX);
@@ -194,10 +230,16 @@ export async function nachweisAbwarten(u: Umgebung, K: string, validatoren: Vali
           nw.push(nachweisLesen(json));
           break;
         }
+        if (status !== 404) fehler(`Nachweis: HTTP ${status} statt 200 oder 404`, 'antwort');
+        zuletzt = null;
       } catch (e) {
         if (!(e instanceof QuantenSFehler)) throw e;
+        zuletzt = e;
       }
-      if (u.jetzt() >= ende) fehler('Nachweis: der Validator legt (noch) nicht offen');
+      if (u.jetzt() >= ende) {
+        if (zuletzt !== null) throw zuletzt;
+        fehler('Nachweis: der Validator legt (noch) nicht offen', 'kette');
+      }
       await u.warten(10_000);
     }
   }
