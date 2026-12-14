@@ -8,13 +8,23 @@
 
 import { ethers } from 'ethers';
 import { abholen as briefeAbholen, quittieren } from './briefkasten';
-import { QuantenSFehler, adresseVon, annehmen, bitsZuHex, unterschreiben, type PaketAbschnitt } from './quantenS';
+import { QuantenSFehler, adresseVon, annehmen, bitsZuHex, unterschreiben, type PaketAbschnitt, type QuantenSArt } from './quantenS';
 import { Zusammensetzer, oeffnen, type Nachricht } from './quantenSHuelle';
 import { PAKET_GESEHEN, PAKET_NACH, bestellungAus, schluesselLesen, stand, zustandLesen, zustandSchreiben, type Umgebung } from './quantenSInhaberin';
 
-function fehler(text: string): never {
-  throw new QuantenSFehler(text);
+/** Jeder Fehler dieser Datei nennt seine Art (Nr. 140 Teil 2b, Arten in lib/quantenS.ts). */
+function fehler(text: string, art: QuantenSArt): never {
+  throw new QuantenSFehler(text, art);
 }
+
+/**
+ * Warum paketAbholen noch keinen Token angenommen hat (Nr. 140 Teil 2b; die
+ * Token-Seite zeigt dazu den Text der Sprache): kette = der Token steht noch
+ * nicht auf der Kette; ungueltig = im Briefkasten lag mindestens eine ganze
+ * Nachricht, aber kein Paket darunter liess sich annehmen; keins = noch keine
+ * ganze Nachricht im Briefkasten.
+ */
+export type PaketWarten = 'kette' | 'ungueltig' | 'keins';
 
 /** Höchstens so viele Seiten Briefe je Abruf (je 32 Briefe). */
 export const PAKET_SEITEN_MAX = 8;
@@ -25,15 +35,15 @@ function paketLesen(m: Nachricht, K: string, v: number): PaketAbschnitt[] {
   try {
     o = JSON.parse(ethers.toUtf8String(m.nutzlast));
   } catch {
-    return fehler('Paket: kein JSON');
+    return fehler('Paket: kein JSON', 'antwort');
   }
-  if (!o || typeof o !== 'object' || Array.isArray(o) || Object.keys(o).sort().join(',') !== 'abschnitte,k,validatoren') fehler('Paket: Felder');
+  if (!o || typeof o !== 'object' || Array.isArray(o) || Object.keys(o).sort().join(',') !== 'abschnitte,k,validatoren') fehler('Paket: Felder', 'antwort');
   const p = o as { k: unknown; validatoren: unknown; abschnitte: unknown };
-  if (p.k !== K) fehler('Paket: anderes K');
-  if (!Array.isArray(p.abschnitte) || p.abschnitte.length !== v) fehler('Paket: Zahl der Abschnitte');
+  if (p.k !== K) fehler('Paket: anderes K', 'antwort');
+  if (!Array.isArray(p.abschnitte) || p.abschnitte.length !== v) fehler('Paket: Zahl der Abschnitte', 'antwort');
   const felder = 'basen_hash,bis,blaetter,buendel_hash,buendel_sig_hash,fuer_inhaberin,sig,teile,von,x,zaehlung';
   for (const ab of p.abschnitte) {
-    if (!ab || typeof ab !== 'object' || Array.isArray(ab) || Object.keys(ab).sort().join(',') !== felder) fehler('Paket: Abschnitt, Felder');
+    if (!ab || typeof ab !== 'object' || Array.isArray(ab) || Object.keys(ab).sort().join(',') !== felder) fehler('Paket: Abschnitt, Felder', 'antwort');
   }
   return p.abschnitte as PaketAbschnitt[];
 }
@@ -47,17 +57,17 @@ function paketLesen(m: Nachricht, K: string, v: number): PaketAbschnitt[] {
  * wenn der Token auf der Kette steht, wird der Kasten angefasst; ein falsches
  * Paket gilt als erledigt, ein echtes wird angenommen.
  */
-export async function paketAbholen(u: Umgebung): Promise<{ stand: 'angenommen'; k: string; n: number } | { stand: 'warten'; grund: string; abgewiesen: string[] }> {
-  if (!u.ablage) fehler('ohne Ablage kein Weg B');
+export async function paketAbholen(u: Umgebung): Promise<{ stand: 'angenommen'; k: string; n: number } | { stand: 'warten'; warten: PaketWarten; abgewiesen: string[] }> {
+  if (!u.ablage) fehler('ohne Ablage kein Weg B', 'geraet');
   const z = await zustandLesen(u);
-  if (!z || !z.wegB || !z.verschluesseltAn) fehler('keine Bestellung in Weg B');
+  if (!z || !z.wegB || !z.verschluesseltAn) fehler('keine Bestellung in Weg B', 'reihenfolge');
   const K = z.wegB;
   if (z.k) {
-    if (z.k !== K) fehler('es gibt schon einen anderen angenommenen Token');
+    if (z.k !== K) fehler('es gibt schon einen anderen angenommenen Token', 'reihenfolge');
     return { stand: 'angenommen', k: K, n: z.n };
   }
   const st = await stand(u, K);
-  if (!st) return { stand: 'warten', grund: 'der Token steht noch nicht auf der Kette', abgewiesen: [] };
+  if (!st) return { stand: 'warten', warten: 'kette', abgewiesen: [] };
   const schl = await schluesselLesen(u);
   const ich = adresseVon(schl);
   const best = await bestellungAus(u, z, schl);
@@ -69,13 +79,13 @@ export async function paketAbholen(u: Umgebung): Promise<{ stand: 'angenommen'; 
     try {
       gesehen = JSON.parse(roh) as [string, number][];
     } catch {
-      fehler('Liste erledigter Huellen beschaedigt');
+      fehler('Liste erledigter Huellen beschaedigt', 'geraet');
     }
   }
   const zs = new Zusammensetzer(gesehen);
   zs.aufraeumen(jetzt());
   const nachRoh = await u.ablage.lesen(PAKET_NACH);
-  if (nachRoh !== null && !/^\d{1,15}$/.test(nachRoh)) fehler('Zaehler beschaedigt');
+  if (nachRoh !== null && !/^\d{1,15}$/.test(nachRoh)) fehler('Zaehler beschaedigt', 'geraet');
   const nachStart = nachRoh === null ? 0 : Number(nachRoh);
   let nach = nachStart;
   const briefe: { id: number; schl: string | null }[] = [];
@@ -124,5 +134,5 @@ export async function paketAbholen(u: Umgebung): Promise<{ stand: 'angenommen'; 
     await u.ablage.schreiben(PAKET_NACH, String(bis), false);
   }
   if (angenommen) return { stand: 'angenommen', k: K, n: z.n };
-  return { stand: 'warten', grund: fertig.length ? 'kein gueltiges Paket' : 'noch kein Paket', abgewiesen };
+  return { stand: 'warten', warten: fertig.length ? 'ungueltig' : 'keins', abgewiesen };
 }

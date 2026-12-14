@@ -23,7 +23,7 @@ import {
   SCHLUESSEL_WEG,
 } from '@/lib/quantenSInhaberin';
 import { QuantenSFehler, type Bestellung, type QuantenSArt, type QuantenSCode } from '@/lib/quantenS';
-import { paketAbholen } from '@/lib/quantenSInhaberinPaket';
+import { paketAbholen, type PaketWarten } from '@/lib/quantenSInhaberinPaket';
 import { annahmeWegBStand, annehmenWegB, istWegBVorlage, oeffnungenAnfordern, oeffnungenSammeln } from '@/lib/quantenSStelleWegB';
 import { annehmenAlsStelle, stelleKennung, stelleSchluesselHolen, validatorKennung, type AnnahmeErgebnis, type AnnahmeSchritt } from '@/lib/quantenSStelle';
 import { adresseVon } from '@/lib/quantenS';
@@ -66,6 +66,13 @@ const ART_TEXT: Record<QuantenSArt, TranslationKey> = {
   kette: 'node.qtArtKette',
   pruefung: 'node.qtArtPruefung',
   geraet: 'node.qtArtGeraet',
+};
+
+/** Nr. 140 Teil 2b: Text je Grund, warum paketAbholen noch wartet (PaketWarten). */
+const WARTEN_TEXT: Record<PaketWarten, TranslationKey> = {
+  kette: 'node.qbWartenKette',
+  ungueltig: 'node.qbWartenUngueltig',
+  keins: 'node.qbWartenKeins',
 };
 
 /**
@@ -226,7 +233,13 @@ export default function QuantenToken() {
   const paketHolen = () =>
     schritt('paket', async () => {
       const r = await paketAbholen(u);
-      setMeldung(r.stand === 'angenommen' ? { ok: true, text: t('node.qtAbgeholt') } : { ok: false, text: t('node.qbPaketWarten').replace('{grund}', r.grund.slice(0, 200)) });
+      if (r.stand === 'angenommen') {
+        setMeldung({ ok: true, text: t('node.qtAbgeholt') });
+        return;
+      }
+      // Der Grund des Wartens kommt als fester Wert und erscheint im Text der Sprache.
+      const grund = Object.prototype.hasOwnProperty.call(WARTEN_TEXT, r.warten) ? t(WARTEN_TEXT[r.warten]) : '';
+      setMeldung({ ok: false, text: t('node.qbPaketWarten').replace('{grund}', grund) });
     });
   const aeq = (mikro: number) => (mikro / 1_000_000).toLocaleString(undefined, { maximumFractionDigits: 6 });
   const bestaetigt = (titel: string, text: string, knopf: string) =>
