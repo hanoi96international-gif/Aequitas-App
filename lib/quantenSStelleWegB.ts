@@ -40,7 +40,7 @@
 
 import { ethers } from 'ethers';
 import { ablegen, abholen, quittieren } from './briefkasten';
-import { QuantenSFehler, abschnitt, abschnittPruefen, adresseVon, kanonisch, merkleWurzel, unterschreiben, unterschriftVon, vorlageText, type PaketAbschnitt } from './quantenS';
+import { QuantenSFehler, abschnitt, abschnittPruefen, adresseVon, kanonisch, merkleWurzel, unterschreiben, unterschriftVon, vorlageText, type PaketAbschnitt, type QuantenSArt } from './quantenS';
 import { Zusammensetzer, einpacken, oeffnen, type Nachricht } from './quantenSHuelle';
 import { holeJson, stand, type Umgebung } from './quantenSInhaberin';
 import { REGISTER_MAX, registerLesen } from './quantenSPraeparator';
@@ -59,8 +59,8 @@ const V_MAX = 16;
 const HOST = /^https:\/\/geloste-(\d{1,2})\.weg-b\.invalid\/api\/quanten-w\/validator\/([a-z-]+)\?(.*)$/;
 const ADRESSE = /^0x[0-9a-f]{40}$/;
 
-function fehler(text: string): never {
-  throw new QuantenSFehler(text);
+function fehler(text: string, art: QuantenSArt): never {
+  throw new QuantenSFehler(text, art);
 }
 
 interface Annahme {
@@ -72,17 +72,27 @@ interface Annahme {
 }
 
 async function annahmeLesen(u: Umgebung): Promise<Annahme> {
-  if (!u.ablage) fehler('ohne Ablage kein Weg B');
+  if (!u.ablage) fehler('ohne Ablage kein Weg B', 'geraet');
   const roh = await u.ablage.lesen(ANNAHME);
-  if (roh === null) fehler('erst die Öffnungen anfordern');
+  if (roh === null) fehler('erst die Öffnungen anfordern', 'reihenfolge');
   let a: Annahme;
   try {
     a = JSON.parse(roh) as Annahme;
   } catch {
-    return fehler('Annahme im Gerät unlesbar');
+    return fehler('Annahme im Gerät unlesbar', 'geraet');
   }
-  const vl = vorlageLesen(a.vorlage);
-  if (vl.k !== a.k || vl.b !== a.b || !vl.validatoren || vl.validatoren.join(',') !== a.validatoren.join(',')) fehler('Annahme im Gerät passt nicht zur Vorlage');
+  // Ein Objekt mit Vorlage (Text) und Liste der Gelosten (Texte); sonst ist
+  // die Annahme im Gerät unlesbar, auch bei null, einer Zahl oder einer Liste.
+  if (!a || typeof a !== 'object' || Array.isArray(a) || typeof a.vorlage !== 'string' || !Array.isArray(a.validatoren) || !a.validatoren.every((x) => typeof x === 'string')) {
+    fehler('Annahme im Gerät unlesbar', 'geraet');
+  }
+  let vl: ReturnType<typeof vorlageLesen>;
+  try {
+    vl = vorlageLesen(a.vorlage);
+  } catch {
+    return fehler('Annahme im Gerät unlesbar', 'geraet');
+  }
+  if (vl.k !== a.k || vl.b !== a.b || !vl.validatoren || vl.validatoren.join(',') !== a.validatoren.join(',')) fehler('Annahme im Gerät passt nicht zur Vorlage', 'geraet');
   return a;
 }
 
@@ -90,22 +100,22 @@ async function annahmeLesen(u: Umgebung): Promise<Annahme> {
 async function vorpruefen(u: Umgebung, schluessel: string, vorlageRoh: string) {
   const ich = adresseVon(schluessel);
   const vl = vorlageLesen(vorlageRoh);
-  if (!vl.validatoren) fehler('die Vorlage nennt keine Gelosten -- ein Token aus Weg A (Validator-Dienste)');
+  if (!vl.validatoren) fehler('die Vorlage nennt keine Gelosten -- ein Token aus Weg A (Validator-Dienste)', 'eingabe');
   const K = vl.k;
   const b = vl.b as 0 | 1;
   const st = await stand(u, K);
-  if (!st) fehler('der Token steht nicht (mehr) auf der Kette -- eingelöst, tot oder nie ausgegeben');
-  if (st.art !== 's' || st.probe_art !== 2) fehler('auf der Kette kein Token mit Stichprobe v2');
-  if (st.gebunden !== true || st.gewaehlt !== true) fehler('erst nach Bindung und Wahl der Inhaberin');
-  if (st.anmeldung != null) fehler('es gibt schon eine offene Anmeldung');
+  if (!st) fehler('der Token steht nicht (mehr) auf der Kette -- eingelöst, tot oder nie ausgegeben', 'kette');
+  if (st.art !== 's' || st.probe_art !== 2) fehler('auf der Kette kein Token mit Stichprobe v2', 'kette');
+  if (st.gebunden !== true || st.gewaehlt !== true) fehler('erst nach Bindung und Wahl der Inhaberin', 'kette');
+  if (st.anmeldung != null) fehler('es gibt schon eine offene Anmeldung', 'kette');
   const stellen = st.stellen;
-  if (!Array.isArray(stellen) || stellen.length !== 2 || stellen[b] !== ich) fehler(`die Vorlage ist für Stelle ${b}, das ist nicht dieses Konto`);
-  if (st.v !== vl.validatoren.length) fehler(`die Kette nennt v = ${String(st.v)}, die Vorlage ${vl.validatoren.length} Gelosten`);
+  if (!Array.isArray(stellen) || stellen.length !== 2 || stellen[b] !== ich) fehler(`die Vorlage ist für Stelle ${b}, das ist nicht dieses Konto`, 'pruefung');
+  if (st.v !== vl.validatoren.length) fehler(`die Kette nennt v = ${String(st.v)}, die Vorlage ${vl.validatoren.length} Gelosten`, 'pruefung');
   const n = st.n;
-  if (typeof n !== 'number' || !Number.isInteger(n) || n < 2 || vl.x.length !== n) fehler('Vorlage: x passt nicht zu n auf der Kette');
+  if (typeof n !== 'number' || !Number.isInteger(n) || n < 2 || vl.x.length !== n) fehler('Vorlage: x passt nicht zu n auf der Kette', 'pruefung');
   const inhaber = st.inhaber;
-  if (typeof inhaber !== 'string' || !ADRESSE.test(inhaber)) fehler('Stand: Inhaberin');
-  if (!kanonisch(vl.vorlage) || !unterschriftVon(vorlageText(K, b, vl.x), vl.vorlage, inhaber)) fehler('die Vorlage ist nicht von der Inhaberin auf der Kette unterschrieben');
+  if (typeof inhaber !== 'string' || !ADRESSE.test(inhaber)) fehler('Stand: Inhaberin', 'antwort');
+  if (!kanonisch(vl.vorlage) || !unterschriftVon(vorlageText(K, b, vl.x), vl.vorlage, inhaber)) fehler('die Vorlage ist nicht von der Inhaberin auf der Kette unterschrieben', 'pruefung');
   return { ich, vl, K, b, n, v: vl.validatoren.length, los: vl.validatoren };
 }
 
@@ -127,16 +137,19 @@ export function istWegBVorlage(text: string): boolean {
  * Antwort fehlt).
  */
 export async function oeffnungenAnfordern(u: Umgebung, schluessel: string, vorlageRoh: string): Promise<{ gesendet: number[] }> {
-  if (!u.ablage) fehler('ohne Ablage kein Weg B');
+  if (!u.ablage) fehler('ohne Ablage kein Weg B', 'geraet');
   const { ich, K, b, v, los } = await vorpruefen(u, schluessel, vorlageRoh);
   // Schlüssel der Gelosten aus dem Register, jeder genau zu seiner Adresse.
+  // holeJson gibt nur 200 oder 404 zurück; jeden anderen Status wirft es mit Art.
   const { status, json } = await holeJson(u, `${u.apiBasis}/quanten-w/praeparatoren`, REGISTER_MAX);
-  if (status !== 200) fehler('Register: keine Antwort');
+  if (status !== 200) fehler('Register: keine Antwort', 'antwort');
   const reg = registerLesen(json);
-  if (!reg) fehler('Register: Form');
+  if (!reg) fehler('Register: Form', 'antwort');
   const pubs = los.map((konto) => {
     const e = reg.eintraege.filter((x) => x.konto === konto);
-    if (e.length !== 1) fehler(`Geloste ${konto} nicht (eindeutig) im Register`);
+    // Die Liste der Gelosten kommt aus der Vorlage, das Register vom Knoten:
+    // passen sie nicht zusammen, ist das ein Befund der Prüfung.
+    if (e.length !== 1) fehler(`Geloste ${konto} nicht (eindeutig) im Register`, 'pruefung');
     return e[0].pub;
   });
   // Eine andere Annahme vorher: deren Antworten zählen nie für diese.
@@ -177,40 +190,40 @@ interface Antwort {
 
 /** Das Paket des Ausgebers streng lesen (genau k, validatoren, abschnitte; Abschnitte in Weg-B-Form). */
 function paketLesen(m: Nachricht, K: string, v: number): PaketAbschnitt[] {
-  if (m.nutzlast.length > ANTWORT_MAX * 2) fehler('Paket: zu groß');
+  if (m.nutzlast.length > ANTWORT_MAX * 2) fehler('Paket: zu groß', 'antwort');
   let o: unknown;
   try {
     o = JSON.parse(ethers.toUtf8String(m.nutzlast));
   } catch {
-    return fehler('Paket: kein JSON');
+    return fehler('Paket: kein JSON', 'antwort');
   }
-  if (!o || typeof o !== 'object' || Array.isArray(o) || Object.keys(o).sort().join(',') !== 'abschnitte,k,validatoren') fehler('Paket: Felder');
+  if (!o || typeof o !== 'object' || Array.isArray(o) || Object.keys(o).sort().join(',') !== 'abschnitte,k,validatoren') fehler('Paket: Felder', 'antwort');
   const p = o as { k: unknown; abschnitte: unknown };
-  if (p.k !== K) fehler('Paket: anderes K');
-  if (!Array.isArray(p.abschnitte) || p.abschnitte.length !== v) fehler('Paket: Zahl der Abschnitte');
+  if (p.k !== K) fehler('Paket: anderes K', 'antwort');
+  if (!Array.isArray(p.abschnitte) || p.abschnitte.length !== v) fehler('Paket: Zahl der Abschnitte', 'antwort');
   const felder = 'basen_hash,bis,blaetter,buendel_hash,buendel_sig_hash,fuer_inhaberin,sig,teile,von,x,zaehlung';
   for (const ab of p.abschnitte) {
-    if (!ab || typeof ab !== 'object' || Array.isArray(ab) || Object.keys(ab).sort().join(',') !== felder) fehler('Paket: Abschnitt, Felder');
+    if (!ab || typeof ab !== 'object' || Array.isArray(ab) || Object.keys(ab).sort().join(',') !== felder) fehler('Paket: Abschnitt, Felder', 'antwort');
   }
   return p.abschnitte as PaketAbschnitt[];
 }
 
 /** Die Antwort einer Gelosten streng lesen (genau diese Felder, Typen). */
 function antwortLesen(m: Nachricht): Antwort {
-  if (m.nutzlast.length > ANTWORT_MAX) fehler('Öffnung: zu groß');
+  if (m.nutzlast.length > ANTWORT_MAX) fehler('Öffnung: zu groß', 'antwort');
   let o: unknown;
   try {
     o = JSON.parse(ethers.toUtf8String(m.nutzlast));
   } catch {
-    return fehler('Öffnung: kein JSON');
+    return fehler('Öffnung: kein JSON', 'antwort');
   }
-  if (!o || typeof o !== 'object' || Array.isArray(o) || Object.keys(o).sort().join(',') !== 'abschnitt,b,k,oeffnung,pakete,x') fehler('Öffnung: Felder');
+  if (!o || typeof o !== 'object' || Array.isArray(o) || Object.keys(o).sort().join(',') !== 'abschnitt,b,k,oeffnung,pakete,x') fehler('Öffnung: Felder', 'antwort');
   const a = o as Record<string, unknown>;
-  if (typeof a.k !== 'string' || (a.b !== 0 && a.b !== 1) || typeof a.x !== 'number' || !Number.isInteger(a.x)) fehler('Öffnung: k, b, x');
-  if (typeof a.oeffnung !== 'string' || !/^[0-9a-f]+$/.test(a.oeffnung)) fehler('Öffnung: Chiffrat');
+  if (typeof a.k !== 'string' || (a.b !== 0 && a.b !== 1) || typeof a.x !== 'number' || !Number.isInteger(a.x)) fehler('Öffnung: k, b, x', 'antwort');
+  if (typeof a.oeffnung !== 'string' || !/^[0-9a-f]+$/.test(a.oeffnung)) fehler('Öffnung: Chiffrat', 'antwort');
   const p = a.pakete;
-  if (!p || typeof p !== 'object' || Array.isArray(p) || !Object.entries(p).every(([k, c]) => /^[1-9][0-9]?$/.test(k) && typeof c === 'string' && /^[0-9a-f]+$/.test(c))) fehler('Öffnung: Pakete');
-  if (!a.abschnitt || typeof a.abschnitt !== 'object' || Array.isArray(a.abschnitt)) fehler('Öffnung: Abschnitt');
+  if (!p || typeof p !== 'object' || Array.isArray(p) || !Object.entries(p).every(([k, c]) => /^[1-9][0-9]?$/.test(k) && typeof c === 'string' && /^[0-9a-f]+$/.test(c))) fehler('Öffnung: Pakete', 'antwort');
+  if (!a.abschnitt || typeof a.abschnitt !== 'object' || Array.isArray(a.abschnitt)) fehler('Öffnung: Abschnitt', 'antwort');
   return a as unknown as Antwort;
 }
 
@@ -223,24 +236,26 @@ export async function oeffnungenSammeln(u: Umgebung, schluessel: string): Promis
   const ablage = u.ablage!;
   const ich = adresseVon(schluessel);
   const st = await stand(u, a.k);
-  if (!st) fehler('der Token steht nicht (mehr) auf der Kette');
+  if (!st) fehler('der Token steht nicht (mehr) auf der Kette', 'kette');
   const n = st.n as number;
   const v = a.validatoren.length;
   const signer = { signMessage: async (m: string) => unterschreiben(schluessel, m) };
   const jetzt = () => Math.floor(u.jetzt() / 1000);
-  let gesehen: [string, number][] = [];
+  // Die Liste erledigter Hüllen: eine Liste, die der Zusammensetzer annimmt
+  // (Länge und Form jedes Eintrags prüft er selbst). Alles andere, auch
+  // null, eine Zahl oder ein Objekt, ist beschädigt.
   const g = await ablage.lesen(GESEHEN);
-  if (g !== null) {
-    try {
-      gesehen = JSON.parse(g) as [string, number][];
-    } catch {
-      fehler('Liste erledigter Hüllen beschädigt');
-    }
+  let zs: Zusammensetzer | null = null;
+  try {
+    const gesehen: unknown = g === null ? [] : JSON.parse(g);
+    if (Array.isArray(gesehen)) zs = new Zusammensetzer(gesehen as [string, number][]);
+  } catch {
+    zs = null;
   }
-  const zs = new Zusammensetzer(gesehen);
+  if (!zs) fehler('Liste erledigter Hüllen beschädigt', 'geraet');
   zs.aufraeumen(jetzt());
   const nachRoh = await ablage.lesen(NACH);
-  if (nachRoh !== null && !/^\d{1,15}$/.test(nachRoh)) fehler('Zähler beschädigt');
+  if (nachRoh !== null && !/^\d{1,15}$/.test(nachRoh)) fehler('Zähler beschädigt', 'geraet');
   const nachStart = nachRoh === null ? 0 : Number(nachRoh);
   let nach = nachStart;
   const briefe: { id: number; schl: string | null }[] = [];
@@ -277,7 +292,7 @@ export async function oeffnungenSammeln(u: Umgebung, schluessel: string): Promis
           abschnittPruefen(ab, a.k, n, v, i + 1, a.validatoren[i]);
           blaetter.push(...ab.blaetter);
         });
-        if (merkleWurzel(blaetter) !== st.wurzel) fehler('Paket: die Blätter ergeben nicht die Wurzel auf der Kette');
+        if (merkleWurzel(blaetter) !== st.wurzel) fehler('Paket: die Blätter ergeben nicht die Wurzel auf der Kette', 'pruefung');
         if ((await ablage.lesen(PAKET)) === null) {
           await ablage.schreiben(PAKET, JSON.stringify(abschnitte), false);
           paket = true;
@@ -290,11 +305,11 @@ export async function oeffnungenSammeln(u: Umgebung, schluessel: string): Promis
     if (m.art !== 'oeffnung') continue;
     try {
       const ant = antwortLesen(m);
-      if (ant.k !== a.k || ant.b !== a.b) fehler('Öffnung: für einen anderen Token oder eine andere Stelle');
+      if (ant.k !== a.k || ant.b !== a.b) fehler('Öffnung: für einen anderen Token oder eine andere Stelle', 'pruefung');
       const x = ant.x;
-      if (x < 1 || x > v || m.von !== a.validatoren[x - 1]) fehler(`Öffnung ${x}: nicht von der Gelosten ${x}`);
+      if (x < 1 || x > v || m.von !== a.validatoren[x - 1]) fehler(`Öffnung ${x}: nicht von der Gelosten ${x}`, 'pruefung');
       const ab = abschnitt(n, v, x);
-      if (!ab) fehler('Abschnitte');
+      if (!ab) fehler('Abschnitte', 'pruefung');
       // Ihr Abschnitt, von ihr unterschrieben; die Öffnung mit dem eigenen Schlüssel lesbar und passend.
       abschnittPruefen(ant.abschnitt, a.k, n, v, x, a.validatoren[x - 1]);
       oeffnungLesen(schluessel, ant.oeffnung, a.k, a.b, x, ab.von, ab.bis);
@@ -377,9 +392,10 @@ export async function annehmenWegB(u: Umgebung, schluessel: string, fortschritt:
     try {
       ant = JSON.parse(roh) as Antwort;
     } catch {
-      return fehler(`Antwort ${x} im Gerät unlesbar`);
+      return fehler(`Antwort ${x} im Gerät unlesbar`, 'geraet');
     }
-    if (ant.x !== x || ant.k !== a.k || ant.b !== a.b) fehler(`Antwort ${x} im Gerät passt nicht`);
+    if (!ant || typeof ant !== 'object' || Array.isArray(ant)) fehler(`Antwort ${x} im Gerät unlesbar`, 'geraet');
+    if (ant.x !== x || ant.k !== a.k || ant.b !== a.b) fehler(`Antwort ${x} im Gerät passt nicht`, 'geraet');
     antworten.push(ant);
   }
   // R9 (2f-2c): fehlen Gelosten, nur mit dem Paket des Ausgebers (ihre Blätter) und
@@ -387,14 +403,16 @@ export async function annehmenWegB(u: Umgebung, schluessel: string, fortschritt:
   let alle: string[] | null = null;
   if (fehlend.length > 0) {
     const roh = await u.ablage!.lesen(PAKET);
-    if (roh === null) fehler(`die Öffnung der Gelosten ${fehlend.join(', ')} fehlt noch, und es gibt kein Paket des Ausgebers -- erst sammeln`);
+    if (roh === null) fehler(`die Öffnung der Gelosten ${fehlend.join(', ')} fehlt noch, und es gibt kein Paket des Ausgebers -- erst sammeln`, 'reihenfolge');
     const st = await stand(u, a.k);
-    const t = st?.t;
-    if (typeof t !== 'number' || a.validatoren.length - fehlend.length < t) fehler(`zu wenige Antworten für den Ausweg: ${a.validatoren.length - fehlend.length}, verlangt ${String(t)}`);
+    if (!st) fehler('der Token steht nicht (mehr) auf der Kette', 'kette');
+    const t = st.t;
+    if (typeof t !== 'number') fehler('Stand: t', 'antwort');
+    if (a.validatoren.length - fehlend.length < t) fehler(`zu wenige Antworten für den Ausweg: ${a.validatoren.length - fehlend.length}, verlangt ${String(t)}`, 'reihenfolge');
     try {
       alle = (JSON.parse(roh) as PaketAbschnitt[]).flatMap((ab) => ab.blaetter);
     } catch {
-      return fehler('Paket im Gerät unlesbar');
+      return fehler('Paket im Gerät unlesbar', 'geraet');
     }
   }
   const validatoren = a.validatoren.map((adresse, i) => ({ adresse, api: gelosteApi(i + 1) }));
