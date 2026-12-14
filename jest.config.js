@@ -3,6 +3,14 @@ const expo = require('jest-expo/jest-preset');
 module.exports = {
   preset: 'jest-expo',
   testPathIgnorePatterns: ['/node_modules/', '/android/', '/ios/'],
+  // Zeitgrenze je Test (OFFEN Nr. 151): 120 s statt Jests Vorgabe von 5 s.
+  // Die langen Tests der Quantengeld-Bibliotheken rechnen unter Last bis etwa
+  // 40 s. Die Vorgabe griff bei ihnen nur deshalb nicht, weil Jests Zeitgeber
+  // erst feuert, wenn die Ereignisschleife frei wird, und diese Tests ohne
+  // Pause durchrechnen. Wartet ein Test nach mehr als 5 s Rechnen auf einen
+  // Timer oder eine Datei, scheiterte er je nach Last. Ein haengender Test
+  // scheitert jetzt nach 120 s.
+  testTimeout: 120_000,
   // @noble/post-quantum (lib/pq.ts) und seine @noble-Abhaengigkeiten sind
   // reine ES-Module: Jest muss sie wie die Expo-Pakete uebersetzen.
   transformIgnorePatterns: [
