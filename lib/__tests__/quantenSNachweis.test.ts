@@ -148,6 +148,13 @@ describe('Nr. 140 Teil 2b: Arten der Fehler beim Nachweis', () => {
     expect(artVon(() => nachweisLesen(null))).toEqual({ art: 'antwort', meldung: 'Nachweis: kein Objekt' });
     expect(artVon(() => nachweisLesen({ ...n, extra: 1 }))).toEqual({ art: 'antwort', meldung: 'Nachweis: Felder' });
     expect(artVon(() => nachweisePruefen(V.k, [], [], null, null))).toEqual({ art: 'eingabe', meldung: '0 Nachweise fuer 0 Validatoren' });
+    // K gibt der Aufrufer (eingabe), n kommt aus der Antwort (antwort); N2 der Pruefung von #216.
+    for (const k of ['', 'zz'.repeat(32), V.k.slice(1), V.k.toUpperCase() + '0']) {
+      expect(artVon(() => nachweisePruefen(k, VAL, [n], null, null))).toEqual({ art: 'eingabe', meldung: 'K hat nicht die Form eines Tokens' });
+    }
+    for (const nFalsch of [1, 16385, 2.5]) {
+      expect(artVon(() => nachweisePruefen(V.k, VAL, [{ ...n, n: nFalsch }], null, null))).toEqual({ art: 'antwort', meldung: 'Nachweis: n ausserhalb von 2 bis 16384' });
+    }
     expect(artVon(() => nachweisePruefen(V.k, VAL, [{ ...n, sig: unterschreiben('62'.repeat(32), nachweisNachricht(n)) }], null, null)).art).toBe('pruefung');
     expect(artVon(() => nachweisePruefen(V.k, VAL, [{ ...n, k: 'ab'.repeat(32) }], null, null)).art).toBe('pruefung');
     expect(artVon(() => nachweisePruefen(V.k, VAL, [neu({ ...n, x_inhaberin: n.x_inhaberin.slice(1) })], null, null))).toEqual({ art: 'antwort', meldung: 'Nachweis 1: Laengen' });
@@ -185,6 +192,10 @@ describe('Nr. 140 Teil 2b: Arten der Fehler beim Nachweis', () => {
       meldung: 'Nachweis: der Validator legt (noch) nicht offen',
     });
     expect(await artVonAsync(abwarten(umgebung(async () => ({ status: 503, text: '{}' }))))).toEqual({ art: 'netz', meldung: 'HTTP 503' });
+    // Eine andere Antwort ohne Fehler als 200 und 404 heisst nicht „legt nicht offen“ (H2 der Pruefung von #216).
+    for (const status of [201, 204, 299]) {
+      expect(await artVonAsync(abwarten(umgebung(async () => ({ status, text: JSON.stringify(V.nachweis) }))))).toEqual({ art: 'antwort', meldung: `Nachweis: HTTP ${status} statt 200 oder 404` });
+    }
     expect(await artVonAsync(abwarten(umgebung(async () => ({ status: 200, text: 'kein json' }))))).toEqual({ art: 'antwort', meldung: 'Antwort nicht lesbar (kein JSON)' });
     expect(
       await artVonAsync(

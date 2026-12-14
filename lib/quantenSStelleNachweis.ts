@@ -126,6 +126,20 @@ export async function nachweiseAufraeumen(u: Umgebung, schluesselHex: string): P
   return offen;
 }
 
+/**
+ * Ein Wert aus der Antwort des Knotens als Text fuer eine Meldung: ein Text
+ * hoechstens GRUND_MAX Zeichen, eine Zahl, true, false oder null wie sie
+ * sind, eine Liste oder ein Objekt nur als "(Liste)" oder "(Objekt)". So wird
+ * die Meldung nie laenger als noetig, und String() auf einem Objekt aus der
+ * Antwort (etwa {"toString":1}) wirft keinen TypeError.
+ */
+const GRUND_MAX = 200;
+function vomKnoten(wert: unknown): string {
+  if (typeof wert === 'string') return wert.slice(0, GRUND_MAX);
+  if (typeof wert === 'number' || typeof wert === 'boolean' || wert === null || wert === undefined) return String(wert);
+  return Array.isArray(wert) ? '(Liste)' : '(Objekt)';
+}
+
 async function senden(u: Umgebung, art: 's_faelschung_anmelden' | 's_faelschung_offenlegen', wallet: string, q: Record<string, unknown>): Promise<Record<string, unknown>> {
   const ctrl = new AbortController();
   const t = setTimeout(() => ctrl.abort(), FRIST_MS);
@@ -157,7 +171,7 @@ async function senden(u: Umgebung, art: 's_faelschung_anmelden' | 's_faelschung_
     // Art nach dem Status wie httpFehler in lib/quantenSInhaberin.ts: 409 die
     // Kette, jeder andere 4xx ausser 408 und 429 die Antwort, sonst das Netz.
     const grund = (j as { error?: unknown } | null)?.error;
-    const zusatz = typeof grund === 'string' ? ` – ${grund.slice(0, 200)}` : '';
+    const zusatz = typeof grund === 'string' ? ` – ${vomKnoten(grund)}` : '';
     if (status === 409) fehler(`Knoten: HTTP ${status}${zusatz}`, 'kette');
     if (status >= 400 && status < 500 && status !== 408 && status !== 429) fehler(`Knoten: HTTP ${status}${zusatz}`, 'antwort');
     fehler(`Knoten: HTTP ${status}${zusatz}`, 'netz');
@@ -220,7 +234,7 @@ export async function nachweisFuehren(u: Umgebung, schluesselHex: string, K: str
     const offen = [];
     for (let j = ab; j < bis; j++) offen.push({ anteile: [], pfad: pfade.get(s.probe[j]) as string[], w: s.werte[j].toString(16) });
     letzt = await senden(u, 's_faelschung_offenlegen', '', { k: K, ab, offen });
-    if (bis < s.probe.length && letzt.urteil !== 'teil') fehler(`Teil ab ${ab}: die Kette antwortet ${String(letzt.urteil)}`, 'kette');
+    if (bis < s.probe.length && letzt.urteil !== 'teil') fehler(`Teil ab ${ab}: die Kette antwortet ${vomKnoten(letzt.urteil)}`, 'kette');
   }
   const urteil = letzt.urteil;
   if (urteil === 'faelschung') {
@@ -230,5 +244,5 @@ export async function nachweisFuehren(u: Umgebung, schluesselHex: string, K: str
     return { k: K, urteil, pfand };
   }
   if (urteil === 'abgewiesen') return { k: K, urteil, pfand: 0 };
-  return fehler(`unerwartetes Urteil der Kette: ${String(urteil)}`, 'antwort');
+  return fehler(`unerwartetes Urteil der Kette: ${vomKnoten(urteil)}`, 'antwort');
 }

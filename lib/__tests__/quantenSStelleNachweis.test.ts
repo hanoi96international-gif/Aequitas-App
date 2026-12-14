@@ -364,6 +364,32 @@ describe('Nr. 140 Teil 2b: Arten der Fehler beim Nachweis der Stelle', () => {
     expect(await anmeldenMit(503, JSON.stringify({ error: 'netz' }))).toEqual({ art: 'netz', meldung: 'Knoten: HTTP 503 – netz' });
   });
 
+  /** Der Knoten antwortet auf jedes Offenlegen mit dem Urteil aus urteilFuer(letzter Teil?); das Anmelden wie im nachgebauten Knoten. */
+  async function offenlegenMit(urteilFuer: (letzter: boolean) => unknown) {
+    const s = stoffBauen();
+    const w = knoten(s, tot());
+    await nachweisSichern(w.u, SCHL, s);
+    const echt = w.u.fetchFn;
+    w.u.fetchFn = (async (url: string, init?: RequestInit) => {
+      if (url !== `${API}/quanten-w/s_faelschung_offenlegen`) return echt(url, init);
+      const q = JSON.parse(String(init?.body)).quanten_w;
+      const urteil = urteilFuer(q.ab + q.offen.length >= s.probe.length);
+      return { ok: true, status: 200, text: async () => JSON.stringify({ ok: true, gerechnet: { urteil } }) } as unknown as Response;
+    }) as unknown as typeof fetch;
+    return artVon(nachweisFuehren(w.u, SCHL, s.k));
+  }
+
+  test('Missbrauch: das Urteil des Knotens steht gekürzt in der Meldung, die Art bleibt (N1 der Prüfung von #216)', async () => {
+    const lang = 'u'.repeat(500);
+    expect(await offenlegenMit(() => lang)).toEqual({ art: 'kette', meldung: `Teil ab 0: die Kette antwortet ${'u'.repeat(200)}` });
+    expect(await offenlegenMit((letzter) => (letzter ? lang : 'teil'))).toEqual({ art: 'antwort', meldung: `unerwartetes Urteil der Kette: ${'u'.repeat(200)}` });
+    // Liste und Objekt nur als Wort; ein Objekt mit toString aus der Antwort wirft keinen TypeError.
+    expect(await offenlegenMit(() => ['x'.repeat(500)])).toEqual({ art: 'kette', meldung: 'Teil ab 0: die Kette antwortet (Liste)' });
+    expect(await offenlegenMit((letzter) => (letzter ? { toString: 1 } : 'teil'))).toEqual({ art: 'antwort', meldung: 'unerwartetes Urteil der Kette: (Objekt)' });
+    expect(await offenlegenMit((letzter) => (letzter ? 7 : 'teil'))).toEqual({ art: 'antwort', meldung: 'unerwartetes Urteil der Kette: 7' });
+    expect(await offenlegenMit(() => undefined)).toEqual({ art: 'kette', meldung: 'Teil ab 0: die Kette antwortet undefined' });
+  });
+
   test('Stoff, Lage und Urteil: jede Stelle mit ihrer Art', async () => {
     const s = stoffBauen();
     const leer = knoten(s, tot());

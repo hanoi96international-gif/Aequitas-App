@@ -1002,7 +1002,9 @@ describe('Nr. 140 Teil 1: feste Codes der Lesefehler', () => {
         "lib/quantenSNachweis.ts|'Werte und Salze ergeben nicht die Proben, die der Validator nennt'|'pruefung'",
         "lib/quantenSNachweis.ts|'die Nachweise nennen verschiedene Wahlen'|'pruefung'",
         "lib/quantenSNachweis.ts|'die Werte ergeben nicht die Wurzel, die der Validator nennt'|'pruefung'",
-        "lib/quantenSNachweis.ts|'n oder K'|'antwort'",
+        "lib/quantenSNachweis.ts|'K hat nicht die Form eines Tokens'|'eingabe'",
+        "lib/quantenSNachweis.ts|'Nachweis: n ausserhalb von 2 bis 16384'|'antwort'",
+        "lib/quantenSNachweis.ts|`Nachweis: HTTP ${status} statt 200 oder 404`|'antwort'",
         "lib/quantenSNachweis.ts|`${nw.length} Nachweise fuer ${v} Validatoren`|'eingabe'",
         "lib/quantenSNachweis.ts|`Nachweis ${x}: Bindung oder Wahl`|'antwort'",
         "lib/quantenSNachweis.ts|`Nachweis ${x}: K, n oder Abschnitt passen nicht`|'pruefung'",
@@ -1027,8 +1029,8 @@ describe('Nr. 140 Teil 1: feste Codes der Lesefehler', () => {
         "lib/quantenSStelleNachweis.ts|`Knoten: HTTP ${status}${zusatz}`|'antwort'",
         "lib/quantenSStelleNachweis.ts|`Knoten: HTTP ${status}${zusatz}`|'kette'",
         "lib/quantenSStelleNachweis.ts|`Knoten: HTTP ${status}${zusatz}`|'netz'",
-        "lib/quantenSStelleNachweis.ts|`Teil ab ${ab}: die Kette antwortet ${String(letzt.urteil)}`|'kette'",
-        "lib/quantenSStelleNachweis.ts|`unerwartetes Urteil der Kette: ${String(urteil)}`|'antwort'",
+        "lib/quantenSStelleNachweis.ts|`Teil ab ${ab}: die Kette antwortet ${vomKnoten(letzt.urteil)}`|'kette'",
+        "lib/quantenSStelleNachweis.ts|`unerwartetes Urteil der Kette: ${vomKnoten(urteil)}`|'antwort'",
       ].sort(),
     );
   });

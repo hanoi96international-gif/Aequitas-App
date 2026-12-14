@@ -91,11 +91,13 @@ export type QuantenSCode = (typeof CODES)[number];
  * - pruefung: Daten passen nicht zusammen.
  * - geraet: Speicher, Schluessel oder Zufall des Geraets.
  * Jeder Fehler, den lib/quantenSInhaberin.ts selbst wirft (dort fehler und
- * verloren), nennt seine Art oder einen Code; ebenso jeder Fehler aus
- * lib/quantenSNachweis.ts und lib/quantenSStelleNachweis.ts (Teil 2b-1).
- * Fehler, die nur durch ihre Funktionen laufen, bleiben, wie sie sind: die
- * Fehler dieser Datei (fehler ohne Art, etwa aus annehmen oder hexZuBits) und
- * fremde Fehler, etwa aus SecureStore oder der Ablage, haben keine Art. Die
+ * verloren), nennt seine Art oder einen Code; ebenso jeder Fehler, den
+ * lib/quantenSNachweis.ts und lib/quantenSStelleNachweis.ts selbst werfen
+ * (Teil 2b-1). Fehler, die nur durch ihre Funktionen laufen, bleiben, wie sie
+ * sind: die Fehler dieser Datei (fehler ohne Art, etwa aus annehmen oder
+ * hexZuBits), die aus nachweisLaden in lib/quantenSStelle.ts (etwa
+ * "Nachweis im Geraet unlesbar") und fremde Fehler, etwa aus SecureStore oder
+ * der Ablage, haben keine Art. Die
  * Formfehler dieser Datei und die Bibliotheken der uebrigen Schritte folgen
  * in weiteren Teilen von Nr. 140 Teil 2b.
  * Die Token-Seite zeigt in jeder Sprache ausser Deutsch den Text der Art und

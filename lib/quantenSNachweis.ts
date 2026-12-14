@@ -117,8 +117,10 @@ export function nachweisLesen(roh: unknown): Nachweis {
 export function nachweisePruefen(K: string, validatoren: string[], nw: Nachweis[], soll: string | null, sollProben: string[] | null): NachweisBericht {
   const v = validatoren.length;
   if (v === 0 || nw.length !== v) fehler(`${nw.length} Nachweise fuer ${v} Validatoren`, 'eingabe');
+  // K gibt der Aufrufer, n kommt aus der Antwort des ersten Validators.
+  if (!HEX64.test(K)) fehler('K hat nicht die Form eines Tokens', 'eingabe');
   const n = nw[0].n;
-  if (!Number.isInteger(n) || n < 2 || n > 16384 || !HEX64.test(K)) fehler('n oder K', 'antwort');
+  if (!Number.isInteger(n) || n < 2 || n > 16384) fehler('Nachweis: n ausserhalb von 2 bis 16384', 'antwort');
   const ber: NachweisBericht = { k: K, n, v, wurzel: '', proben: [], wurzel_gegen: '', stichprobe: [0, 0], basen_bekannt: 0, treffer: 0, fehler: 0, treffer_stelle: 0, fehler_stelle: 0 };
   const blaetter: string[] = [];
   const werte: bigint[] = [];
@@ -206,7 +208,8 @@ export function nachweisePruefen(K: string, validatoren: string[], nw: Nachweis[
  * Antwort, Form des Nachweises), fragt es nach 10 s noch einmal. Laeuft die
  * Zeit ab, kommt der Fehler des letzten Versuchs mit seiner Art; nur wenn der
  * Validator zuletzt ohne Fehler noch nichts herausgab (HTTP 404), heisst es,
- * er lege (noch) nicht offen (Art kette).
+ * er lege (noch) nicht offen (Art kette). Eine andere Antwort ohne Fehler als
+ * 200 und 404 (etwa 201) ist ein Fehler der Antwort.
  */
 export async function nachweisAbwarten(u: Umgebung, K: string, validatoren: ValidatorAngabe[], wurzel: string, proben: string[], maxMs: number): Promise<NachweisBericht> {
   const ende = u.jetzt() + maxMs;
@@ -220,6 +223,7 @@ export async function nachweisAbwarten(u: Umgebung, K: string, validatoren: Vali
           nw.push(nachweisLesen(json));
           break;
         }
+        if (status !== 404) fehler(`Nachweis: HTTP ${status} statt 200 oder 404`, 'antwort');
         zuletzt = null;
       } catch (e) {
         if (!(e instanceof QuantenSFehler)) throw e;
