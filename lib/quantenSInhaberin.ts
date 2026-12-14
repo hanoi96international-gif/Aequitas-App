@@ -420,7 +420,7 @@ export async function holeJson(u: Umgebung, url: string, max: number): Promise<{
     try {
       return { status: r.status, json: JSON.parse(text) };
     } catch {
-      fehler('Netz oder Antwort nicht lesbar', 'antwort');
+      fehler('Antwort nicht lesbar (kein JSON)', 'antwort');
     }
   } catch (e) {
     if (e instanceof QuantenSFehler) throw e;

@@ -663,11 +663,15 @@ describe('Nr. 140 Teil 1: feste Codes der Lesefehler', () => {
     //    (const F = QuantenSFehler, import … as F), ein Zugriff über ein
     //    Modul (m.QuantenSFehler) oder eine Übergabe als Wert;
     // 5. jede Zeile mit QuantenSArt;
-    // 6. jede Zeile, die einem fertigen Objekt eine Eigenschaft anhängt:
+    // 6. jede Stelle, die einem fertigen Objekt eine Eigenschaft anhängt:
     //    Object.assign, Object.defineProperty, Object.defineProperties,
-    //    Object.setPrototypeOf, Reflect.set, Reflect.defineProperty oder eine
-    //    Zuweisung an art oder code (auch als ['art'] und mit ??=, ||= oder
-    //    &&=).
+    //    Object.setPrototypeOf, Reflect.set, Reflect.defineProperty (auch als
+    //    Object['assign'] oder Reflect['set'], auch ohne Aufruf, etwa als
+    //    Wert) oder eine Zuweisung an art oder code (auch als ['art'] und mit
+    //    ??=, ||= oder &&=). Gesucht wird im ganzen Text, auch über
+    //    Zeilenumbrüche hinweg; festgehalten wird die Zeile, in der die
+    //    Stelle beginnt. Ein Schlüssel in einer Variablen (e[k] = …) fällt
+    //    nicht auf.
     // Dazu muss in lib/quantenSInhaberin.ts jeder Aufruf von fehler und
     // verloren als erstes Argument einen festen Text haben und als zweites
     // einen festen Text (nie eine Variable, Verkettung oder Umwandlung): bei
@@ -677,11 +681,15 @@ describe('Nr. 140 Teil 1: feste Codes der Lesefehler', () => {
     // neuer Weg zu einem Code oder einer Art über eine dieser Stellen ändert
     // eine der Listen, auch ein Code oder eine Art, die jemand erst an ein
     // fertiges Fehlerobjekt hängt (Liste 6), und eine Stelle, die ihre Art
-    // wechselt, auch gegenläufig mit einer anderen (Liste der Paare).
+    // wechselt, auch gegenläufig mit einer anderen (Liste der Paare). Haben
+    // mehrere Stellen dieselbe Meldung mit verschiedenen Arten, ändert ein
+    // Tausch der Arten unter ihnen die Liste der Paare nicht. Solche Gruppen
+    // sind darum eigens festgehalten; heute gibt es nur die drei Stellen in
+    // httpFehler, und deren Arten prüft der Test „N2 der Prüfung von #214“.
     const codes = ['anker_beschaedigt', 'chiffrat_ausgetauscht', 'rest_ohne_anker', 'zustand_unlesbar', 'keine_ablage', 'kein_schluessel'];
     const wort = new RegExp(`(?<![A-Za-z0-9_])(${codes.join('|')})(?![A-Za-z0-9_])`);
     const ANHAENGEN =
-      /Object\s*\.\s*(?:assign|defineProperty|defineProperties|setPrototypeOf)\s*\(|Reflect\s*\.\s*(?:set|defineProperty)\s*\(|\.\s*(?:art|code)\s*(?:\?\?|\|\||&&)?=(?!=)|\[\s*['"`](?:art|code)['"`]\s*\]\s*(?:\?\?|\|\||&&)?=(?!=)/;
+      /Object\s*(?:\.\s*|\[\s*['"`])(?:assign|defineProperty|defineProperties|setPrototypeOf)(?![A-Za-z0-9_$])|Reflect\s*(?:\.\s*|\[\s*['"`])(?:set|defineProperty)(?![A-Za-z0-9_$])|\.\s*(?:art|code)\s*(?:\?\?|\|\||&&)?=(?!=)|\[\s*['"`](?:art|code)['"`]\s*\]\s*(?:\?\?|\|\||&&)?=(?!=)/g;
     const wurzel = join(__dirname, '..', '..');
     const aussen = new Set(['node_modules', '__tests__', 'vendor', 'docs', 'store', 'assets', 'patches', '.git', '.expo']);
     function dateien(ordner: string): string[] {
@@ -712,8 +720,8 @@ describe('Nr. 140 Teil 1: feste Codes der Lesefehler', () => {
         for (const m of zeile.matchAll(new RegExp(wort.source, 'g'))) mitCode.push(`${datei}|${zeile.trim()}|${m[1]}`);
         if (/(?<![A-Za-z0-9_])QuantenSCode(?![A-Za-z0-9_])/.test(zeile)) mitTyp.push(`${datei}|${zeile.trim()}`);
         if (/(?<![A-Za-z0-9_])QuantenSArt(?![A-Za-z0-9_])/.test(zeile)) mitArtTyp.push(`${datei}|${zeile.trim()}`);
-        if (ANHAENGEN.test(zeile)) anhaengen.push(`${datei}|${zeile.trim()}`);
       }
+      for (const m of q.matchAll(ANHAENGEN)) anhaengen.push(`${datei}|${zeileBei(q, m.index!)}`);
       for (const m of q.matchAll(/(?<![A-Za-z0-9_.])(?:new\s+(?:QuantenSFehler|ZustandVerloren)|super)\s*\(/g)) {
         if (imKommentar(q, m.index!)) continue;
         if (argumente(q, m.index! + m[0].length).length >= 2) zweitesArgument.push(`${datei}|${zeileBei(q, m.index!)}`);
@@ -820,6 +828,16 @@ describe('Nr. 140 Teil 1: feste Codes der Lesefehler', () => {
       paare.push(`${m[1]}|${a[0]}|${a[1]}`);
     }
     expect(verstoesse).toEqual([]);
+    // Gleiche Meldung, verschiedene Arten (H6 der Nachprüfung von #214): nur
+    // die drei Stellen in httpFehler, abgesichert über das Verhalten.
+    const artenJeMeldung = new Map<string, Set<string>>();
+    for (const p of paare) {
+      const meldung = p.slice(p.indexOf('|') + 1, p.lastIndexOf('|'));
+      artenJeMeldung.set(meldung, (artenJeMeldung.get(meldung) ?? new Set<string>()).add(p.slice(p.lastIndexOf('|') + 1)));
+    }
+    expect([...artenJeMeldung].filter(([, a]) => a.size > 1).map(([m, a]) => `${m}|${[...a].sort().join(',')}`)).toEqual([
+      "`${vorne}HTTP ${status}`|'antwort','kette','netz'",
+    ]);
     // Die Einteilung der Stellen (Nr. 140 Teil 2, N1 der Prüfung von #214):
     // jeder Aufruf mit seiner Meldung und seiner Art oder seinem Code. Eine
     // Stelle, die die Art wechselt, ändert ihr Paar, auch wenn eine andere
@@ -847,7 +865,7 @@ describe('Nr. 140 Teil 1: feste Codes der Lesefehler', () => {
         "fehler|'K'|'eingabe'",
         "fehler|'K: 64 Hex-Zeichen'|'eingabe'",
         "fehler|'K: 64 Hex-Zeichen'|'eingabe'",
-        "fehler|'Netz oder Antwort nicht lesbar'|'antwort'",
+        "fehler|'Antwort nicht lesbar (kein JSON)'|'antwort'",
         "fehler|'Netz oder Antwort nicht lesbar'|'netz'",
         "fehler|'Netz'|'netz'",
         "fehler|'Pfand: Betrag passt nicht zum Pfand der Kette'|'pruefung'",
@@ -1023,7 +1041,7 @@ describe('Nr. 140 Teil 2a: jeder Fehler der Inhaberin trägt seine Art', () => {
     expect(await artVon(() => apiPruefen('http://knoten.test/api'))).toEqual({ art: 'eingabe', code: undefined, meldung: 'API: nur https, ohne Benutzerangabe' });
     expect(await artVon(() => apiPruefen('kein url'))).toEqual({ art: 'eingabe', code: undefined, meldung: 'API: keine Adresse' });
     w.u.fetchFn = antwort(200, '{kein json');
-    expect(await artVon(() => stand(w.u, K))).toEqual({ art: 'antwort', code: undefined, meldung: 'Netz oder Antwort nicht lesbar' });
+    expect(await artVon(() => stand(w.u, K))).toEqual({ art: 'antwort', code: undefined, meldung: 'Antwort nicht lesbar (kein JSON)' });
     w.u.fetchFn = antwort(200, '12345');
     expect(await artVon(() => holeJson(w.u, 'https://knoten.test/api/x', 4))).toEqual({ art: 'antwort', code: undefined, meldung: 'Antwort zu gross' });
     w.u.fetchFn = antwort(200, JSON.stringify({ k: 'cd'.repeat(32) }));
