@@ -875,8 +875,11 @@ describe('Nr. 140 Teil 2b: Arten der Fehler beim Abholen des Pakets', () => {
     const abfragen: string[] = [];
     const f = w.ui.fetchFn;
     const ui = { ...w.ui, fetchFn: (async (url: string, init?: RequestInit) => (abfragen.push(String(url)), f(url, init))) as typeof fetch };
-    // '""' ginge ohne die Prüfung auf eine Liste als leere Liste durch.
-    for (const kaputt of ['kein json', 'null', '5', '"x"', '""', '{}', '{"length":1}', '[["fremd",1]]', '[[1,2,3]]']) {
+    // '""' ginge ohne die Prüfung auf eine Liste als leere Liste durch; ein
+    // gültiger Schlüssel mit einem dritten Teil ohne die Prüfung der Länge
+    // jedes Eintrags.
+    const k = `${adresseVon(FREMD)}|${'00'.repeat(16)}`;
+    for (const kaputt of ['kein json', 'null', '5', '"x"', '""', '{}', '{"length":1}', '[["fremd",1]]', '[[1,2,3]]', JSON.stringify([[k, 1, 2]]), JSON.stringify([[k]])]) {
       await w.ui.ablage!.schreiben(PAKET_GESEHEN, kaputt, false);
       expect(await artVon(paketAbholen(ui))).toEqual({ art: 'geraet', meldung: 'Liste erledigter Huellen beschaedigt' });
     }

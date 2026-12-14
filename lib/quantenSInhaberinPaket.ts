@@ -73,14 +73,14 @@ export async function paketAbholen(u: Umgebung): Promise<{ stand: 'angenommen'; 
   const best = await bestellungAus(u, z, schl);
   const signer = { signMessage: async (m: string) => unterschreiben(schl, m) };
   const jetzt = () => Math.floor(u.jetzt() / 1000);
-  // Die Liste erledigter Huellen: eine Liste, die der Zusammensetzer annimmt
-  // (Laenge und Form jedes Eintrags prueft er selbst). Alles andere,
-  // auch null, eine Zahl oder ein Objekt, ist beschaedigt.
+  // Die Liste erledigter Huellen gilt nur, wenn der Zusammensetzer sie annimmt:
+  // eine Liste mit hoechstens GESEHEN_MAX Eintraegen, jeder genau ein Paar aus
+  // Schluessel und Zeit (prueft er selbst). Alles andere, auch kein JSON, null,
+  // eine Zahl, ein Text oder ein Objekt, ist beschaedigt.
   const roh = await u.ablage.lesen(PAKET_GESEHEN);
   let zs: Zusammensetzer | null = null;
   try {
-    const gesehen: unknown = roh === null ? [] : JSON.parse(roh);
-    if (Array.isArray(gesehen)) zs = new Zusammensetzer(gesehen as [string, number][]);
+    zs = new Zusammensetzer(roh === null ? [] : JSON.parse(roh));
   } catch {
     zs = null;
   }
