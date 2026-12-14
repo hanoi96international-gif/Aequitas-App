@@ -92,7 +92,7 @@ const ADRESSE = /^0x[0-9a-f]{40}$/;
 const PUB = /^04[0-9a-f]{128}$/;
 const N_KURVE = BigInt('0xfffffffffffffffffffffffffffffffebaaedce6af48a03bbfd25e8cd0364141');
 
-/** Jeder Fehler nennt seine Art oder einen festen Code (Nr. 140). */
+/** Jeder Fehler, den diese Datei wirft, nennt seine Art oder einen festen Code (Nr. 140). */
 function fehler(text: string, grund: QuantenSArt | QuantenSCode): never {
   throw new QuantenSFehler(text, grund);
 }
@@ -392,6 +392,22 @@ export function apiPruefen(roh: string): string {
   return roh.replace(/\/+$/, '');
 }
 
+/**
+ * Ein HTTP-Fehler von Knoten oder Validator (Status ausser 2xx; 404 einer
+ * Abfrage gibt holeJson vorher an den Aufrufer). Die Art richtet sich nach dem
+ * Status: 409 heisst, der Stand laesst den Schritt nicht zu (kette: Weg nicht
+ * aktiv, abgewiesen, K unbekannt); 5xx, 408 und 429 heissen, der Knoten ist
+ * gerade nicht bereit oder ueberlastet, ein spaeterer Versuch kann helfen
+ * (netz); jeder andere Status 4xx heisst, Anfrage und Knoten passen nicht
+ * zusammen, ein neuer Versuch hilft nicht (antwort). Ein Status ausserhalb von
+ * 4xx und 5xx gilt als netz.
+ */
+function httpFehler(vorne: string, status: number): never {
+  if (status === 409) fehler(`${vorne}HTTP ${status}`, 'kette');
+  if (status >= 400 && status < 500 && status !== 408 && status !== 429) fehler(`${vorne}HTTP ${status}`, 'antwort');
+  fehler(`${vorne}HTTP ${status}`, 'netz');
+}
+
 export async function holeJson(u: Umgebung, url: string, max: number): Promise<{ status: number; json: unknown }> {
   const ctrl = new AbortController();
   const t = setTimeout(() => ctrl.abort(), FRIST_MS);
@@ -400,7 +416,7 @@ export async function holeJson(u: Umgebung, url: string, max: number): Promise<{
     const text = await r.text();
     if (text.length > max) fehler('Antwort zu gross', 'antwort');
     if (r.status === 404) return { status: 404, json: null };
-    if (!r.ok) fehler(`HTTP ${r.status}`, 'netz');
+    if (!r.ok) httpFehler('', r.status);
     try {
       return { status: r.status, json: JSON.parse(text) };
     } catch {
@@ -440,7 +456,11 @@ const ABSCHNITT_FELDER_R8 = 'basen_hash,bis,blaetter,buendel_hash,buendel_sig_ha
 
 export async function abschnittHolen(u: Umgebung, api: string, K: string): Promise<PaketAbschnitt> {
   const { status, json } = await holeJson(u, `${apiPruefen(api)}/quanten-w/validator/fuer-inhaberin?k=${K}`, ABSCHNITT_MAX);
-  if (status === 404 || !json || typeof json !== 'object' || Array.isArray(json)) fehler('Abschnitt: keine Antwort', 'antwort');
+  // Ein unbekanntes K meldet der Dienst mit 409 (kette, httpFehler). 404 heisst,
+  // unter dieser Adresse gibt es keinen Dienst der Validatoren: Die Adresse
+  // stammt aus der Eingabe der Person (validatorenLesen).
+  if (status === 404) fehler('Abschnitt: unter dieser Adresse kein Dienst der Validatoren (HTTP 404)', 'eingabe');
+  if (!json || typeof json !== 'object' || Array.isArray(json)) fehler('Abschnitt: keine Antwort', 'antwort');
   // Streng wie im Knoten (DisallowUnknownFields): genau diese Felder.
   const felder = Object.keys(json as object).sort().join(',');
   if (felder !== ABSCHNITT_FELDER && felder !== ABSCHNITT_FELDER_R8) fehler('Abschnitt: Felder', 'antwort');
@@ -452,25 +472,28 @@ const PUB_EINGABE = /^(0x)?04[0-9a-f]{128}$/i;
 /** Der oeffentliche Schluessel eines Validators (GET .../validator/schluessel); gegen die Adresse prueft basenVerschluesseln. */
 export async function validatorSchluessel(u: Umgebung, api: string): Promise<string> {
   const { status, json } = await holeJson(u, `${apiPruefen(api)}/quanten-w/validator/schluessel`, 4096);
+  // Wie bei abschnittHolen: Ein Dienst, der nicht bereit ist, meldet 409; 404
+  // heisst, unter der eingegebenen Adresse gibt es keinen Dienst der Validatoren.
+  if (status === 404) fehler('Validator: unter dieser Adresse kein Dienst der Validatoren (HTTP 404)', 'eingabe');
   const s = (json as { schluessel?: unknown } | null)?.schluessel;
-  if (status === 404 || typeof s !== 'string' || !PUB_EINGABE.test(s)) fehler('Validator: kein Schluessel', 'antwort');
+  if (typeof s !== 'string' || !PUB_EINGABE.test(s)) fehler('Validator: kein Schluessel', 'antwort');
   return s.toLowerCase().replace(/^0x/, '');
 }
 
-const ART_TEXT = { s_binden: 'Bindung', s_waehlen: 'Wahl', s_anmelden: 'Anmeldung', s_ipfand_zurueck: 'Rückgabe des Pfands' } as const;
+const SCHRITT_TEXT = { s_binden: 'Bindung', s_waehlen: 'Wahl', s_anmelden: 'Anmeldung', s_ipfand_zurueck: 'Rückgabe des Pfands' } as const;
 
-export async function einreichen(u: Umgebung, art: keyof typeof ART_TEXT, wallet: string, quantenW: Record<string, unknown>): Promise<void> {
+export async function einreichen(u: Umgebung, schritt: keyof typeof SCHRITT_TEXT, wallet: string, quantenW: Record<string, unknown>): Promise<void> {
   const ctrl = new AbortController();
   const t = setTimeout(() => ctrl.abort(), FRIST_MS);
   try {
-    const r = await u.fetchFn(`${u.apiBasis}/quanten-w/${art}`, {
+    const r = await u.fetchFn(`${u.apiBasis}/quanten-w/${schritt}`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
       body: JSON.stringify({ wallet, zeit: 0, quanten_w: quantenW }),
       signal: ctrl.signal,
       redirect: 'error',
     } as RequestInit);
-    if (!r.ok) fehler(`${ART_TEXT[art]}: HTTP ${r.status}`, 'netz');
+    if (!r.ok) httpFehler(`${SCHRITT_TEXT[schritt]}: `, r.status);
   } catch (e) {
     if (e instanceof QuantenSFehler) throw e;
     fehler('Netz', 'netz');

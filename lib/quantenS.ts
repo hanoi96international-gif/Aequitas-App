@@ -73,14 +73,28 @@ const CODES = [
 export type QuantenSCode = (typeof CODES)[number];
 
 /**
- * Art eines Fehlers (Nr. 140 Teil 2): netz (Knoten oder Dienst nicht
- * erreichbar oder lehnt die Anfrage mit einem HTTP-Fehler ab), antwort (eine
- * Antwort hat nicht die erwartete Form, auch kein lesbares JSON), eingabe
- * (eine Eingabe hat nicht die erwartete Form oder liegt ausserhalb des
- * Bereichs), reihenfolge (der Schritt passt nicht zum Stand im Geraet), kette
- * (der Stand auf der Kette laesst den Schritt nicht zu), pruefung (Daten passen
- * nicht zusammen) und geraet (Speicher, Schluessel oder Zufall des Geraets).
- * Jeder Fehler aus lib/quantenSInhaberin.ts nennt seine Art oder einen Code.
+ * Art eines Fehlers (Nr. 140 Teil 2):
+ * - netz: Knoten oder Dienst nicht erreichbar oder gerade nicht bereit (kein
+ *   Netz, Frist abgelaufen, HTTP 5xx, 408 oder 429); ein spaeterer Versuch
+ *   kann helfen.
+ * - antwort: eine Antwort hat nicht die erwartete Form (auch kein lesbares
+ *   JSON), oder der Knoten lehnt die Anfrage mit einem anderen HTTP-Fehler 4xx
+ *   ab; Anfrage und Knoten passen dann nicht zusammen, ein neuer Versuch hilft
+ *   nicht.
+ * - eingabe: eine Eingabe hat nicht die erwartete Form oder liegt ausserhalb
+ *   des Bereichs, auch eine eingegebene Adresse, unter der kein Dienst der
+ *   Validatoren antwortet (HTTP 404).
+ * - reihenfolge: der Schritt passt nicht zum Stand im Geraet.
+ * - kette: der Stand auf der Kette laesst den Schritt nicht zu, auch wenn
+ *   Knoten oder Validator die Anfrage deshalb mit HTTP 409 ablehnen.
+ * - pruefung: Daten passen nicht zusammen.
+ * - geraet: Speicher, Schluessel oder Zufall des Geraets.
+ * Jeder Fehler, den lib/quantenSInhaberin.ts selbst wirft (dort fehler und
+ * verloren), nennt seine Art oder einen Code. Fehler, die nur durch ihre
+ * Funktionen laufen, bleiben, wie sie sind: die Fehler dieser Datei (fehler
+ * ohne Art, etwa aus annehmen oder hexZuBits) und fremde Fehler, etwa aus
+ * SecureStore oder der Ablage, haben keine Art. Die Formfehler dieser Datei
+ * und die Bibliotheken der anderen Schritte folgen in Nr. 140 Teil 2b.
  */
 const ARTEN = ['netz', 'antwort', 'eingabe', 'reihenfolge', 'kette', 'pruefung', 'geraet'] as const;
 export type QuantenSArt = (typeof ARTEN)[number];
