@@ -856,6 +856,15 @@ export interface Translations {
     qtGrundForm: string;
     qtGrundAblage: string;
     qtGrundSchluessel: string;
+    qtArtNetz: string;
+    qtArtAntwort: string;
+    qtArtEingabe: string;
+    qtArtReihenfolge: string;
+    qtArtKette: string;
+    qtArtPruefung: string;
+    qtArtGeraet: string;
+    qtArtUnbekannt: string;
+    qtTechnisch: string;
     qtFehler: string;
     qtC1: string;
     qtMeinKonto: string;

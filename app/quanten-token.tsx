@@ -22,7 +22,7 @@ import {
   type Vorlage,
   SCHLUESSEL_WEG,
 } from '@/lib/quantenSInhaberin';
-import { QuantenSFehler, type Bestellung, type QuantenSCode } from '@/lib/quantenS';
+import { QuantenSFehler, type Bestellung, type QuantenSArt, type QuantenSCode } from '@/lib/quantenS';
 import { paketAbholen } from '@/lib/quantenSInhaberinPaket';
 import { annahmeWegBStand, annehmenWegB, istWegBVorlage, oeffnungenAnfordern, oeffnungenSammeln } from '@/lib/quantenSStelleWegB';
 import { annehmenAlsStelle, stelleKennung, stelleSchluesselHolen, validatorKennung, type AnnahmeErgebnis, type AnnahmeSchritt } from '@/lib/quantenSStelle';
@@ -45,8 +45,8 @@ const QR_MAX = 2900;
 
 /**
  * Nr. 140: Text je festem Code der Bibliothek (QuantenSFehler.code). Die
- * Meldungen der Bibliothek selbst sind deutsch und erscheinen nur, wenn ein
- * Fehler keinen Code hat.
+ * Meldungen der Bibliothek selbst sind deutsch; ohne Code zeigt die Seite sie
+ * wie in grundText beschrieben.
  */
 const GRUND_TEXT: Record<QuantenSCode, TranslationKey> = {
   anker_beschaedigt: 'node.qtGrundAnker',
@@ -57,12 +57,32 @@ const GRUND_TEXT: Record<QuantenSCode, TranslationKey> = {
   kein_schluessel: 'node.qtGrundSchluessel',
 };
 
-/** Grund eines Fehlers: die Meldung und, wenn die Bibliothek einen gesetzt hat, ihr bekannter Code. */
-type Grund = { text: string; code?: QuantenSCode };
+/** Nr. 140 Teil 2: Text je Art eines Fehlers der Bibliothek (QuantenSFehler.art). */
+const ART_TEXT: Record<QuantenSArt, TranslationKey> = {
+  netz: 'node.qtArtNetz',
+  antwort: 'node.qtArtAntwort',
+  eingabe: 'node.qtArtEingabe',
+  reihenfolge: 'node.qtArtReihenfolge',
+  kette: 'node.qtArtKette',
+  pruefung: 'node.qtArtPruefung',
+  geraet: 'node.qtArtGeraet',
+};
+
+/**
+ * Grund eines Fehlers: die Meldung und, wenn die Bibliothek sie gesetzt hat,
+ * ihr bekannter Code und ihre bekannte Art. Code und Art kommen nur aus einem
+ * QuantenSFehler, nur als Text und nur, wenn GRUND_TEXT oder ART_TEXT sie als
+ * eigenen Schluessel fuehrt; ein anderer Fehler mit solchen Feldern gibt nur
+ * seine Meldung.
+ */
+type Grund = { text: string; code?: QuantenSCode; art?: QuantenSArt };
 function grundAus(e: unknown): Grund {
   const text = typeof (e as { message?: unknown } | null)?.message === 'string' ? (e as Error).message : '';
-  const code = e instanceof QuantenSFehler ? e.code : undefined;
-  return code !== undefined && Object.prototype.hasOwnProperty.call(GRUND_TEXT, code) ? { text, code } : { text };
+  const g: Grund = { text };
+  if (!(e instanceof QuantenSFehler)) return g;
+  if (typeof e.code === 'string' && Object.prototype.hasOwnProperty.call(GRUND_TEXT, e.code)) g.code = e.code;
+  if (typeof e.art === 'string' && Object.prototype.hasOwnProperty.call(ART_TEXT, e.art)) g.art = e.art;
+  return g;
 }
 
 export default function QuantenToken() {
@@ -157,10 +177,20 @@ export default function QuantenToken() {
   useFocusEffect(useCallback(() => void laden(), [laden]));
 
   // Ein Grund mit bekanntem Code (GRUND_TEXT) und SCHLUESSEL_WEG (ein fester
-  // deutscher Text) erscheinen im Text der gewaehlten Sprache, jeder andere
-  // Grund mit der Meldung des Fehlers.
-  const grundText = (g: Grund) =>
-    g.code !== undefined ? t(GRUND_TEXT[g.code]) : g.text === SCHLUESSEL_WEG ? t('node.qtSchluesselWeg') : g.text;
+  // deutscher Text) erscheinen im Text der gewaehlten Sprache. Ohne Meldung
+  // erscheint der Text der Art in jeder Sprache; ohne Meldung und ohne Art
+  // bleibt der Grund leer. Mit Meldung erscheint der Grund auf Deutsch als
+  // die Meldung des Fehlers; in jeder anderen Sprache als der Text seiner Art
+  // (ohne bekannte Art: qtArtUnbekannt) und darunter die Meldung als
+  // technische Angabe.
+  const grundText = (g: Grund): string => {
+    if (g.code !== undefined) return t(GRUND_TEXT[g.code]);
+    if (g.text === SCHLUESSEL_WEG) return t('node.qtSchluesselWeg');
+    if (g.text === '') return g.art !== undefined ? t(ART_TEXT[g.art]) : '';
+    if (lang === 'de') return g.text;
+    const art = t(g.art !== undefined ? ART_TEXT[g.art] : 'node.qtArtUnbekannt');
+    return `${art}\n${t('node.qtTechnisch')} ${g.text}`;
+  };
 
   const schritt = async (name: string, f: () => Promise<void>) => {
     setLaeuft(name);
