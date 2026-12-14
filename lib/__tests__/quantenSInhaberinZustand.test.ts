@@ -792,7 +792,9 @@ describe('Nr. 140 Teil 1: feste Codes der Lesefehler', () => {
         'lib/quantenS.ts|constructor(text: string, grund?: QuantenSCode | QuantenSArt) {',
         'lib/quantenSInhaberin.ts|type QuantenSArt,',
         'lib/quantenSInhaberin.ts|function fehler(text: string, grund: QuantenSArt | QuantenSCode): never {',
-        // Nr. 140 Teil 2b: die Bibliotheken der Nachweise.
+        // Nr. 140 Teil 2b: die Bibliotheken des Pakets und der Nachweise.
+        "lib/quantenSInhaberinPaket.ts|import { QuantenSFehler, adresseVon, annehmen, bitsZuHex, unterschreiben, type PaketAbschnitt, type QuantenSArt } from './quantenS';",
+        'lib/quantenSInhaberinPaket.ts|function fehler(text: string, art: QuantenSArt): never {',
         "lib/quantenSNachweis.ts|import { CHAIN_ID, QuantenSFehler, abschnitt, kanonisch, merkleWurzel, probeHashV2, unterschriftVon, type QuantenSArt } from './quantenS';",
         'lib/quantenSNachweis.ts|function fehler(text: string, art: QuantenSArt): never {',
         "lib/quantenSStelleNachweis.ts|import { CHAIN_ID, QuantenSFehler, adresseVon, bestuende, merklePfade, unterschreiben, type KettenStand, type QuantenSArt } from './quantenS';",
@@ -820,6 +822,7 @@ describe('Nr. 140 Teil 1: feste Codes der Lesefehler', () => {
       [
         'lib/quantenSInhaberin.ts|throw new QuantenSFehler(text, grund);',
         'lib/quantenSInhaberin.ts|throw new ZustandVerloren(text, code);',
+        'lib/quantenSInhaberinPaket.ts|throw new QuantenSFehler(text, art);',
         'lib/quantenSNachweis.ts|throw new QuantenSFehler(text, art);',
         'lib/quantenSStelleNachweis.ts|throw new QuantenSFehler(text, art);',
       ].sort(),
@@ -957,13 +960,13 @@ describe('Nr. 140 Teil 1: feste Codes der Lesefehler', () => {
     );
   });
 
-  test('Nr. 140 Teil 2b: jeder Fehler der Bibliotheken der Nachweise nennt seine Art', () => {
-    // In lib/quantenSNachweis.ts und lib/quantenSStelleNachweis.ts muss
-    // jeder Aufruf von fehler als erstes Argument einen festen Text haben und
-    // als zweites eine der sieben Arten als festen Text (nie eine Variable,
-    // Verkettung oder Umwandlung; Codes gibt es dort nicht). Jeder Aufruf
-    // steht mit Datei, Meldung und Art in der Liste der Paare; eine Stelle,
-    // die ihre Art wechselt, ändert sie.
+  test('Nr. 140 Teil 2b: jeder Fehler der Bibliotheken des Pakets und der Nachweise nennt seine Art', () => {
+    // In lib/quantenSInhaberinPaket.ts, lib/quantenSNachweis.ts und
+    // lib/quantenSStelleNachweis.ts muss jeder Aufruf von fehler als erstes
+    // Argument einen festen Text haben und als zweites eine der sieben Arten
+    // als festen Text (nie eine Variable, Verkettung oder Umwandlung; Codes
+    // gibt es dort nicht). Jeder Aufruf steht mit Datei, Meldung und Art in
+    // der Liste der Paare; eine Stelle, die ihre Art wechselt, ändert sie.
     // Dieselbe Meldung mit verschiedenen Arten gibt es nur bei der Antwort
     // des Knotens mit HTTP-Fehler (senden in lib/quantenSStelleNachweis.ts);
     // deren Arten prüft der Test „Nr. 140 Teil 2b: HTTP-Fehler des Knotens“
@@ -973,7 +976,7 @@ describe('Nr. 140 Teil 1: feste Codes der Lesefehler', () => {
     const arten = ['netz', 'antwort', 'eingabe', 'reihenfolge', 'kette', 'pruefung', 'geraet'];
     const verstoesse: string[] = [];
     const paare: string[] = [];
-    for (const datei of ['lib/quantenSNachweis.ts', 'lib/quantenSStelleNachweis.ts']) {
+    for (const datei of ['lib/quantenSInhaberinPaket.ts', 'lib/quantenSNachweis.ts', 'lib/quantenSStelleNachweis.ts']) {
       const q = readFileSync(join(wurzel, datei), 'utf8');
       for (const m of q.matchAll(/(?<![A-Za-z0-9_.])fehler\(/g)) {
         if (imKommentar(q, m.index!) || /function\s+$/.test(q.slice(Math.max(0, m.index! - 10), m.index!))) continue;
@@ -993,6 +996,16 @@ describe('Nr. 140 Teil 1: feste Codes der Lesefehler', () => {
     ]);
     expect(paare.sort()).toEqual(
       [
+        "lib/quantenSInhaberinPaket.ts|'Liste erledigter Huellen beschaedigt'|'geraet'",
+        "lib/quantenSInhaberinPaket.ts|'Paket: Abschnitt, Felder'|'antwort'",
+        "lib/quantenSInhaberinPaket.ts|'Paket: Felder'|'antwort'",
+        "lib/quantenSInhaberinPaket.ts|'Paket: Zahl der Abschnitte'|'antwort'",
+        "lib/quantenSInhaberinPaket.ts|'Paket: anderes K'|'antwort'",
+        "lib/quantenSInhaberinPaket.ts|'Paket: kein JSON'|'antwort'",
+        "lib/quantenSInhaberinPaket.ts|'Zaehler beschaedigt'|'geraet'",
+        "lib/quantenSInhaberinPaket.ts|'es gibt schon einen anderen angenommenen Token'|'reihenfolge'",
+        "lib/quantenSInhaberinPaket.ts|'keine Bestellung in Weg B'|'reihenfolge'",
+        "lib/quantenSInhaberinPaket.ts|'ohne Ablage kein Weg B'|'geraet'",
         "lib/quantenSNachweis.ts|'BEFUND: die offengelegte Praeparation ergibt nicht die Wurzel der Ausgabe'|'pruefung'",
         "lib/quantenSNachweis.ts|'BEFUND: die offengelegten Salze ergeben nicht die Proben der Ausgabe'|'pruefung'",
         "lib/quantenSNachweis.ts|'Nachweis: Felder'|'antwort'",
