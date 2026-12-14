@@ -14,6 +14,8 @@ const V = vektor as any;
 const VAL = [V.validator];
 const WURZEL = V.stand.wurzel;
 const PROBEN = V.stand.proben;
+// K, die nicht die Form eines Tokens haben: leer, keine Hexziffern, zu kurz, zu lang, Grossbuchstaben.
+const FALSCHE_K: string[] = ['', 'zz'.repeat(32), V.k.slice(1), V.k + '0', V.k.toUpperCase() + '0', V.k.toUpperCase()];
 const kopie = (): Nachweis => JSON.parse(JSON.stringify(V.nachweis));
 const VAL_SCHL = '61'.repeat(32); // nur Test (wie im Vektor)
 
@@ -149,7 +151,10 @@ describe('Nr. 140 Teil 2b: Arten der Fehler beim Nachweis', () => {
     expect(artVon(() => nachweisLesen({ ...n, extra: 1 }))).toEqual({ art: 'antwort', meldung: 'Nachweis: Felder' });
     expect(artVon(() => nachweisePruefen(V.k, [], [], null, null))).toEqual({ art: 'eingabe', meldung: '0 Nachweise fuer 0 Validatoren' });
     // K gibt der Aufrufer (eingabe), n kommt aus der Antwort (antwort); N2 der Pruefung von #216.
-    for (const k of ['', 'zz'.repeat(32), V.k.slice(1), V.k.toUpperCase() + '0']) {
+    // Grossbuchstaben in genau 64 Zeichen sind ebenso falsch (N3 der Nachpruefung).
+    expect(V.k.toUpperCase()).toHaveLength(64);
+    expect(V.k.toUpperCase()).not.toBe(V.k);
+    for (const k of FALSCHE_K) {
       expect(artVon(() => nachweisePruefen(k, VAL, [n], null, null))).toEqual({ art: 'eingabe', meldung: 'K hat nicht die Form eines Tokens' });
     }
     for (const nFalsch of [1, 16385, 2.5]) {
@@ -180,6 +185,23 @@ describe('Nr. 140 Teil 2b: Arten der Fehler beim Nachweis', () => {
     };
   }
   const abwarten = (u: Umgebung) => nachweisAbwarten(u, V.k, [{ adresse: V.validator, api: 'https://c1.test/api' }], WURZEL, PROBEN, 30_000);
+
+  it('Missbrauch: ein K ohne die Form eines Tokens scheitert vor der ersten Anfrage (Art eingabe)', async () => {
+    for (const k of FALSCHE_K) {
+      let anfragen = 0;
+      const u = umgebung(async () => {
+        anfragen++;
+        return { status: 200, text: JSON.stringify(V.nachweis) };
+      });
+      expect(await artVonAsync(nachweisAbwarten(u, k, [{ adresse: V.validator, api: 'https://c1.test/api' }], WURZEL, PROBEN, 30_000))).toEqual({
+        art: 'eingabe',
+        meldung: 'K hat nicht die Form eines Tokens',
+      });
+      expect(anfragen).toBe(0);
+      // auch ohne Validatoren wird K zuerst geprueft
+      expect(await artVonAsync(nachweisAbwarten(u, k, [], WURZEL, PROBEN, 30_000))).toEqual({ art: 'eingabe', meldung: 'K hat nicht die Form eines Tokens' });
+    }
+  });
 
   it('Missbrauch: ein Validator mit falschen Typen im Nachweis -- am Ende der Fehler der Art antwort, kein TypeError', async () => {
     const u = umgebung(async () => ({ status: 200, text: JSON.stringify({ ...V.nachweis, x_inhaberin: null }) }));
