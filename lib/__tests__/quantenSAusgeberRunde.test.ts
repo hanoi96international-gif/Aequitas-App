@@ -1116,8 +1116,11 @@ describe('Nr. 140 Teil 2c: Arten der Fehler der Stelle in Weg B', () => {
     const abfragen: string[] = [];
     const f = su.fetchFn;
     const sz = { ...su, fetchFn: (async (url: string, init?: RequestInit) => (abfragen.push(String(url)), f(url, init))) as typeof fetch };
-    // '""' ginge ohne die Prüfung auf eine Liste als leere Liste durch.
-    for (const kaputt of ['kein json', 'null', '5', '"x"', '""', '{}', '[["fremd",1]]']) {
+    // '""' ginge ohne die Prüfung auf eine Liste als leere Liste durch; ein
+    // gültiger Schlüssel mit einem dritten Teil ohne die Prüfung der Länge
+    // jedes Eintrags.
+    const k = `${adresseVon(S)}|${'00'.repeat(16)}`;
+    for (const kaputt of ['kein json', 'null', '5', '"x"', '""', '{}', '{"length":1}', '[["fremd",1]]', '[[1,2,3]]', JSON.stringify([[k, 1, 2]]), JSON.stringify([[k]])]) {
       await su.ablage!.schreiben(GESEHEN, kaputt, false);
       expect(await artVon(oeffnungenSammeln(sz, S))).toEqual({ art: 'geraet', meldung: 'Liste erledigter Hüllen beschädigt' });
     }
