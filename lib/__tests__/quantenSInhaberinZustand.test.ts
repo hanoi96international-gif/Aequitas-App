@@ -792,6 +792,11 @@ describe('Nr. 140 Teil 1: feste Codes der Lesefehler', () => {
         'lib/quantenS.ts|constructor(text: string, grund?: QuantenSCode | QuantenSArt) {',
         'lib/quantenSInhaberin.ts|type QuantenSArt,',
         'lib/quantenSInhaberin.ts|function fehler(text: string, grund: QuantenSArt | QuantenSCode): never {',
+        // Nr. 140 Teil 2b: die Bibliotheken der Nachweise.
+        "lib/quantenSNachweis.ts|import { CHAIN_ID, QuantenSFehler, abschnitt, kanonisch, merkleWurzel, probeHashV2, unterschriftVon, type QuantenSArt } from './quantenS';",
+        'lib/quantenSNachweis.ts|function fehler(text: string, art: QuantenSArt): never {',
+        "lib/quantenSStelleNachweis.ts|import { CHAIN_ID, QuantenSFehler, adresseVon, bestuende, merklePfade, unterschreiben, type KettenStand, type QuantenSArt } from './quantenS';",
+        'lib/quantenSStelleNachweis.ts|function fehler(text: string, art: QuantenSArt): never {',
       ].sort(),
     );
     // Nur der Konstruktor von QuantenSFehler setzt art und code. Die zwei
@@ -811,7 +816,14 @@ describe('Nr. 140 Teil 1: feste Codes der Lesefehler', () => {
         'lib/biometricIdentity.ts|Object.assign(ergebnis, ketteAntwortDeuten(await submitLivenessRenewal(ergebnis.erneuerung)));',
       ].sort(),
     );
-    expect(zweitesArgument.sort()).toEqual(['lib/quantenSInhaberin.ts|throw new QuantenSFehler(text, grund);', 'lib/quantenSInhaberin.ts|throw new ZustandVerloren(text, code);']);
+    expect(zweitesArgument.sort()).toEqual(
+      [
+        'lib/quantenSInhaberin.ts|throw new QuantenSFehler(text, grund);',
+        'lib/quantenSInhaberin.ts|throw new ZustandVerloren(text, code);',
+        'lib/quantenSNachweis.ts|throw new QuantenSFehler(text, art);',
+        'lib/quantenSStelleNachweis.ts|throw new QuantenSFehler(text, art);',
+      ].sort(),
+    );
     // AbweisungFehler und WalletGesperrt rufen super nur mit einer Meldung, ohne
     // Code. ZustandVerloren hat keinen eigenen Konstruktor; ihre Aufrufe mit
     // Code stehen in der Liste davor.
@@ -941,6 +953,82 @@ describe('Nr. 140 Teil 1: feste Codes der Lesefehler', () => {
         "verloren|'Zustand im Geraet beschaedigt (Anker)'|'anker_beschaedigt'",
         "verloren|'Zustand im Geraet beschaedigt oder ausgetauscht'|'chiffrat_ausgetauscht'",
         "verloren|'Zustand im Geraet beschaedigt oder ausgetauscht'|'chiffrat_ausgetauscht'",
+      ].sort(),
+    );
+  });
+
+  test('Nr. 140 Teil 2b: jeder Fehler der Bibliotheken der Nachweise nennt seine Art', () => {
+    // In lib/quantenSNachweis.ts und lib/quantenSStelleNachweis.ts muss
+    // jeder Aufruf von fehler als erstes Argument einen festen Text haben und
+    // als zweites eine der sieben Arten als festen Text (nie eine Variable,
+    // Verkettung oder Umwandlung; Codes gibt es dort nicht). Jeder Aufruf
+    // steht mit Datei, Meldung und Art in der Liste der Paare; eine Stelle,
+    // die ihre Art wechselt, ändert sie.
+    // Dieselbe Meldung mit verschiedenen Arten gibt es nur bei der Antwort
+    // des Knotens mit HTTP-Fehler (senden in lib/quantenSStelleNachweis.ts);
+    // deren Arten prüft der Test „Nr. 140 Teil 2b: HTTP-Fehler des Knotens“
+    // in lib/__tests__/quantenSStelleNachweis.test.ts.
+    const wurzel = join(__dirname, '..', '..');
+    const fest = /^('[^'\n\\]*'|`[^`\n\\$]*(\$\{[^`{}\n]*\}[^`\n\\$]*)*`)$/;
+    const arten = ['netz', 'antwort', 'eingabe', 'reihenfolge', 'kette', 'pruefung', 'geraet'];
+    const verstoesse: string[] = [];
+    const paare: string[] = [];
+    for (const datei of ['lib/quantenSNachweis.ts', 'lib/quantenSStelleNachweis.ts']) {
+      const q = readFileSync(join(wurzel, datei), 'utf8');
+      for (const m of q.matchAll(/(?<![A-Za-z0-9_.])fehler\(/g)) {
+        if (imKommentar(q, m.index!) || /function\s+$/.test(q.slice(Math.max(0, m.index! - 10), m.index!))) continue;
+        const a = argumente(q, m.index! + m[0].length);
+        if (!(a.length === 2 && fest.test(a[0]) && arten.some((c) => a[1] === `'${c}'`))) verstoesse.push(`${datei}|${zeileBei(q, m.index!)}`);
+        paare.push(`${datei}|${a[0]}|${a[1]}`);
+      }
+    }
+    expect(verstoesse).toEqual([]);
+    const artenJeMeldung = new Map<string, Set<string>>();
+    for (const p of paare) {
+      const meldung = p.slice(0, p.lastIndexOf('|'));
+      artenJeMeldung.set(meldung, (artenJeMeldung.get(meldung) ?? new Set<string>()).add(p.slice(p.lastIndexOf('|') + 1)));
+    }
+    expect([...artenJeMeldung].filter(([, a]) => a.size > 1).map(([m, a]) => `${m}|${[...a].sort().join(',')}`)).toEqual([
+      "lib/quantenSStelleNachweis.ts|`Knoten: HTTP ${status}${zusatz}`|'antwort','kette','netz'",
+    ]);
+    expect(paare.sort()).toEqual(
+      [
+        "lib/quantenSNachweis.ts|'BEFUND: die offengelegte Praeparation ergibt nicht die Wurzel der Ausgabe'|'pruefung'",
+        "lib/quantenSNachweis.ts|'BEFUND: die offengelegten Salze ergeben nicht die Proben der Ausgabe'|'pruefung'",
+        "lib/quantenSNachweis.ts|'Nachweis: Felder'|'antwort'",
+        "lib/quantenSNachweis.ts|'Nachweis: Typen'|'antwort'",
+        "lib/quantenSNachweis.ts|'Nachweis: der Validator legt (noch) nicht offen'|'kette'",
+        "lib/quantenSNachweis.ts|'Nachweis: kein Objekt'|'antwort'",
+        "lib/quantenSNachweis.ts|'Werte und Salze ergeben nicht die Proben, die der Validator nennt'|'pruefung'",
+        "lib/quantenSNachweis.ts|'die Nachweise nennen verschiedene Wahlen'|'pruefung'",
+        "lib/quantenSNachweis.ts|'die Werte ergeben nicht die Wurzel, die der Validator nennt'|'pruefung'",
+        "lib/quantenSNachweis.ts|'n oder K'|'antwort'",
+        "lib/quantenSNachweis.ts|`${nw.length} Nachweise fuer ${v} Validatoren`|'eingabe'",
+        "lib/quantenSNachweis.ts|`Nachweis ${x}: Bindung oder Wahl`|'antwort'",
+        "lib/quantenSNachweis.ts|`Nachweis ${x}: K, n oder Abschnitt passen nicht`|'pruefung'",
+        "lib/quantenSNachweis.ts|`Nachweis ${x}: Laengen`|'antwort'",
+        "lib/quantenSNachweis.ts|`Nachweis ${x}: Salz`|'antwort'",
+        "lib/quantenSNachweis.ts|`Nachweis ${x}: Stelle`|'antwort'",
+        "lib/quantenSNachweis.ts|`Nachweis ${x}: Wert ${i}`|'antwort'",
+        "lib/quantenSNachweis.ts|`Nachweis ${x}: Wert ${i}`|'antwort'",
+        "lib/quantenSNachweis.ts|`Nachweis ${x}: Wurzel, Proben oder Validatoren anders als bei Validator 1`|'pruefung'",
+        "lib/quantenSNachweis.ts|`Nachweis ${x}: nicht von Validator ${validatoren[j]} unterschrieben`|'pruefung'",
+        "lib/quantenSNachweis.ts|`Nachweis ${x}: x`|'antwort'",
+        "lib/quantenSStelleNachweis.ts|'Antwort des Knotens zu gross'|'antwort'",
+        "lib/quantenSStelleNachweis.ts|'BEFUND: der Nachweis bestand, aber das Pfand ging nicht an diese Stelle'|'pruefung'",
+        "lib/quantenSStelleNachweis.ts|'Netz'|'netz'",
+        "lib/quantenSStelleNachweis.ts|'der Token läuft noch -- ein Nachweis gibt es erst, wenn er an der anderen Stelle eingelöst ist'|'kette'",
+        "lib/quantenSStelleNachweis.ts|'die Anmeldung des Nachweises steht nicht auf der Kette'|'kette'",
+        "lib/quantenSStelleNachweis.ts|'die Kette bietet diesen Nachweis nicht (mehr) an'|'kette'",
+        "lib/quantenSStelleNachweis.ts|'die Kette nennt mehr offene Stellen, als die Stichprobe hat'|'pruefung'",
+        "lib/quantenSStelleNachweis.ts|'die Vorlage bestand die Stichprobe dieser Stelle nicht -- ein Nachweis gelänge nicht'|'reihenfolge'",
+        "lib/quantenSStelleNachweis.ts|'zu diesem Token liegt kein Stoff für einen Nachweis im Gerät'|'reihenfolge'",
+        "lib/quantenSStelleNachweis.ts|`${was}: nicht in ${WARTEN_MAX_MS / 60_000} Minuten auf der Kette`|'kette'",
+        "lib/quantenSStelleNachweis.ts|`Knoten: HTTP ${status}${zusatz}`|'antwort'",
+        "lib/quantenSStelleNachweis.ts|`Knoten: HTTP ${status}${zusatz}`|'kette'",
+        "lib/quantenSStelleNachweis.ts|`Knoten: HTTP ${status}${zusatz}`|'netz'",
+        "lib/quantenSStelleNachweis.ts|`Teil ab ${ab}: die Kette antwortet ${String(letzt.urteil)}`|'kette'",
+        "lib/quantenSStelleNachweis.ts|`unerwartetes Urteil der Kette: ${String(urteil)}`|'antwort'",
       ].sort(),
     );
   });

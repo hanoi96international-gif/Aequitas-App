@@ -11,7 +11,7 @@ jest.mock('../config', () => ({ API_BASE: 'https://knoten.test/api' }));
 import fs from 'fs';
 import path from 'path';
 import { ethers } from 'ethers';
-import { adresseVon, bestuende, merklePfade, merklePruefen, merkleWurzel, unterschreiben, unterschriftVon, vorlageText } from '../quantenS';
+import { QuantenSFehler, adresseVon, bestuende, merklePfade, merklePruefen, merkleWurzel, unterschreiben, unterschriftVon, vorlageText } from '../quantenS';
 import type { Speicher, Umgebung } from '../quantenSInhaberin';
 import { drbg } from '../quantenSPraepTresor';
 import { NACHWEIS, NACHWEISE, NACHWEISE_MAX, NACHWEIS_MAX, nachweisLaden, nachweisSichern, nachweiseGesichert, pruefsumme, type NachweisStoff } from '../quantenSStelle';
@@ -319,5 +319,70 @@ describe('P5c: Prüfvektor für den Knoten', () => {
     expect(neu).toEqual(alt);
     expect(unterschriftVon(alt.nachricht, alt.wallet_sig, alt.wallet)).toBe(true);
     expect(alt.koerper_offenlegen.length).toBeGreaterThan(1);
+  });
+});
+
+describe('Nr. 140 Teil 2b: Arten der Fehler beim Nachweis der Stelle', () => {
+  async function artVon(p: Promise<unknown>): Promise<{ art: string | undefined; meldung: string }> {
+    try {
+      await p;
+    } catch (e) {
+      if (!(e instanceof QuantenSFehler)) return { art: `kein QuantenSFehler: ${String(e)}`, meldung: '' };
+      return { art: e.art, meldung: e.message };
+    }
+    return { art: 'kein Fehler', meldung: '' };
+  }
+  /** Der Knoten antwortet auf das Anmelden mit status und text; alles andere wie im nachgebauten Knoten. */
+  async function anmeldenMit(status: number | 'offline', text: string) {
+    const s = stoffBauen();
+    const w = knoten(s, tot());
+    await nachweisSichern(w.u, SCHL, s);
+    const echt = w.u.fetchFn;
+    w.u.fetchFn = (async (url: string, init?: RequestInit) => {
+      if (url !== `${API}/quanten-w/s_faelschung_anmelden`) return echt(url, init);
+      if (status === 'offline') throw new Error('offline');
+      return { ok: status === 200, status, text: async () => text } as unknown as Response;
+    }) as unknown as typeof fetch;
+    return artVon(nachweisFuehren(w.u, SCHL, s.k));
+  }
+
+  test('Nr. 140 Teil 2b: HTTP-Fehler des Knotens -- 409 kette, 5xx, 408 und 429 netz, jeder andere 4xx antwort', async () => {
+    expect(await anmeldenMit(409, '{"error":"rejected: quanten_w_form"}')).toEqual({ art: 'kette', meldung: 'Knoten: HTTP 409 – rejected: quanten_w_form' });
+    expect(await anmeldenMit(400, '{"error":"invalid JSON"}')).toEqual({ art: 'antwort', meldung: 'Knoten: HTTP 400 – invalid JSON' });
+    expect(await anmeldenMit(404, 'kein json')).toEqual({ art: 'antwort', meldung: 'Knoten: HTTP 404' });
+    expect(await anmeldenMit(405, '{}')).toEqual({ art: 'antwort', meldung: 'Knoten: HTTP 405' });
+    for (const status of [408, 429, 500, 502, 503]) {
+      expect(await anmeldenMit(status, '{}')).toEqual({ art: 'netz', meldung: `Knoten: HTTP ${status}` });
+    }
+    expect(await anmeldenMit('offline', '')).toEqual({ art: 'netz', meldung: 'Netz' });
+    expect(await anmeldenMit(200, 'x'.repeat(64 * 1024 + 1))).toEqual({ art: 'antwort', meldung: 'Antwort des Knotens zu gross' });
+  });
+
+  test('Missbrauch: ein Grund des Knotens wird auf 200 Zeichen gekürzt und ändert die Art nicht', async () => {
+    const lang = 'a'.repeat(500);
+    expect(await anmeldenMit(409, JSON.stringify({ error: lang }))).toEqual({ art: 'kette', meldung: `Knoten: HTTP 409 – ${'a'.repeat(200)}` });
+    expect(await anmeldenMit(503, JSON.stringify({ error: 'netz' }))).toEqual({ art: 'netz', meldung: 'Knoten: HTTP 503 – netz' });
+  });
+
+  test('Stoff, Lage und Urteil: jede Stelle mit ihrer Art', async () => {
+    const s = stoffBauen();
+    const leer = knoten(s, tot());
+    expect(await artVon(nachweisFuehren(leer.u, SCHL, s.k))).toEqual({ art: 'reihenfolge', meldung: 'zu diesem Token liegt kein Stoff für einen Nachweis im Gerät' });
+    const abgewiesen = knoten(s, tot());
+    await nachweisSichern(abgewiesen.u, SCHL, { ...s, vorab: 'abgewiesen' });
+    expect((await artVon(nachweisFuehren(abgewiesen.u, SCHL, s.k))).art).toBe('reihenfolge');
+    const laeuft = knoten(s, { gebunden: true });
+    await nachweisSichern(laeuft.u, SCHL, s);
+    expect((await artVon(nachweisFuehren(laeuft.u, SCHL, s.k))).art).toBe('kette');
+    const vorbei = knoten(s, null);
+    await nachweisSichern(vorbei.u, SCHL, s);
+    expect(await artVon(nachweisFuehren(vorbei.u, SCHL, s.k))).toEqual({ art: 'kette', meldung: 'die Kette bietet diesen Nachweis nicht (mehr) an' });
+    const befund = knoten(s, tot());
+    befund.pfandAn = adresseVon('72'.repeat(32));
+    await nachweisSichern(befund.u, SCHL, s);
+    expect((await artVon(nachweisFuehren(befund.u, SCHL, s.k))).art).toBe('pruefung');
+    const zuViel = knoten(s, tot({ nachweis_angemeldet: ENDE + 10, nachweis_offen: s.probe.length + 1 }));
+    await nachweisSichern(zuViel.u, SCHL, s);
+    expect(await artVon(nachweisFuehren(zuViel.u, SCHL, s.k))).toEqual({ art: 'pruefung', meldung: 'die Kette nennt mehr offene Stellen, als die Stichprobe hat' });
   });
 });
