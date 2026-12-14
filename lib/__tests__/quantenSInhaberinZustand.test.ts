@@ -10,7 +10,29 @@ jest.mock('../config', () => ({ API_BASE: 'https://knoten.test/api' }));
 import { readFileSync, readdirSync } from 'fs';
 import { join } from 'path';
 import { QuantenSFehler, adresseVon, hexZuBits, pubVon } from '../quantenS';
-import { ZUSTAND_MAX_SECURESTORE, ZustandVerloren, abholen, bestellungAnzeigen, neu, vergessen, zustandAnzeigen, zustandLesen, zustandSchreiben, type Speicher, type Umgebung } from '../quantenSInhaberin';
+import {
+  ZUSTAND_MAX_SECURESTORE,
+  ZustandVerloren,
+  abholen,
+  abschnittHolen,
+  apiPruefen,
+  beendetAbweisen,
+  bestellungAnzeigen,
+  bestellungAus,
+  einreichen,
+  holeJson,
+  neu,
+  stand,
+  stelleLesen,
+  validatorSchluessel,
+  vergessen,
+  zustandAnzeigen,
+  zustandLesen,
+  zustandSchreiben,
+  type Speicher,
+  type Umgebung,
+} from '../quantenSInhaberin';
+import type { KettenStand } from '../quantenS';
 import { drbg } from '../quantenSPraepTresor';
 import { gesamt, tokenFachLaden, tokenTeil } from '../walletFaecher';
 
@@ -622,7 +644,7 @@ describe('Nr. 140 Teil 1: feste Codes der Lesefehler', () => {
     expect(a('f()')).toEqual([]);
   });
 
-  test('Missbrauch (N1 der Prüfung von #211, #212 und #213): ein Code entsteht nur an den bekannten Stellen', () => {
+  test('Missbrauch (N1 der Prüfung von #211, #212, #213 und #214, H3 von #214): Code und Art entstehen nur an den bekannten Stellen', () => {
     // Durchsucht alle .ts- und .tsx-Dateien der App ab dem Wurzelordner, außer
     // in den Ordnern node_modules, __tests__ (Tests), vendor, docs, store,
     // assets, patches, .git und .expo (von Expo erzeugt). Andere Ordner mit
@@ -639,16 +661,35 @@ describe('Nr. 140 Teil 1: feste Codes der Lesefehler', () => {
     //    Name in einem Import ohne „as“: die Erklärung einer Klasse, eine
     //    Unterklasse (extends), ein anderer Name für die Klasse
     //    (const F = QuantenSFehler, import … as F), ein Zugriff über ein
-    //    Modul (m.QuantenSFehler) oder eine Übergabe als Wert.
+    //    Modul (m.QuantenSFehler) oder eine Übergabe als Wert;
+    // 5. jede Zeile mit QuantenSArt;
+    // 6. jede Stelle, die einem fertigen Objekt eine Eigenschaft anhängt:
+    //    Object.assign, Object.defineProperty, Object.defineProperties,
+    //    Object.setPrototypeOf, Reflect.set, Reflect.defineProperty (auch als
+    //    Object['assign'] oder Reflect['set'], auch ohne Aufruf, etwa als
+    //    Wert) oder eine Zuweisung an art oder code (auch als ['art'] und mit
+    //    ??=, ||= oder &&=). Gesucht wird im ganzen Text, auch über
+    //    Zeilenumbrüche hinweg; festgehalten wird die Zeile, in der die
+    //    Stelle beginnt. Ein Schlüssel in einer Variablen (e[k] = …) fällt
+    //    nicht auf.
     // Dazu muss in lib/quantenSInhaberin.ts jeder Aufruf von fehler und
-    // verloren als erstes Argument einen festen Text haben und als zweites,
-    // wenn es da ist, einen der sechs Codes als festen Text (nie eine
-    // Variable, Verkettung oder Umwandlung). Ein neuer Code-Weg über eine
-    // dieser Stellen ändert eine der Listen. Ein Code, den jemand erst an ein
-    // fertiges Fehlerobjekt hängt (etwa mit Object.assign oder einer
-    // Zuweisung an code), fällt diesem Test nicht auf.
+    // verloren als erstes Argument einen festen Text haben und als zweites
+    // einen festen Text (nie eine Variable, Verkettung oder Umwandlung): bei
+    // fehler eine der sieben Arten oder einen der sechs Codes (Nr. 140 Teil
+    // 2), bei verloren einen der Codes. Jeder dieser Aufrufe steht mit seiner
+    // Meldung und seiner Art oder seinem Code in der Liste der Paare. Ein
+    // neuer Weg zu einem Code oder einer Art über eine dieser Stellen ändert
+    // eine der Listen, auch ein Code oder eine Art, die jemand erst an ein
+    // fertiges Fehlerobjekt hängt (Liste 6), und eine Stelle, die ihre Art
+    // wechselt, auch gegenläufig mit einer anderen (Liste der Paare). Haben
+    // mehrere Stellen dieselbe Meldung mit verschiedenen Arten, ändert ein
+    // Tausch der Arten unter ihnen die Liste der Paare nicht. Solche Gruppen
+    // sind darum eigens festgehalten; heute gibt es nur die drei Stellen in
+    // httpFehler, und deren Arten prüft der Test „N2 der Prüfung von #214“.
     const codes = ['anker_beschaedigt', 'chiffrat_ausgetauscht', 'rest_ohne_anker', 'zustand_unlesbar', 'keine_ablage', 'kein_schluessel'];
     const wort = new RegExp(`(?<![A-Za-z0-9_])(${codes.join('|')})(?![A-Za-z0-9_])`);
+    const ANHAENGEN =
+      /Object\s*(?:\.\s*|\[\s*['"`])(?:assign|defineProperty|defineProperties|setPrototypeOf)(?![A-Za-z0-9_$])|Reflect\s*(?:\.\s*|\[\s*['"`])(?:set|defineProperty)(?![A-Za-z0-9_$])|\.\s*(?:art|code)\s*(?:\?\?|\|\||&&)?=(?!=)|\[\s*['"`](?:art|code)['"`]\s*\]\s*(?:\?\?|\|\||&&)?=(?!=)/g;
     const wurzel = join(__dirname, '..', '..');
     const aussen = new Set(['node_modules', '__tests__', 'vendor', 'docs', 'store', 'assets', 'patches', '.git', '.expo']);
     function dateien(ordner: string): string[] {
@@ -669,6 +710,8 @@ describe('Nr. 140 Teil 1: feste Codes der Lesefehler', () => {
     expect(alle).toContain('app/quanten-token.tsx');
     const mitCode: string[] = [];
     const mitTyp: string[] = [];
+    const mitArtTyp: string[] = [];
+    const anhaengen: string[] = [];
     const zweitesArgument: string[] = [];
     const klasseSonst = new Set<string>();
     for (const datei of alle) {
@@ -676,7 +719,9 @@ describe('Nr. 140 Teil 1: feste Codes der Lesefehler', () => {
       for (const zeile of q.split('\n')) {
         for (const m of zeile.matchAll(new RegExp(wort.source, 'g'))) mitCode.push(`${datei}|${zeile.trim()}|${m[1]}`);
         if (/(?<![A-Za-z0-9_])QuantenSCode(?![A-Za-z0-9_])/.test(zeile)) mitTyp.push(`${datei}|${zeile.trim()}`);
+        if (/(?<![A-Za-z0-9_])QuantenSArt(?![A-Za-z0-9_])/.test(zeile)) mitArtTyp.push(`${datei}|${zeile.trim()}`);
       }
+      for (const m of q.matchAll(ANHAENGEN)) anhaengen.push(`${datei}|${zeileBei(q, m.index!)}`);
       for (const m of q.matchAll(/(?<![A-Za-z0-9_.])(?:new\s+(?:QuantenSFehler|ZustandVerloren)|super)\s*\(/g)) {
         if (imKommentar(q, m.index!)) continue;
         if (argumente(q, m.index! + m[0].length).length >= 2) zweitesArgument.push(`${datei}|${zeileBei(q, m.index!)}`);
@@ -693,12 +738,12 @@ describe('Nr. 140 Teil 1: feste Codes der Lesefehler', () => {
     }
     expect(mitCode.sort()).toEqual(
       [
-        "lib/quantenS.ts|| 'anker_beschaedigt'|anker_beschaedigt",
-        "lib/quantenS.ts|| 'chiffrat_ausgetauscht'|chiffrat_ausgetauscht",
-        "lib/quantenS.ts|| 'rest_ohne_anker'|rest_ohne_anker",
-        "lib/quantenS.ts|| 'zustand_unlesbar'|zustand_unlesbar",
-        "lib/quantenS.ts|| 'keine_ablage'|keine_ablage",
-        "lib/quantenS.ts|| 'kein_schluessel';|kein_schluessel",
+        "lib/quantenS.ts|'anker_beschaedigt',|anker_beschaedigt",
+        "lib/quantenS.ts|'chiffrat_ausgetauscht',|chiffrat_ausgetauscht",
+        "lib/quantenS.ts|'rest_ohne_anker',|rest_ohne_anker",
+        "lib/quantenS.ts|'zustand_unlesbar',|zustand_unlesbar",
+        "lib/quantenS.ts|'keine_ablage',|keine_ablage",
+        "lib/quantenS.ts|'kein_schluessel',|kein_schluessel",
         "lib/quantenSInhaberin.ts|return verloren('Zustand im Geraet beschaedigt (Anker)', 'anker_beschaedigt');|anker_beschaedigt",
         "lib/quantenSInhaberin.ts|verloren('Zustand im Geraet beschaedigt (Anker)', 'anker_beschaedigt');|anker_beschaedigt",
         "lib/quantenSInhaberin.ts|if (!u.ablage) fehler('Zustand liegt in der Ablage, aber keine Ablage', 'keine_ablage');|keine_ablage",
@@ -724,18 +769,39 @@ describe('Nr. 140 Teil 1: feste Codes der Lesefehler', () => {
     );
     expect(mitTyp.sort()).toEqual(
       [
-        'lib/quantenS.ts|export type QuantenSCode =',
+        'lib/quantenS.ts|export type QuantenSCode = (typeof CODES)[number];',
         'lib/quantenS.ts|readonly code?: QuantenSCode;',
-        'lib/quantenS.ts|constructor(text: string, code?: QuantenSCode) {',
+        'lib/quantenS.ts|constructor(text: string, grund?: QuantenSCode | QuantenSArt) {',
         'lib/quantenSInhaberin.ts|type QuantenSCode,',
-        'lib/quantenSInhaberin.ts|function fehler(text: string, code?: QuantenSCode): never {',
+        'lib/quantenSInhaberin.ts|function fehler(text: string, grund: QuantenSArt | QuantenSCode): never {',
         'lib/quantenSInhaberin.ts|function verloren(text: string, code: QuantenSCode): never {',
         "app/quanten-token.tsx|import { QuantenSFehler, type Bestellung, type QuantenSCode } from '@/lib/quantenS';",
         'app/quanten-token.tsx|const GRUND_TEXT: Record<QuantenSCode, TranslationKey> = {',
         'app/quanten-token.tsx|type Grund = { text: string; code?: QuantenSCode };',
       ].sort(),
     );
-    expect(zweitesArgument.sort()).toEqual(['lib/quantenSInhaberin.ts|throw new QuantenSFehler(text, code);', 'lib/quantenSInhaberin.ts|throw new ZustandVerloren(text, code);']);
+    expect(mitArtTyp.sort()).toEqual(
+      [
+        'lib/quantenS.ts|export type QuantenSArt = (typeof ARTEN)[number];',
+        'lib/quantenS.ts|readonly art?: QuantenSArt;',
+        'lib/quantenS.ts|constructor(text: string, grund?: QuantenSCode | QuantenSArt) {',
+        'lib/quantenSInhaberin.ts|type QuantenSArt,',
+        'lib/quantenSInhaberin.ts|function fehler(text: string, grund: QuantenSArt | QuantenSCode): never {',
+      ].sort(),
+    );
+    // Nur der Konstruktor von QuantenSFehler setzt art und code. Die zwei
+    // Zeilen aus lib/biometricIdentity.ts füllen ein Ergebnis der Biometrie,
+    // keinen Fehler.
+    expect(anhaengen.sort()).toEqual(
+      [
+        'lib/quantenS.ts|this.art = art;',
+        'lib/quantenS.ts|this.code = code;',
+        "lib/quantenS.ts|this.art = 'geraet';",
+        'lib/biometricIdentity.ts|Object.assign(ergebnis, await lebensnachweisAnKette(nachweis));',
+        'lib/biometricIdentity.ts|Object.assign(ergebnis, ketteAntwortDeuten(await submitLivenessRenewal(ergebnis.erneuerung)));',
+      ].sort(),
+    );
+    expect(zweitesArgument.sort()).toEqual(['lib/quantenSInhaberin.ts|throw new QuantenSFehler(text, grund);', 'lib/quantenSInhaberin.ts|throw new ZustandVerloren(text, code);']);
     // AbweisungFehler und WalletGesperrt rufen super nur mit einer Meldung, ohne
     // Code. ZustandVerloren hat keinen eigenen Konstruktor; ihre Aufrufe mit
     // Code stehen in der Liste davor.
@@ -750,20 +816,123 @@ describe('Nr. 140 Teil 1: feste Codes der Lesefehler', () => {
 
     const q = readFileSync(join(wurzel, 'lib/quantenSInhaberin.ts'), 'utf8');
     const fest = /^('[^'\n\\]*'|`[^`\n\\$]*(\$\{[^`{}\n]*\}[^`\n\\$]*)*`)$/;
+    const arten = ['netz', 'antwort', 'eingabe', 'reihenfolge', 'kette', 'pruefung', 'geraet'];
     const verstoesse: string[] = [];
-    let mitCodeArgument = 0;
-    let aufrufe = 0;
+    const paare: string[] = [];
     for (const m of q.matchAll(/(?<![A-Za-z0-9_.])(fehler|verloren)\(/g)) {
       if (imKommentar(q, m.index!) || /function\s+$/.test(q.slice(Math.max(0, m.index! - 10), m.index!))) continue;
-      aufrufe++;
       const a = argumente(q, m.index! + m[0].length);
-      const gut = (a.length === 1 || a.length === 2) && fest.test(a[0]) && (a.length === 1 || codes.some((c) => a[1] === `'${c}'`));
-      if (!gut) verstoesse.push(zeileBei(q, m.index!));
-      if (a.length === 2) mitCodeArgument++;
+      const code = a.length === 2 && codes.some((c) => a[1] === `'${c}'`);
+      const art = a.length === 2 && m[1] === 'fehler' && arten.some((c) => a[1] === `'${c}'`);
+      if (!(a.length === 2 && fest.test(a[0]) && (code || art))) verstoesse.push(zeileBei(q, m.index!));
+      paare.push(`${m[1]}|${a[0]}|${a[1]}`);
     }
     expect(verstoesse).toEqual([]);
-    expect(mitCodeArgument).toBe(10);
-    expect(aufrufe).toBeGreaterThan(70);
+    // Gleiche Meldung, verschiedene Arten (H6 der Nachprüfung von #214): nur
+    // die drei Stellen in httpFehler, abgesichert über das Verhalten.
+    const artenJeMeldung = new Map<string, Set<string>>();
+    for (const p of paare) {
+      const meldung = p.slice(p.indexOf('|') + 1, p.lastIndexOf('|'));
+      artenJeMeldung.set(meldung, (artenJeMeldung.get(meldung) ?? new Set<string>()).add(p.slice(p.lastIndexOf('|') + 1)));
+    }
+    expect([...artenJeMeldung].filter(([, a]) => a.size > 1).map(([m, a]) => `${m}|${[...a].sort().join(',')}`)).toEqual([
+      "`${vorne}HTTP ${status}`|'antwort','kette','netz'",
+    ]);
+    // Die Einteilung der Stellen (Nr. 140 Teil 2, N1 der Prüfung von #214):
+    // jeder Aufruf mit seiner Meldung und seiner Art oder seinem Code. Eine
+    // Stelle, die die Art wechselt, ändert ihr Paar, auch wenn eine andere
+    // gegenläufig wechselt und die Zahl je Art gleich bleibt.
+    expect(paare.sort()).toEqual(
+      [
+        "fehler|'API: keine Adresse'|'eingabe'",
+        "fehler|'API: nur https, ohne Benutzerangabe'|'eingabe'",
+        "fehler|'Abschnitt: Felder'|'antwort'",
+        "fehler|'Abschnitt: keine Antwort'|'antwort'",
+        "fehler|'Abschnitt: unter dieser Adresse kein Dienst der Validatoren (HTTP 404)'|'eingabe'",
+        "fehler|'Annahmestelle ist die Inhaberin'|'eingabe'",
+        "fehler|'Annahmestelle: Form adresse=schluessel'|'eingabe'",
+        "fehler|'Annahmestelle: Form'|'eingabe'",
+        "fehler|'Annahmestelle: Schluessel gehoert nicht zur Adresse'|'eingabe'",
+        "fehler|'Annahmestelle: kein Punkt der Kurve'|'eingabe'",
+        "fehler|'Annahmestellen: zweimal dieselbe'|'eingabe'",
+        "fehler|'Antwort zu gross'|'antwort'",
+        "fehler|'BEFUND: der Token ist gebunden, aber im Geraet fehlt die Maske'|'geraet'",
+        "fehler|'BEFUND: die Bindung auf der Kette passt nicht zum Geraet'|'pruefung'",
+        "fehler|'Bestellung verfallen'|'kette'",
+        "fehler|'Chiffrate der Bestellung fehlen oder passen nicht'|'pruefung'",
+        "fehler|'Eintrag im Geraet nicht geloescht'|'geraet'",
+        "fehler|'K ist nicht bestellt'|'kette'",
+        "fehler|'K'|'eingabe'",
+        "fehler|'K: 64 Hex-Zeichen'|'eingabe'",
+        "fehler|'K: 64 Hex-Zeichen'|'eingabe'",
+        "fehler|'Antwort nicht lesbar (kein JSON)'|'antwort'",
+        "fehler|'Netz oder Antwort nicht lesbar'|'netz'",
+        "fehler|'Netz'|'netz'",
+        "fehler|'Pfand: Betrag passt nicht zum Pfand der Kette'|'pruefung'",
+        "fehler|'Pfand: Pfandgeber'|'eingabe'",
+        "fehler|'Pfand: Unterschrift passt nicht zur Wallet'|'pruefung'",
+        "fehler|'Pfand: die Kette nennt den Betrag nicht'|'antwort'",
+        "fehler|'Register: Form'|'antwort'",
+        "fehler|'Register: keine Antwort'|'antwort'",
+        "fehler|'Schluessel im Geraet nicht geloescht'|'geraet'",
+        "fehler|'Speicher: geheim nur unter den Namen der Schluessel'|'geraet'",
+        "fehler|'Stand: fremdes K'|'antwort'",
+        "fehler|'Stelle 0 oder 1'|'eingabe'",
+        "fehler|'Validator: kein Schluessel'|'antwort'",
+        "fehler|'Validator: unter dieser Adresse kein Dienst der Validatoren (HTTP 404)'|'eingabe'",
+        "fehler|'Validatoren'|'eingabe'",
+        "fehler|'Validatoren: Adresse'|'eingabe'",
+        "fehler|'Validatoren: Adresse'|'eingabe'",
+        "fehler|'Validatoren: Form adresse=api'|'eingabe'",
+        "fehler|'Validatoren: mindestens einer'|'eingabe'",
+        "fehler|'Weg B ist im Knoten nicht aktiv'|'kette'",
+        "fehler|'Zufall'|'geraet'",
+        "fehler|'Zufall'|'geraet'",
+        "fehler|'Zufall'|'geraet'",
+        "fehler|'Zufall'|'geraet'",
+        "fehler|'Zufall'|'geraet'",
+        "fehler|'Zufall'|'geraet'",
+        "fehler|'Zustand im Geraet nicht lesbar: Anker fehlt, Chiffrat liegt noch in der Ablage'|'rest_ohne_anker'",
+        "fehler|'Zustand im Geraet nicht lesbar: Anker fehlt, Chiffrat liegt noch in der Ablage'|'rest_ohne_anker'",
+        "fehler|'Zustand im Geraet unlesbar'|'zustand_unlesbar'",
+        "fehler|'Zustand im Geraet unlesbar'|'zustand_unlesbar'",
+        "fehler|'Zustand liegt in der Ablage, aber keine Ablage'|'keine_ablage'",
+        "fehler|'Zustand zu gross fuer den Speicher'|'geraet'",
+        "fehler|'Zustand zu gross fuer den Speicher'|'geraet'",
+        "fehler|'der Token auf der Kette passt nicht zum Geraet'|'pruefung'",
+        "fehler|'der Token ist beendet (eingeloest oder tot) -- diese Vorlage gilt nicht mehr'|'kette'",
+        "fehler|'der Token ist bereits eingeloest -- diese Vorlage gilt nicht mehr'|'kette'",
+        "fehler|'der Token ist schon gebunden -- weiter mit Einloesen'|'reihenfolge'",
+        "fehler|'der Token ist tot (Urteil der Kette) -- diese Vorlage gilt nicht mehr'|'kette'",
+        "fehler|'der Token steht nicht (mehr) auf der Kette -- eingeloest oder tot'|'kette'",
+        "fehler|'der Token steht nicht (mehr) auf der Kette -- eingeloest oder tot'|'kette'",
+        "fehler|'der Token steht noch auf der Kette -- erst einloesen'|'reihenfolge'",
+        "fehler|'die Basen sind an andere Validatoren verschluesselt als angegeben'|'eingabe'",
+        "fehler|'eine Annahmestelle hat schon angemeldet -- erst ihr Urteil abwarten'|'kette'",
+        "fehler|'erst eine Bestellung anlegen'|'reihenfolge'",
+        "fehler|'es gibt schon eine Bestellung -- erst abholen oder vergessen'|'reihenfolge'",
+        "fehler|'es gibt schon einen anderen angenommenen Token'|'reihenfolge'",
+        "fehler|'es gibt schon einen angenommenen Token -- erst einloesen'|'reihenfolge'",
+        "fehler|'kein Schluessel der Inhaberin im Geraet'|'kein_schluessel'",
+        "fehler|'keine Ablage fuer die Chiffrate'|'geraet'",
+        "fehler|'n oder v'|'eingabe'",
+        "fehler|'n zu gross fuer den Speicher dieses Geraets'|'eingabe'",
+        "fehler|'noch kein Token abgeholt'|'reihenfolge'",
+        "fehler|'noch kein Token abgeholt'|'reihenfolge'",
+        "fehler|'noch nicht gelost'|'kette'",
+        "fehler|`${vorne}HTTP ${status}`|'antwort'",
+        "fehler|`${vorne}HTTP ${status}`|'kette'",
+        "fehler|`${vorne}HTTP ${status}`|'netz'",
+        "fehler|`${was}: nicht in ${WARTEN_MAX_MS / 60_000} Minuten auf der Kette`|'kette'",
+        "fehler|`Geloste ${konto} nicht (eindeutig) im Register`|'antwort'",
+        "fehler|`gewaehlt ist die andere Stelle; eine Vorlage fuer Stelle ${b} waere eine Doppelvorlage -- nicht unterschrieben`|'kette'",
+        "fehler|`v = ${v}, aber ${verschluesseln.length} Validatoren zum Verschluesseln`|'eingabe'",
+        "verloren|'Zustand im Geraet beschaedigt (Anker)'|'anker_beschaedigt'",
+        "verloren|'Zustand im Geraet beschaedigt (Anker)'|'anker_beschaedigt'",
+        "verloren|'Zustand im Geraet beschaedigt oder ausgetauscht'|'chiffrat_ausgetauscht'",
+        "verloren|'Zustand im Geraet beschaedigt oder ausgetauscht'|'chiffrat_ausgetauscht'",
+      ].sort(),
+    );
   });
 
   test('H1 der Prüfung von #211: Zustand null, Zahl, Text oder Liste ist zustand_unlesbar, kein TypeError', async () => {
@@ -781,5 +950,175 @@ describe('Nr. 140 Teil 1: feste Codes der Lesefehler', () => {
     expect(f.code).toBe('zustand_unlesbar');
     expect(new ZustandVerloren('x', 'anker_beschaedigt')).toBeInstanceOf(QuantenSFehler);
     expect(Object.prototype.hasOwnProperty.call(new QuantenSFehler('x'), 'code')).toBe(false);
+  });
+});
+
+describe('Nr. 140 Teil 2a: jeder Fehler der Inhaberin trägt seine Art', () => {
+  const ARTEN = ['netz', 'antwort', 'eingabe', 'reihenfolge', 'kette', 'pruefung', 'geraet'] as const;
+  const CODES = ['anker_beschaedigt', 'chiffrat_ausgetauscht', 'rest_ohne_anker', 'zustand_unlesbar', 'keine_ablage', 'kein_schluessel'] as const;
+  const eigen = (o: object, k: string) => Object.prototype.hasOwnProperty.call(o, k);
+
+  async function artVon(f: () => unknown): Promise<{ art: string | undefined; code: string | undefined; meldung: string }> {
+    try {
+      await f();
+    } catch (e) {
+      if (!(e instanceof QuantenSFehler)) return { art: `kein QuantenSFehler: ${String(e)}`, code: undefined, meldung: '' };
+      return { art: e.art, code: e.code, meldung: e.message };
+    }
+    return { art: 'kein Fehler', code: undefined, meldung: '' };
+  }
+  const antwort = (status: number, text: string) =>
+    (async () => ({ status, ok: status >= 200 && status < 300, text: async () => text })) as unknown as typeof fetch;
+
+  test('eine Art setzt art und keinen code; ein Code setzt code und die Art geraet', () => {
+    for (const art of ARTEN) {
+      const f = new QuantenSFehler('x', art);
+      expect(f.art).toBe(art);
+      expect(eigen(f, 'code')).toBe(false);
+    }
+    for (const code of CODES) {
+      const f = new QuantenSFehler('x', code);
+      expect([f.code, f.art]).toEqual([code, 'geraet']);
+    }
+    expect([new ZustandVerloren('x', 'anker_beschaedigt').art, new ZustandVerloren('x', 'chiffrat_ausgetauscht').art]).toEqual(['geraet', 'geraet']);
+    const ohne = new QuantenSFehler('x');
+    expect([eigen(ohne, 'code'), eigen(ohne, 'art')]).toEqual([false, false]);
+  });
+
+  test('Missbrauch: unbekannte Werte, Namen aus dem Prototyp und Werte, die kein Text sind, setzen weder code noch art', () => {
+    const fremd: unknown[] = [
+      'unbekannt', '', 'Netz', ' netz', 'toString', '__proto__', 'constructor', 'hasOwnProperty', 'valueOf',
+      5, null, true, ['netz'], ['anker_beschaedigt'], { toString: () => 'netz' }, { toString: () => 'anker_beschaedigt' },
+    ];
+    for (const w of fremd) {
+      const f = new QuantenSFehler('x', w as 'netz');
+      expect([String(w), eigen(f, 'code'), eigen(f, 'art')]).toEqual([String(w), false, false]);
+    }
+  });
+
+  test('Eingabe, Reihenfolge, Kette, Prüfung und die Codes des Zustands', async () => {
+    const w = welt();
+    expect(await artVon(() => neu(w.u, 1, 2, STELLEN))).toEqual({ art: 'eingabe', code: undefined, meldung: 'n oder v' });
+    expect(await artVon(() => stelleLesen('kaputt'))).toEqual({ art: 'eingabe', code: undefined, meldung: 'Annahmestelle: Form adresse=schluessel' });
+    const v = [{ adresse: '0x' + '11'.repeat(20), api: 'https://validator.test/api' }];
+    expect(await artVon(() => abholen(w.u, 'ab'.repeat(32), v))).toEqual({ art: 'reihenfolge', code: undefined, meldung: 'erst eine Bestellung anlegen' });
+    await neu(w.u, 64, 2, STELLEN);
+    expect(await artVon(() => neu(w.u, 64, 2, STELLEN))).toEqual({ art: 'reihenfolge', code: undefined, meldung: 'es gibt schon eine Bestellung -- erst abholen oder vergessen' });
+    const K = 'ab'.repeat(32);
+    await zustandSchreiben(w.u, { ...(await zustandLesen(w.u))!, k: K });
+    w.u.fetchFn = antwort(200, JSON.stringify({ k: K }));
+    expect(await artVon(() => vergessen(w.u))).toEqual({ art: 'reihenfolge', code: undefined, meldung: 'der Token steht noch auf der Kette -- erst einloesen' });
+    expect(await artVon(() => beendetAbweisen({ k: K, tot: true, urteil: 'tot' } as unknown as KettenStand))).toEqual({
+      art: 'kette',
+      code: undefined,
+      meldung: 'der Token ist tot (Urteil der Kette) -- diese Vorlage gilt nicht mehr',
+    });
+    const z = { ...(await zustandLesen(w.u))!, basenHash: ['aa', 'bb'] };
+    expect(await artVon(() => bestellungAus(w.u, z, '01'.repeat(32)))).toEqual({ art: 'pruefung', code: undefined, meldung: 'Chiffrate der Bestellung fehlen oder passen nicht' });
+    const w2 = welt();
+    w2.speicher.m.set(ANKER, 'kein json');
+    expect(await artVon(() => zustandAnzeigen(w2.u))).toEqual({ art: 'geraet', code: 'anker_beschaedigt', meldung: 'Zustand im Geraet beschaedigt (Anker)' });
+  });
+
+  test('Gerät: defekter Zufall', async () => {
+    const w = welt();
+    const z0 = w.u.zufall;
+    w.u.zufall = (n) => (n === 32 ? z0(n).slice(1) : z0(n));
+    const z = { n: 64, v: 2, y: '00'.repeat(8), stellen: [STELLEN[0].adresse, STELLEN[1].adresse], stellenSchluessel: [STELLEN[0].schluessel, STELLEN[1].schluessel] } as Parameters<typeof zustandSchreiben>[1];
+    expect(await artVon(() => zustandSchreiben(w.u, z))).toEqual({ art: 'geraet', code: undefined, meldung: 'Zufall' });
+  });
+
+  test('Netz: kein Netz, HTTP 503; Eingabe: Adresse des Knotens; Antwort: kein JSON, zu groß, fremdes K', async () => {
+    const w = welt();
+    const K = 'ab'.repeat(32);
+    w.u.fetchFn = (async () => {
+      throw new TypeError('Network request failed');
+    }) as unknown as typeof fetch;
+    expect(await artVon(() => stand(w.u, K))).toEqual({ art: 'netz', code: undefined, meldung: 'Netz oder Antwort nicht lesbar' });
+    w.u.fetchFn = antwort(503, '');
+    expect(await artVon(() => stand(w.u, K))).toEqual({ art: 'netz', code: undefined, meldung: 'HTTP 503' });
+    // Die Adresse eines Knotens gibt die Person ein (validatorenLesen); eine falsche ist eine Eingabe, kein Netzfehler.
+    expect(await artVon(() => apiPruefen('http://knoten.test/api'))).toEqual({ art: 'eingabe', code: undefined, meldung: 'API: nur https, ohne Benutzerangabe' });
+    expect(await artVon(() => apiPruefen('kein url'))).toEqual({ art: 'eingabe', code: undefined, meldung: 'API: keine Adresse' });
+    w.u.fetchFn = antwort(200, '{kein json');
+    expect(await artVon(() => stand(w.u, K))).toEqual({ art: 'antwort', code: undefined, meldung: 'Antwort nicht lesbar (kein JSON)' });
+    w.u.fetchFn = antwort(200, '12345');
+    expect(await artVon(() => holeJson(w.u, 'https://knoten.test/api/x', 4))).toEqual({ art: 'antwort', code: undefined, meldung: 'Antwort zu gross' });
+    w.u.fetchFn = antwort(200, JSON.stringify({ k: 'cd'.repeat(32) }));
+    expect(await artVon(() => stand(w.u, K))).toEqual({ art: 'antwort', code: undefined, meldung: 'Stand: fremdes K' });
+  });
+
+  // N2 der Prüfung von #214: Eine Ablehnung, die ein neuer Versuch nicht
+  // behebt, heißt nie netz (die Seite sagt dort „versuche es später“).
+  test('N2 der Prüfung von #214: HTTP-Fehler nach Status -- 409 kette, 5xx, 408 und 429 netz, jeder andere 4xx antwort', async () => {
+    const w = welt();
+    const K = 'ab'.repeat(32);
+    const wallet = '0x' + '11'.repeat(20);
+    const faelle: [number, string][] = [
+      [409, 'kette'],
+      [400, 'antwort'],
+      [401, 'antwort'],
+      [403, 'antwort'],
+      [405, 'antwort'],
+      [413, 'antwort'],
+      [422, 'antwort'],
+      [499, 'antwort'],
+      [408, 'netz'],
+      [429, 'netz'],
+      [500, 'netz'],
+      [502, 'netz'],
+      [503, 'netz'],
+      [599, 'netz'],
+      [0, 'netz'],
+      [304, 'netz'],
+    ];
+    for (const [status, art] of faelle) {
+      w.u.fetchFn = antwort(status, '{"error":"x"}');
+      expect([status, await artVon(() => holeJson(w.u, 'https://knoten.test/api/x', 4096))]).toEqual([status, { art, code: undefined, meldung: `HTTP ${status}` }]);
+      expect([status, await artVon(() => einreichen(w.u, 's_binden', wallet, { k: K }))]).toEqual([status, { art, code: undefined, meldung: `Bindung: HTTP ${status}` }]);
+    }
+    // 404 einer Abfrage geht an den Aufrufer (stand: keine Note); beim Einreichen ist es eine Ablehnung wie 400.
+    w.u.fetchFn = antwort(404, '');
+    expect(await stand(w.u, K)).toBeNull();
+    expect(await artVon(() => einreichen(w.u, 's_waehlen', wallet, { k: K }))).toEqual({ art: 'antwort', code: undefined, meldung: 'Wahl: HTTP 404' });
+    w.u.fetchFn = antwort(409, '{"error":"rejected: x"}');
+    expect(await artVon(() => einreichen(w.u, 's_ipfand_zurueck', wallet, { k: K }))).toEqual({ art: 'kette', code: undefined, meldung: 'Rückgabe des Pfands: HTTP 409' });
+    expect(await artVon(() => stand(w.u, K))).toEqual({ art: 'kette', code: undefined, meldung: 'HTTP 409' });
+    // Kein Netz beim Einreichen bleibt netz.
+    w.u.fetchFn = (async () => {
+      throw new TypeError('Network request failed');
+    }) as unknown as typeof fetch;
+    expect(await artVon(() => einreichen(w.u, 's_anmelden', wallet, { k: K }))).toEqual({ art: 'netz', code: undefined, meldung: 'Netz' });
+  });
+
+  // H2 der Prüfung von #214: Der Dienst der Validatoren meldet ein unbekanntes
+  // K und einen Dienst, der nicht bereit ist, mit 409. Ein 404 kommt nur, wenn
+  // es unter der eingegebenen Adresse keinen solchen Dienst gibt.
+  test('H2 der Prüfung von #214: 404 unter der Adresse eines Validators ist eine Eingabe, 409 die Kette; eine Antwort in falscher Form bleibt antwort', async () => {
+    const w = welt();
+    const K = 'ab'.repeat(32);
+    const api = 'https://validator.test/api';
+    w.u.fetchFn = antwort(404, '');
+    expect(await artVon(() => abschnittHolen(w.u, api, K))).toEqual({
+      art: 'eingabe',
+      code: undefined,
+      meldung: 'Abschnitt: unter dieser Adresse kein Dienst der Validatoren (HTTP 404)',
+    });
+    expect(await artVon(() => validatorSchluessel(w.u, api))).toEqual({
+      art: 'eingabe',
+      code: undefined,
+      meldung: 'Validator: unter dieser Adresse kein Dienst der Validatoren (HTTP 404)',
+    });
+    w.u.fetchFn = antwort(409, '{"error":"rejected: kein Abschnitt zu diesem K"}');
+    expect(await artVon(() => abschnittHolen(w.u, api, K))).toEqual({ art: 'kette', code: undefined, meldung: 'HTTP 409' });
+    expect(await artVon(() => validatorSchluessel(w.u, api))).toEqual({ art: 'kette', code: undefined, meldung: 'HTTP 409' });
+    w.u.fetchFn = antwort(200, '[]');
+    expect(await artVon(() => abschnittHolen(w.u, api, K))).toEqual({ art: 'antwort', code: undefined, meldung: 'Abschnitt: keine Antwort' });
+    w.u.fetchFn = antwort(200, JSON.stringify({ zaehlung: 1 }));
+    expect(await artVon(() => abschnittHolen(w.u, api, K))).toEqual({ art: 'antwort', code: undefined, meldung: 'Abschnitt: Felder' });
+    w.u.fetchFn = antwort(200, JSON.stringify({ schluessel: 'kein schluessel' }));
+    expect(await artVon(() => validatorSchluessel(w.u, api))).toEqual({ art: 'antwort', code: undefined, meldung: 'Validator: kein Schluessel' });
+    w.u.fetchFn = antwort(200, 'null');
+    expect(await artVon(() => validatorSchluessel(w.u, api))).toEqual({ art: 'antwort', code: undefined, meldung: 'Validator: kein Schluessel' });
   });
 });
