@@ -782,6 +782,11 @@ describe('Nr. 140 Teil 1: feste Codes der Lesefehler', () => {
     );
     expect(mitArtTyp.sort()).toEqual(
       [
+        // Die Token-Seite liest die Art nur aus einem QuantenSFehler und nur
+        // über ihre Tabelle ART_TEXT (Nr. 140 Teil 2a-2).
+        "app/quanten-token.tsx|import { QuantenSFehler, type Bestellung, type QuantenSArt, type QuantenSCode } from '@/lib/quantenS';",
+        'app/quanten-token.tsx|type Grund = { text: string; code?: QuantenSCode; art?: QuantenSArt };',
+        'app/quanten-token.tsx|const ART_TEXT: Record<QuantenSArt, TranslationKey> = {',
         'lib/quantenS.ts|export type QuantenSArt = (typeof ARTEN)[number];',
         'lib/quantenS.ts|readonly art?: QuantenSArt;',
         'lib/quantenS.ts|constructor(text: string, grund?: QuantenSCode | QuantenSArt) {',
@@ -791,12 +796,16 @@ describe('Nr. 140 Teil 1: feste Codes der Lesefehler', () => {
     );
     // Nur der Konstruktor von QuantenSFehler setzt art und code. Die zwei
     // Zeilen aus lib/biometricIdentity.ts füllen ein Ergebnis der Biometrie,
-    // keinen Fehler.
+    // keinen Fehler. Die zwei Zeilen aus app/quanten-token.tsx füllen den
+    // Grund der Seite (grundAus), auch keinen Fehler: aus einem
+    // QuantenSFehler, nur mit einem Wert, den GRUND_TEXT oder ART_TEXT führt.
     expect(anhaengen.sort()).toEqual(
       [
         'lib/quantenS.ts|this.art = art;',
         'lib/quantenS.ts|this.code = code;',
         "lib/quantenS.ts|this.art = 'geraet';",
+        'app/quanten-token.tsx|if (e.code !== undefined && Object.prototype.hasOwnProperty.call(GRUND_TEXT, e.code)) g.code = e.code;',
+        'app/quanten-token.tsx|if (e.art !== undefined && Object.prototype.hasOwnProperty.call(ART_TEXT, e.art)) g.art = e.art;',
         'lib/biometricIdentity.ts|Object.assign(ergebnis, await lebensnachweisAnKette(nachweis));',
         'lib/biometricIdentity.ts|Object.assign(ergebnis, ketteAntwortDeuten(await submitLivenessRenewal(ergebnis.erneuerung)));',
       ].sort(),
