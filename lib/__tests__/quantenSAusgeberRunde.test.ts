@@ -1182,7 +1182,7 @@ describe('Nr. 140 Teil 2c: Arten der Fehler der Stelle in Weg B', () => {
     expect(w.k.kasten.filter((b) => LOS.includes(b.an))).toEqual([]);
   });
 
-  test('beim Einlösen: gespeicherte Antworten und Paket, Ausweg ohne Paket, ohne Token, ohne t und mit zu wenigen Antworten', async () => {
+  test('beim Einlösen: gespeicherte Antworten und Paket, Ausweg ohne Paket, ohne Token, mit falschem t und mit zu wenigen Antworten', async () => {
     const w = await bisVorlage(1);
     const su = stelleUmgebung(w.k, '7c');
     const S = STELLE_SCHL[1];
@@ -1190,25 +1190,51 @@ describe('Nr. 140 Teil 2c: Arten der Fehler der Stelle in Weg B', () => {
     const s = await oeffnungenSammeln(su, S);
     expect(s.fehlen).toEqual([3]);
     expect(s.paket).toBe(true);
+    const ohne = (o: Record<string, unknown>, feld: string) => Object.fromEntries(Object.entries(o).filter(([k]) => k !== feld));
     const antwort1 = (await su.ablage!.lesen(STELLE_ANTWORT + 1))!;
-    for (const kaputt of ['kein json', 'null', '5', '[]']) {
+    const a1 = JSON.parse(antwort1);
+    // Missbrauch: jede gesicherte Antwort in anderer Form als beim Empfang ist
+    // unlesbar -- vorher ging ein Objekt mit passenden x, k und b an den
+    // Adapter (ohne pakete ein TypeError, sonst ein Fehler ohne Art).
+    for (const kaputt of [
+      'kein json', 'null', '5', '[]', '{}',
+      JSON.stringify(ohne(a1, 'pakete')), JSON.stringify(ohne(a1, 'abschnitt')), JSON.stringify({ ...a1, zusatz: 1 }),
+      JSON.stringify({ ...a1, pakete: null }), JSON.stringify({ ...a1, pakete: { 2: 5 } }), JSON.stringify({ ...a1, oeffnung: 5 }),
+      JSON.stringify({ ...a1, abschnitt: [] }), JSON.stringify({ ...a1, b: 2 }), JSON.stringify({ ...a1, x: '1' }),
+    ]) {
       await su.ablage!.schreiben(STELLE_ANTWORT + 1, kaputt, false);
       expect(await artVon(annehmenWegB(su, S))).toEqual({ art: 'geraet', meldung: 'Antwort 1 im Gerät unlesbar' });
     }
-    await su.ablage!.schreiben(STELLE_ANTWORT + 1, JSON.stringify({ ...JSON.parse(antwort1), x: 2 }), false);
+    await su.ablage!.schreiben(STELLE_ANTWORT + 1, JSON.stringify({ ...a1, x: 2 }), false);
     expect(await artVon(annehmenWegB(su, S))).toEqual({ art: 'geraet', meldung: 'Antwort 1 im Gerät passt nicht' });
     await su.ablage!.schreiben(STELLE_ANTWORT + 1, antwort1, false);
     const paket = (await su.ablage!.lesen(STELLE_PAKET))!;
-    await su.ablage!.schreiben(STELLE_PAKET, 'kein json', false);
-    expect(await artVon(annehmenWegB(su, S))).toEqual({ art: 'geraet', meldung: 'Paket im Gerät unlesbar' });
+    const p = JSON.parse(paket) as Record<string, unknown>[];
+    expect(p).toHaveLength(4);
+    const ersterAnders = (ab: unknown) => JSON.stringify(p.map((x, i) => (i === 0 ? ab : x)));
+    // Missbrauch: jedes gesicherte Paket, das keine Liste mit einem Abschnitt je
+    // Geloste ist, jeder mit einer Liste von Blättern (Texte), ist unlesbar.
+    for (const kaputt of [
+      'kein json', 'null', '5', '"x"', '{}', '[]', '[null]',
+      JSON.stringify(p.slice(1)), JSON.stringify([...p, p[0]]),
+      ersterAnders(null), ersterAnders([p[0]]), ersterAnders(ohne(p[0], 'blaetter')), ersterAnders({ ...p[0], blaetter: 5 }), ersterAnders({ ...p[0], blaetter: [1] }),
+    ]) {
+      await su.ablage!.schreiben(STELLE_PAKET, kaputt, false);
+      expect(await artVon(annehmenWegB(su, S))).toEqual({ art: 'geraet', meldung: 'Paket im Gerät unlesbar' });
+    }
     await su.ablage!.loeschen(STELLE_PAKET);
     expect(await artVon(annehmenWegB(su, S))).toEqual({ art: 'reihenfolge', meldung: 'die Öffnung der Gelosten 3 fehlt noch, und es gibt kein Paket des Ausgebers -- erst sammeln' });
     await su.ablage!.schreiben(STELLE_PAKET, paket, false);
     const token = w.k.kette.token!;
     w.k.kette.token = null;
     expect(await artVon(annehmenWegB(su, S))).toEqual({ art: 'kette', meldung: 'der Token steht nicht (mehr) auf der Kette' });
-    w.k.kette.token = { ...token, t: '2' };
-    expect(await artVon(annehmenWegB(su, S))).toEqual({ art: 'antwort', meldung: 'Stand: t' });
+    // Missbrauch: eine Schwelle, die keine ganze Zahl von 1 bis v ist (v = 4).
+    // Vorher ging 0, -1 oder 2.5 an annehmenAlsStelle (Fehler ohne Art), und 5
+    // hieß „zu wenige Antworten“: warten auf eine Antwort, die nie reicht.
+    for (const t of ['2', null, 0, -1, 2.5, 5]) {
+      w.k.kette.token = { ...token, t };
+      expect(await artVon(annehmenWegB(su, S))).toEqual({ art: 'antwort', meldung: 'Stand: t' });
+    }
     w.k.kette.token = { ...token, t: 4 };
     expect(await artVon(annehmenWegB(su, S))).toEqual({ art: 'reihenfolge', meldung: 'zu wenige Antworten für den Ausweg: 3, verlangt 4' });
     expect(w.k.kette.anmeldungen).toHaveLength(0);

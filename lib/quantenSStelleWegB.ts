@@ -217,6 +217,14 @@ function antwortLesen(m: Nachricht): Antwort {
   } catch {
     return fehler('Öffnung: kein JSON', 'antwort');
   }
+  return antwortForm(o);
+}
+
+/**
+ * Genau die Felder und Typen einer Antwort, sonst ein Fehler der Art antwort.
+ * annehmenWegB prüft damit auch jede gesicherte Antwort.
+ */
+function antwortForm(o: unknown): Antwort {
   if (!o || typeof o !== 'object' || Array.isArray(o) || Object.keys(o).sort().join(',') !== 'abschnitt,b,k,oeffnung,pakete,x') fehler('Öffnung: Felder', 'antwort');
   const a = o as Record<string, unknown>;
   if (typeof a.k !== 'string' || (a.b !== 0 && a.b !== 1) || typeof a.x !== 'number' || !Number.isInteger(a.x)) fehler('Öffnung: k, b, x', 'antwort');
@@ -388,13 +396,15 @@ export async function annehmenWegB(u: Umgebung, schluessel: string, fortschritt:
       fehlend.push(x);
       continue;
     }
+    // Gesichert hat oeffnungenSammeln nur Antworten, die antwortLesen annahm:
+    // jede andere Form (auch null, eine Zahl, eine Liste, ein fehlendes,
+    // zusätzliches oder falsches Feld) ist im Gerät unlesbar.
     let ant: Antwort;
     try {
-      ant = JSON.parse(roh) as Antwort;
+      ant = antwortForm(JSON.parse(roh));
     } catch {
       return fehler(`Antwort ${x} im Gerät unlesbar`, 'geraet');
     }
-    if (!ant || typeof ant !== 'object' || Array.isArray(ant)) fehler(`Antwort ${x} im Gerät unlesbar`, 'geraet');
     if (ant.x !== x || ant.k !== a.k || ant.b !== a.b) fehler(`Antwort ${x} im Gerät passt nicht`, 'geraet');
     antworten.push(ant);
   }
@@ -406,14 +416,29 @@ export async function annehmenWegB(u: Umgebung, schluessel: string, fortschritt:
     if (roh === null) fehler(`die Öffnung der Gelosten ${fehlend.join(', ')} fehlt noch, und es gibt kein Paket des Ausgebers -- erst sammeln`, 'reihenfolge');
     const st = await stand(u, a.k);
     if (!st) fehler('der Token steht nicht (mehr) auf der Kette', 'kette');
+    // Die Schwelle t ist eine ganze Zahl von 1 bis v, wie die Kette sie beim
+    // Ausgeben verlangt; jeder andere Wert ist ein Stand in falscher Form.
     const t = st.t;
-    if (typeof t !== 'number') fehler('Stand: t', 'antwort');
+    if (typeof t !== 'number' || !Number.isInteger(t) || t < 1 || t > a.validatoren.length) fehler('Stand: t', 'antwort');
     if (a.validatoren.length - fehlend.length < t) fehler(`zu wenige Antworten für den Ausweg: ${a.validatoren.length - fehlend.length}, verlangt ${String(t)}`, 'reihenfolge');
+    let abschnitte: unknown;
     try {
-      alle = (JSON.parse(roh) as PaketAbschnitt[]).flatMap((ab) => ab.blaetter);
+      abschnitte = JSON.parse(roh);
     } catch {
       return fehler('Paket im Gerät unlesbar', 'geraet');
     }
+    // Gesichert hat oeffnungenSammeln die geprüften Abschnitte des Pakets: eine
+    // Liste mit einem Objekt je Geloste, jedes mit einer Liste von Blättern
+    // (Texte). Jede andere Form ist im Gerät unlesbar. Die Blätter selbst
+    // prüft annehmenAlsStelle an der Wurzel auf der Kette.
+    if (
+      !Array.isArray(abschnitte) ||
+      abschnitte.length !== a.validatoren.length ||
+      !abschnitte.every((ab) => ab && typeof ab === 'object' && !Array.isArray(ab) && Array.isArray(ab.blaetter) && ab.blaetter.every((h: unknown) => typeof h === 'string'))
+    ) {
+      fehler('Paket im Gerät unlesbar', 'geraet');
+    }
+    alle = (abschnitte as PaketAbschnitt[]).flatMap((ab) => ab.blaetter);
   }
   const validatoren = a.validatoren.map((adresse, i) => ({ adresse, api: gelosteApi(i + 1) }));
   return annehmenAlsStelle({ ...u, fetchFn: adapter(u.fetchFn, antworten, alle) }, schluessel, a.vorlage, validatoren, fortschritt);
