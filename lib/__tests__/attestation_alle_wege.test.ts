@@ -42,7 +42,7 @@ const VEKTOR_AUFNAHME = '3d5eb6fe56a52c3c85c5b2fb3dd66f07dc588704883ac0c0b77d879
 const VEKTOR_REQUEST_HASH = '536c54a194afcf9bfa8f15a8767dff49cc93e3dff7920ffe39e8f19af40970c3';
 
 class Formular {
-  felder: Array<[string, unknown]> = [];
+  felder: [string, unknown][] = [];
   append(k: string, v: unknown) { this.felder.push([k, v]); }
   get(k: string) { return this.felder.find(([n]) => n === k)?.[1]; }
 }

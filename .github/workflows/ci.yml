@@ -47,7 +47,11 @@ jobs:
       - run: npm audit --omit=dev --json > "$RUNNER_TEMP/audit.json" || true
       - run: bash scripts/audit_pruefen.sh "$RUNNER_TEMP/audit.json" audit-ausnahmen.json
       - run: npx tsc --noEmit
-      - run: npx expo lint
+      # Ohne Pfad prueft `expo lint` nur app/, components/ und src/; alles
+      # andere, etwa lib/ (Wallet, Unterschriften, Quantengeld), hooks/,
+      # plugins/, vendor/ und die Tests, blieb ungeprueft (OFFEN Nr. 153).
+      # Darum die ganze App, und schon eine Warnung bricht ab.
+      - run: npx expo lint . --max-warnings 0
       - run: npx jest
       # Pruefung vor dem Veroeffentlichen (release-apk.yml) mit Missbrauchsfaellen.
       - run: bash scripts/test_release_lauf_pruefen.sh

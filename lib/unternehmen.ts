@@ -56,7 +56,6 @@ export function normName(n: string): string {
 
 /** Wie normText der Kette (Verzeichnis): Steuerzeichen und | zu Leerzeichen, getrimmt, hoechstens max Zeichen. */
 export function normText(s: string, max: number): string {
-  // eslint-disable-next-line no-control-regex
   const t = String(s ?? '').replace(/[\u0000-\u001f\u007f|]/g, ' ').trim();
   return Array.from(t).slice(0, max).join('');
 }

@@ -11,7 +11,6 @@
 import * as fs from 'fs';
 import * as path from 'path';
 
-// eslint-disable-next-line @typescript-eslint/no-require-imports
 const plugin = require('../../plugins/withKeineSicherung.js');
 
 const wurzel = path.resolve(__dirname, '..', '..');
