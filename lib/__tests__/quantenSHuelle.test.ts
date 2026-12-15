@@ -2,7 +2,8 @@
 // unterschreiben, dann verschlüsseln; öffnen prüft alles; Zusammensetzer
 // begrenzt und gegen Wiederholung.
 import { ethers } from 'ethers';
-import { INHALT_MAX } from '../briefkasten';
+import { INHALT_MAX, ZEIT_SPIEL } from '../briefkasten';
+import * as quantenSModul from '../quantenS';
 import { QuantenSFehler, adresseVon, eciesVerschluesseln, pubVon, unterschreiben } from '../quantenS';
 import {
   ALTER_MAX,
@@ -234,5 +235,172 @@ describe('Zusammensetzer', () => {
       }
       expect([JSON.stringify(kaputt), fehlerArt]).toEqual([JSON.stringify(kaputt), 'gespeicherte Liste: Form']);
     }
+  });
+});
+
+// ------------------------------------------------------------ Nr. 140 Teil 2d: Arten der Fehler der Hülle
+
+describe('Nr. 140 Teil 2d: Arten der Fehler der Hülle', () => {
+  function artVon(f: () => unknown): { art: string | undefined; meldung: string } {
+    try {
+      f();
+    } catch (e) {
+      if (!(e instanceof QuantenSFehler)) return { art: `kein QuantenSFehler: ${String(e)}`, meldung: '' };
+      return { art: e.art, meldung: e.message };
+    }
+    return { art: 'kein Fehler', meldung: '' };
+  }
+  const zuB = pubVon(B);
+  /** Ein Brief an B mit beliebigem Inhalt (für Hüllen, die kein Objekt sind). */
+  const briefMit = (inhalt: Uint8Array) => eciesVerschluesseln(zuB, inhalt, festerZufall('roh'));
+  const teilVon = (x: Partial<Teil> = {}): Teil => {
+    const stueck = x.stueck ?? new Uint8Array([1, 2, 3]);
+    return { art: 'antwort', von: adresseVon(A), pub: pubVon(A), id: 'ef'.repeat(16), zeit: JETZT, teil: 0, teile: 1, gesamt: sha(stueck), stueck, ...x };
+  };
+
+  test('einpacken: ein Argument außerhalb seines Bereichs ist eingabe, der Zufall des Geräts geraet', () => {
+    const z = festerZufall('2d');
+    expect(artVon(() => einpacken(A, an(B), 'antwort', new Uint8Array(0), JETZT, z))).toEqual({ art: 'eingabe', meldung: 'Nutzlast leer' });
+    expect(artVon(() => einpacken(A, an(B), 'antwort', new Uint8Array(TEILE_MAX * TEIL_NUTZLAST + 1), JETZT, z))).toEqual({
+      art: 'eingabe',
+      meldung: `Nutzlast: höchstens ${TEILE_MAX * TEIL_NUTZLAST} Byte`,
+    });
+    expect(artVon(() => einpacken(A, an(B), 'geld' as 'antwort', nutzlast(1), JETZT, z))).toEqual({ art: 'eingabe', meldung: 'Art' });
+    for (const zeit of [0, -1, 1.5, Number.NaN, Number.MAX_SAFE_INTEGER + 1]) {
+      expect([zeit, artVon(() => einpacken(A, an(B), 'antwort', nutzlast(1), zeit, z))]).toEqual([zeit, { art: 'eingabe', meldung: 'Zeit' }]);
+    }
+    // Missbrauch: ein Zufall, der zu wenige oder zu viele Byte gibt.
+    for (const n of [0, 15, 17]) {
+      expect([n, artVon(() => einpacken(A, an(B), 'antwort', nutzlast(1), JETZT, () => new Uint8Array(n)))]).toEqual([n, { art: 'geraet', meldung: 'Zufall' }]);
+    }
+  });
+
+  test('einpacken: ein Brief über INHALT_MAX ist eingabe (TEIL_NUTZLAST ist so bemessen, dass das nicht vorkommt)', () => {
+    const spion = jest.spyOn(quantenSModul, 'eciesVerschluesseln').mockReturnValue('ab'.repeat(INHALT_MAX + 1));
+    try {
+      expect(artVon(() => einpacken(A, an(B), 'antwort', nutzlast(1), JETZT, festerZufall('2d')))).toEqual({ art: 'eingabe', meldung: 'Brief zu groß' });
+    } finally {
+      spion.mockRestore();
+    }
+  });
+
+  test('öffnen: ein Brief oder eine Hülle in falscher Form ist antwort', () => {
+    for (const brief of ['zz', 'a', '', 'AB', 'ab'.repeat(INHALT_MAX + 1), 5, null]) {
+      expect([brief, artVon(() => oeffnen(B, brief as string, JETZT))]).toEqual([brief, { art: 'antwort', meldung: 'Brief: Form' }]);
+    }
+    // Missbrauch: kein JSON, kein UTF-8 oder kein Objekt nach dem Entschlüsseln.
+    expect(artVon(() => oeffnen(B, briefMit(ethers.toUtf8Bytes('kein json')), JETZT))).toEqual({ art: 'antwort', meldung: 'Hülle: kein JSON' });
+    expect(artVon(() => oeffnen(B, briefMit(new Uint8Array([0xff, 0xfe])), JETZT))).toEqual({ art: 'antwort', meldung: 'Hülle: kein JSON' });
+    for (const roh of ['null', '5', '"x"', '[]', 'true']) {
+      expect([roh, artVon(() => oeffnen(B, briefMit(ethers.toUtf8Bytes(roh)), JETZT))]).toEqual([roh, { art: 'antwort', meldung: 'Hülle: Form' }]);
+    }
+    const faelle: [string, string, Record<string, unknown>, boolean?][] = [
+      ['fremdes Feld', 'Hülle: Felder', { extra: 1 }],
+      ['ohne Unterschrift', 'Hülle: Felder', {}, true],
+      ['Version 2', 'Hülle: Version', { v: 2 }],
+      ['unbekannte Art', 'Hülle: Art', { art: 'geld' }],
+      ['von ist keine Adresse', 'Hülle: von', { von: 'xyz' }],
+      ['id zu kurz', 'Hülle: id', { id: 'ab' }],
+      ['Zeit als Text', 'Hülle: Zeit', { zeit: String(JETZT) }],
+      ['Zeit 0', 'Hülle: Zeit', { zeit: 0 }],
+      ['Zeit negativ', 'Hülle: Zeit', { zeit: -1 }],
+      ['Zeit keine ganze Zahl', 'Hülle: Zeit', { zeit: JETZT + 0.5 }],
+      ['Teil hinter der Teilezahl', 'Hülle: Teil', { teil: 1, teile: 1 }],
+      ['Teilezahl 0', 'Hülle: Teil', { teil: 0, teile: 0 }],
+      ['zu viele Teile', 'Hülle: Teil', { teile: TEILE_MAX + 1, nutzlast: 'ab'.repeat(TEIL_NUTZLAST) }],
+      ['gesamt groß geschrieben', 'Hülle: gesamt', { gesamt: 'AB'.repeat(32) }],
+      ['Nutzlast groß geschrieben', 'Hülle: Nutzlast', { nutzlast: 'AB' }],
+      ['Nutzlast größer als ein Teil', 'Hülle: Nutzlast', { nutzlast: 'ab'.repeat(TEIL_NUTZLAST + 1) }],
+      ['kurzer Teil vor dem letzten', 'Hülle: Teilgröße', { teil: 0, teile: 2 }],
+      ['Unterschrift in falscher Form', 'Hülle: sig', { sig: '0x12' }, true],
+    ];
+    for (const [name, meldung, x, ohneSig] of faelle) {
+      expect([name, artVon(() => oeffnen(B, handHuelle(A, zuB, x, ohneSig), JETZT))]).toEqual([name, { art: 'antwort', meldung }]);
+    }
+  });
+
+  test('öffnen: eine Hülle, die nicht passt, ist pruefung', () => {
+    const faelle: [string, string, () => string][] = [
+      ['an C statt an B', 'Hülle: nicht an mich', () => handHuelle(A, zuB, { an: adresseVon(C) })],
+      ['älter als ALTER_MAX', 'Hülle: Zeit außerhalb des Fensters', () => handHuelle(A, zuB, { zeit: JETZT - ALTER_MAX - 1 })],
+      ['weiter als ZEIT_SPIEL in der Zukunft', 'Hülle: Zeit außerhalb des Fensters', () => handHuelle(A, zuB, { zeit: JETZT + ZEIT_SPIEL + 1 })],
+      ['C gibt sich als A aus', 'Hülle: Unterschrift passt nicht zum Absender', () => handHuelle(C, zuB)],
+      ['Nutzlast nach der Unterschrift getauscht', 'Hülle: Unterschrift passt nicht zum Absender', () => handHuelleMitTausch(nutzlast(100, 'anders'))],
+    ];
+    for (const [name, meldung, bau] of faelle) {
+      expect([name, artVon(() => oeffnen(B, bau(), JETZT))]).toEqual([name, { art: 'pruefung', meldung }]);
+    }
+    // Die Ränder des Fensters gelten noch.
+    expect(oeffnen(B, handHuelle(A, zuB, { zeit: JETZT - ALTER_MAX }), JETZT).zeit).toBe(JETZT - ALTER_MAX);
+    expect(oeffnen(B, handHuelle(A, zuB, { zeit: JETZT + ZEIT_SPIEL }), JETZT).zeit).toBe(JETZT + ZEIT_SPIEL);
+  });
+
+  test('öffnen: ein Schlüssel, der nicht zum Absender passt, ist pruefung', () => {
+    // unterschriftVon stellt den Schlüssel aus der Unterschrift einmal her;
+    // oeffnen danach noch einmal für die Antwort. Liefert die zweite
+    // Wiederherstellung den Schlüssel von C, weist oeffnen den Brief ab.
+    const brief = handHuelle(A, zuB);
+    const echt = ethers.SigningKey.recoverPublicKey;
+    let n = 0;
+    const spion = jest
+      .spyOn(ethers.SigningKey, 'recoverPublicKey')
+      .mockImplementation((d, s) => (n++ === 0 ? echt.call(ethers.SigningKey, d, s) : '0x' + pubVon(C)));
+    try {
+      expect(artVon(() => oeffnen(B, brief, JETZT))).toEqual({ art: 'pruefung', meldung: 'Hülle: Schlüssel des Absenders' });
+      expect(n).toBe(2);
+    } finally {
+      spion.mockRestore();
+    }
+    expect(oeffnen(B, brief, JETZT).pub).toBe(pubVon(A));
+  });
+
+  test('Zusammensetzer: eine beschädigte gespeicherte Liste ist geraet', () => {
+    const k = `${adresseVon(C)}|${'00'.repeat(16)}`;
+    for (const kaputt of [null, 5, '', {}, { length: 1 }, [null], [['x', 1]], [[1, 2]], [[k]], [[k, 1, 2]], [[k, -1]], [[k, 1.5]], [[k, '1']]]) {
+      const erg = artVon(() => new Zusammensetzer(kaputt as unknown as [string, number][]));
+      expect([JSON.stringify(kaputt), erg]).toEqual([JSON.stringify(kaputt), { art: 'geraet', meldung: 'gespeicherte Liste: Form' }]);
+    }
+    const lang = Array.from({ length: GESEHEN_MAX + 1 }, () => [k, 1] as [string, number]);
+    expect(artVon(() => new Zusammensetzer(lang))).toEqual({ art: 'geraet', meldung: 'gespeicherte Liste zu lang' });
+  });
+
+  test('Zusammensetzer: Wiederholung, Widerspruch und Gesamt-Hash sind pruefung', () => {
+    const z = new Zusammensetzer();
+    expect(z.hinzu(teilVon(), JETZT)).not.toBeNull();
+    expect(artVon(() => z.hinzu(teilVon(), JETZT))).toEqual({ art: 'pruefung', meldung: 'Hülle: schon erhalten' });
+    // auch nach einem Neustart mit der gespeicherten Liste
+    expect(artVon(() => new Zusammensetzer(z.gesehenListe()).hinzu(teilVon(), JETZT))).toEqual({ art: 'pruefung', meldung: 'Hülle: schon erhalten' });
+    const g = '11'.repeat(32);
+    const w = new Zusammensetzer();
+    expect(w.hinzu(teilVon({ teile: 2, gesamt: g }), JETZT)).toBeNull();
+    expect(artVon(() => w.hinzu(teilVon({ teile: 2, gesamt: g }), JETZT))).toEqual({ art: 'pruefung', meldung: 'Hülle: Teil doppelt' });
+    const widerspruch: Partial<Teil>[] = [
+      { teil: 1, teile: 3, gesamt: g },
+      { teil: 1, teile: 2, gesamt: '22'.repeat(32) },
+      { teil: 1, teile: 2, gesamt: g, art: 'auftrag' },
+      { teil: 1, teile: 2, gesamt: g, zeit: JETZT + 1 },
+    ];
+    for (const x of widerspruch) {
+      expect([x, artVon(() => w.hinzu(teilVon(x), JETZT))]).toEqual([x, { art: 'pruefung', meldung: 'Hülle: Teil passt nicht zu den anderen' }]);
+    }
+    expect(artVon(() => new Zusammensetzer().hinzu(teilVon({ gesamt: '33'.repeat(32) }), JETZT))).toEqual({ art: 'pruefung', meldung: 'Hülle: Gesamt-Hash passt nicht' });
+  });
+
+  test('Zusammensetzer: zu viele Briefe für eine Grenze sind antwort', () => {
+    const u = new Zusammensetzer();
+    for (let i = 0; i < OFFEN_MAX; i++) u.hinzu(teilVon({ id: i.toString(16).padStart(32, '0'), teile: 2 }), JETZT);
+    expect(artVon(() => u.hinzu(teilVon({ id: 'ff'.repeat(16), teile: 2 }), JETZT))).toEqual({ art: 'antwort', meldung: 'zu viele unfertige Nachrichten' });
+    const c = adresseVon(C);
+    const voll = Array.from({ length: GESEHEN_MAX }, (_, i) => [`${c}|${i.toString(16).padStart(32, '0')}`, JETZT] as [string, number]);
+    expect(artVon(() => new Zusammensetzer(voll).hinzu(teilVon(), JETZT))).toEqual({ art: 'antwort', meldung: 'zu viele erledigte Nachrichten' });
+    const b = new Zusammensetzer();
+    const gross = new Uint8Array(TEIL_NUTZLAST);
+    let erg = artVon(() => null);
+    // je Kennung nur TEILE_MAX - 1 Teile: keine Nachricht wird fertig.
+    for (let i = 0; i <= OFFEN_BYTES_MAX / TEIL_NUTZLAST && erg.art === 'kein Fehler'; i++) {
+      const t = teilVon({ teil: i % (TEILE_MAX - 1), teile: TEILE_MAX, stueck: gross, id: Math.floor(i / (TEILE_MAX - 1)).toString(16).padStart(32, '0'), gesamt: '44'.repeat(32) });
+      erg = artVon(() => b.hinzu(t, JETZT));
+    }
+    expect(erg).toEqual({ art: 'antwort', meldung: 'zu viele Byte in unfertigen Nachrichten' });
   });
 });
