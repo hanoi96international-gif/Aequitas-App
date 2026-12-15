@@ -17,7 +17,7 @@ import { ANTWORT, BESTAETIGUNG, RAHMEN, bestellPfand, losRunde, vergessen, zusta
 import { ANTWORTEN_MAX, antwortenStand, rahmenPruefen, auftraegeSenden, auftragBauen, beauftragen, ausgeben, bestaetigenAnfrageBauen, paketSenden, bestaetigungenAnfordern, bestaetigungenStand, sAusgabeNachricht, type Rahmen } from '../quantenSAusgeberRunde';
 import { Zusammensetzer, einpacken, oeffnen, type Nachricht } from '../quantenSHuelle';
 import { PAKET_GESEHEN, PAKET_NACH, einloesen, neuWegB, zustandLesen as inhaberinZustand, type Speicher, type Umgebung } from '../quantenSInhaberin';
-import { PAKET as STELLE_PAKET, annehmenWegB, oeffnungenAnfordern, oeffnungenSammeln } from '../quantenSStelleWegB';
+import { ANNAHME as STELLE_ANNAHME, ANTWORT as STELLE_ANTWORT, PAKET as STELLE_PAKET, annahmeWegBStand, annehmenWegB, oeffnungenAnfordern, oeffnungenSammeln } from '../quantenSStelleWegB';
 import { paketAbholen } from '../quantenSInhaberinPaket';
 import { runde, type Messer, type PraepUmgebung } from '../quantenSPraepAblauf';
 import { AUFTRAG_ALT, auftragLesen, auftragNachricht } from '../quantenSPraepAuftrag';
@@ -1069,5 +1069,180 @@ describe('B4b-4c-2f-2c: eine Geloste fehlt', () => {
     expect(s.paket).toBe(true);
     await expect(annehmenWegB(su, STELLE_SCHL[1])).rejects.toThrow('zu wenige Antworten');
     expect(w.k.kette.anmeldungen).toHaveLength(0);
+  });
+});
+
+// ------------------------------------------------------------ Nr. 140 Teil 2c: Arten der Fehler der Stelle in Weg B
+
+describe('Nr. 140 Teil 2c: Arten der Fehler der Stelle in Weg B', () => {
+  async function artVon(p: Promise<unknown>): Promise<{ art: string | undefined; meldung: string }> {
+    try {
+      await p;
+    } catch (e) {
+      if (!(e instanceof QuantenSFehler)) return { art: `kein QuantenSFehler: ${String(e)}`, meldung: '' };
+      return { art: e.art, meldung: e.message };
+    }
+    return { art: 'kein Fehler', meldung: '' };
+  }
+  // Die Plätze der Liste erledigter Hüllen und des Zählers (in der Bibliothek nicht ausgeführt).
+  const GESEHEN = 'aequitas.quantenS.stelle.wegb.gesehen';
+  const NACH = 'aequitas.quantenS.stelle.wegb.nach';
+
+  test('Gerät und Reihenfolge: ohne Ablage, vor dem Anfordern, beschädigte Annahme, Liste und Zähler', async () => {
+    const w = await bisVorlage(1);
+    const su = stelleUmgebung(w.k, '7a');
+    const S = STELLE_SCHL[1];
+    expect(await artVon(oeffnungenAnfordern({ ...su, ablage: undefined }, S, w.vorlageText))).toEqual({ art: 'geraet', meldung: 'ohne Ablage kein Weg B' });
+    expect(await artVon(annehmenWegB({ ...su, ablage: undefined }, S))).toEqual({ art: 'geraet', meldung: 'ohne Ablage kein Weg B' });
+    expect(await artVon(annehmenWegB(su, S))).toEqual({ art: 'reihenfolge', meldung: 'erst die Öffnungen anfordern' });
+    expect(await artVon(oeffnungenSammeln(su, S))).toEqual({ art: 'reihenfolge', meldung: 'erst die Öffnungen anfordern' });
+    await oeffnungenAnfordern(su, S, w.vorlageText);
+    const echt = (await su.ablage!.lesen(STELLE_ANNAHME))!;
+    // Missbrauch: jede Annahme, die kein Objekt mit Vorlage und Liste ist oder
+    // deren Vorlage sich nicht lesen lässt, ist unlesbar -- vorher ein TypeError
+    // oder ein Fehler der Vorlage ohne Art.
+    const a = JSON.parse(echt);
+    for (const kaputt of ['kein json', 'null', '5', '[]', '{}', JSON.stringify({ ...a, vorlage: 1 }), JSON.stringify({ ...a, validatoren: 'x' }), JSON.stringify({ ...a, validatoren: [1] }), JSON.stringify({ ...a, vorlage: 'x' })]) {
+      await su.ablage!.schreiben(STELLE_ANNAHME, kaputt, false);
+      // Nacheinander gestartet: ein Fehlschlag lässt keine Abweisung unbehandelt.
+      for (const f of [() => annehmenWegB(su, S), () => oeffnungenSammeln(su, S), () => annahmeWegBStand(su)]) {
+        expect(await artVon(f())).toEqual({ art: 'geraet', meldung: 'Annahme im Gerät unlesbar' });
+      }
+    }
+    await su.ablage!.schreiben(STELLE_ANNAHME, JSON.stringify({ ...a, b: 0 }), false);
+    expect(await artVon(annehmenWegB(su, S))).toEqual({ art: 'geraet', meldung: 'Annahme im Gerät passt nicht zur Vorlage' });
+    await su.ablage!.schreiben(STELLE_ANNAHME, echt, false);
+    // Beschädigte Liste erledigter Hüllen und beschädigter Zähler: abgeholt wird nichts.
+    const abfragen: string[] = [];
+    const f = su.fetchFn;
+    const sz = { ...su, fetchFn: (async (url: string, init?: RequestInit) => (abfragen.push(String(url)), f(url, init))) as typeof fetch };
+    // '""' ginge ohne die Prüfung auf eine Liste als leere Liste durch; ein
+    // gültiger Schlüssel mit einem dritten Teil ohne die Prüfung der Länge
+    // jedes Eintrags.
+    const k = `${adresseVon(S)}|${'00'.repeat(16)}`;
+    for (const kaputt of ['kein json', 'null', '5', '"x"', '""', '{}', '{"length":1}', '[["fremd",1]]', '[[1,2,3]]', JSON.stringify([[k, 1, 2]]), JSON.stringify([[k]])]) {
+      await su.ablage!.schreiben(GESEHEN, kaputt, false);
+      expect(await artVon(oeffnungenSammeln(sz, S))).toEqual({ art: 'geraet', meldung: 'Liste erledigter Hüllen beschädigt' });
+    }
+    await su.ablage!.loeschen(GESEHEN);
+    await su.ablage!.schreiben(NACH, '-1', false);
+    expect(await artVon(oeffnungenSammeln(sz, S))).toEqual({ art: 'geraet', meldung: 'Zähler beschädigt' });
+    expect(abfragen.filter((u) => u.includes('briefkasten'))).toEqual([]);
+    await su.ablage!.loeschen(NACH);
+    // Ein Token, der nicht mehr auf der Kette steht: kette.
+    const token = w.k.kette.token;
+    w.k.kette.token = null;
+    expect(await artVon(oeffnungenSammeln(su, S))).toEqual({ art: 'kette', meldung: 'der Token steht nicht (mehr) auf der Kette' });
+    w.k.kette.token = token;
+  });
+
+  test('Eingabe, Kette, Prüfung und Antwort bei der Vorprüfung und beim Register', async () => {
+    const w = await bisVorlage(1);
+    const su = stelleUmgebung(w.k, '7b');
+    const S = STELLE_SCHL[1];
+    const { validatoren, ...ohne } = w.vorlage;
+    expect(validatoren).toHaveLength(4);
+    expect(await artVon(oeffnungenAnfordern(su, S, JSON.stringify(ohne)))).toEqual({ art: 'eingabe', meldung: 'die Vorlage nennt keine Gelosten -- ein Token aus Weg A (Validator-Dienste)' });
+    expect(await artVon(oeffnungenAnfordern(su, STELLE_SCHL[0], w.vorlageText))).toEqual({ art: 'pruefung', meldung: 'die Vorlage ist für Stelle 1, das ist nicht dieses Konto' });
+    expect(await artVon(oeffnungenAnfordern(su, S, JSON.stringify({ ...w.vorlage, validatoren: LOS.slice(0, 3) })))).toEqual({ art: 'pruefung', meldung: 'die Kette nennt v = 4, die Vorlage 3 Gelosten' });
+    const x = '1' + w.vorlage.x.slice(1) === w.vorlage.x ? '0' + w.vorlage.x.slice(1) : '1' + w.vorlage.x.slice(1);
+    expect(await artVon(oeffnungenAnfordern(su, S, JSON.stringify({ ...w.vorlage, x })))).toEqual({ art: 'pruefung', meldung: 'die Vorlage ist nicht von der Inhaberin auf der Kette unterschrieben' });
+    const token = w.k.kette.token!;
+    const mit = async (t: Record<string, unknown> | null) => {
+      w.k.kette.token = t;
+      const r = await artVon(oeffnungenAnfordern(su, S, w.vorlageText));
+      w.k.kette.token = token;
+      return r;
+    };
+    expect(await mit(null)).toEqual({ art: 'kette', meldung: 'der Token steht nicht (mehr) auf der Kette -- eingelöst, tot oder nie ausgegeben' });
+    expect(await mit({ ...token, probe_art: 1 })).toEqual({ art: 'kette', meldung: 'auf der Kette kein Token mit Stichprobe v2' });
+    expect(await mit({ ...token, gewaehlt: false })).toEqual({ art: 'kette', meldung: 'erst nach Bindung und Wahl der Inhaberin' });
+    expect(await mit({ ...token, anmeldung: { b: 0 } })).toEqual({ art: 'kette', meldung: 'es gibt schon eine offene Anmeldung' });
+    expect(await mit({ ...token, n: 1 })).toEqual({ art: 'pruefung', meldung: 'Vorlage: x passt nicht zu n auf der Kette' });
+    expect(await mit({ ...token, inhaber: 'niemand' })).toEqual({ art: 'antwort', meldung: 'Stand: Inhaberin' });
+    // Das Register: 404, falsche Form, eine Geloste der Vorlage fehlt darin.
+    const f = su.fetchFn;
+    const register = async (antwort: (echt: Response) => Promise<Response>) => {
+      const sr = { ...su, fetchFn: (async (url: string, init?: RequestInit) => {
+        const r = await f(url, init);
+        return String(url).endsWith('/quanten-w/praeparatoren') ? antwort(r) : r;
+      }) as typeof fetch };
+      return artVon(oeffnungenAnfordern(sr, S, w.vorlageText));
+    };
+    const antwort = (status: number, o: unknown) => ({ ok: status >= 200 && status < 300, status, text: async () => JSON.stringify(o) }) as unknown as Response;
+    expect(await register(async () => antwort(404, { error: 'unbekannt' }))).toEqual({ art: 'antwort', meldung: 'Register: keine Antwort' });
+    // holeJson gibt auch einen anderen 2xx-Status zurück; hier gilt nur 200,
+    // selbst wenn der Inhalt das echte Register ist.
+    expect(await register(async (r) => antwort(201, JSON.parse(await r.text())))).toEqual({ art: 'antwort', meldung: 'Register: keine Antwort' });
+    expect(await register(async () => antwort(200, { aktiv: true }))).toEqual({ art: 'antwort', meldung: 'Register: Form' });
+    expect(await register(async (r) => {
+      const o = JSON.parse(await r.text());
+      return antwort(200, { ...o, praeparatoren: o.praeparatoren.filter((e: { konto: string }) => e.konto !== LOS[2]) });
+    })).toEqual({ art: 'pruefung', meldung: `Geloste ${LOS[2]} nicht (eindeutig) im Register` });
+    // Ein 503 des Registers wirft holeJson mit seiner Art (netz).
+    expect((await register(async () => antwort(503, {}))).art).toBe('netz');
+    // Keine dieser Prüfungen ließ eine Bitte um die Öffnung an eine Geloste durch.
+    expect(w.k.kasten.filter((b) => LOS.includes(b.an))).toEqual([]);
+  });
+
+  test('beim Einlösen: gespeicherte Antworten und Paket, Ausweg ohne Paket, ohne Token, mit falschem t und mit zu wenigen Antworten', async () => {
+    const w = await bisVorlage(1);
+    const su = stelleUmgebung(w.k, '7c');
+    const S = STELLE_SCHL[1];
+    await oeffnenLassen(w, su, S, [1, 2, 4]);
+    const s = await oeffnungenSammeln(su, S);
+    expect(s.fehlen).toEqual([3]);
+    expect(s.paket).toBe(true);
+    const ohne = (o: Record<string, unknown>, feld: string) => Object.fromEntries(Object.entries(o).filter(([k]) => k !== feld));
+    const antwort1 = (await su.ablage!.lesen(STELLE_ANTWORT + 1))!;
+    const a1 = JSON.parse(antwort1);
+    // Missbrauch: jede gesicherte Antwort in anderer Form als beim Empfang ist
+    // unlesbar -- vorher ging ein Objekt mit passenden x, k und b an den
+    // Adapter (ohne pakete ein TypeError, sonst ein Fehler ohne Art).
+    for (const kaputt of [
+      'kein json', 'null', '5', '[]', '{}',
+      JSON.stringify(ohne(a1, 'pakete')), JSON.stringify(ohne(a1, 'abschnitt')), JSON.stringify({ ...a1, zusatz: 1 }),
+      JSON.stringify({ ...a1, pakete: null }), JSON.stringify({ ...a1, pakete: { 2: 5 } }), JSON.stringify({ ...a1, oeffnung: 5 }),
+      JSON.stringify({ ...a1, abschnitt: [] }), JSON.stringify({ ...a1, b: 2 }), JSON.stringify({ ...a1, x: '1' }),
+    ]) {
+      await su.ablage!.schreiben(STELLE_ANTWORT + 1, kaputt, false);
+      expect(await artVon(annehmenWegB(su, S))).toEqual({ art: 'geraet', meldung: 'Antwort 1 im Gerät unlesbar' });
+    }
+    await su.ablage!.schreiben(STELLE_ANTWORT + 1, JSON.stringify({ ...a1, x: 2 }), false);
+    expect(await artVon(annehmenWegB(su, S))).toEqual({ art: 'geraet', meldung: 'Antwort 1 im Gerät passt nicht' });
+    await su.ablage!.schreiben(STELLE_ANTWORT + 1, antwort1, false);
+    const paket = (await su.ablage!.lesen(STELLE_PAKET))!;
+    const p = JSON.parse(paket) as Record<string, unknown>[];
+    expect(p).toHaveLength(4);
+    const ersterAnders = (ab: unknown) => JSON.stringify(p.map((x, i) => (i === 0 ? ab : x)));
+    // Missbrauch: jedes gesicherte Paket, das keine Liste mit einem Abschnitt je
+    // Geloste ist, jeder mit einer Liste von Blättern (Texte), ist unlesbar.
+    for (const kaputt of [
+      'kein json', 'null', '5', '"x"', '{}', '[]', '[null]',
+      JSON.stringify(p.slice(1)), JSON.stringify([...p, p[0]]),
+      ersterAnders(null), ersterAnders([p[0]]), ersterAnders(ohne(p[0], 'blaetter')), ersterAnders({ ...p[0], blaetter: 5 }), ersterAnders({ ...p[0], blaetter: [1] }),
+    ]) {
+      await su.ablage!.schreiben(STELLE_PAKET, kaputt, false);
+      expect(await artVon(annehmenWegB(su, S))).toEqual({ art: 'geraet', meldung: 'Paket im Gerät unlesbar' });
+    }
+    await su.ablage!.loeschen(STELLE_PAKET);
+    expect(await artVon(annehmenWegB(su, S))).toEqual({ art: 'reihenfolge', meldung: 'die Öffnung der Gelosten 3 fehlt noch, und es gibt kein Paket des Ausgebers -- erst sammeln' });
+    await su.ablage!.schreiben(STELLE_PAKET, paket, false);
+    const token = w.k.kette.token!;
+    w.k.kette.token = null;
+    expect(await artVon(annehmenWegB(su, S))).toEqual({ art: 'kette', meldung: 'der Token steht nicht (mehr) auf der Kette' });
+    // Missbrauch: eine Schwelle, die keine ganze Zahl von 1 bis v ist (v = 4).
+    // Vorher ging 0, -1 oder 2.5 an annehmenAlsStelle (Fehler ohne Art), und 5
+    // hieß „zu wenige Antworten“: warten auf eine Antwort, die nie reicht.
+    for (const t of ['2', null, 0, -1, 2.5, 5]) {
+      w.k.kette.token = { ...token, t };
+      expect(await artVon(annehmenWegB(su, S))).toEqual({ art: 'antwort', meldung: 'Stand: t' });
+    }
+    w.k.kette.token = { ...token, t: 4 };
+    expect(await artVon(annehmenWegB(su, S))).toEqual({ art: 'reihenfolge', meldung: 'zu wenige Antworten für den Ausweg: 3, verlangt 4' });
+    expect(w.k.kette.anmeldungen).toHaveLength(0);
+    // Mit dem echten Stand geht es weiter wie bisher.
+    w.k.kette.token = token;
+    expect((await annehmenWegB(su, S)).urteil).toBe('eingeloest');
   });
 });

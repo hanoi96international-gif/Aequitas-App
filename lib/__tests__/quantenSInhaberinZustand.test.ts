@@ -799,6 +799,9 @@ describe('Nr. 140 Teil 1: feste Codes der Lesefehler', () => {
         'lib/quantenSNachweis.ts|function fehler(text: string, art: QuantenSArt): never {',
         "lib/quantenSStelleNachweis.ts|import { CHAIN_ID, QuantenSFehler, adresseVon, bestuende, merklePfade, unterschreiben, type KettenStand, type QuantenSArt } from './quantenS';",
         'lib/quantenSStelleNachweis.ts|function fehler(text: string, art: QuantenSArt): never {',
+        // Nr. 140 Teil 2c: die Stelle in Weg B.
+        "lib/quantenSStelleWegB.ts|import { QuantenSFehler, abschnitt, abschnittPruefen, adresseVon, kanonisch, merkleWurzel, unterschreiben, unterschriftVon, vorlageText, type PaketAbschnitt, type QuantenSArt } from './quantenS';",
+        'lib/quantenSStelleWegB.ts|function fehler(text: string, art: QuantenSArt): never {',
       ].sort(),
     );
     // Nur der Konstruktor von QuantenSFehler setzt art und code. Die zwei
@@ -825,6 +828,7 @@ describe('Nr. 140 Teil 1: feste Codes der Lesefehler', () => {
         'lib/quantenSInhaberinPaket.ts|throw new QuantenSFehler(text, art);',
         'lib/quantenSNachweis.ts|throw new QuantenSFehler(text, art);',
         'lib/quantenSStelleNachweis.ts|throw new QuantenSFehler(text, art);',
+        'lib/quantenSStelleWegB.ts|throw new QuantenSFehler(text, art);',
       ].sort(),
     );
     // AbweisungFehler und WalletGesperrt rufen super nur mit einer Meldung, ohne
@@ -960,12 +964,12 @@ describe('Nr. 140 Teil 1: feste Codes der Lesefehler', () => {
     );
   });
 
-  test('Nr. 140 Teil 2b: jeder Fehler der Bibliotheken des Pakets und der Nachweise nennt seine Art', () => {
-    // In lib/quantenSInhaberinPaket.ts, lib/quantenSNachweis.ts und
-    // lib/quantenSStelleNachweis.ts muss jeder Aufruf von fehler als erstes
-    // Argument einen festen Text haben und als zweites eine der sieben Arten
-    // als festen Text (nie eine Variable, Verkettung oder Umwandlung; Codes
-    // gibt es dort nicht). Jeder Aufruf steht mit Datei, Meldung und Art in
+  test('Nr. 140 Teil 2b und 2c: jeder Fehler der Bibliotheken des Pakets, der Nachweise und der Stelle in Weg B nennt seine Art', () => {
+    // In lib/quantenSInhaberinPaket.ts, lib/quantenSNachweis.ts,
+    // lib/quantenSStelleNachweis.ts und lib/quantenSStelleWegB.ts muss jeder
+    // Aufruf von fehler als erstes Argument einen festen Text haben und als
+    // zweites eine der sieben Arten als festen Text (nie eine Variable,
+    // Verkettung oder Umwandlung; Codes gibt es dort nicht). Jeder Aufruf steht mit Datei, Meldung und Art in
     // der Liste der Paare; eine Stelle, die ihre Art wechselt, ändert sie.
     // Dieselbe Meldung mit verschiedenen Arten gibt es nur bei der Antwort
     // des Knotens mit HTTP-Fehler (senden in lib/quantenSStelleNachweis.ts);
@@ -976,7 +980,7 @@ describe('Nr. 140 Teil 1: feste Codes der Lesefehler', () => {
     const arten = ['netz', 'antwort', 'eingabe', 'reihenfolge', 'kette', 'pruefung', 'geraet'];
     const verstoesse: string[] = [];
     const paare: string[] = [];
-    for (const datei of ['lib/quantenSInhaberinPaket.ts', 'lib/quantenSNachweis.ts', 'lib/quantenSStelleNachweis.ts']) {
+    for (const datei of ['lib/quantenSInhaberinPaket.ts', 'lib/quantenSNachweis.ts', 'lib/quantenSStelleNachweis.ts', 'lib/quantenSStelleWegB.ts']) {
       const q = readFileSync(join(wurzel, datei), 'utf8');
       for (const m of q.matchAll(/(?<![A-Za-z0-9_.])fehler\(/g)) {
         if (imKommentar(q, m.index!) || /function\s+$/.test(q.slice(Math.max(0, m.index! - 10), m.index!))) continue;
@@ -1044,6 +1048,54 @@ describe('Nr. 140 Teil 1: feste Codes der Lesefehler', () => {
         "lib/quantenSStelleNachweis.ts|`Knoten: HTTP ${status}${zusatz}`|'netz'",
         "lib/quantenSStelleNachweis.ts|`Teil ab ${ab}: die Kette antwortet ${vomKnoten(letzt.urteil)}`|'kette'",
         "lib/quantenSStelleNachweis.ts|`unerwartetes Urteil der Kette: ${vomKnoten(urteil)}`|'antwort'",
+        "lib/quantenSStelleWegB.ts|'Abschnitte'|'pruefung'",
+        "lib/quantenSStelleWegB.ts|'Annahme im Gerät passt nicht zur Vorlage'|'geraet'",
+        "lib/quantenSStelleWegB.ts|'Annahme im Gerät unlesbar'|'geraet'",
+        "lib/quantenSStelleWegB.ts|'Annahme im Gerät unlesbar'|'geraet'",
+        "lib/quantenSStelleWegB.ts|'Annahme im Gerät unlesbar'|'geraet'",
+        "lib/quantenSStelleWegB.ts|'Liste erledigter Hüllen beschädigt'|'geraet'",
+        "lib/quantenSStelleWegB.ts|'Paket im Gerät unlesbar'|'geraet'",
+        "lib/quantenSStelleWegB.ts|'Paket im Gerät unlesbar'|'geraet'",
+        "lib/quantenSStelleWegB.ts|'Paket: Abschnitt, Felder'|'antwort'",
+        "lib/quantenSStelleWegB.ts|'Paket: Felder'|'antwort'",
+        "lib/quantenSStelleWegB.ts|'Paket: Zahl der Abschnitte'|'antwort'",
+        "lib/quantenSStelleWegB.ts|'Paket: anderes K'|'antwort'",
+        "lib/quantenSStelleWegB.ts|'Paket: die Blätter ergeben nicht die Wurzel auf der Kette'|'pruefung'",
+        "lib/quantenSStelleWegB.ts|'Paket: kein JSON'|'antwort'",
+        "lib/quantenSStelleWegB.ts|'Paket: zu groß'|'antwort'",
+        "lib/quantenSStelleWegB.ts|'Register: Form'|'antwort'",
+        "lib/quantenSStelleWegB.ts|'Register: keine Antwort'|'antwort'",
+        "lib/quantenSStelleWegB.ts|'Stand: Inhaberin'|'antwort'",
+        "lib/quantenSStelleWegB.ts|'Stand: t'|'antwort'",
+        "lib/quantenSStelleWegB.ts|'Vorlage: x passt nicht zu n auf der Kette'|'pruefung'",
+        "lib/quantenSStelleWegB.ts|'Zähler beschädigt'|'geraet'",
+        "lib/quantenSStelleWegB.ts|'auf der Kette kein Token mit Stichprobe v2'|'kette'",
+        "lib/quantenSStelleWegB.ts|'der Token steht nicht (mehr) auf der Kette -- eingelöst, tot oder nie ausgegeben'|'kette'",
+        "lib/quantenSStelleWegB.ts|'der Token steht nicht (mehr) auf der Kette'|'kette'",
+        "lib/quantenSStelleWegB.ts|'der Token steht nicht (mehr) auf der Kette'|'kette'",
+        "lib/quantenSStelleWegB.ts|'die Vorlage ist nicht von der Inhaberin auf der Kette unterschrieben'|'pruefung'",
+        "lib/quantenSStelleWegB.ts|'die Vorlage nennt keine Gelosten -- ein Token aus Weg A (Validator-Dienste)'|'eingabe'",
+        "lib/quantenSStelleWegB.ts|'erst die Öffnungen anfordern'|'reihenfolge'",
+        "lib/quantenSStelleWegB.ts|'erst nach Bindung und Wahl der Inhaberin'|'kette'",
+        "lib/quantenSStelleWegB.ts|'es gibt schon eine offene Anmeldung'|'kette'",
+        "lib/quantenSStelleWegB.ts|'ohne Ablage kein Weg B'|'geraet'",
+        "lib/quantenSStelleWegB.ts|'ohne Ablage kein Weg B'|'geraet'",
+        "lib/quantenSStelleWegB.ts|'Öffnung: Abschnitt'|'antwort'",
+        "lib/quantenSStelleWegB.ts|'Öffnung: Chiffrat'|'antwort'",
+        "lib/quantenSStelleWegB.ts|'Öffnung: Felder'|'antwort'",
+        "lib/quantenSStelleWegB.ts|'Öffnung: Pakete'|'antwort'",
+        "lib/quantenSStelleWegB.ts|'Öffnung: für einen anderen Token oder eine andere Stelle'|'pruefung'",
+        "lib/quantenSStelleWegB.ts|'Öffnung: k, b, x'|'antwort'",
+        "lib/quantenSStelleWegB.ts|'Öffnung: kein JSON'|'antwort'",
+        "lib/quantenSStelleWegB.ts|'Öffnung: zu groß'|'antwort'",
+        "lib/quantenSStelleWegB.ts|`Antwort ${x} im Gerät passt nicht`|'geraet'",
+        "lib/quantenSStelleWegB.ts|`Antwort ${x} im Gerät unlesbar`|'geraet'",
+        "lib/quantenSStelleWegB.ts|`Geloste ${konto} nicht (eindeutig) im Register`|'pruefung'",
+        "lib/quantenSStelleWegB.ts|`die Kette nennt v = ${String(st.v)}, die Vorlage ${vl.validatoren.length} Gelosten`|'pruefung'",
+        "lib/quantenSStelleWegB.ts|`die Vorlage ist für Stelle ${b}, das ist nicht dieses Konto`|'pruefung'",
+        "lib/quantenSStelleWegB.ts|`die Öffnung der Gelosten ${fehlend.join(', ')} fehlt noch, und es gibt kein Paket des Ausgebers -- erst sammeln`|'reihenfolge'",
+        "lib/quantenSStelleWegB.ts|`zu wenige Antworten für den Ausweg: ${a.validatoren.length - fehlend.length}, verlangt ${String(t)}`|'reihenfolge'",
+        "lib/quantenSStelleWegB.ts|`Öffnung ${x}: nicht von der Gelosten ${x}`|'pruefung'",
       ].sort(),
     );
   });

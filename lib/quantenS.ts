@@ -92,14 +92,15 @@ export type QuantenSCode = (typeof CODES)[number];
  * - geraet: Speicher, Schluessel oder Zufall des Geraets.
  * Jeder Fehler, den lib/quantenSInhaberin.ts selbst wirft (dort fehler und
  * verloren), nennt seine Art oder einen Code; ebenso jeder Fehler, den
- * lib/quantenSNachweis.ts und lib/quantenSStelleNachweis.ts (Teil 2b-1) und
- * lib/quantenSInhaberinPaket.ts (Teil 2b-2) selbst werfen. Fehler, die nur
- * durch ihre Funktionen laufen, bleiben, wie sie sind: die Fehler dieser Datei
- * (fehler ohne Art, etwa aus annehmen oder hexZuBits), die aus nachweisLaden
- * in lib/quantenSStelle.ts (etwa "Nachweis im Geraet unlesbar") und fremde
- * Fehler, etwa aus SecureStore oder der Ablage, haben keine Art. Die
+ * lib/quantenSNachweis.ts und lib/quantenSStelleNachweis.ts (Teil 2b-1),
+ * lib/quantenSInhaberinPaket.ts (Teil 2b-2) und lib/quantenSStelleWegB.ts
+ * (Teil 2c) selbst werfen. Fehler, die nur durch ihre Funktionen laufen,
+ * bleiben, wie sie sind: die Fehler dieser Datei (fehler ohne Art, etwa aus
+ * annehmen oder hexZuBits), die aus nachweisLaden in lib/quantenSStelle.ts
+ * (etwa "Nachweis im Geraet unlesbar") und fremde Fehler, etwa aus
+ * SecureStore oder der Ablage, haben keine Art. Die
  * Formfehler dieser Datei und die Bibliotheken der uebrigen Schritte folgen
- * in weiteren Teilen von Nr. 140 Teil 2b.
+ * in weiteren Teilen von Nr. 140.
  * Die Token-Seite zeigt in jeder Sprache ausser Deutsch den Text der Art und
  * darunter die Meldung als technische Angabe; hat ein Fehler mit Art keine
  * Meldung, zeigt sie in jeder Sprache nur den Text der Art.
