@@ -100,7 +100,7 @@ export type QuantenSCode = (typeof CODES)[number];
  * (etwa "Nachweis im Geraet unlesbar") und fremde Fehler, etwa aus
  * SecureStore oder der Ablage, haben keine Art. Die
  * Formfehler dieser Datei und die Bibliotheken der uebrigen Schritte folgen
- * in weiteren Teilen von Nr. 140 Teil 2b.
+ * in weiteren Teilen von Nr. 140.
  * Die Token-Seite zeigt in jeder Sprache ausser Deutsch den Text der Art und
  * darunter die Meldung als technische Angabe; hat ein Fehler mit Art keine
  * Meldung, zeigt sie in jeder Sprache nur den Text der Art.
