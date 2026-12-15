@@ -802,6 +802,9 @@ describe('Nr. 140 Teil 1: feste Codes der Lesefehler', () => {
         // Nr. 140 Teil 2c: die Stelle in Weg B.
         "lib/quantenSStelleWegB.ts|import { QuantenSFehler, abschnitt, abschnittPruefen, adresseVon, kanonisch, merkleWurzel, unterschreiben, unterschriftVon, vorlageText, type PaketAbschnitt, type QuantenSArt } from './quantenS';",
         'lib/quantenSStelleWegB.ts|function fehler(text: string, art: QuantenSArt): never {',
+        // Nr. 140 Teil 2d: die Hülle.
+        "lib/quantenSHuelle.ts|import { CHAIN_ID, QuantenSFehler, adresseVon, eciesOeffnen, eciesVerschluesseln, unterschreiben, unterschriftVon, type QuantenSArt } from './quantenS';",
+        'lib/quantenSHuelle.ts|function fehler(text: string, art: QuantenSArt): never {',
       ].sort(),
     );
     // Nur der Konstruktor von QuantenSFehler setzt art und code. Die zwei
@@ -829,6 +832,7 @@ describe('Nr. 140 Teil 1: feste Codes der Lesefehler', () => {
         'lib/quantenSNachweis.ts|throw new QuantenSFehler(text, art);',
         'lib/quantenSStelleNachweis.ts|throw new QuantenSFehler(text, art);',
         'lib/quantenSStelleWegB.ts|throw new QuantenSFehler(text, art);',
+        'lib/quantenSHuelle.ts|throw new QuantenSFehler(text, art);',
       ].sort(),
     );
     // AbweisungFehler und WalletGesperrt rufen super nur mit einer Meldung, ohne
@@ -964,9 +968,10 @@ describe('Nr. 140 Teil 1: feste Codes der Lesefehler', () => {
     );
   });
 
-  test('Nr. 140 Teil 2b und 2c: jeder Fehler der Bibliotheken des Pakets, der Nachweise und der Stelle in Weg B nennt seine Art', () => {
+  test('Nr. 140 Teil 2b, 2c und 2d: jeder Fehler der Bibliotheken des Pakets, der Nachweise, der Stelle in Weg B und der Hülle nennt seine Art', () => {
     // In lib/quantenSInhaberinPaket.ts, lib/quantenSNachweis.ts,
-    // lib/quantenSStelleNachweis.ts und lib/quantenSStelleWegB.ts muss jeder
+    // lib/quantenSStelleNachweis.ts, lib/quantenSStelleWegB.ts und
+    // lib/quantenSHuelle.ts muss jeder
     // Aufruf von fehler als erstes Argument einen festen Text haben und als
     // zweites eine der sieben Arten als festen Text (nie eine Variable,
     // Verkettung oder Umwandlung; Codes gibt es dort nicht). Jeder Aufruf steht mit Datei, Meldung und Art in
@@ -980,7 +985,7 @@ describe('Nr. 140 Teil 1: feste Codes der Lesefehler', () => {
     const arten = ['netz', 'antwort', 'eingabe', 'reihenfolge', 'kette', 'pruefung', 'geraet'];
     const verstoesse: string[] = [];
     const paare: string[] = [];
-    for (const datei of ['lib/quantenSInhaberinPaket.ts', 'lib/quantenSNachweis.ts', 'lib/quantenSStelleNachweis.ts', 'lib/quantenSStelleWegB.ts']) {
+    for (const datei of ['lib/quantenSInhaberinPaket.ts', 'lib/quantenSNachweis.ts', 'lib/quantenSStelleNachweis.ts', 'lib/quantenSStelleWegB.ts', 'lib/quantenSHuelle.ts']) {
       const q = readFileSync(join(wurzel, datei), 'utf8');
       for (const m of q.matchAll(/(?<![A-Za-z0-9_.])fehler\(/g)) {
         if (imKommentar(q, m.index!) || /function\s+$/.test(q.slice(Math.max(0, m.index! - 10), m.index!))) continue;
@@ -1096,6 +1101,42 @@ describe('Nr. 140 Teil 1: feste Codes der Lesefehler', () => {
         "lib/quantenSStelleWegB.ts|`die Öffnung der Gelosten ${fehlend.join(', ')} fehlt noch, und es gibt kein Paket des Ausgebers -- erst sammeln`|'reihenfolge'",
         "lib/quantenSStelleWegB.ts|`zu wenige Antworten für den Ausweg: ${a.validatoren.length - fehlend.length}, verlangt ${String(t)}`|'reihenfolge'",
         "lib/quantenSStelleWegB.ts|`Öffnung ${x}: nicht von der Gelosten ${x}`|'pruefung'",
+        // Nr. 140 Teil 2d: die Hülle.
+        "lib/quantenSHuelle.ts|'Art'|'eingabe'",
+        "lib/quantenSHuelle.ts|'Nutzlast leer'|'eingabe'",
+        "lib/quantenSHuelle.ts|`Nutzlast: höchstens ${TEILE_MAX * TEIL_NUTZLAST} Byte`|'eingabe'",
+        "lib/quantenSHuelle.ts|'Zeit'|'eingabe'",
+        "lib/quantenSHuelle.ts|'Zufall'|'geraet'",
+        "lib/quantenSHuelle.ts|'Brief zu groß'|'eingabe'",
+        "lib/quantenSHuelle.ts|'Brief: Form'|'antwort'",
+        "lib/quantenSHuelle.ts|'Hülle: kein JSON'|'antwort'",
+        "lib/quantenSHuelle.ts|'Hülle: Form'|'antwort'",
+        "lib/quantenSHuelle.ts|'Hülle: Felder'|'antwort'",
+        "lib/quantenSHuelle.ts|'Hülle: Version'|'antwort'",
+        "lib/quantenSHuelle.ts|'Hülle: nicht an mich'|'pruefung'",
+        "lib/quantenSHuelle.ts|'Hülle: Art'|'antwort'",
+        "lib/quantenSHuelle.ts|'Hülle: von'|'antwort'",
+        "lib/quantenSHuelle.ts|'Hülle: id'|'antwort'",
+        "lib/quantenSHuelle.ts|'Hülle: Zeit'|'antwort'",
+        "lib/quantenSHuelle.ts|'Hülle: Zeit außerhalb des Fensters'|'pruefung'",
+        "lib/quantenSHuelle.ts|'Hülle: Teil'|'antwort'",
+        "lib/quantenSHuelle.ts|'Hülle: gesamt'|'antwort'",
+        "lib/quantenSHuelle.ts|'Hülle: Nutzlast'|'antwort'",
+        "lib/quantenSHuelle.ts|'Hülle: Teilgröße'|'antwort'",
+        "lib/quantenSHuelle.ts|'Hülle: sig'|'antwort'",
+        "lib/quantenSHuelle.ts|'Hülle: Unterschrift passt nicht zum Absender'|'pruefung'",
+        "lib/quantenSHuelle.ts|'Hülle: Schlüssel des Absenders'|'pruefung'",
+        "lib/quantenSHuelle.ts|'gespeicherte Liste: Form'|'geraet'",
+        "lib/quantenSHuelle.ts|'gespeicherte Liste zu lang'|'geraet'",
+        "lib/quantenSHuelle.ts|'gespeicherte Liste: Form'|'geraet'",
+        "lib/quantenSHuelle.ts|'gespeicherte Liste: Form'|'geraet'",
+        "lib/quantenSHuelle.ts|'Hülle: schon erhalten'|'pruefung'",
+        "lib/quantenSHuelle.ts|'zu viele unfertige Nachrichten'|'antwort'",
+        "lib/quantenSHuelle.ts|'zu viele erledigte Nachrichten'|'antwort'",
+        "lib/quantenSHuelle.ts|'Hülle: Teil passt nicht zu den anderen'|'pruefung'",
+        "lib/quantenSHuelle.ts|'Hülle: Teil doppelt'|'pruefung'",
+        "lib/quantenSHuelle.ts|'zu viele Byte in unfertigen Nachrichten'|'antwort'",
+        "lib/quantenSHuelle.ts|'Hülle: Gesamt-Hash passt nicht'|'pruefung'",
       ].sort(),
     );
   });

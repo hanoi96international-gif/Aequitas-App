@@ -33,7 +33,7 @@
 
 import { ethers } from 'ethers';
 import { INHALT_MAX, ZEIT_SPIEL } from './briefkasten';
-import { CHAIN_ID, QuantenSFehler, adresseVon, eciesOeffnen, eciesVerschluesseln, unterschreiben, unterschriftVon } from './quantenS';
+import { CHAIN_ID, QuantenSFehler, adresseVon, eciesOeffnen, eciesVerschluesseln, unterschreiben, unterschriftVon, type QuantenSArt } from './quantenS';
 import { schluesselPruefen, type Empfaenger, type Zufall } from './quantenSPraeparieren';
 
 const DOM = 'aequitas-quanten-s-huelle-v1';
@@ -59,8 +59,18 @@ const HEX = /^(?:[0-9a-f]{2})+$/;
 const SIG = /^0x[0-9a-f]{130}$/;
 const FELDER = ['an', 'art', 'gesamt', 'id', 'nutzlast', 'sig', 'teil', 'teile', 'v', 'von', 'zeit'];
 
-function fehler(text: string): never {
-  throw new QuantenSFehler(text);
+/**
+ * Jeder Fehler dieser Datei nennt seine Art (Nr. 140 Teil 2d, Arten in
+ * lib/quantenS.ts):
+ * - eingabe: ein Argument von einpacken passt nicht, oder der Brief würde zu groß;
+ * - geraet: der Zufall des Geräts oder die gespeicherte Liste erledigter Hüllen;
+ * - antwort: ein Brief oder eine Hülle in falscher Form, oder zu viele Briefe
+ *   für die Grenzen des Zusammensetzers;
+ * - pruefung: eine Hülle passt nicht (Empfänger, Zeit außerhalb des Fensters,
+ *   Unterschrift, Schlüssel, Wiederholung, Teile, Gesamt-Hash).
+ */
+function fehler(text: string, art: QuantenSArt): never {
+  throw new QuantenSFehler(text, art);
 }
 
 function sha(b: Uint8Array): string {
@@ -77,16 +87,16 @@ export function huelleNachricht(art: Art, von: string, an: string, id: string, z
  * verschlüsseln. Gibt die Inhalte der Briefe (Hex) in Reihenfolge.
  */
 export function einpacken(schluessel: string, an: Empfaenger, art: Art, nutzlast: Uint8Array, jetztSek: number, zufall: Zufall): string[] {
-  if (!(ARTEN as readonly string[]).includes(art)) fehler('Art');
+  if (!(ARTEN as readonly string[]).includes(art)) fehler('Art', 'eingabe');
   const von = adresseVon(schluessel);
   const empf = an.adresse.trim().toLowerCase();
   const pub = schluesselPruefen(an.pub, empf);
-  if (nutzlast.length === 0) fehler('Nutzlast leer');
+  if (nutzlast.length === 0) fehler('Nutzlast leer', 'eingabe');
   const teile = Math.ceil(nutzlast.length / TEIL_NUTZLAST);
-  if (teile > TEILE_MAX) fehler(`Nutzlast: höchstens ${TEILE_MAX * TEIL_NUTZLAST} Byte`);
-  if (!Number.isSafeInteger(jetztSek) || jetztSek <= 0) fehler('Zeit');
+  if (teile > TEILE_MAX) fehler(`Nutzlast: höchstens ${TEILE_MAX * TEIL_NUTZLAST} Byte`, 'eingabe');
+  if (!Number.isSafeInteger(jetztSek) || jetztSek <= 0) fehler('Zeit', 'eingabe');
   const idRoh = zufall(16);
-  if (idRoh.length !== 16) fehler('Zufall');
+  if (idRoh.length !== 16) fehler('Zufall', 'geraet');
   const id = ethers.hexlify(idRoh).slice(2);
   const gesamt = sha(nutzlast);
   const out: string[] = [];
@@ -95,7 +105,7 @@ export function einpacken(schluessel: string, an: Empfaenger, art: Art, nutzlast
     const sig = unterschreiben(schluessel, huelleNachricht(art, von, empf, id, jetztSek, i, teile, gesamt, sha(stueck)));
     const innen = JSON.stringify({ v: 1, art, von, an: empf, id, zeit: jetztSek, teil: i, teile, gesamt, nutzlast: ethers.hexlify(stueck).slice(2), sig });
     const brief = eciesVerschluesseln(pub, ethers.toUtf8Bytes(innen), zufall);
-    if (brief.length / 2 > INHALT_MAX) fehler('Brief zu groß');
+    if (brief.length / 2 > INHALT_MAX) fehler('Brief zu groß', 'eingabe');
     out.push(brief);
   }
   return out;
@@ -123,38 +133,39 @@ function ganz(x: unknown): x is number {
  * irgendetwas nicht stimmt -- nie ein halb geprüfter Teil.
  */
 export function oeffnen(schluessel: string, inhaltHex: string, jetztSek: number): Teil {
-  if (typeof inhaltHex !== 'string' || !HEX.test(inhaltHex) || inhaltHex.length / 2 > INHALT_MAX) fehler('Brief: Form');
+  if (typeof inhaltHex !== 'string' || !HEX.test(inhaltHex) || inhaltHex.length / 2 > INHALT_MAX) fehler('Brief: Form', 'antwort');
   const ich = adresseVon(schluessel);
   let o: unknown;
   try {
     o = JSON.parse(ethers.toUtf8String(eciesOeffnen(schluessel, inhaltHex)));
   } catch (e) {
     if (e instanceof QuantenSFehler) throw e;
-    return fehler('Hülle: kein JSON');
+    return fehler('Hülle: kein JSON', 'antwort');
   }
-  if (!o || typeof o !== 'object' || Array.isArray(o)) fehler('Hülle: Form');
+  if (!o || typeof o !== 'object' || Array.isArray(o)) fehler('Hülle: Form', 'antwort');
   const h = o as Record<string, unknown>;
-  if (Object.keys(h).sort().join(',') !== FELDER.join(',')) fehler('Hülle: Felder');
-  if (h.v !== 1) fehler('Hülle: Version');
-  if (h.an !== ich) fehler('Hülle: nicht an mich');
-  if (typeof h.art !== 'string' || !(ARTEN as readonly string[]).includes(h.art)) fehler('Hülle: Art');
-  if (typeof h.von !== 'string' || !ADRESSE.test(h.von)) fehler('Hülle: von');
-  if (typeof h.id !== 'string' || !ID.test(h.id)) fehler('Hülle: id');
-  if (!ganz(h.zeit) || h.zeit === 0 || h.zeit > jetztSek + ZEIT_SPIEL || h.zeit < jetztSek - ALTER_MAX) fehler('Hülle: Zeit');
-  if (!ganz(h.teile) || h.teile < 1 || h.teile > TEILE_MAX || !ganz(h.teil) || h.teil >= h.teile) fehler('Hülle: Teil');
-  if (typeof h.gesamt !== 'string' || !HEX64.test(h.gesamt)) fehler('Hülle: gesamt');
-  if (typeof h.nutzlast !== 'string' || !HEX.test(h.nutzlast) || h.nutzlast.length / 2 > TEIL_NUTZLAST) fehler('Hülle: Nutzlast');
+  if (Object.keys(h).sort().join(',') !== FELDER.join(',')) fehler('Hülle: Felder', 'antwort');
+  if (h.v !== 1) fehler('Hülle: Version', 'antwort');
+  if (h.an !== ich) fehler('Hülle: nicht an mich', 'pruefung');
+  if (typeof h.art !== 'string' || !(ARTEN as readonly string[]).includes(h.art)) fehler('Hülle: Art', 'antwort');
+  if (typeof h.von !== 'string' || !ADRESSE.test(h.von)) fehler('Hülle: von', 'antwort');
+  if (typeof h.id !== 'string' || !ID.test(h.id)) fehler('Hülle: id', 'antwort');
+  if (!ganz(h.zeit) || h.zeit === 0) fehler('Hülle: Zeit', 'antwort');
+  if (h.zeit > jetztSek + ZEIT_SPIEL || h.zeit < jetztSek - ALTER_MAX) fehler('Hülle: Zeit außerhalb des Fensters', 'pruefung');
+  if (!ganz(h.teile) || h.teile < 1 || h.teile > TEILE_MAX || !ganz(h.teil) || h.teil >= h.teile) fehler('Hülle: Teil', 'antwort');
+  if (typeof h.gesamt !== 'string' || !HEX64.test(h.gesamt)) fehler('Hülle: gesamt', 'antwort');
+  if (typeof h.nutzlast !== 'string' || !HEX.test(h.nutzlast) || h.nutzlast.length / 2 > TEIL_NUTZLAST) fehler('Hülle: Nutzlast', 'antwort');
   // Nur der letzte Teil darf kürzer sein: sonst ließe sich dieselbe Nutzlast
   // auf viele Arten zerlegen.
-  if (h.teil < h.teile - 1 && h.nutzlast.length / 2 !== TEIL_NUTZLAST) fehler('Hülle: Teilgröße');
-  if (typeof h.sig !== 'string' || !SIG.test(h.sig)) fehler('Hülle: sig');
+  if (h.teil < h.teile - 1 && h.nutzlast.length / 2 !== TEIL_NUTZLAST) fehler('Hülle: Teilgröße', 'antwort');
+  if (typeof h.sig !== 'string' || !SIG.test(h.sig)) fehler('Hülle: sig', 'antwort');
   const stueck = ethers.getBytes('0x' + h.nutzlast);
   const art = h.art as Art;
   const nachricht = huelleNachricht(art, h.von, ich, h.id, h.zeit, h.teil, h.teile, h.gesamt, sha(stueck));
-  if (!unterschriftVon(nachricht, h.sig, h.von)) fehler('Hülle: Unterschrift passt nicht zum Absender');
+  if (!unterschriftVon(nachricht, h.sig, h.von)) fehler('Hülle: Unterschrift passt nicht zum Absender', 'pruefung');
   // Der Schlüssel des Absenders (für eine Antwort an ihn), aus derselben Unterschrift.
   const pub = ethers.SigningKey.recoverPublicKey(ethers.hashMessage(nachricht), h.sig).slice(2).toLowerCase();
-  if (ethers.computeAddress('0x' + pub).toLowerCase() !== h.von) fehler('Hülle: Schlüssel des Absenders');
+  if (ethers.computeAddress('0x' + pub).toLowerCase() !== h.von) fehler('Hülle: Schlüssel des Absenders', 'pruefung');
   return { art, von: h.von, pub, id: h.id, zeit: h.zeit, teil: h.teil, teile: h.teile, gesamt: h.gesamt, stueck };
 }
 
@@ -193,15 +204,16 @@ export class Zusammensetzer {
    * Laufs) und wird so geprueft, als kaeme es von aussen: eine Liste mit
    * hoechstens GESEHEN_MAX Eintraegen, jeder Eintrag eine Liste aus genau zwei
    * Teilen, Schluessel (Absender|Kennung) und Zeit. Alles andere wirft
-   * 'gespeicherte Liste: Form' bzw. 'gespeicherte Liste zu lang'.
+   * 'gespeicherte Liste: Form' bzw. 'gespeicherte Liste zu lang', beide mit
+   * der Art geraet.
    */
   constructor(gesehen: [string, number][] = []) {
-    if (!Array.isArray(gesehen)) fehler('gespeicherte Liste: Form');
-    if (gesehen.length > GESEHEN_MAX) fehler('gespeicherte Liste zu lang');
+    if (!Array.isArray(gesehen)) fehler('gespeicherte Liste: Form', 'geraet');
+    if (gesehen.length > GESEHEN_MAX) fehler('gespeicherte Liste zu lang', 'geraet');
     for (const e of gesehen as unknown[]) {
-      if (!Array.isArray(e) || e.length !== 2) fehler('gespeicherte Liste: Form');
+      if (!Array.isArray(e) || e.length !== 2) fehler('gespeicherte Liste: Form', 'geraet');
       const [k, z] = e as unknown[];
-      if (typeof k !== 'string' || !/^0x[0-9a-f]{40}\|[0-9a-f]{32}$/.test(k) || !ganz(z)) fehler('gespeicherte Liste: Form');
+      if (typeof k !== 'string' || !/^0x[0-9a-f]{40}\|[0-9a-f]{32}$/.test(k) || !ganz(z)) fehler('gespeicherte Liste: Form', 'geraet');
       this.gesehen.set(k, z);
     }
   }
@@ -229,19 +241,19 @@ export class Zusammensetzer {
   hinzu(t: Teil, jetztSek: number): Nachricht | null {
     this.aufraeumen(jetztSek);
     const k = this.schluesselVon(t.von, t.id);
-    if (this.gesehen.has(k)) fehler('Hülle: schon erhalten');
+    if (this.gesehen.has(k)) fehler('Hülle: schon erhalten', 'pruefung');
     let o = this.offen.get(k);
     if (!o) {
-      if (this.offen.size >= OFFEN_MAX) fehler('zu viele unfertige Nachrichten');
+      if (this.offen.size >= OFFEN_MAX) fehler('zu viele unfertige Nachrichten', 'antwort');
       // Platz für die fertige Kennung muss schon jetzt da sein (unfertige mitgezählt).
-      if (this.gesehen.size + this.offen.size >= GESEHEN_MAX) fehler('zu viele erledigte Nachrichten');
+      if (this.gesehen.size + this.offen.size >= GESEHEN_MAX) fehler('zu viele erledigte Nachrichten', 'antwort');
       o = { art: t.art, von: t.von, pub: t.pub, zeit: t.zeit, teile: t.teile, gesamt: t.gesamt, stuecke: new Array(t.teile).fill(undefined), bytes: 0 };
       this.offen.set(k, o);
     } else if (o.art !== t.art || o.zeit !== t.zeit || o.teile !== t.teile || o.gesamt !== t.gesamt) {
-      fehler('Hülle: Teil passt nicht zu den anderen');
+      fehler('Hülle: Teil passt nicht zu den anderen', 'pruefung');
     }
-    if (o.stuecke[t.teil]) fehler('Hülle: Teil doppelt');
-    if (this.offenBytes + t.stueck.length > OFFEN_BYTES_MAX) fehler('zu viele Byte in unfertigen Nachrichten');
+    if (o.stuecke[t.teil]) fehler('Hülle: Teil doppelt', 'pruefung');
+    if (this.offenBytes + t.stueck.length > OFFEN_BYTES_MAX) fehler('zu viele Byte in unfertigen Nachrichten', 'antwort');
     o.stuecke[t.teil] = t.stueck;
     o.bytes += t.stueck.length;
     this.offenBytes += t.stueck.length;
@@ -250,7 +262,7 @@ export class Zusammensetzer {
     this.offen.delete(k);
     this.offenBytes -= o.bytes;
     const nutzlast = ethers.getBytes(ethers.concat(o.stuecke as Uint8Array[]));
-    if (sha(nutzlast) !== o.gesamt) fehler('Hülle: Gesamt-Hash passt nicht');
+    if (sha(nutzlast) !== o.gesamt) fehler('Hülle: Gesamt-Hash passt nicht', 'pruefung');
     this.gesehen.set(k, o.zeit);
     return { art: o.art, von: o.von, pub: o.pub, id: t.id, zeit: o.zeit, nutzlast };
   }
