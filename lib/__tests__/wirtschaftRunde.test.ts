@@ -42,7 +42,7 @@ describe('leseRunde', () => {
   });
 
   it('weist unpassende Antworten ganz ab, statt halb anzuzeigen', () => {
-    const kaputt: Array<(d: any) => void> = [
+    const kaputt: ((d: any) => void)[] = [
       (d) => { d.zeit = 0; },
       (d) => { d.zeit = 'x'; },
       (d) => { d.bloecke.bis = 1; }, // bis < von

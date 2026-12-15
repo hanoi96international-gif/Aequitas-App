@@ -10,7 +10,6 @@
 import React from 'react';
 // react-test-renderer liegt mit jest-expo bei; Typen dazu sind kein Paket
 // des Projekts (keine neue Abhaengigkeit nur fuer einen Test).
-// eslint-disable-next-line @typescript-eslint/no-require-imports
 const TestRenderer: any = require('react-test-renderer');
 const { act } = TestRenderer;
 
@@ -68,7 +67,6 @@ jest.mock('@reown/appkit-react-native', () => ({
 }));
 jest.mock('@reown/appkit-ethers-react-native', () => ({ EthersAdapter: class {} }));
 
-// eslint-disable-next-line import/first
 import { useWalletConnect } from '../walletconnect';
 
 function rendere() {

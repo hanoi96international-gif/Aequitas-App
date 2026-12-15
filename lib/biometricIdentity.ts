@@ -317,9 +317,11 @@ export interface ImuSample {
  *  every person and stored as GDPR Art. 9 biometric data for a purpose they
  *  cannot serve.
  *
- *  The acoustic chirp went with them: its own liveness check is off by default
- *  (REQUIRE_ACOUSTIC_LIVENESS=false) and informational when on, so it too asked
- *  a person for a recording that changed nothing.
+ *  The acoustic chirp went with them: the matching service's acoustic
+ *  liveness check decides nothing, it only reports its result, so it too
+ *  asked a person for a recording that changed nothing. No setting makes it
+ *  decide: the service refuses to start while REQUIRE_ACOUSTIC_LIVENESS is
+ *  set to anything but empty or false.
  *
  *  Removing the FIELDS rather than just the capture steps is deliberate. An
  *  optional field that nothing fills is an invitation to fill it again later,
@@ -1617,15 +1619,13 @@ export async function dateiHash(uri: string): Promise<string> {
   return dateiHashAus(glieder);
 }
 
-/** Die Teile der Zwillingsaufnahme in der festen Reihenfolge von
- *  aufnahmeHashAus (lib/attestation.ts) -- nicht der des Formulars. */
 /** [feld, datei_hash] der eigenen Aufnahme, in der festen Reihenfolge von
  *  coordinator/app/attestation.py (aufnahme_hash): face_image, face_burst
  *  (je Datei), face_burst_video. */
 export async function aufnahmeTeile(
   capture: { faceUri: string; faceBurstUris: string[]; faceBurstVideoUri?: string | null },
-): Promise<Array<[string, string]>> {
-  const teile: Array<[string, string]> = [['face_image', await dateiHash(capture.faceUri)]];
+): Promise<[string, string][]> {
+  const teile: [string, string][] = [['face_image', await dateiHash(capture.faceUri)]];
   for (const uri of capture.faceBurstUris) teile.push(['face_burst', await dateiHash(uri)]);
   if (capture.faceBurstVideoUri) teile.push(['face_burst_video', await dateiHash(capture.faceBurstVideoUri)]);
   return teile;
@@ -1652,10 +1652,15 @@ export async function geraetepruefungAnhaengen(
   if (angehaengt && bindung) form.append('attestierung_bindung', AUFNAHME_BINDUNG_FORM);
 }
 
+/** [feld, datei_hash] der Zwillingsaufnahme fuer aufnahmeHashAus
+ *  (lib/attestation.ts): die eigene Aufnahme wie in aufnahmeTeile, dann
+ *  zwilling_bild, zwilling_burst (je Datei), zwilling_video. Das ist die feste
+ *  Reihenfolge von coordinator/app/attestation.py (aufnahme_hash), nicht die
+ *  des Formulars. */
 export async function zwillingAufnahmeTeile(
   capture: { faceUri: string; faceBurstUris: string[]; faceBurstVideoUri?: string | null },
   gemeinsam: { bildUri: string; burstUris: string[]; videoUri?: string | null },
-): Promise<Array<[string, string]>> {
+): Promise<[string, string][]> {
   const teile = await aufnahmeTeile(capture);
   teile.push(['zwilling_bild', await dateiHash(gemeinsam.bildUri)]);
   for (const uri of gemeinsam.burstUris) teile.push(['zwilling_burst', await dateiHash(uri)]);
