@@ -96,7 +96,7 @@ export function datenHash(daten: Uint8Array): string {
 }
 
 /** aufnahme_hash aus [feld, datei_hash (hex)] in fester Reihenfolge. */
-export function aufnahmeHashAus(teile: ReadonlyArray<readonly [string, string]>): string {
+export function aufnahmeHashAus(teile: readonly (readonly [string, string])[]): string {
   const zeilen = teile.map(([feld, hash]) => `${feld}:${hash}\n`).join('');
   return ethers.sha256(ethers.toUtf8Bytes(zeilen)).slice(2);
 }

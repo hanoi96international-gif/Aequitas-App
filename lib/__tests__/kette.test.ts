@@ -16,9 +16,9 @@ import {
   istAequitasChainId,
   kettenAngabenFuer,
   kettenStandAusStatus,
+  UHR_TOLERANZ_S,
 } from '../kette';
 import { KETTE_NICHT_BESTAETIGT, WECHSEL_PAUSE_MELDUNG, rpcChainId, signierChainId } from '../ketteLive';
-import { UHR_TOLERANZ_S } from '../kette';
 
 const AB = 1_800_000_000;
 

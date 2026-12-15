@@ -5,7 +5,6 @@
 import React from 'react';
 import fs from 'fs';
 import path from 'path';
-// eslint-disable-next-line @typescript-eslint/no-require-imports
 const TestRenderer: any = require('react-test-renderer');
 const { act } = TestRenderer;
 

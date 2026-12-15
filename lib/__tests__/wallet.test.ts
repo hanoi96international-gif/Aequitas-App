@@ -316,7 +316,6 @@ describe('deleteWallet', () => {
 });
 
 describe('walletLink', () => {
-  // eslint-disable-next-line @typescript-eslint/no-require-imports
   const { walletLink } = require('../walletconnect');
   it('takes the wallet app scheme from the session', () => {
     expect(walletLink({ peer: { metadata: { redirect: { native: 'metamask://' } } } })).toBe('metamask://');

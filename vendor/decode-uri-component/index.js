@@ -11,7 +11,7 @@
 //     Leitbyte steht, wie viele Bytes zu einem UTF-8-Zeichen gehoeren; passen
 //     sie, wird das Zeichen dekodiert, sonst bleibt das eine %XX stehen.
 //   - Jedes %XX wird hoechstens einmal angefasst.
-var EINZEL = /%[0-9a-f]{2}/gi;
+const EINZEL = /%[0-9a-f]{2}/gi;
 
 function laengeAusLeitbyte(b) {
   if (b < 0x80) return 1;
@@ -23,17 +23,17 @@ function laengeAusLeitbyte(b) {
 
 function folgeLesen(folge) {
   // folge: ein oder mehrere aufeinanderfolgende %XX
-  var teile = folge.match(EINZEL) || [];
-  var aus = '';
-  var i = 0;
+  const teile = folge.match(EINZEL) || [];
+  let aus = '';
+  let i = 0;
   while (i < teile.length) {
-    var n = laengeAusLeitbyte(parseInt(teile[i].slice(1), 16));
+    const n = laengeAusLeitbyte(parseInt(teile[i].slice(1), 16));
     if (n > 0 && i + n <= teile.length) {
       try {
         aus += decodeURIComponent(teile.slice(i, i + n).join(''));
         i += n;
         continue;
-      } catch (e) {
+      } catch {
         // ungueltige Folge: unten als Text
       }
     }
@@ -47,10 +47,10 @@ module.exports = function (encodedURI) {
   if (typeof encodedURI !== 'string') {
     throw new TypeError('Expected `encodedURI` to be of type `string`, got `' + typeof encodedURI + '`');
   }
-  var s = encodedURI.replace(/\+/g, ' ');
+  const s = encodedURI.replace(/\+/g, ' ');
   try {
     return decodeURIComponent(s);
-  } catch (err) {
+  } catch {
     return s.replace(/(?:%[0-9a-f]{2})+/gi, folgeLesen);
   }
 };
