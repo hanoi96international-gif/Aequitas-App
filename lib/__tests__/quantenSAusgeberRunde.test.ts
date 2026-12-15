@@ -1169,8 +1169,11 @@ describe('Nr. 140 Teil 2c: Arten der Fehler der Stelle in Weg B', () => {
       }) as typeof fetch };
       return artVon(oeffnungenAnfordern(sr, S, w.vorlageText));
     };
-    const antwort = (status: number, o: unknown) => ({ ok: status === 200, status, text: async () => JSON.stringify(o) }) as unknown as Response;
+    const antwort = (status: number, o: unknown) => ({ ok: status >= 200 && status < 300, status, text: async () => JSON.stringify(o) }) as unknown as Response;
     expect(await register(async () => antwort(404, { error: 'unbekannt' }))).toEqual({ art: 'antwort', meldung: 'Register: keine Antwort' });
+    // holeJson gibt auch einen anderen 2xx-Status zurück; hier gilt nur 200,
+    // selbst wenn der Inhalt das echte Register ist.
+    expect(await register(async (r) => antwort(201, JSON.parse(await r.text())))).toEqual({ art: 'antwort', meldung: 'Register: keine Antwort' });
     expect(await register(async () => antwort(200, { aktiv: true }))).toEqual({ art: 'antwort', meldung: 'Register: Form' });
     expect(await register(async (r) => {
       const o = JSON.parse(await r.text());

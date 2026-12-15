@@ -140,7 +140,8 @@ export async function oeffnungenAnfordern(u: Umgebung, schluessel: string, vorla
   if (!u.ablage) fehler('ohne Ablage kein Weg B', 'geraet');
   const { ich, K, b, v, los } = await vorpruefen(u, schluessel, vorlageRoh);
   // Schlüssel der Gelosten aus dem Register, jeder genau zu seiner Adresse.
-  // holeJson gibt nur 200 oder 404 zurück; jeden anderen Status wirft es mit Art.
+  // holeJson gibt 404 oder einen 2xx-Status mit lesbarem JSON zurück und wirft
+  // sonst mit Art; alles außer 200 ist hier eine Antwort in falscher Form.
   const { status, json } = await holeJson(u, `${u.apiBasis}/quanten-w/praeparatoren`, REGISTER_MAX);
   if (status !== 200) fehler('Register: keine Antwort', 'antwort');
   const reg = registerLesen(json);
