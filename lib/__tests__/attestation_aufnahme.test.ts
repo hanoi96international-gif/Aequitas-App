@@ -57,7 +57,7 @@ describe('Bindung an die Aufnahme', () => {
   });
 
   it('haengt mit Bindung genau das gebundene Token an', async () => {
-    const felder: Array<[string, string]> = [];
+    const felder: [string, string][] = [];
     const form = { append: (k: string, v: string) => felder.push([k, v]) } as unknown as FormData;
     await at.attestierungAnhaengen(form, 'n0nce', at.zwillingBindung('n0nce', VEKTOR_AUFNAHME));
     expect(felder).toEqual([['attestation_platform', 'android'], ['attestation_token', `token:${VEKTOR_REQUEST_HASH}`]]);

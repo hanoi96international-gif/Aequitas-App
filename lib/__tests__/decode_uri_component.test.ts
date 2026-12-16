@@ -24,8 +24,21 @@ describe('decode-uri-component (Ersatz)', () => {
     expect(decode(roh)).toBe(soll);
   });
 
-  it('kein String: TypeError wie 0.2.2', () => {
-    expect(() => decode(undefined as any)).toThrow(TypeError);
+  // Die Meldung belegt, dass die eigene Pruefung des Typs greift: Ohne sie
+  // wuerfe erst `.replace` auf dem Wert einen TypeError, mit anderer Meldung.
+  it.each([
+    [undefined, 'undefined'],
+    [123, 'number'],
+    [null, 'object'],
+  ])('kein String (%p): TypeError mit der Meldung von 0.2.2', (wert, art) => {
+    let fehler: unknown;
+    try {
+      decode(wert as any);
+    } catch (e) {
+      fehler = e;
+    }
+    expect(fehler).toBeInstanceOf(TypeError);
+    expect((fehler as Error).message).toBe(`Expected \`encodedURI\` to be of type \`string\`, got \`${art}\``);
   });
 
   it('boesartige Eingaben in linearer Zeit', () => {
