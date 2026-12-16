@@ -805,6 +805,9 @@ describe('Nr. 140 Teil 1: feste Codes der Lesefehler', () => {
         // Nr. 140 Teil 2d: die Hülle.
         "lib/quantenSHuelle.ts|import { CHAIN_ID, QuantenSFehler, adresseVon, eciesOeffnen, eciesVerschluesseln, unterschreiben, unterschriftVon, type QuantenSArt } from './quantenS';",
         'lib/quantenSHuelle.ts|function fehler(text: string, art: QuantenSArt): never {',
+        // Nr. 140 Teil 2e: die Annahmestelle in Weg A.
+        'lib/quantenSStelle.ts|type QuantenSArt,',
+        'lib/quantenSStelle.ts|function fehler(text: string, art: QuantenSArt): never {',
       ].sort(),
     );
     // Nur der Konstruktor von QuantenSFehler setzt art und code. Die zwei
@@ -833,6 +836,7 @@ describe('Nr. 140 Teil 1: feste Codes der Lesefehler', () => {
         'lib/quantenSStelleNachweis.ts|throw new QuantenSFehler(text, art);',
         'lib/quantenSStelleWegB.ts|throw new QuantenSFehler(text, art);',
         'lib/quantenSHuelle.ts|throw new QuantenSFehler(text, art);',
+        'lib/quantenSStelle.ts|throw new QuantenSFehler(text, art);',
       ].sort(),
     );
     // AbweisungFehler und WalletGesperrt rufen super nur mit einer Meldung, ohne
@@ -968,10 +972,10 @@ describe('Nr. 140 Teil 1: feste Codes der Lesefehler', () => {
     );
   });
 
-  test('Nr. 140 Teil 2b, 2c und 2d: jeder Fehler der Bibliotheken des Pakets, der Nachweise, der Stelle in Weg B und der Hülle nennt seine Art', () => {
+  test('Nr. 140 Teil 2b bis 2e: jeder Fehler der Bibliotheken des Pakets, der Nachweise, der Stelle in Weg B, der Hülle und der Stelle in Weg A nennt seine Art', () => {
     // In lib/quantenSInhaberinPaket.ts, lib/quantenSNachweis.ts,
-    // lib/quantenSStelleNachweis.ts, lib/quantenSStelleWegB.ts und
-    // lib/quantenSHuelle.ts muss jeder
+    // lib/quantenSStelleNachweis.ts, lib/quantenSStelleWegB.ts,
+    // lib/quantenSHuelle.ts und lib/quantenSStelle.ts muss jeder
     // Aufruf von fehler als erstes Argument einen festen Text haben und als
     // zweites eine der sieben Arten als festen Text (nie eine Variable,
     // Verkettung oder Umwandlung; Codes gibt es dort nicht). Jeder Aufruf steht mit Datei, Meldung und Art in
@@ -985,7 +989,7 @@ describe('Nr. 140 Teil 1: feste Codes der Lesefehler', () => {
     const arten = ['netz', 'antwort', 'eingabe', 'reihenfolge', 'kette', 'pruefung', 'geraet'];
     const verstoesse: string[] = [];
     const paare: string[] = [];
-    for (const datei of ['lib/quantenSInhaberinPaket.ts', 'lib/quantenSNachweis.ts', 'lib/quantenSStelleNachweis.ts', 'lib/quantenSStelleWegB.ts', 'lib/quantenSHuelle.ts']) {
+    for (const datei of ['lib/quantenSInhaberinPaket.ts', 'lib/quantenSNachweis.ts', 'lib/quantenSStelleNachweis.ts', 'lib/quantenSStelleWegB.ts', 'lib/quantenSHuelle.ts', 'lib/quantenSStelle.ts']) {
       const q = readFileSync(join(wurzel, datei), 'utf8');
       for (const m of q.matchAll(/(?<![A-Za-z0-9_.])fehler\(/g)) {
         if (imKommentar(q, m.index!) || /function\s+$/.test(q.slice(Math.max(0, m.index! - 10), m.index!))) continue;
@@ -1137,6 +1141,90 @@ describe('Nr. 140 Teil 1: feste Codes der Lesefehler', () => {
         "lib/quantenSHuelle.ts|'Hülle: Teil doppelt'|'pruefung'",
         "lib/quantenSHuelle.ts|'zu viele Byte in unfertigen Nachrichten'|'antwort'",
         "lib/quantenSHuelle.ts|'Hülle: Gesamt-Hash passt nicht'|'pruefung'",
+        // Nr. 140 Teil 2e: die Annahmestelle in Weg A (auch nachweisLaden).
+        "lib/quantenSStelle.ts|'Wert'|'eingabe'",
+        "lib/quantenSStelle.ts|'Salz'|'eingabe'",
+        "lib/quantenSStelle.ts|'Stichprobe v2: Stelle'|'eingabe'",
+        "lib/quantenSStelle.ts|'Stichprobe v2: ein Salz je Abschnitt'|'eingabe'",
+        "lib/quantenSStelle.ts|'Stichprobe v2: Stelle doppelt oder ausserhalb'|'eingabe'",
+        "lib/quantenSStelle.ts|'Stichprobe v2: Abschnitte'|'eingabe'",
+        "lib/quantenSStelle.ts|'Stichprobe v2: Abschnitte'|'eingabe'",
+        "lib/quantenSStelle.ts|'Oeffnung: Form'|'antwort'",
+        "lib/quantenSStelle.ts|'Oeffnung: kein JSON'|'antwort'",
+        "lib/quantenSStelle.ts|'Oeffnung: Felder'|'antwort'",
+        "lib/quantenSStelle.ts|'Oeffnung: passt nicht'|'pruefung'",
+        "lib/quantenSStelle.ts|'Oeffnung: Salz'|'antwort'",
+        "lib/quantenSStelle.ts|'Oeffnung: Werte'|'antwort'",
+        "lib/quantenSStelle.ts|`Oeffnung: Stelle ${si}`|'antwort'",
+        "lib/quantenSStelle.ts|'Paket: Form oder Groesse'|'antwort'",
+        "lib/quantenSStelle.ts|'Paket: kein JSON'|'antwort'",
+        "lib/quantenSStelle.ts|'Paket: Felder'|'antwort'",
+        "lib/quantenSStelle.ts|'Paket: passt nicht zu K, Stelle, Praeparator oder Validator'|'pruefung'",
+        "lib/quantenSStelle.ts|'Paket: Salz'|'antwort'",
+        "lib/quantenSStelle.ts|'Paket: Anteile'|'antwort'",
+        "lib/quantenSStelle.ts|`Paket: Stelle ${si}`|'antwort'",
+        "lib/quantenSStelle.ts|`Paket: Anteil an Stelle ${i}`|'antwort'",
+        "lib/quantenSStelle.ts|`Pakete von ${erstes.j} und ${p.j} nennen andere Stellen oder ein anderes Salz`|'pruefung'",
+        "lib/quantenSStelle.ts|`Pakete: ${pakete.length}, verlangt ${t}`|'netz'",
+        "lib/quantenSStelle.ts|`Pakete: Validator ${p[i].j} doppelt`|'eingabe'",
+        "lib/quantenSStelle.ts|`keine Teilmenge von ${t} Paketen ergibt die Stichprobe: ${letzter}`|'pruefung'",
+        "lib/quantenSStelle.ts|`aus Anteilen: ${v - 1} andere Validatoren, Schwelle ${t}`|'eingabe'",
+        "lib/quantenSStelle.ts|'aus Anteilen: keine Stelle'|'pruefung'",
+        "lib/quantenSStelle.ts|`aus Anteilen: Stelle ${i} passt nicht zu ihrem Blatt`|'pruefung'",
+        "lib/quantenSStelle.ts|`aus Anteilen: Stelle ${i} gehoert zur anderen Annahmestelle`|'pruefung'",
+        "lib/quantenSStelle.ts|`Urteil der Kette unbekannt: ${String(nach.urteil)}`|'antwort'",
+        "lib/quantenSStelle.ts|'der Token ist beendet, aber die Kette nennt kein Urteil (eingeloest oder tot ist offen)'|'kette'",
+        "lib/quantenSStelle.ts|`Stand nach der Vorlage unlesbar (fehl ${String(nach.fehl)})`|'antwort'",
+        "lib/quantenSStelle.ts|'Ladung: Blaetter passen nicht zur Wurzel'|'pruefung'",
+        "lib/quantenSStelle.ts|`Ladung: Stichprobe zu klein (${oeffnung.size} Stellen, verlangt ${kSoll})`|'pruefung'",
+        "lib/quantenSStelle.ts|`Ladung: Stelle ${i} passt nicht zu ihrem Blatt`|'pruefung'",
+        "lib/quantenSStelle.ts|`Ladung: Stelle ${i} gehoert zur anderen Annahmestelle`|'pruefung'",
+        "lib/quantenSStelle.ts|'Vorlage zu gross'|'eingabe'",
+        "lib/quantenSStelle.ts|'Vorlage: kein JSON'|'eingabe'",
+        "lib/quantenSStelle.ts|'Vorlage: genau k, b, x, vorlage (Weg B: und validatoren)'|'eingabe'",
+        "lib/quantenSStelle.ts|'Vorlage: Form'|'eingabe'",
+        "lib/quantenSStelle.ts|'Vorlage: Gelosten'|'eingabe'",
+        "lib/quantenSStelle.ts|'Wallet: Schluessel unlesbar'|'geraet'",
+        "lib/quantenSStelle.ts|'Schluessel der Annahmestelle im Geraet unlesbar'|'geraet'",
+        "lib/quantenSStelle.ts|'Zufall'|'geraet'",
+        "lib/quantenSStelle.ts|`${was}: nicht in ${Math.round(maxMs / 60_000)} Minuten`|'kette'",
+        "lib/quantenSStelle.ts|'der Token steht nicht (mehr) auf der Kette -- eingeloest, tot oder nie ausgegeben'|'kette'",
+        "lib/quantenSStelle.ts|'auf der Kette kein Token mit Stichprobe v2'|'kette'",
+        "lib/quantenSStelle.ts|'erst nach Bindung und Wahl der Inhaberin'|'kette'",
+        "lib/quantenSStelle.ts|'es gibt schon eine offene Anmeldung'|'kette'",
+        "lib/quantenSStelle.ts|`die Vorlage ist fuer Stelle ${b}, das ist nicht dieses Konto`|'pruefung'",
+        "lib/quantenSStelle.ts|`die Kette nennt n = ${n}, t = ${t}, v = ${v}, Toleranz ${tol}; angegeben ${validatoren.length} Validatoren`|'pruefung'",
+        "lib/quantenSStelle.ts|'zu viele Fehlversuche, um das Urteil eindeutig zu lesen (die Kette schreibt es erst ab dem Stichtag)'|'kette'",
+        "lib/quantenSStelle.ts|'Stand: Inhaberin'|'antwort'",
+        "lib/quantenSStelle.ts|`Vorlage: x hat nicht ${n} Bits`|'pruefung'",
+        "lib/quantenSStelle.ts|'die Vorlage ist nicht von der Inhaberin auf der Kette unterschrieben'|'pruefung'",
+        "lib/quantenSStelle.ts|'Stand: Wurzel oder Proben'|'antwort'",
+        "lib/quantenSStelle.ts|'Stand: Bindung oder Wahl'|'antwort'",
+        "lib/quantenSStelle.ts|'Validatoren: Adresse'|'eingabe'",
+        "lib/quantenSStelle.ts|`Validator ${fehlend.join(', ')}: Abschnitt nicht erreichbar, und kein anderer nannte passende Blaetter`|'netz'",
+        "lib/quantenSStelle.ts|'die Blaetter ergeben nicht die Wurzel auf der Kette'|'pruefung'",
+        "lib/quantenSStelle.ts|'Oeffnung: der Validator gibt sie nicht heraus (Bindung und Wahl noch nicht final?)'|'kette'",
+        "lib/quantenSStelle.ts|'Stichprobe und Salze passen nicht zur Bindung der Ausgabe'|'pruefung'",
+        "lib/quantenSStelle.ts|'vor der Anmeldung: der Token hat sich geaendert'|'kette'",
+        "lib/quantenSStelle.ts|`BEFUND: vorab ${erg.vorab}, die Kette urteilt ${erg.urteil}`|'pruefung'",
+        "lib/quantenSStelle.ts|'Nachweis: Stoff'|'eingabe'",
+        "lib/quantenSStelle.ts|'Nachweis im Geraet zu gross'|'geraet'",
+        "lib/quantenSStelle.ts|'Nachweis im Geraet unlesbar'|'geraet'",
+        "lib/quantenSStelle.ts|'Nachweis im Geraet: Felder'|'geraet'",
+        "lib/quantenSStelle.ts|'Nachweis im Geraet: Form'|'geraet'",
+        "lib/quantenSStelle.ts|'Nachweis im Geraet: x oder d'|'geraet'",
+        "lib/quantenSStelle.ts|'Nachweis im Geraet: Vorlage'|'geraet'",
+        "lib/quantenSStelle.ts|'Nachweis im Geraet: Blaetter passen nicht zur Wurzel'|'geraet'",
+        "lib/quantenSStelle.ts|'Nachweis im Geraet: Stichprobe'|'geraet'",
+        "lib/quantenSStelle.ts|'Nachweis im Geraet: nicht mit dem Schluessel dieser Stelle lesbar'|'geraet'",
+        "lib/quantenSStelle.ts|'Nachweis im Geraet: Werte oder Salze'|'geraet'",
+        "lib/quantenSStelle.ts|'Nachweis im Geraet: Wert'|'geraet'",
+        "lib/quantenSStelle.ts|`Nachweis im Geraet: Stelle ${probe[j]} passt nicht zu ihrem Blatt`|'geraet'",
+        "lib/quantenSStelle.ts|'Validator-Dienst: keine Antwort (HTTP 404)'|'eingabe'",
+        "lib/quantenSStelle.ts|'Validator-Dienst: keine Antwort'|'antwort'",
+        "lib/quantenSStelle.ts|'Validator-Dienst: Form'|'antwort'",
+        "lib/quantenSStelle.ts|'Validator-Dienst: kein Punkt der Kurve'|'antwort'",
+        "lib/quantenSStelle.ts|'Validator-Dienst: Schluessel gehoert nicht zur Adresse'|'pruefung'",
       ].sort(),
     );
   });

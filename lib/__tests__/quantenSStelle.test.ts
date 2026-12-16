@@ -9,7 +9,7 @@ jest.mock('../config', () => ({ API_BASE: 'https://knoten.test/api' }));
 
 import { ethers } from 'ethers';
 import vektor from './vektoren/quanten_s_stelle_vektor.json';
-import { unterschreiben, vorlageText } from '../quantenS';
+import { QuantenSFehler, type QuantenSArt, unterschreiben, vorlageText } from '../quantenS';
 import type { Umgebung } from '../quantenSInhaberin';
 import { drbg } from '../quantenSPraepTresor';
 import {
@@ -206,26 +206,29 @@ describe('Annahmestelle: der ganze Weg', () => {
     await expect(annehmenAlsStelle(w.u, SCHL, vorlageText_(), VALIDATOREN)).rejects.toThrow('BEFUND');
   });
 
-  const angriffe: [string, (w: Welt) => string | void, string][] = [
-    ['Vorlage fuer die andere Stelle', () => vorlageText_({ ...V.vorlage, b: 0 }), 'nicht dieses Konto'],
-    ['von jemand anderem unterschrieben', () => vorlageText_({ ...V.vorlage, vorlage: unterschreiben('82'.repeat(32), vorlageText(V.k, V.b, V.vorlage.x)) }), 'nicht von der Inhaberin'],
-    ['x veraendert', () => vorlageText_({ ...V.vorlage, x: (V.vorlage.x[0] === '0' ? '1' : '0') + V.vorlage.x.slice(1) }), 'nicht von der Inhaberin'],
-    ['Token schon tot', (w) => void (w.kette!.tot = true), 'tot'],
+  // Vierte Spalte: die Art des Fehlers (Nr. 140 Teil 2e).
+  const angriffe: [string, (w: Welt) => string | void, string, QuantenSArt | undefined][] = [
+    ['Vorlage fuer die andere Stelle', () => vorlageText_({ ...V.vorlage, b: 0 }), 'nicht dieses Konto', 'pruefung'],
+    ['von jemand anderem unterschrieben', () => vorlageText_({ ...V.vorlage, vorlage: unterschreiben('82'.repeat(32), vorlageText(V.k, V.b, V.vorlage.x)) }), 'nicht von der Inhaberin', 'pruefung'],
+    ['x veraendert', () => vorlageText_({ ...V.vorlage, x: (V.vorlage.x[0] === '0' ? '1' : '0') + V.vorlage.x.slice(1) }), 'nicht von der Inhaberin', 'pruefung'],
+    ['Token schon tot', (w) => void (w.kette!.tot = true), 'tot', 'kette'],
     // So steht ein beendeter Token wirklich auf der Kette (quantenWNoteAnsicht): nur k, tot, urteil.
-    ['Vorlage nach dem Einloesen erneut (Doppelausgabe)', (w) => void (w.kette = { k: V.k, tot: true, urteil: 'eingeloest' }), 'bereits eingeloest'],
-    ['Vorlage nach Urteil tot erneut', (w) => void (w.kette = { k: V.k, tot: true, urteil: 'tot' }), 'Urteil der Kette'],
-    ['beendet ohne Urteil (vor dem Stichtag)', (w) => void (w.kette = { k: V.k, tot: true }), 'beendet'],
-    ['Token nicht auf der Kette', (w) => void (w.kette = null), 'nicht (mehr) auf der Kette'],
-    ['offene Anmeldung', (w) => void (w.kette!.anmeldung = { stelle: 0 }), 'offene Anmeldung'],
-    ['noch nicht gewaehlt', (w) => void (w.kette!.gewaehlt = false), 'Bindung und Wahl'],
-    ['alte Stichprobe (v1)', (w) => void (w.kette!.probe_art = 1), 'Stichprobe v2'],
-    ['zwei Fehlversuche (Urteil nicht eindeutig)', (w) => void (w.kette!.fehl = 2), 'Fehlversuche'],
-    ['Blatt vertauscht', (w) => void (w.abschnitt.blaetter[3] = w.abschnitt.blaetter[4]), 'Abschnitt'],
+    ['Vorlage nach dem Einloesen erneut (Doppelausgabe)', (w) => void (w.kette = { k: V.k, tot: true, urteil: 'eingeloest' }), 'bereits eingeloest', 'kette'],
+    ['Vorlage nach Urteil tot erneut', (w) => void (w.kette = { k: V.k, tot: true, urteil: 'tot' }), 'Urteil der Kette', 'kette'],
+    ['beendet ohne Urteil (vor dem Stichtag)', (w) => void (w.kette = { k: V.k, tot: true }), 'beendet', 'kette'],
+    ['Token nicht auf der Kette', (w) => void (w.kette = null), 'nicht (mehr) auf der Kette', 'kette'],
+    ['offene Anmeldung', (w) => void (w.kette!.anmeldung = { stelle: 0 }), 'offene Anmeldung', 'kette'],
+    ['noch nicht gewaehlt', (w) => void (w.kette!.gewaehlt = false), 'Bindung und Wahl', 'kette'],
+    ['alte Stichprobe (v1)', (w) => void (w.kette!.probe_art = 1), 'Stichprobe v2', 'kette'],
+    ['zwei Fehlversuche (Urteil nicht eindeutig)', (w) => void (w.kette!.fehl = 2), 'Fehlversuche', 'kette'],
+    // Die Fehler aus lib/quantenS.ts (hier abschnittPruefen und eciesOeffnen)
+    // laufen ohne Art durch; ihre Art folgt mit Nr. 140 Teil 2f.
+    ['Blatt vertauscht', (w) => void (w.abschnitt.blaetter[3] = w.abschnitt.blaetter[4]), 'Abschnitt', undefined],
     // Schon vor der Oeffnung (die eigene Meldung, nicht erst die der Ladung).
-    ['Wurzel auf der Kette anders', (w) => void ((w.kette!.wurzel = '11'.repeat(32)), (w.vorFinal = 1e9)), 'ergeben nicht die Wurzel'],
-    ['Bindung der Stichprobe anders', (w) => void (w.kette!.proben = [w.kette!.proben[0], '22'.repeat(32)]), 'Bindung der Ausgabe'],
-    ['Oeffnung fuer einen anderen Schluessel', (w) => void (w.oeffnung = V.falsche_oeffnung), 'nicht fuer diesen Schluessel'],
-    ['Oeffnung kommt nie (nicht final)', (w) => void (w.vorFinal = 1e9), 'gibt sie nicht heraus'],
+    ['Wurzel auf der Kette anders', (w) => void ((w.kette!.wurzel = '11'.repeat(32)), (w.vorFinal = 1e9)), 'ergeben nicht die Wurzel', 'pruefung'],
+    ['Bindung der Stichprobe anders', (w) => void (w.kette!.proben = [w.kette!.proben[0], '22'.repeat(32)]), 'Bindung der Ausgabe', 'pruefung'],
+    ['Oeffnung fuer einen anderen Schluessel', (w) => void (w.oeffnung = V.falsche_oeffnung), 'nicht fuer diesen Schluessel', undefined],
+    ['Oeffnung kommt nie (nicht final)', (w) => void (w.vorFinal = 1e9), 'gibt sie nicht heraus', 'kette'],
   ];
   it('letzter Versuch mit eindeutigem Urteil der Kette: eingeloest bzw. tot', async () => {
     for (const urteil of ['eingeloest', 'tot'] as const) {
@@ -248,10 +251,14 @@ describe('Annahmestelle: der ganze Weg', () => {
     await expect(annehmenAlsStelle(w.u, SCHL, vorlageText_(), VALIDATOREN)).rejects.toThrow('kein Urteil');
   });
 
-  it.each(angriffe)('%s: abgewiesen, bevor angemeldet wird', async (_was, machen, meldung) => {
+  it.each(angriffe)('%s: abgewiesen, bevor angemeldet wird', async (_was, machen, meldung, art) => {
     const w = welt();
     const text = machen(w) ?? vorlageText_();
-    await expect(annehmenAlsStelle(w.u, SCHL, text, VALIDATOREN)).rejects.toThrow(meldung);
+    const f = await annehmenAlsStelle(w.u, SCHL, text, VALIDATOREN).catch((e: unknown) => e);
+    expect(f).toBeInstanceOf(QuantenSFehler);
+    expect((f as QuantenSFehler).message).toContain(meldung);
+    expect((f as QuantenSFehler).art).toBe(art);
+    expect((f as QuantenSFehler).code).toBeUndefined();
     expect(w.posts).toHaveLength(0);
   });
 
@@ -356,5 +363,113 @@ describe('Urteil lesen (wie quantenSUrteilLesen im Knoten)', () => {
     [{ fehl: 5 }, 0],
   ] as const)('%j fehl %d: kein Urteil behauptet', (nach, fehl) => {
     expect(() => urteilLesen(nach as any, fehl, fehl + 1 >= 3)).toThrow();
+  });
+});
+
+describe('Nr. 140 Teil 2e: die Fehler der Annahmestelle nennen ihre Art', () => {
+  const { ausAnteilenZusammensetzen, stelleSchluesselHolen, validatorKennung } = require('../quantenSStelle');
+  // [art, code] des geworfenen Fehlers; ein fremder Fehler oder keiner faellt auf.
+  type Ergebnis = [unknown, unknown];
+  const lesen = (e: unknown): Ergebnis => (e instanceof QuantenSFehler ? [e.art, e.code] : ['kein QuantenSFehler', String(e)]);
+  const artVon = (f: () => unknown): Ergebnis => {
+    try {
+      f();
+    } catch (e) {
+      return lesen(e);
+    }
+    return ['kein Fehler', undefined];
+  };
+  const artVonAsync = (p: Promise<unknown>): Promise<Ergebnis> => p.then((): Ergebnis => ['kein Fehler', undefined], lesen);
+  const umgebung = (antwort: { status: number; text: string }, mehr: Partial<Umgebung> = {}): Umgebung => ({
+    fetchFn: (async () => ({ status: antwort.status, ok: antwort.status < 300, text: async () => antwort.text })) as any,
+    speicher: { lesen: async () => null, schreiben: async () => {}, loeschen: async () => {} },
+    zufall: () => new Uint8Array(0),
+    apiBasis: API,
+    warten: async () => {},
+    jetzt: () => 0,
+    ...mehr,
+  });
+
+  it('eingabe: Vorlage aus dem QR-Code, Wert, Stichprobe, doppelte Pakete, Adressen der Validatoren', async () => {
+    expect(artVon(() => vorlageLesen('kein json'))).toEqual(['eingabe', undefined]);
+    expect(artVon(() => vorlageLesen('{'.repeat(64 * 1024 + 1)))).toEqual(['eingabe', undefined]);
+    expect(artVon(() => vorlageLesen(JSON.stringify({ ...V.vorlage, b: 2 })))).toEqual(['eingabe', undefined]);
+    expect(artVon(() => vorlageLesen(JSON.stringify({ ...V.vorlage, validatoren: ['x'] })))).toEqual(['eingabe', undefined]);
+    expect(artVon(() => pruefsumme(V.k, 0, 1n << 128n))).toEqual(['eingabe', undefined]);
+    expect(artVon(() => probeV2Pruefen(V.k, V.b, N, 1, [...V.probe, V.probe[0]], V.salze))).toEqual(['eingabe', undefined]);
+    const paket = { j: 1, stellen: [], salz: '', anteile: [] };
+    expect(artVon(() => ausAnteilenZusammensetzen([paket, { ...paket }], 2, () => {}))).toEqual(['eingabe', undefined]);
+    const w = welt();
+    const doppelt = [...VALIDATOREN, ...VALIDATOREN];
+    w.kette!.v = 2;
+    expect(await artVonAsync(annehmenAlsStelle(w.u, SCHL, vorlageText_(), doppelt))).toEqual(['eingabe', undefined]);
+    expect(w.posts).toHaveLength(0);
+  });
+
+  it('netz: weniger Pakete als die Schwelle, kein Validator nennt die Blaetter', async () => {
+    expect(artVon(() => ausAnteilenZusammensetzen([], 1, () => {}))).toEqual(['netz', undefined]);
+    const w = welt();
+    const fetchFn = w.u.fetchFn;
+    w.u.fetchFn = (async (url: string, init?: any) => {
+      if (url.startsWith(VAL_API)) throw new TypeError('Network request failed');
+      return fetchFn(url, init);
+    }) as unknown as typeof fetch;
+    expect(await artVonAsync(annehmenAlsStelle(w.u, SCHL, vorlageText_(), VALIDATOREN))).toEqual(['netz', undefined]);
+    expect(w.posts).toHaveLength(0);
+  });
+
+  it('pruefung: Ladung, Oeffnung fuer eine andere Stelle, BEFUND', async () => {
+    const offen = oeffnungLesen(SCHL, V.oeffnung, V.k, V.b, 1, 0, N);
+    const [i0, w0] = [...offen.werte][0];
+    const gefaelscht = new Map(offen.werte);
+    gefaelscht.set(i0, w0 ^ 2n);
+    expect(artVon(() => oeffnungLaden(V.b, V.k, N, V.stand.wurzel, V.abschnitt.blaetter, gefaelscht, 552))).toEqual(['pruefung', undefined]);
+    expect(artVon(() => oeffnungLaden(V.b, V.k, N, V.stand.wurzel, V.abschnitt.blaetter, offen.werte, 553))).toEqual(['pruefung', undefined]);
+    expect(artVon(() => oeffnungLaden(V.b, V.k, N, '00'.repeat(32), V.abschnitt.blaetter, offen.werte, 552))).toEqual(['pruefung', undefined]);
+    expect(artVon(() => oeffnungLesen(SCHL, V.oeffnung, V.k, 0, 1, 0, N))).toEqual(['pruefung', undefined]);
+    const w = welt();
+    w.urteil = 'abgewiesen';
+    expect(await artVonAsync(annehmenAlsStelle(w.u, SCHL, vorlageText_(), VALIDATOREN))).toEqual(['pruefung', undefined]);
+  });
+
+  it('antwort und kette: das Urteil nach der Vorlage', () => {
+    expect(artVon(() => urteilLesen({ tot: true, urteil: 'echt' } as any, 2, true))).toEqual(['antwort', undefined]);
+    expect(artVon(() => urteilLesen({ fehl: 5 } as any, 0, false))).toEqual(['antwort', undefined]);
+    expect(artVon(() => urteilLesen({ tot: true } as any, 2, true))).toEqual(['kette', undefined]);
+    expect(artVon(() => urteilLesen(null, 2, true))).toEqual(['kette', undefined]);
+  });
+
+  it('antwort: der Stand auf der Kette in falscher Form', async () => {
+    const w = welt();
+    w.kette!.d = 'x';
+    expect(await artVonAsync(annehmenAlsStelle(w.u, SCHL, vorlageText_(), VALIDATOREN))).toEqual(['antwort', undefined]);
+    expect(w.posts).toHaveLength(0);
+  });
+
+  it('geraet: Schluessel der Wallet und der Stelle, Zufall, Nachweis im Geraet', async () => {
+    const ohne = { vorhanden: async () => false, entsperren: async () => ({ privateKey: '' }) };
+    expect(await artVonAsync(stelleSchluesselHolen(umgebung({ status: 404, text: '' }), { vorhanden: async () => true, entsperren: async () => ({ privateKey: '0x12' }) }))).toEqual(['geraet', undefined]);
+    const kaputt = umgebung({ status: 404, text: '' }, { speicher: { lesen: async () => 'kaputt', schreiben: async () => {}, loeschen: async () => {} } });
+    expect(await artVonAsync(stelleSchluesselHolen(kaputt, ohne))).toEqual(['geraet', undefined]);
+    const nullen = umgebung({ status: 404, text: '' }, { zufall: (n: number) => new Uint8Array(n) });
+    expect(await artVonAsync(stelleSchluesselHolen(nullen, ohne))).toEqual(['geraet', undefined]);
+    for (const roh of ['kein json', '{}', 'x'.repeat(1_500_001)]) {
+      const u = umgebung({ status: 404, text: '' }, { ablage: { lesen: async () => roh, schreiben: async () => {}, loeschen: async () => {} } } as any);
+      expect(await artVonAsync(nachweisLaden(u, SCHL, V.k))).toEqual(['geraet', undefined]);
+    }
+  });
+
+  it('validatorKennung: 404 ist eine Eingabe, eine Antwort ohne Felder antwort, ein fremder Schluessel pruefung', async () => {
+    const v = new ethers.Wallet('0x' + '61'.repeat(32));
+    const fremd = new ethers.Wallet('0x' + '62'.repeat(32)).signingKey.publicKey.slice(2);
+    expect(await artVonAsync(validatorKennung(umgebung({ status: 404, text: '' })))).toEqual(['eingabe', undefined]);
+    expect(await artVonAsync(validatorKennung(umgebung({ status: 200, text: '[]' })))).toEqual(['antwort', undefined]);
+    expect(await artVonAsync(validatorKennung(umgebung({ status: 200, text: JSON.stringify({ validator: 'x', schluessel: 'y' }) })))).toEqual(['antwort', undefined]);
+    const falsch = JSON.stringify({ validator: v.address.toLowerCase(), schluessel: fremd });
+    expect(await artVonAsync(validatorKennung(umgebung({ status: 200, text: falsch })))).toEqual(['pruefung', undefined]);
+    // Die uebrigen HTTP-Fehler meldet holeJson mit ihrer Art.
+    expect(await artVonAsync(validatorKennung(umgebung({ status: 409, text: '' })))).toEqual(['kette', undefined]);
+    expect(await artVonAsync(validatorKennung(umgebung({ status: 503, text: '' })))).toEqual(['netz', undefined]);
+    expect(await artVonAsync(validatorKennung(umgebung({ status: 403, text: '' })))).toEqual(['antwort', undefined]);
   });
 });

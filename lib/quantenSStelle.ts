@@ -44,6 +44,7 @@ import {
   kanonisch,
   vorlageText,
   type KettenStand,
+  type QuantenSArt,
 } from './quantenS';
 import {
   ABSCHNITT_MAX,
@@ -81,8 +82,8 @@ const ADRESSE = /^0x[0-9a-f]{40}$/;
 /** Hoechstens so viele Gelosten in einer Vorlage (quantenSLosVMax). */
 const V_MAX_STELLE = 16;
 
-function fehler(text: string): never {
-  throw new QuantenSFehler(text);
+function fehler(text: string, art: QuantenSArt): never {
+  throw new QuantenSFehler(text, art);
 }
 
 const utf8 = (s: string) => ethers.toUtf8Bytes(s);
@@ -92,14 +93,14 @@ const sha256Hex = (...t: Uint8Array[]) => ethers.sha256(ethers.concat(t)).slice(
 
 /** quantenWPruefsumme: Blatt zu Stelle i und Wert w (16 Byte, big-endian). */
 export function pruefsumme(K: string, i: number, w: bigint): string {
-  if (w < 0n || w >= 1n << 128n) fehler('Wert');
+  if (w < 0n || w >= 1n << 128n) fehler('Wert', 'eingabe');
   const vb = ethers.getBytes(ethers.toBeHex(w, 16));
   return sha256Hex(utf8(DOM_POS), utf8(K), utf8('|'), utf8(String(i)), utf8('|'), vb);
 }
 
 /** quantenSProbeTeilHash: Teil der Stichprobe von Stelle b im Abschnitt j. */
 export function probeTeilHash(K: string, b: number, j: number, salzHex: string, stellen: number[]): string {
-  if (!HEX64.test(salzHex)) fehler('Salz');
+  if (!HEX64.test(salzHex)) fehler('Salz', 'eingabe');
   const s = [...stellen].sort((a, c) => a - c);
   return sha256Hex(
     utf8(DOM_PROBE_TEIL), utf8(K), utf8('|'), utf8(String(b)), utf8('|'), utf8(String(j)), utf8('|'),
@@ -109,20 +110,20 @@ export function probeTeilHash(K: string, b: number, j: number, salzHex: string, 
 
 /** quantenSProbeV2Pruefen: aus Stichprobe und Salzen die Bindung (hex). */
 export function probeV2Pruefen(K: string, b: number, n: number, v: number, probe: number[], salze: string[]): string {
-  if (b !== 0 && b !== 1) fehler('Stichprobe v2: Stelle');
-  if (v < 1 || n < v || n > N_MAX || salze.length !== v) fehler('Stichprobe v2: ein Salz je Abschnitt');
+  if (b !== 0 && b !== 1) fehler('Stichprobe v2: Stelle', 'eingabe');
+  if (v < 1 || n < v || n > N_MAX || salze.length !== v) fehler('Stichprobe v2: ein Salz je Abschnitt', 'eingabe');
   const s = [...probe].sort((a, c) => a - c);
   s.forEach((p, i) => {
-    if (!Number.isInteger(p) || p < 0 || p >= n || (i > 0 && s[i - 1] === p)) fehler('Stichprobe v2: Stelle doppelt oder ausserhalb');
+    if (!Number.isInteger(p) || p < 0 || p >= n || (i > 0 && s[i - 1] === p)) fehler('Stichprobe v2: Stelle doppelt oder ausserhalb', 'eingabe');
   });
   const teile: string[] = [];
   let k = 0;
   for (let j = 1; j <= v; j++) {
     const a = abschnitt(n, v, j);
-    if (!a) fehler('Stichprobe v2: Abschnitte');
+    if (!a) fehler('Stichprobe v2: Abschnitte', 'eingabe');
     const start = k;
     while (k < s.length && s[k] < a.bis) k++;
-    if (start < k && s[start] < a.von) fehler('Stichprobe v2: Abschnitte');
+    if (start < k && s[start] < a.von) fehler('Stichprobe v2: Abschnitte', 'eingabe');
     teile.push(probeTeilHash(K, b, j, salze[j - 1], s.slice(start, k)));
   }
   return probeHashV2(K, b, teile);
@@ -135,25 +136,25 @@ export function anmeldenNachricht(wallet: string, K: string, b: string, xBits: s
 
 /** quantenSOeffnungLesen (v2): die Werte des Abschnitts x fuer Stelle b und das Salz. */
 export function oeffnungLesen(schluesselHex: string, chiffratHex: string, K: string, b: number, x: number, von: number, bis: number): { werte: Map<number, bigint>; salz: string } {
-  if (chiffratHex.length === 0 || chiffratHex.length > ABSCHNITT_MAX) fehler('Oeffnung: Form');
+  if (chiffratHex.length === 0 || chiffratHex.length > ABSCHNITT_MAX) fehler('Oeffnung: Form', 'antwort');
   const roh = eciesOeffnen(schluesselHex, chiffratHex);
   let inhalt: any;
   try {
     inhalt = JSON.parse(ethers.toUtf8String(roh));
   } catch {
-    fehler('Oeffnung: kein JSON');
+    fehler('Oeffnung: kein JSON', 'antwort');
   }
   // Streng wie im Knoten (DisallowUnknownFields); v2 verlangt das Salz.
   if (!inhalt || typeof inhalt !== 'object' || Array.isArray(inhalt) || Object.keys(inhalt).sort().join(',') !== 'b,bis,dom,k,salz,von,werte,x') {
-    fehler('Oeffnung: Felder');
+    fehler('Oeffnung: Felder', 'antwort');
   }
-  if (inhalt.dom !== DOM_OEFFNUNG || inhalt.k !== K || inhalt.b !== b || inhalt.x !== x || inhalt.von !== von || inhalt.bis !== bis) fehler('Oeffnung: passt nicht');
-  if (typeof inhalt.salz !== 'string' || !HEX64.test(inhalt.salz)) fehler('Oeffnung: Salz');
-  if (!inhalt.werte || typeof inhalt.werte !== 'object' || Array.isArray(inhalt.werte)) fehler('Oeffnung: Werte');
+  if (inhalt.dom !== DOM_OEFFNUNG || inhalt.k !== K || inhalt.b !== b || inhalt.x !== x || inhalt.von !== von || inhalt.bis !== bis) fehler('Oeffnung: passt nicht', 'pruefung');
+  if (typeof inhalt.salz !== 'string' || !HEX64.test(inhalt.salz)) fehler('Oeffnung: Salz', 'antwort');
+  if (!inhalt.werte || typeof inhalt.werte !== 'object' || Array.isArray(inhalt.werte)) fehler('Oeffnung: Werte', 'antwort');
   const werte = new Map<number, bigint>();
   for (const [si, wh] of Object.entries(inhalt.werte)) {
     const i = Number(si);
-    if (!/^(0|[1-9][0-9]*)$/.test(si) || i < von || i >= bis || typeof wh !== 'string' || !/^[0-9a-f]{1,33}$/.test(wh)) fehler(`Oeffnung: Stelle ${si}`);
+    if (!/^(0|[1-9][0-9]*)$/.test(si) || i < von || i >= bis || typeof wh !== 'string' || !/^[0-9a-f]{1,33}$/.test(wh)) fehler(`Oeffnung: Stelle ${si}`, 'antwort');
     werte.set(i, BigInt('0x' + wh));
   }
   return { werte, salz: inhalt.salz };
@@ -173,28 +174,28 @@ export interface AnteilPaket {
  * Abschnitt, Anteile in F_P.
  */
 export function anteilPaketLesen(schluesselHex: string, chiffratHex: string, K: string, b: number, x: number, j: number, von: number, bis: number): AnteilPaket {
-  if (chiffratHex.length === 0 || chiffratHex.length > PAKET_MAX || !/^[0-9a-f]+$/.test(chiffratHex)) fehler('Paket: Form oder Groesse');
+  if (chiffratHex.length === 0 || chiffratHex.length > PAKET_MAX || !/^[0-9a-f]+$/.test(chiffratHex)) fehler('Paket: Form oder Groesse', 'antwort');
   const roh = eciesOeffnen(schluesselHex, chiffratHex);
   let inhalt: any;
   try {
     inhalt = JSON.parse(ethers.toUtf8String(roh));
   } catch {
-    fehler('Paket: kein JSON');
+    fehler('Paket: kein JSON', 'antwort');
   }
   if (!inhalt || typeof inhalt !== 'object' || Array.isArray(inhalt) || Object.keys(inhalt).sort().join(',') !== 'anteile,b,bis,dom,empfaenger,k,praeparator,salz,von') {
-    fehler('Paket: Felder');
+    fehler('Paket: Felder', 'antwort');
   }
   if (inhalt.dom !== DOM_ANTEIL_OEFFNUNG || inhalt.k !== K || inhalt.b !== b || inhalt.praeparator !== x || inhalt.empfaenger !== j || inhalt.von !== von || inhalt.bis !== bis) {
-    fehler('Paket: passt nicht zu K, Stelle, Praeparator oder Validator');
+    fehler('Paket: passt nicht zu K, Stelle, Praeparator oder Validator', 'pruefung');
   }
-  if (typeof inhalt.salz !== 'string' || !HEX64.test(inhalt.salz)) fehler('Paket: Salz');
-  if (!inhalt.anteile || typeof inhalt.anteile !== 'object' || Array.isArray(inhalt.anteile)) fehler('Paket: Anteile');
+  if (typeof inhalt.salz !== 'string' || !HEX64.test(inhalt.salz)) fehler('Paket: Salz', 'antwort');
+  if (!inhalt.anteile || typeof inhalt.anteile !== 'object' || Array.isArray(inhalt.anteile)) fehler('Paket: Anteile', 'antwort');
   const anteile = new Map<number, bigint>();
   for (const [si, yh] of Object.entries(inhalt.anteile)) {
     const i = Number(si);
-    if (!/^(0|[1-9][0-9]*)$/.test(si) || i < von || i >= bis || typeof yh !== 'string' || !/^[0-9a-f]{1,32}$/.test(yh)) fehler(`Paket: Stelle ${si}`);
+    if (!/^(0|[1-9][0-9]*)$/.test(si) || i < von || i >= bis || typeof yh !== 'string' || !/^[0-9a-f]{1,32}$/.test(yh)) fehler(`Paket: Stelle ${si}`, 'antwort');
     const y = BigInt('0x' + yh);
-    if (y >= P) fehler(`Paket: Anteil an Stelle ${i}`);
+    if (y >= P) fehler(`Paket: Anteil an Stelle ${i}`, 'antwort');
     anteile.set(i, y);
   }
   return { j, anteile, salz: inhalt.salz };
@@ -233,7 +234,7 @@ function teilmengeZusammensetzen(pakete: AnteilPaket[], auswahl: number[]): { we
   for (const a of auswahl.slice(1)) {
     const p = pakete[a];
     if (p.salz !== erstes.salz || p.anteile.size !== erstes.anteile.size || [...erstes.anteile.keys()].some((i) => !p.anteile.has(i))) {
-      fehler(`Pakete von ${erstes.j} und ${p.j} nennen andere Stellen oder ein anderes Salz`);
+      fehler(`Pakete von ${erstes.j} und ${p.j} nennen andere Stellen oder ein anderes Salz`, 'pruefung');
     }
   }
   const werte = new Map<number, bigint>();
@@ -247,9 +248,9 @@ function teilmengeZusammensetzen(pakete: AnteilPaket[], auswahl: number[]): { we
  * hoechstens VERSUCHE_MAX.
  */
 export function ausAnteilenZusammensetzen(pakete: AnteilPaket[], t: number, pruefen: (werte: Map<number, bigint>) => void): { werte: Map<number, bigint>; salz: string } {
-  if (t < 1 || pakete.length < t) fehler(`Pakete: ${pakete.length}, verlangt ${t}`);
+  if (t < 1 || pakete.length < t) fehler(`Pakete: ${pakete.length}, verlangt ${t}`, 'netz');
   const p = [...pakete].sort((a, c) => a.j - c.j);
-  for (let i = 1; i < p.length; i++) if (p[i].j === p[i - 1].j) fehler(`Pakete: Validator ${p[i].j} doppelt`);
+  for (let i = 1; i < p.length; i++) if (p[i].j === p[i - 1].j) fehler(`Pakete: Validator ${p[i].j} doppelt`, 'eingabe');
   const auswahl = Array.from({ length: t }, (_, i) => i);
   let letzter = '';
   for (let versuch = 0; versuch < VERSUCHE_MAX; versuch++) {
@@ -267,7 +268,7 @@ export function ausAnteilenZusammensetzen(pakete: AnteilPaket[], t: number, prue
     auswahl[i]++;
     for (let k = i + 1; k < t; k++) auswahl[k] = auswahl[k - 1] + 1;
   }
-  fehler(`keine Teilmenge von ${t} Paketen ergibt die Stichprobe: ${letzter}`);
+  fehler(`keine Teilmenge von ${t} Paketen ergibt die Stichprobe: ${letzter}`, 'pruefung');
 }
 
 /**
@@ -279,7 +280,7 @@ export async function ausAnteilenLaden(
   u: Umgebung, validatoren: ValidatorAngabe[], schluesselHex: string, K: string, b: number, x: number, t: number, von: number, bis: number, blaetter: string[],
 ): Promise<{ werte: Map<number, bigint>; salz: string }> {
   const v = validatoren.length;
-  if (t < 1 || v - 1 < t) fehler(`aus Anteilen: ${v - 1} andere Validatoren, Schwelle ${t}`);
+  if (t < 1 || v - 1 < t) fehler(`aus Anteilen: ${v - 1} andere Validatoren, Schwelle ${t}`, 'eingabe');
   const pakete: AnteilPaket[] = [];
   for (let j = 1; j <= v; j++) {
     if (j === x) continue;
@@ -293,10 +294,10 @@ export async function ausAnteilenLaden(
   }
   const grenze = 1n << BigInt(SALZ_BITS + 2);
   return ausAnteilenZusammensetzen(pakete, t, (werte) => {
-    if (werte.size === 0) fehler('aus Anteilen: keine Stelle');
+    if (werte.size === 0) fehler('aus Anteilen: keine Stelle', 'pruefung');
     for (const [i, w] of werte) {
-      if (i < von || i >= bis || i >= blaetter.length || w >= grenze || pruefsumme(K, i, w) !== blaetter[i]) fehler(`aus Anteilen: Stelle ${i} passt nicht zu ihrem Blatt`);
-      if (Number((w >> 2n) & 1n) !== b) fehler(`aus Anteilen: Stelle ${i} gehoert zur anderen Annahmestelle`);
+      if (i < von || i >= bis || i >= blaetter.length || w >= grenze || pruefsumme(K, i, w) !== blaetter[i]) fehler(`aus Anteilen: Stelle ${i} passt nicht zu ihrem Blatt`, 'pruefung');
+      if (Number((w >> 2n) & 1n) !== b) fehler(`aus Anteilen: Stelle ${i} gehoert zur anderen Annahmestelle`, 'pruefung');
     }
   });
 }
@@ -321,26 +322,26 @@ async function alleBlaetterHolen(u: Umgebung, api: string, K: string, n: number)
 export function urteilLesen(nach: KettenStand | null, fehl: number, letzter: boolean): 'eingeloest' | 'abgewiesen' | 'tot' | 'frist' {
   if (nach != null && nach.tot === true && nach.urteil != null) {
     if (nach.urteil === 'eingeloest' || nach.urteil === 'tot') return nach.urteil;
-    fehler(`Urteil der Kette unbekannt: ${String(nach.urteil)}`);
+    fehler(`Urteil der Kette unbekannt: ${String(nach.urteil)}`, 'antwort');
   }
   if (nach == null || nach.tot === true) {
-    if (letzter) fehler('der Token ist beendet, aber die Kette nennt kein Urteil (eingeloest oder tot ist offen)');
+    if (letzter) fehler('der Token ist beendet, aber die Kette nennt kein Urteil (eingeloest oder tot ist offen)', 'kette');
     return 'eingeloest'; // fehl+1 < FEHL_MAX: tot ist ausgeschlossen
   }
   if (zahl(nach.fehl) === fehl + 1) return 'abgewiesen';
   if (zahl(nach.fehl) === fehl) return 'frist';
-  fehler(`Stand nach der Vorlage unlesbar (fehl ${String(nach.fehl)})`);
+  fehler(`Stand nach der Vorlage unlesbar (fehl ${String(nach.fehl)})`, 'antwort');
 }
 
 /** quantenSOeffnungLaden: jede Stelle gegen ihr Blatt, Stellen-Bit = b; Basis und Wert. */
 export function oeffnungLaden(b: number, K: string, n: number, wurzel: string, blaetter: string[], oeffnung: Map<number, bigint>, kSoll: number): Map<number, [number, number]> {
-  if ((b !== 0 && b !== 1) || blaetter.length !== n || n > N_MAX || merkleWurzel(blaetter) !== wurzel) fehler('Ladung: Blaetter passen nicht zur Wurzel');
-  if (kSoll <= 0 || oeffnung.size < kSoll) fehler(`Ladung: Stichprobe zu klein (${oeffnung.size} Stellen, verlangt ${kSoll})`);
+  if ((b !== 0 && b !== 1) || blaetter.length !== n || n > N_MAX || merkleWurzel(blaetter) !== wurzel) fehler('Ladung: Blaetter passen nicht zur Wurzel', 'pruefung');
+  if (kSoll <= 0 || oeffnung.size < kSoll) fehler(`Ladung: Stichprobe zu klein (${oeffnung.size} Stellen, verlangt ${kSoll})`, 'pruefung');
   const grenze = 1n << BigInt(SALZ_BITS + 2);
   const out = new Map<number, [number, number]>();
   for (const [i, w] of oeffnung) {
-    if (i < 0 || i >= n || w < 0n || w >= grenze || pruefsumme(K, i, w) !== blaetter[i]) fehler(`Ladung: Stelle ${i} passt nicht zu ihrem Blatt`);
-    if (Number((w >> 2n) & 1n) !== b) fehler(`Ladung: Stelle ${i} gehoert zur anderen Annahmestelle`);
+    if (i < 0 || i >= n || w < 0n || w >= grenze || pruefsumme(K, i, w) !== blaetter[i]) fehler(`Ladung: Stelle ${i} passt nicht zu ihrem Blatt`, 'pruefung');
+    if (Number((w >> 2n) & 1n) !== b) fehler(`Ladung: Stelle ${i} gehoert zur anderen Annahmestelle`, 'pruefung');
     out.set(i, [Number(w & 1n), Number((w >> 1n) & 1n)]);
   }
   return out;
@@ -350,23 +351,23 @@ export function oeffnungLaden(b: number, K: string, n: number, wurzel: string, b
 
 /** Die kompakte Vorlage aus dem QR-Code: genau {k, b, x, vorlage}. */
 export function vorlageLesen(text: string): Vorlage {
-  if (text.length > 64 * 1024) fehler('Vorlage zu gross');
+  if (text.length > 64 * 1024) fehler('Vorlage zu gross', 'eingabe');
   let v: any;
   try {
     v = JSON.parse(text);
   } catch {
-    fehler('Vorlage: kein JSON');
+    fehler('Vorlage: kein JSON', 'eingabe');
   }
   const felder = v && typeof v === 'object' && !Array.isArray(v) ? Object.keys(v).sort().join(',') : '';
   // Weg B (B4b-4c-2f-2b): dazu die Gelosten in Losreihenfolge.
-  if (felder !== 'b,k,vorlage,x' && felder !== 'b,k,validatoren,vorlage,x') fehler('Vorlage: genau k, b, x, vorlage (Weg B: und validatoren)');
+  if (felder !== 'b,k,vorlage,x' && felder !== 'b,k,validatoren,vorlage,x') fehler('Vorlage: genau k, b, x, vorlage (Weg B: und validatoren)', 'eingabe');
   if (typeof v.k !== 'string' || !HEX64.test(v.k) || (v.b !== 0 && v.b !== 1) || typeof v.x !== 'string' || !/^[01]+$/.test(v.x) || typeof v.vorlage !== 'string') {
-    fehler('Vorlage: Form');
+    fehler('Vorlage: Form', 'eingabe');
   }
   if (v.validatoren === undefined) return { k: v.k, b: v.b, x: v.x, vorlage: v.vorlage };
   const val = v.validatoren;
   if (!Array.isArray(val) || val.length < 1 || val.length > V_MAX_STELLE || !val.every((a: unknown) => typeof a === 'string' && ADRESSE.test(a)) || new Set(val).size !== val.length) {
-    fehler('Vorlage: Gelosten');
+    fehler('Vorlage: Gelosten', 'eingabe');
   }
   return { k: v.k, b: v.b, x: v.x, vorlage: v.vorlage, validatoren: val as string[] };
 }
@@ -403,7 +404,7 @@ export async function stelleSchluesselHolen(
 ): Promise<{ schluessel: string; quelle: 'konto' | 'geraet' }> {
   if (await w.vorhanden()) {
     const k = (await w.entsperren()).privateKey.replace(/^0x/, '').toLowerCase();
-    if (!HEX64.test(k)) fehler('Wallet: Schluessel unlesbar');
+    if (!HEX64.test(k)) fehler('Wallet: Schluessel unlesbar', 'geraet');
     return { schluessel: k, quelle: 'konto' };
   }
   let alt: string | null;
@@ -414,7 +415,7 @@ export async function stelleSchluesselHolen(
     alt = null;
   }
   if (alt) {
-    if (!HEX64.test(alt)) fehler('Schluessel der Annahmestelle im Geraet unlesbar');
+    if (!HEX64.test(alt)) fehler('Schluessel der Annahmestelle im Geraet unlesbar', 'geraet');
     return { schluessel: alt, quelle: 'geraet' };
   }
   let schl = '';
@@ -422,7 +423,7 @@ export async function stelleSchluesselHolen(
     const k = BigInt(ethers.hexlify(u.zufall(32)));
     if (k > 0n && k < N_KURVE) schl = k.toString(16).padStart(64, '0');
   }
-  if (!schl) fehler('Zufall');
+  if (!schl) fehler('Zufall', 'geraet');
   await u.speicher.schreiben(STELLE_SCHLUESSEL, schl, true);
   return { schluessel: schl, quelle: 'geraet' };
 }
@@ -462,7 +463,7 @@ async function standWarten(u: Umgebung, K: string, fertig: (st: KettenStand | nu
   for (;;) {
     const st = await stand(u, K);
     if (fertig(st)) return st;
-    if (u.jetzt() >= ende) fehler(`${was}: nicht in ${Math.round(maxMs / 60_000)} Minuten`);
+    if (u.jetzt() >= ende) fehler(`${was}: nicht in ${Math.round(maxMs / 60_000)} Minuten`, 'kette');
     await u.warten(5_000);
   }
 }
@@ -498,36 +499,36 @@ export async function annehmenAlsStelle(
   const b = vl.b;
   fortschritt('pruefen');
   const st = await stand(u, K);
-  if (!st) fehler('der Token steht nicht (mehr) auf der Kette -- eingeloest, tot oder nie ausgegeben');
+  if (!st) fehler('der Token steht nicht (mehr) auf der Kette -- eingeloest, tot oder nie ausgegeben', 'kette');
   beendetAbweisen(st);
   const stellen = st.stellen;
-  if (st.art !== 's' || zahl(st.probe_art) !== 2) fehler('auf der Kette kein Token mit Stichprobe v2');
-  if (st.gebunden !== true || st.gewaehlt !== true) fehler('erst nach Bindung und Wahl der Inhaberin');
-  if (st.anmeldung != null) fehler('es gibt schon eine offene Anmeldung');
-  if (!Array.isArray(stellen) || stellen.length !== 2 || stellen[b] !== stelle) fehler(`die Vorlage ist fuer Stelle ${b}, das ist nicht dieses Konto`);
+  if (st.art !== 's' || zahl(st.probe_art) !== 2) fehler('auf der Kette kein Token mit Stichprobe v2', 'kette');
+  if (st.gebunden !== true || st.gewaehlt !== true) fehler('erst nach Bindung und Wahl der Inhaberin', 'kette');
+  if (st.anmeldung != null) fehler('es gibt schon eine offene Anmeldung', 'kette');
+  if (!Array.isArray(stellen) || stellen.length !== 2 || stellen[b] !== stelle) fehler(`die Vorlage ist fuer Stelle ${b}, das ist nicht dieses Konto`, 'pruefung');
   const n = zahl(st.n), t = zahl(st.t), v = zahl(st.v), tol = zahl(st.tol), fehl = zahl(st.fehl);
   const kn = kNote(tol, t, v);
-  if (n < 2 || n > N_MAX || v !== validatoren.length || kn === 0 || fehl < 0) fehler(`die Kette nennt n = ${n}, t = ${t}, v = ${v}, Toleranz ${tol}; angegeben ${validatoren.length} Validatoren`);
+  if (n < 2 || n > N_MAX || v !== validatoren.length || kn === 0 || fehl < 0) fehler(`die Kette nennt n = ${n}, t = ${t}, v = ${v}, Toleranz ${tol}; angegeben ${validatoren.length} Validatoren`, 'pruefung');
   // Beim letzten Versuch endet der Token in jedem Fall (eingeloest oder tot):
   // nur anmelden, wenn die Kette das Urteil eindeutig schreibt (Stichtag,
   // quanten_w_urteil.go im Knoten).
   const letzter = fehl + 1 >= FEHL_MAX;
-  if (letzter && st.urteil_eindeutig !== true) fehler('zu viele Fehlversuche, um das Urteil eindeutig zu lesen (die Kette schreibt es erst ab dem Stichtag)');
+  if (letzter && st.urteil_eindeutig !== true) fehler('zu viele Fehlversuche, um das Urteil eindeutig zu lesen (die Kette schreibt es erst ab dem Stichtag)', 'kette');
   const inhaber = st.inhaber;
-  if (typeof inhaber !== 'string' || !ADRESSE.test(inhaber)) fehler('Stand: Inhaberin');
-  if (vl.x.length !== n) fehler(`Vorlage: x hat nicht ${n} Bits`);
-  if (!kanonisch(vl.vorlage) || !unterschriftVon(vorlageText(K, b, vl.x), vl.vorlage, inhaber)) fehler('die Vorlage ist nicht von der Inhaberin auf der Kette unterschrieben');
+  if (typeof inhaber !== 'string' || !ADRESSE.test(inhaber)) fehler('Stand: Inhaberin', 'antwort');
+  if (vl.x.length !== n) fehler(`Vorlage: x hat nicht ${n} Bits`, 'pruefung');
+  if (!kanonisch(vl.vorlage) || !unterschriftVon(vorlageText(K, b, vl.x), vl.vorlage, inhaber)) fehler('die Vorlage ist nicht von der Inhaberin auf der Kette unterschrieben', 'pruefung');
   const wurzel = st.wurzel, proben = st.proben;
   if (typeof wurzel !== 'string' || !HEX64.test(wurzel) || !Array.isArray(proben) || proben.length !== 2 || typeof proben[b] !== 'string' || !HEX64.test(proben[b])) {
-    fehler('Stand: Wurzel oder Proben');
+    fehler('Stand: Wurzel oder Proben', 'antwort');
   }
   const dText = st.d, c = st.c;
-  if (typeof dText !== 'string' || dText.length !== n || !/^[01]+$/.test(dText) || (c !== 0 && c !== 1)) fehler('Stand: Bindung oder Wahl');
+  if (typeof dText !== 'string' || dText.length !== n || !/^[01]+$/.test(dText) || (c !== 0 && c !== 1)) fehler('Stand: Bindung oder Wahl', 'antwort');
 
   // Blaetter von jedem Validator selbst.
   fortschritt('blaetter');
   const adressen = validatoren.map((x) => x.adresse.trim().toLowerCase());
-  if (adressen.some((a) => !ADRESSE.test(a)) || new Set(adressen).size !== adressen.length) fehler('Validatoren: Adresse');
+  if (adressen.some((a) => !ADRESSE.test(a)) || new Set(adressen).size !== adressen.length) fehler('Validatoren: Adresse', 'eingabe');
   let blaetter: string[] = new Array(n).fill('');
   const fehlend: number[] = [];
   for (let x = 1; x <= v; x++) {
@@ -557,10 +558,10 @@ export async function annehmenAlsStelle(
       }
       if (merkleWurzel(kandidat) === wurzel) voll = kandidat;
     }
-    if (!voll) fehler(`Validator ${fehlend.join(', ')}: Abschnitt nicht erreichbar, und kein anderer nannte passende Blaetter`);
+    if (!voll) fehler(`Validator ${fehlend.join(', ')}: Abschnitt nicht erreichbar, und kein anderer nannte passende Blaetter`, 'netz');
     blaetter = voll;
   }
-  if (merkleWurzel(blaetter) !== wurzel) fehler('die Blaetter ergeben nicht die Wurzel auf der Kette');
+  if (merkleWurzel(blaetter) !== wurzel) fehler('die Blaetter ergeben nicht die Wurzel auf der Kette', 'pruefung');
 
   // Oeffnung je Validator, erst nach der Finalitaet von Bindung und Wahl.
   fortschritt('oeffnung');
@@ -585,7 +586,7 @@ export async function annehmenAlsStelle(
           if (!(e instanceof QuantenSFehler)) throw e;
         }
       }
-      if (u.jetzt() >= ende) fehler('Oeffnung: der Validator gibt sie nicht heraus (Bindung und Wahl noch nicht final?)');
+      if (u.jetzt() >= ende) fehler('Oeffnung: der Validator gibt sie nicht heraus (Bindung und Wahl noch nicht final?)', 'kette');
       await u.warten(NACHFRAGEN_MS);
     }
     o.werte.forEach((w, i) => oe.set(i, w));
@@ -593,7 +594,7 @@ export async function annehmenAlsStelle(
   }
   const geladen = oeffnungLaden(b, K, n, wurzel, blaetter, oe, kn);
   const probe = [...geladen.keys()].sort((a, c2) => a - c2);
-  if (probeV2Pruefen(K, b, n, v, probe, salze) !== proben[b]) fehler('Stichprobe und Salze passen nicht zur Bindung der Ausgabe');
+  if (probeV2Pruefen(K, b, n, v, probe, salze) !== proben[b]) fehler('Stichprobe und Salze passen nicht zur Bindung der Ausgabe', 'pruefung');
 
   // Vorab dieselbe Rechnung wie die Kette.
   const erg: AnnahmeErgebnis = {
@@ -625,7 +626,7 @@ export async function annehmenAlsStelle(
   // Anmelden, dann das Urteil.
   fortschritt('anmelden');
   const vorher = await stand(u, K);
-  if (!vorher || zahl(vorher.fehl) !== fehl || vorher.anmeldung != null) fehler('vor der Anmeldung: der Token hat sich geaendert');
+  if (!vorher || zahl(vorher.fehl) !== fehl || vorher.anmeldung != null) fehler('vor der Anmeldung: der Token hat sich geaendert', 'kette');
   const bs = String(b);
   const sig = unterschreiben(schluesselHex, anmeldenNachricht(stelle, K, bs, vl.x, probe, fehl));
   await einreichen(u, 's_anmelden', stelle, { k: K, b: bs, x: vl.x, probe, vorlage: vl.vorlage, salze, wallet_sig: sig });
@@ -634,7 +635,7 @@ export async function annehmenAlsStelle(
   const nach = await standWarten(u, K, (s) => s == null || s.tot === true || s.anmeldung == null, 'Urteil', Math.max(WARTEN_MAX_MS, FRIST_OFFEN_MS + NACHLAUF_MS));
   erg.urteil = urteilLesen(nach, fehl, letzter);
   if (erg.urteil !== 'frist' && (erg.vorab === 'besteht') !== (erg.urteil === 'eingeloest')) {
-    fehler(`BEFUND: vorab ${erg.vorab}, die Kette urteilt ${erg.urteil}`);
+    fehler(`BEFUND: vorab ${erg.vorab}, die Kette urteilt ${erg.urteil}`, 'pruefung');
   }
   // An dieser Stelle eingeloest: einen Nachweis gibt es dann nicht.
   if (erg.urteil === 'eingeloest') await nachweisVergessen(u, K).catch(() => {});
@@ -704,7 +705,7 @@ export async function nachweiseGesichert(u: Umgebung): Promise<string[]> {
 /** Den Stoff sichern; false = nicht gesichert (keine Ablage oder zu gross). */
 export async function nachweisSichern(u: Umgebung, schluesselHex: string, s: NachweisStoff): Promise<boolean> {
   if (!u.ablage) return false;
-  if (!HEX64.test(s.k) || s.werte.length !== s.probe.length || s.stelle !== adresseVon(schluesselHex)) fehler('Nachweis: Stoff');
+  if (!HEX64.test(s.k) || s.werte.length !== s.probe.length || s.stelle !== adresseVon(schluesselHex)) fehler('Nachweis: Stoff', 'eingabe');
   const geheim = eciesVerschluesseln(pubVon(schluesselHex), utf8(JSON.stringify({ werte: s.werte.map((w) => w.toString(16)), salze: s.salze })), u.zufall);
   const text = JSON.stringify({
     v: 1, k: s.k, b: s.b, stelle: s.stelle, n: s.n, x: s.x, vorlage: s.vorlage, probe: s.probe, d: s.d, c: s.c, tol: s.tol,
@@ -731,38 +732,38 @@ export async function nachweisLaden(u: Umgebung, schluesselHex: string, K: strin
   if (!u.ablage || !HEX64.test(K)) return null;
   const roh = await u.ablage.lesen(NACHWEIS + K);
   if (roh === null) return null;
-  if (roh.length > NACHWEIS_MAX) fehler('Nachweis im Geraet zu gross');
+  if (roh.length > NACHWEIS_MAX) fehler('Nachweis im Geraet zu gross', 'geraet');
   let o: any;
   try {
     o = JSON.parse(roh);
   } catch {
-    fehler('Nachweis im Geraet unlesbar');
+    fehler('Nachweis im Geraet unlesbar', 'geraet');
   }
   const felder = 'b,blaetter,c,d,geheim,k,n,probe,stelle,tol,v,vorab,vorlage,wurzel,x';
-  if (!o || typeof o !== 'object' || Object.keys(o).sort().join(',') !== felder || o.v !== 1 || o.k !== K) fehler('Nachweis im Geraet: Felder');
+  if (!o || typeof o !== 'object' || Object.keys(o).sort().join(',') !== felder || o.v !== 1 || o.k !== K) fehler('Nachweis im Geraet: Felder', 'geraet');
   const n = o.n;
-  if (!Number.isInteger(n) || n < 2 || n > N_MAX || (o.b !== 0 && o.b !== 1) || (o.c !== 0 && o.c !== 1) || o.stelle !== adresseVon(schluesselHex)) fehler('Nachweis im Geraet: Form');
-  if (typeof o.x !== 'string' || o.x.length !== n || !/^[01]+$/.test(o.x) || typeof o.d !== 'string' || o.d.length !== n || !/^[01]+$/.test(o.d)) fehler('Nachweis im Geraet: x oder d');
-  if (typeof o.vorlage !== 'string' || !kanonisch(o.vorlage) || !Number.isInteger(o.tol) || (o.vorab !== 'besteht' && o.vorab !== 'abgewiesen')) fehler('Nachweis im Geraet: Vorlage');
-  if (!Array.isArray(o.blaetter) || o.blaetter.length !== n || typeof o.wurzel !== 'string' || merkleWurzel(o.blaetter) !== o.wurzel) fehler('Nachweis im Geraet: Blaetter passen nicht zur Wurzel');
+  if (!Number.isInteger(n) || n < 2 || n > N_MAX || (o.b !== 0 && o.b !== 1) || (o.c !== 0 && o.c !== 1) || o.stelle !== adresseVon(schluesselHex)) fehler('Nachweis im Geraet: Form', 'geraet');
+  if (typeof o.x !== 'string' || o.x.length !== n || !/^[01]+$/.test(o.x) || typeof o.d !== 'string' || o.d.length !== n || !/^[01]+$/.test(o.d)) fehler('Nachweis im Geraet: x oder d', 'geraet');
+  if (typeof o.vorlage !== 'string' || !kanonisch(o.vorlage) || !Number.isInteger(o.tol) || (o.vorab !== 'besteht' && o.vorab !== 'abgewiesen')) fehler('Nachweis im Geraet: Vorlage', 'geraet');
+  if (!Array.isArray(o.blaetter) || o.blaetter.length !== n || typeof o.wurzel !== 'string' || merkleWurzel(o.blaetter) !== o.wurzel) fehler('Nachweis im Geraet: Blaetter passen nicht zur Wurzel', 'geraet');
   const probe = o.probe;
   if (!Array.isArray(probe) || probe.length === 0 || probe.length > n || !probe.every((p: unknown, i: number) => Number.isInteger(p) && (p as number) >= 0 && (p as number) < n && (i === 0 || (p as number) > probe[i - 1]))) {
-    fehler('Nachweis im Geraet: Stichprobe');
+    fehler('Nachweis im Geraet: Stichprobe', 'geraet');
   }
   let g: any;
   try {
     g = JSON.parse(ethers.toUtf8String(eciesOeffnen(schluesselHex, o.geheim)));
   } catch {
-    fehler('Nachweis im Geraet: nicht mit dem Schluessel dieser Stelle lesbar');
+    fehler('Nachweis im Geraet: nicht mit dem Schluessel dieser Stelle lesbar', 'geraet');
   }
   if (!g || !Array.isArray(g.werte) || g.werte.length !== probe.length || !Array.isArray(g.salze) || !g.salze.every((z: unknown) => typeof z === 'string' && HEX64.test(z))) {
-    fehler('Nachweis im Geraet: Werte oder Salze');
+    fehler('Nachweis im Geraet: Werte oder Salze', 'geraet');
   }
   const grenze = 1n << BigInt(SALZ_BITS + 2);
   const werte = (g.werte as unknown[]).map((w, j) => {
-    if (typeof w !== 'string' || !/^[0-9a-f]{1,32}$/.test(w)) fehler('Nachweis im Geraet: Wert');
+    if (typeof w !== 'string' || !/^[0-9a-f]{1,32}$/.test(w)) fehler('Nachweis im Geraet: Wert', 'geraet');
     const v = BigInt('0x' + w);
-    if (v >= grenze || pruefsumme(K, probe[j], v) !== o.blaetter[probe[j]]) fehler(`Nachweis im Geraet: Stelle ${probe[j]} passt nicht zu ihrem Blatt`);
+    if (v >= grenze || pruefsumme(K, probe[j], v) !== o.blaetter[probe[j]]) fehler(`Nachweis im Geraet: Stelle ${probe[j]} passt nicht zu ihrem Blatt`, 'geraet');
     return v;
   });
   return {
@@ -780,16 +781,20 @@ export async function nachweisLaden(u: Umgebung, schluesselHex: string, K: strin
 export async function validatorKennung(u: Umgebung): Promise<{ stelle: string; validator: string }> {
   const { status, json } = await holeJson(u, `${u.apiBasis}/quanten-w/validator/schluessel`, 4096);
   const j = json as { validator?: unknown; schluessel?: unknown } | null;
-  if (status !== 200 || !j || typeof j.validator !== 'string' || typeof j.schluessel !== 'string') fehler('Validator-Dienst: keine Antwort');
+  // 404: unter der Adresse des Knotens antwortet kein Validator-Dienst
+  // (eingabe). Jede andere Antwort ohne diese Felder passt nicht (antwort);
+  // Netz, Frist und die uebrigen HTTP-Fehler meldet holeJson mit ihrer Art.
+  if (status === 404) fehler('Validator-Dienst: keine Antwort (HTTP 404)', 'eingabe');
+  if (status !== 200 || !j || typeof j.validator !== 'string' || typeof j.schluessel !== 'string') fehler('Validator-Dienst: keine Antwort', 'antwort');
   const adresse = j.validator.toLowerCase();
   const schluessel = j.schluessel.toLowerCase();
-  if (!ADRESSE.test(adresse) || !/^04[0-9a-f]{128}$/.test(schluessel)) fehler('Validator-Dienst: Form');
+  if (!ADRESSE.test(adresse) || !/^04[0-9a-f]{128}$/.test(schluessel)) fehler('Validator-Dienst: Form', 'antwort');
   let ab: string;
   try {
     ab = ethers.computeAddress('0x' + schluessel).toLowerCase();
   } catch {
-    fehler('Validator-Dienst: kein Punkt der Kurve');
+    fehler('Validator-Dienst: kein Punkt der Kurve', 'antwort');
   }
-  if (ab !== adresse) fehler('Validator-Dienst: Schluessel gehoert nicht zur Adresse');
+  if (ab !== adresse) fehler('Validator-Dienst: Schluessel gehoert nicht zur Adresse', 'pruefung');
   return { stelle: `${adresse}=${schluessel}`, validator: `${adresse}=${apiPruefen(u.apiBasis)}` };
 }
