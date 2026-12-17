@@ -781,10 +781,11 @@ export async function nachweisLaden(u: Umgebung, schluesselHex: string, K: strin
 export async function validatorKennung(u: Umgebung): Promise<{ stelle: string; validator: string }> {
   const { status, json } = await holeJson(u, `${u.apiBasis}/quanten-w/validator/schluessel`, 4096);
   const j = json as { validator?: unknown; schluessel?: unknown } | null;
-  // 404: unter der Adresse des Knotens antwortet kein Validator-Dienst
-  // (eingabe). Jede andere Antwort ohne diese Felder passt nicht (antwort);
+  // 404: der eigene Knoten (u.apiBasis, beim Bau festgelegt, nicht von der
+  // Person eingegeben) bietet keinen Validator-Dienst an (antwort, mit eigener
+  // Meldung). Jede andere Antwort ohne diese Felder passt nicht (antwort);
   // Netz, Frist und die uebrigen HTTP-Fehler meldet holeJson mit ihrer Art.
-  if (status === 404) fehler('Validator-Dienst: keine Antwort (HTTP 404)', 'eingabe');
+  if (status === 404) fehler('Validator-Dienst: keine Antwort (HTTP 404)', 'antwort');
   if (status !== 200 || !j || typeof j.validator !== 'string' || typeof j.schluessel !== 'string') fehler('Validator-Dienst: keine Antwort', 'antwort');
   const adresse = j.validator.toLowerCase();
   const schluessel = j.schluessel.toLowerCase();

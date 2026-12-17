@@ -14,6 +14,7 @@ import type { Umgebung } from '../quantenSInhaberin';
 import { drbg } from '../quantenSPraepTresor';
 import {
   NACHWEIS,
+  NACHWEIS_MAX,
   anmeldenNachricht,
   annehmenAlsStelle,
   nachweisLaden,
@@ -368,18 +369,24 @@ describe('Urteil lesen (wie quantenSUrteilLesen im Knoten)', () => {
 
 describe('Nr. 140 Teil 2e: die Fehler der Annahmestelle nennen ihre Art', () => {
   const { ausAnteilenZusammensetzen, stelleSchluesselHolen, validatorKennung } = require('../quantenSStelle');
-  // [art, code] des geworfenen Fehlers; ein fremder Fehler oder keiner faellt auf.
-  type Ergebnis = [unknown, unknown];
-  const lesen = (e: unknown): Ergebnis => (e instanceof QuantenSFehler ? [e.art, e.code] : ['kein QuantenSFehler', String(e)]);
+  // Art, Code und Meldung des geworfenen Fehlers; ein fremder Fehler oder keiner
+  // faellt auf. Die Meldung legt fest, an welcher Pruefung der Fehler entstand
+  // (N1 der Pruefung von #223): zwei Pruefungen derselben Art unterscheiden sich
+  // nur in ihr.
+  type Ergebnis = { art: unknown; code: unknown; meldung: string };
+  const lesen = (e: unknown): Ergebnis =>
+    e instanceof QuantenSFehler ? { art: e.art, code: e.code, meldung: e.message } : { art: 'kein QuantenSFehler', code: undefined, meldung: String(e) };
+  const keiner: Ergebnis = { art: 'kein Fehler', code: undefined, meldung: '' };
   const artVon = (f: () => unknown): Ergebnis => {
     try {
       f();
     } catch (e) {
       return lesen(e);
     }
-    return ['kein Fehler', undefined];
+    return keiner;
   };
-  const artVonAsync = (p: Promise<unknown>): Promise<Ergebnis> => p.then((): Ergebnis => ['kein Fehler', undefined], lesen);
+  const artVonAsync = (p: Promise<unknown>): Promise<Ergebnis> => p.then((): Ergebnis => keiner, lesen);
+  const erwartet = (art: QuantenSArt, meldung: string): Ergebnis => ({ art, code: undefined, meldung });
   const umgebung = (antwort: { status: number; text: string }, mehr: Partial<Umgebung> = {}): Umgebung => ({
     fetchFn: (async () => ({ status: antwort.status, ok: antwort.status < 300, text: async () => antwort.text })) as any,
     speicher: { lesen: async () => null, schreiben: async () => {}, loeschen: async () => {} },
@@ -391,30 +398,31 @@ describe('Nr. 140 Teil 2e: die Fehler der Annahmestelle nennen ihre Art', () => 
   });
 
   it('eingabe: Vorlage aus dem QR-Code, Wert, Stichprobe, doppelte Pakete, Adressen der Validatoren', async () => {
-    expect(artVon(() => vorlageLesen('kein json'))).toEqual(['eingabe', undefined]);
-    expect(artVon(() => vorlageLesen('{'.repeat(64 * 1024 + 1)))).toEqual(['eingabe', undefined]);
-    expect(artVon(() => vorlageLesen(JSON.stringify({ ...V.vorlage, b: 2 })))).toEqual(['eingabe', undefined]);
-    expect(artVon(() => vorlageLesen(JSON.stringify({ ...V.vorlage, validatoren: ['x'] })))).toEqual(['eingabe', undefined]);
-    expect(artVon(() => pruefsumme(V.k, 0, 1n << 128n))).toEqual(['eingabe', undefined]);
-    expect(artVon(() => probeV2Pruefen(V.k, V.b, N, 1, [...V.probe, V.probe[0]], V.salze))).toEqual(['eingabe', undefined]);
+    expect(artVon(() => vorlageLesen('kein json'))).toEqual(erwartet('eingabe', 'Vorlage: kein JSON'));
+    // Gueltiges JSON ueber der Grenze: ohne die Grenze kaeme eine andere Meldung (N1 der Pruefung von #223).
+    expect(artVon(() => vorlageLesen(JSON.stringify({ ...V.vorlage, vorlage: 'a'.repeat(64 * 1024) })))).toEqual(erwartet('eingabe', 'Vorlage zu gross'));
+    expect(artVon(() => vorlageLesen(JSON.stringify({ ...V.vorlage, b: 2 })))).toEqual(erwartet('eingabe', 'Vorlage: Form'));
+    expect(artVon(() => vorlageLesen(JSON.stringify({ ...V.vorlage, validatoren: ['x'] })))).toEqual(erwartet('eingabe', 'Vorlage: Gelosten'));
+    expect(artVon(() => pruefsumme(V.k, 0, 1n << 128n))).toEqual(erwartet('eingabe', 'Wert'));
+    expect(artVon(() => probeV2Pruefen(V.k, V.b, N, 1, [...V.probe, V.probe[0]], V.salze))).toEqual(erwartet('eingabe', 'Stichprobe v2: Stelle doppelt oder ausserhalb'));
     const paket = { j: 1, stellen: [], salz: '', anteile: [] };
-    expect(artVon(() => ausAnteilenZusammensetzen([paket, { ...paket }], 2, () => {}))).toEqual(['eingabe', undefined]);
+    expect(artVon(() => ausAnteilenZusammensetzen([paket, { ...paket }], 2, () => {}))).toEqual(erwartet('eingabe', 'Pakete: Validator 1 doppelt'));
     const w = welt();
     const doppelt = [...VALIDATOREN, ...VALIDATOREN];
     w.kette!.v = 2;
-    expect(await artVonAsync(annehmenAlsStelle(w.u, SCHL, vorlageText_(), doppelt))).toEqual(['eingabe', undefined]);
+    expect(await artVonAsync(annehmenAlsStelle(w.u, SCHL, vorlageText_(), doppelt))).toEqual(erwartet('eingabe', 'Validatoren: Adresse'));
     expect(w.posts).toHaveLength(0);
   });
 
   it('netz: weniger Pakete als die Schwelle, kein Validator nennt die Blaetter', async () => {
-    expect(artVon(() => ausAnteilenZusammensetzen([], 1, () => {}))).toEqual(['netz', undefined]);
+    expect(artVon(() => ausAnteilenZusammensetzen([], 1, () => {}))).toEqual(erwartet('netz', 'Pakete: 0, verlangt 1'));
     const w = welt();
     const fetchFn = w.u.fetchFn;
     w.u.fetchFn = (async (url: string, init?: any) => {
       if (url.startsWith(VAL_API)) throw new TypeError('Network request failed');
       return fetchFn(url, init);
     }) as unknown as typeof fetch;
-    expect(await artVonAsync(annehmenAlsStelle(w.u, SCHL, vorlageText_(), VALIDATOREN))).toEqual(['netz', undefined]);
+    expect(await artVonAsync(annehmenAlsStelle(w.u, SCHL, vorlageText_(), VALIDATOREN))).toEqual(erwartet('netz', 'Validator 1: Abschnitt nicht erreichbar, und kein anderer nannte passende Blaetter'));
     expect(w.posts).toHaveLength(0);
   });
 
@@ -423,53 +431,60 @@ describe('Nr. 140 Teil 2e: die Fehler der Annahmestelle nennen ihre Art', () => 
     const [i0, w0] = [...offen.werte][0];
     const gefaelscht = new Map(offen.werte);
     gefaelscht.set(i0, w0 ^ 2n);
-    expect(artVon(() => oeffnungLaden(V.b, V.k, N, V.stand.wurzel, V.abschnitt.blaetter, gefaelscht, 552))).toEqual(['pruefung', undefined]);
-    expect(artVon(() => oeffnungLaden(V.b, V.k, N, V.stand.wurzel, V.abschnitt.blaetter, offen.werte, 553))).toEqual(['pruefung', undefined]);
-    expect(artVon(() => oeffnungLaden(V.b, V.k, N, '00'.repeat(32), V.abschnitt.blaetter, offen.werte, 552))).toEqual(['pruefung', undefined]);
-    expect(artVon(() => oeffnungLesen(SCHL, V.oeffnung, V.k, 0, 1, 0, N))).toEqual(['pruefung', undefined]);
+    expect(artVon(() => oeffnungLaden(V.b, V.k, N, V.stand.wurzel, V.abschnitt.blaetter, gefaelscht, 552))).toEqual(erwartet('pruefung', 'Ladung: Stelle 0 passt nicht zu ihrem Blatt'));
+    expect(artVon(() => oeffnungLaden(V.b, V.k, N, V.stand.wurzel, V.abschnitt.blaetter, offen.werte, 553))).toEqual(erwartet('pruefung', 'Ladung: Stichprobe zu klein (552 Stellen, verlangt 553)'));
+    expect(artVon(() => oeffnungLaden(V.b, V.k, N, '00'.repeat(32), V.abschnitt.blaetter, offen.werte, 552))).toEqual(erwartet('pruefung', 'Ladung: Blaetter passen nicht zur Wurzel'));
+    expect(artVon(() => oeffnungLesen(SCHL, V.oeffnung, V.k, 0, 1, 0, N))).toEqual(erwartet('pruefung', 'Oeffnung: passt nicht'));
     const w = welt();
     w.urteil = 'abgewiesen';
-    expect(await artVonAsync(annehmenAlsStelle(w.u, SCHL, vorlageText_(), VALIDATOREN))).toEqual(['pruefung', undefined]);
+    expect(await artVonAsync(annehmenAlsStelle(w.u, SCHL, vorlageText_(), VALIDATOREN))).toEqual(erwartet('pruefung', 'BEFUND: vorab besteht, die Kette urteilt abgewiesen'));
   });
 
   it('antwort und kette: das Urteil nach der Vorlage', () => {
-    expect(artVon(() => urteilLesen({ tot: true, urteil: 'echt' } as any, 2, true))).toEqual(['antwort', undefined]);
-    expect(artVon(() => urteilLesen({ fehl: 5 } as any, 0, false))).toEqual(['antwort', undefined]);
-    expect(artVon(() => urteilLesen({ tot: true } as any, 2, true))).toEqual(['kette', undefined]);
-    expect(artVon(() => urteilLesen(null, 2, true))).toEqual(['kette', undefined]);
+    expect(artVon(() => urteilLesen({ tot: true, urteil: 'echt' } as any, 2, true))).toEqual(erwartet('antwort', 'Urteil der Kette unbekannt: echt'));
+    expect(artVon(() => urteilLesen({ fehl: 5 } as any, 0, false))).toEqual(erwartet('antwort', 'Stand nach der Vorlage unlesbar (fehl 5)'));
+    expect(artVon(() => urteilLesen({ tot: true } as any, 2, true))).toEqual(erwartet('kette', 'der Token ist beendet, aber die Kette nennt kein Urteil (eingeloest oder tot ist offen)'));
+    expect(artVon(() => urteilLesen(null, 2, true))).toEqual(erwartet('kette', 'der Token ist beendet, aber die Kette nennt kein Urteil (eingeloest oder tot ist offen)'));
   });
 
   it('antwort: der Stand auf der Kette in falscher Form', async () => {
     const w = welt();
     w.kette!.d = 'x';
-    expect(await artVonAsync(annehmenAlsStelle(w.u, SCHL, vorlageText_(), VALIDATOREN))).toEqual(['antwort', undefined]);
+    expect(await artVonAsync(annehmenAlsStelle(w.u, SCHL, vorlageText_(), VALIDATOREN))).toEqual(erwartet('antwort', 'Stand: Bindung oder Wahl'));
     expect(w.posts).toHaveLength(0);
   });
 
   it('geraet: Schluessel der Wallet und der Stelle, Zufall, Nachweis im Geraet', async () => {
     const ohne = { vorhanden: async () => false, entsperren: async () => ({ privateKey: '' }) };
-    expect(await artVonAsync(stelleSchluesselHolen(umgebung({ status: 404, text: '' }), { vorhanden: async () => true, entsperren: async () => ({ privateKey: '0x12' }) }))).toEqual(['geraet', undefined]);
+    expect(await artVonAsync(stelleSchluesselHolen(umgebung({ status: 404, text: '' }), { vorhanden: async () => true, entsperren: async () => ({ privateKey: '0x12' }) }))).toEqual(erwartet('geraet', 'Wallet: Schluessel unlesbar'));
     const kaputt = umgebung({ status: 404, text: '' }, { speicher: { lesen: async () => 'kaputt', schreiben: async () => {}, loeschen: async () => {} } });
-    expect(await artVonAsync(stelleSchluesselHolen(kaputt, ohne))).toEqual(['geraet', undefined]);
+    expect(await artVonAsync(stelleSchluesselHolen(kaputt, ohne))).toEqual(erwartet('geraet', 'Schluessel der Annahmestelle im Geraet unlesbar'));
     const nullen = umgebung({ status: 404, text: '' }, { zufall: (n: number) => new Uint8Array(n) });
-    expect(await artVonAsync(stelleSchluesselHolen(nullen, ohne))).toEqual(['geraet', undefined]);
-    for (const roh of ['kein json', '{}', 'x'.repeat(1_500_001)]) {
+    expect(await artVonAsync(stelleSchluesselHolen(nullen, ohne))).toEqual(erwartet('geraet', 'Zufall'));
+    // Gueltiges JSON ueber der Grenze: ohne die Grenze hiesse es "Felder" (N1 der Pruefung von #223).
+    const nachweise: [string, string][] = [
+      ['kein json', 'Nachweis im Geraet unlesbar'],
+      ['{}', 'Nachweis im Geraet: Felder'],
+      [JSON.stringify({ x: 'a'.repeat(NACHWEIS_MAX) }), 'Nachweis im Geraet zu gross'],
+    ];
+    for (const [roh, meldung] of nachweise) {
       const u = umgebung({ status: 404, text: '' }, { ablage: { lesen: async () => roh, schreiben: async () => {}, loeschen: async () => {} } } as any);
-      expect(await artVonAsync(nachweisLaden(u, SCHL, V.k))).toEqual(['geraet', undefined]);
+      expect(await artVonAsync(nachweisLaden(u, SCHL, V.k))).toEqual(erwartet('geraet', meldung));
     }
   });
 
-  it('validatorKennung: 404 ist eine Eingabe, eine Antwort ohne Felder antwort, ein fremder Schluessel pruefung', async () => {
+  it('validatorKennung: 404 vom eigenen Knoten und eine Antwort ohne Felder sind antwort, ein fremder Schluessel pruefung', async () => {
     const v = new ethers.Wallet('0x' + '61'.repeat(32));
     const fremd = new ethers.Wallet('0x' + '62'.repeat(32)).signingKey.publicKey.slice(2);
-    expect(await artVonAsync(validatorKennung(umgebung({ status: 404, text: '' })))).toEqual(['eingabe', undefined]);
-    expect(await artVonAsync(validatorKennung(umgebung({ status: 200, text: '[]' })))).toEqual(['antwort', undefined]);
-    expect(await artVonAsync(validatorKennung(umgebung({ status: 200, text: JSON.stringify({ validator: 'x', schluessel: 'y' }) })))).toEqual(['antwort', undefined]);
+    // u.apiBasis ist der eigene Knoten, keine Eingabe der Person (M1 der Pruefung von #223).
+    expect(await artVonAsync(validatorKennung(umgebung({ status: 404, text: '' })))).toEqual(erwartet('antwort', 'Validator-Dienst: keine Antwort (HTTP 404)'));
+    expect(await artVonAsync(validatorKennung(umgebung({ status: 200, text: '[]' })))).toEqual(erwartet('antwort', 'Validator-Dienst: keine Antwort'));
+    expect(await artVonAsync(validatorKennung(umgebung({ status: 200, text: JSON.stringify({ validator: 'x', schluessel: 'y' }) })))).toEqual(erwartet('antwort', 'Validator-Dienst: Form'));
     const falsch = JSON.stringify({ validator: v.address.toLowerCase(), schluessel: fremd });
-    expect(await artVonAsync(validatorKennung(umgebung({ status: 200, text: falsch })))).toEqual(['pruefung', undefined]);
+    expect(await artVonAsync(validatorKennung(umgebung({ status: 200, text: falsch })))).toEqual(erwartet('pruefung', 'Validator-Dienst: Schluessel gehoert nicht zur Adresse'));
     // Die uebrigen HTTP-Fehler meldet holeJson mit ihrer Art.
-    expect(await artVonAsync(validatorKennung(umgebung({ status: 409, text: '' })))).toEqual(['kette', undefined]);
-    expect(await artVonAsync(validatorKennung(umgebung({ status: 503, text: '' })))).toEqual(['netz', undefined]);
-    expect(await artVonAsync(validatorKennung(umgebung({ status: 403, text: '' })))).toEqual(['antwort', undefined]);
+    expect(await artVonAsync(validatorKennung(umgebung({ status: 409, text: '' })))).toEqual(erwartet('kette', 'HTTP 409'));
+    expect(await artVonAsync(validatorKennung(umgebung({ status: 503, text: '' })))).toEqual(erwartet('netz', 'HTTP 503'));
+    expect(await artVonAsync(validatorKennung(umgebung({ status: 403, text: '' })))).toEqual(erwartet('antwort', 'HTTP 403'));
   });
 });

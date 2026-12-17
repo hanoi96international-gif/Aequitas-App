@@ -1220,7 +1220,7 @@ describe('Nr. 140 Teil 1: feste Codes der Lesefehler', () => {
         "lib/quantenSStelle.ts|'Nachweis im Geraet: Werte oder Salze'|'geraet'",
         "lib/quantenSStelle.ts|'Nachweis im Geraet: Wert'|'geraet'",
         "lib/quantenSStelle.ts|`Nachweis im Geraet: Stelle ${probe[j]} passt nicht zu ihrem Blatt`|'geraet'",
-        "lib/quantenSStelle.ts|'Validator-Dienst: keine Antwort (HTTP 404)'|'eingabe'",
+        "lib/quantenSStelle.ts|'Validator-Dienst: keine Antwort (HTTP 404)'|'antwort'",
         "lib/quantenSStelle.ts|'Validator-Dienst: keine Antwort'|'antwort'",
         "lib/quantenSStelle.ts|'Validator-Dienst: Form'|'antwort'",
         "lib/quantenSStelle.ts|'Validator-Dienst: kein Punkt der Kurve'|'antwort'",
