@@ -37,6 +37,7 @@ import {
   eciesVerschluesseln,
   kNote,
   merkleWurzel,
+  mitArt,
   probeHashV2,
   pubVon,
   unterschreiben,
@@ -126,7 +127,7 @@ export function probeV2Pruefen(K: string, b: number, n: number, v: number, probe
     if (start < k && s[start] < a.von) fehler('Stichprobe v2: Abschnitte', 'eingabe');
     teile.push(probeTeilHash(K, b, j, salze[j - 1], s.slice(start, k)));
   }
-  return probeHashV2(K, b, teile);
+  return mitArt('eingabe', () => probeHashV2(K, b, teile));
 }
 
 /** quantenWSAnmeldenNachricht: was die Stelle zur Anmeldung unterschreibt. */
@@ -137,7 +138,7 @@ export function anmeldenNachricht(wallet: string, K: string, b: string, xBits: s
 /** quantenSOeffnungLesen (v2): die Werte des Abschnitts x fuer Stelle b und das Salz. */
 export function oeffnungLesen(schluesselHex: string, chiffratHex: string, K: string, b: number, x: number, von: number, bis: number): { werte: Map<number, bigint>; salz: string } {
   if (chiffratHex.length === 0 || chiffratHex.length > ABSCHNITT_MAX) fehler('Oeffnung: Form', 'antwort');
-  const roh = eciesOeffnen(schluesselHex, chiffratHex);
+  const roh = mitArt('antwort', () => eciesOeffnen(schluesselHex, chiffratHex));
   let inhalt: any;
   try {
     inhalt = JSON.parse(ethers.toUtf8String(roh));
@@ -175,7 +176,7 @@ export interface AnteilPaket {
  */
 export function anteilPaketLesen(schluesselHex: string, chiffratHex: string, K: string, b: number, x: number, j: number, von: number, bis: number): AnteilPaket {
   if (chiffratHex.length === 0 || chiffratHex.length > PAKET_MAX || !/^[0-9a-f]+$/.test(chiffratHex)) fehler('Paket: Form oder Groesse', 'antwort');
-  const roh = eciesOeffnen(schluesselHex, chiffratHex);
+  const roh = mitArt('antwort', () => eciesOeffnen(schluesselHex, chiffratHex));
   let inhalt: any;
   try {
     inhalt = JSON.parse(ethers.toUtf8String(roh));
@@ -335,7 +336,7 @@ export function urteilLesen(nach: KettenStand | null, fehl: number, letzter: boo
 
 /** quantenSOeffnungLaden: jede Stelle gegen ihr Blatt, Stellen-Bit = b; Basis und Wert. */
 export function oeffnungLaden(b: number, K: string, n: number, wurzel: string, blaetter: string[], oeffnung: Map<number, bigint>, kSoll: number): Map<number, [number, number]> {
-  if ((b !== 0 && b !== 1) || blaetter.length !== n || n > N_MAX || merkleWurzel(blaetter) !== wurzel) fehler('Ladung: Blaetter passen nicht zur Wurzel', 'pruefung');
+  if ((b !== 0 && b !== 1) || blaetter.length !== n || n > N_MAX || mitArt('antwort', () => merkleWurzel(blaetter)) !== wurzel) fehler('Ladung: Blaetter passen nicht zur Wurzel', 'pruefung');
   if (kSoll <= 0 || oeffnung.size < kSoll) fehler(`Ladung: Stichprobe zu klein (${oeffnung.size} Stellen, verlangt ${kSoll})`, 'pruefung');
   const grenze = 1n << BigInt(SALZ_BITS + 2);
   const out = new Map<number, [number, number]>();
@@ -517,7 +518,7 @@ export async function annehmenAlsStelle(
   const inhaber = st.inhaber;
   if (typeof inhaber !== 'string' || !ADRESSE.test(inhaber)) fehler('Stand: Inhaberin', 'antwort');
   if (vl.x.length !== n) fehler(`Vorlage: x hat nicht ${n} Bits`, 'pruefung');
-  if (!kanonisch(vl.vorlage) || !unterschriftVon(vorlageText(K, b, vl.x), vl.vorlage, inhaber)) fehler('die Vorlage ist nicht von der Inhaberin auf der Kette unterschrieben', 'pruefung');
+  if (!kanonisch(vl.vorlage) || !unterschriftVon(mitArt('eingabe', () => vorlageText(K, b, vl.x)), vl.vorlage, inhaber)) fehler('die Vorlage ist nicht von der Inhaberin auf der Kette unterschrieben', 'pruefung');
   const wurzel = st.wurzel, proben = st.proben;
   if (typeof wurzel !== 'string' || !HEX64.test(wurzel) || !Array.isArray(proben) || proben.length !== 2 || typeof proben[b] !== 'string' || !HEX64.test(proben[b])) {
     fehler('Stand: Wurzel oder Proben', 'antwort');
@@ -556,12 +557,12 @@ export async function annehmenAlsStelle(
         const a = abschnitt(n, v, x)!;
         for (let i = a.von; i < a.bis; i++) kandidat[i] = alle[i];
       }
-      if (merkleWurzel(kandidat) === wurzel) voll = kandidat;
+      if (mitArt('antwort', () => merkleWurzel(kandidat)) === wurzel) voll = kandidat;
     }
     if (!voll) fehler(`Validator ${fehlend.join(', ')}: Abschnitt nicht erreichbar, und kein anderer nannte passende Blaetter`, 'netz');
     blaetter = voll;
   }
-  if (merkleWurzel(blaetter) !== wurzel) fehler('die Blaetter ergeben nicht die Wurzel auf der Kette', 'pruefung');
+  if (mitArt('antwort', () => merkleWurzel(blaetter)) !== wurzel) fehler('die Blaetter ergeben nicht die Wurzel auf der Kette', 'pruefung');
 
   // Oeffnung je Validator, erst nach der Finalitaet von Bindung und Wahl.
   fortschritt('oeffnung');
@@ -706,7 +707,7 @@ export async function nachweiseGesichert(u: Umgebung): Promise<string[]> {
 export async function nachweisSichern(u: Umgebung, schluesselHex: string, s: NachweisStoff): Promise<boolean> {
   if (!u.ablage) return false;
   if (!HEX64.test(s.k) || s.werte.length !== s.probe.length || s.stelle !== adresseVon(schluesselHex)) fehler('Nachweis: Stoff', 'eingabe');
-  const geheim = eciesVerschluesseln(pubVon(schluesselHex), utf8(JSON.stringify({ werte: s.werte.map((w) => w.toString(16)), salze: s.salze })), u.zufall);
+  const geheim = mitArt('geraet', () => eciesVerschluesseln(pubVon(schluesselHex), utf8(JSON.stringify({ werte: s.werte.map((w) => w.toString(16)), salze: s.salze })), u.zufall));
   const text = JSON.stringify({
     v: 1, k: s.k, b: s.b, stelle: s.stelle, n: s.n, x: s.x, vorlage: s.vorlage, probe: s.probe, d: s.d, c: s.c, tol: s.tol,
     blaetter: s.blaetter, wurzel: s.wurzel, vorab: s.vorab, geheim,
@@ -745,14 +746,14 @@ export async function nachweisLaden(u: Umgebung, schluesselHex: string, K: strin
   if (!Number.isInteger(n) || n < 2 || n > N_MAX || (o.b !== 0 && o.b !== 1) || (o.c !== 0 && o.c !== 1) || o.stelle !== adresseVon(schluesselHex)) fehler('Nachweis im Geraet: Form', 'geraet');
   if (typeof o.x !== 'string' || o.x.length !== n || !/^[01]+$/.test(o.x) || typeof o.d !== 'string' || o.d.length !== n || !/^[01]+$/.test(o.d)) fehler('Nachweis im Geraet: x oder d', 'geraet');
   if (typeof o.vorlage !== 'string' || !kanonisch(o.vorlage) || !Number.isInteger(o.tol) || (o.vorab !== 'besteht' && o.vorab !== 'abgewiesen')) fehler('Nachweis im Geraet: Vorlage', 'geraet');
-  if (!Array.isArray(o.blaetter) || o.blaetter.length !== n || typeof o.wurzel !== 'string' || merkleWurzel(o.blaetter) !== o.wurzel) fehler('Nachweis im Geraet: Blaetter passen nicht zur Wurzel', 'geraet');
+  if (!Array.isArray(o.blaetter) || o.blaetter.length !== n || typeof o.wurzel !== 'string' || mitArt('geraet', () => merkleWurzel(o.blaetter)) !== o.wurzel) fehler('Nachweis im Geraet: Blaetter passen nicht zur Wurzel', 'geraet');
   const probe = o.probe;
   if (!Array.isArray(probe) || probe.length === 0 || probe.length > n || !probe.every((p: unknown, i: number) => Number.isInteger(p) && (p as number) >= 0 && (p as number) < n && (i === 0 || (p as number) > probe[i - 1]))) {
     fehler('Nachweis im Geraet: Stichprobe', 'geraet');
   }
   let g: any;
   try {
-    g = JSON.parse(ethers.toUtf8String(eciesOeffnen(schluesselHex, o.geheim)));
+    g = JSON.parse(ethers.toUtf8String(mitArt('geraet', () => eciesOeffnen(schluesselHex, o.geheim))));
   } catch {
     fehler('Nachweis im Geraet: nicht mit dem Schluessel dieser Stelle lesbar', 'geraet');
   }

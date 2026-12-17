@@ -795,19 +795,23 @@ describe('Nr. 140 Teil 1: feste Codes der Lesefehler', () => {
         // Nr. 140 Teil 2b: die Bibliotheken des Pakets und der Nachweise.
         "lib/quantenSInhaberinPaket.ts|import { QuantenSFehler, adresseVon, annehmen, bitsZuHex, unterschreiben, type PaketAbschnitt, type QuantenSArt } from './quantenS';",
         'lib/quantenSInhaberinPaket.ts|function fehler(text: string, art: QuantenSArt): never {',
-        "lib/quantenSNachweis.ts|import { CHAIN_ID, QuantenSFehler, abschnitt, kanonisch, merkleWurzel, probeHashV2, unterschriftVon, type QuantenSArt } from './quantenS';",
+        "lib/quantenSNachweis.ts|import { CHAIN_ID, QuantenSFehler, abschnitt, kanonisch, merkleWurzel, mitArt, probeHashV2, unterschriftVon, type QuantenSArt } from './quantenS';",
         'lib/quantenSNachweis.ts|function fehler(text: string, art: QuantenSArt): never {',
-        "lib/quantenSStelleNachweis.ts|import { CHAIN_ID, QuantenSFehler, adresseVon, bestuende, merklePfade, unterschreiben, type KettenStand, type QuantenSArt } from './quantenS';",
+        "lib/quantenSStelleNachweis.ts|import { CHAIN_ID, QuantenSFehler, adresseVon, bestuende, merklePfade, mitArt, unterschreiben, type KettenStand, type QuantenSArt } from './quantenS';",
         'lib/quantenSStelleNachweis.ts|function fehler(text: string, art: QuantenSArt): never {',
         // Nr. 140 Teil 2c: die Stelle in Weg B.
-        "lib/quantenSStelleWegB.ts|import { QuantenSFehler, abschnitt, abschnittPruefen, adresseVon, kanonisch, merkleWurzel, unterschreiben, unterschriftVon, vorlageText, type PaketAbschnitt, type QuantenSArt } from './quantenS';",
+        "lib/quantenSStelleWegB.ts|import { QuantenSFehler, abschnitt, abschnittPruefen, adresseVon, kanonisch, merkleWurzel, mitArt, unterschreiben, unterschriftVon, vorlageText, type PaketAbschnitt, type QuantenSArt } from './quantenS';",
         'lib/quantenSStelleWegB.ts|function fehler(text: string, art: QuantenSArt): never {',
         // Nr. 140 Teil 2d: die Hülle.
-        "lib/quantenSHuelle.ts|import { CHAIN_ID, QuantenSFehler, adresseVon, eciesOeffnen, eciesVerschluesseln, unterschreiben, unterschriftVon, type QuantenSArt } from './quantenS';",
+        "lib/quantenSHuelle.ts|import { CHAIN_ID, QuantenSFehler, adresseVon, eciesOeffnen, eciesVerschluesseln, mitArt, unterschreiben, unterschriftVon, type QuantenSArt } from './quantenS';",
         'lib/quantenSHuelle.ts|function fehler(text: string, art: QuantenSArt): never {',
         // Nr. 140 Teil 2e: die Annahmestelle in Weg A.
         'lib/quantenSStelle.ts|type QuantenSArt,',
         'lib/quantenSStelle.ts|function fehler(text: string, art: QuantenSArt): never {',
+        // Nr. 140 Teil 2f: die Formfehler aus lib/quantenS.ts; mitArt gibt
+        // einem Fehler ohne Art die Art, die der Aufrufer nennt.
+        'lib/quantenS.ts|function fehler(text: string, art?: QuantenSArt): never {',
+        'lib/quantenS.ts|export function mitArt<T>(art: QuantenSArt, f: () => T): T {',
       ].sort(),
     );
     // Nur der Konstruktor von QuantenSFehler setzt art und code. Die zwei
@@ -837,14 +841,19 @@ describe('Nr. 140 Teil 1: feste Codes der Lesefehler', () => {
         'lib/quantenSStelleWegB.ts|throw new QuantenSFehler(text, art);',
         'lib/quantenSHuelle.ts|throw new QuantenSFehler(text, art);',
         'lib/quantenSStelle.ts|throw new QuantenSFehler(text, art);',
+        'lib/quantenS.ts|throw new QuantenSFehler(text, art);',
+        'lib/quantenS.ts|throw new QuantenSFehler(e.message, art);',
       ].sort(),
     );
     // AbweisungFehler und WalletGesperrt rufen super nur mit einer Meldung, ohne
     // Code. ZustandVerloren hat keinen eigenen Konstruktor; ihre Aufrufe mit
-    // Code stehen in der Liste davor.
+    // Code stehen in der Liste davor. mitArt (Teil 2f) fasst nur genau
+    // QuantenSFehler an, keine Unterklasse: AbweisungFehler und WalletGesperrt
+    // behalten so ihre Klasse.
     expect([...klasseSonst].sort()).toEqual(
       [
         'lib/quantenS.ts|export class QuantenSFehler extends Error {',
+        'lib/quantenS.ts|if (e instanceof QuantenSFehler && e.constructor === QuantenSFehler && e.art === undefined && e.code === undefined) {',
         'lib/quantenSInhaberin.ts|export class ZustandVerloren extends QuantenSFehler {}',
         'lib/quantenSAusgeber.ts|export class AbweisungFehler extends QuantenSFehler {',
         'lib/quantenSAutomatik.ts|export class WalletGesperrt extends QuantenSFehler {',
@@ -1225,6 +1234,141 @@ describe('Nr. 140 Teil 1: feste Codes der Lesefehler', () => {
         "lib/quantenSStelle.ts|'Validator-Dienst: Form'|'antwort'",
         "lib/quantenSStelle.ts|'Validator-Dienst: kein Punkt der Kurve'|'antwort'",
         "lib/quantenSStelle.ts|'Validator-Dienst: Schluessel gehoert nicht zur Adresse'|'pruefung'",
+      ].sort(),
+    );
+  });
+
+  test('Nr. 140 Teil 2f: jeder Fehler aus lib/quantenS.ts nennt seine Art, oder jeder Aufruf nennt sie mit mitArt', () => {
+    // In lib/quantenS.ts hat jeder Aufruf von fehler als erstes Argument
+    // einen festen Text und als zweites eine der sieben Arten als festen
+    // Text, oder kein zweites (dann steht er mit „-“ in der Liste). Ohne Art
+    // sind nur die Formfehler der Funktionen, deren Art von der Herkunft der
+    // Daten abhängt (HERKUNFT). Jeder Aufruf einer dieser Funktionen in
+    // lib/quantenS.ts und in den Bibliotheken der Teile 2a bis 2e steht
+    // direkt in mitArt('<art>', () => …); jeder steht mit Datei, Funktion
+    // und Art in der Liste.
+    const wurzel = join(__dirname, '..', '..');
+    const fest = /^('[^'\n\\]*'|`[^`\n\\$]*(\$\{[^`{}\n]*\}[^`\n\\$]*)*`)$/;
+    const arten = ['netz', 'antwort', 'eingabe', 'reihenfolge', 'kette', 'pruefung', 'geraet'];
+    const verstoesse: string[] = [];
+    const paare: string[] = [];
+    const q = readFileSync(join(wurzel, 'lib/quantenS.ts'), 'utf8');
+    for (const m of q.matchAll(/(?<![A-Za-z0-9_.])fehler\(/g)) {
+      if (imKommentar(q, m.index!) || /function\s+$/.test(q.slice(Math.max(0, m.index! - 10), m.index!))) continue;
+      const a = argumente(q, m.index! + m[0].length);
+      const ok = fest.test(a[0] ?? '') && (a.length === 1 || (a.length === 2 && arten.some((c) => a[1] === `'${c}'`)));
+      if (!ok) verstoesse.push(zeileBei(q, m.index!));
+      paare.push(`${a[0]}|${a[1] ?? '-'}`);
+    }
+    expect(verstoesse).toEqual([]);
+    expect(paare.sort()).toEqual(
+      [
+        "'BEFUND: der Token ist schon gebunden oder angemeldet, bevor die Inhaberin ihn angenommen hat'|'kette'",
+        "'Bindung'|'geraet'",
+        "'Bits'|'geraet'",
+        "'Bits: Form'|'geraet'",
+        "'Bits: Rest'|'geraet'",
+        "'Blatt'|-",
+        "'Blatt'|-",
+        "'Chiffrat: Form'|-",
+        "'Chiffrat: kein Punkt der Kurve'|-",
+        "'Chiffrat: zu kurz'|-",
+        "'K'|'eingabe'",
+        "'Merkle-Pfad: Stelle'|-",
+        "'Schluessel gehoert nicht zur Bestellung'|'geraet'",
+        "'Schluessel: kein Punkt der Kurve'|-",
+        "'Schwelle oder Toleranz'|'antwort'",
+        "'Teil-Hash oder Zaehlung'|'antwort'",
+        "'Teil-Hash'|-",
+        "'Teil-Hashes oder Zaehlung fehlen'|'antwort'",
+        "'Validator: Form'|-",
+        "'Validator: Schluessel gehoert nicht zur Adresse'|'pruefung'",
+        "'Validator: kein Punkt der Kurve'|-",
+        "'Validatoren'|'eingabe'",
+        "'Wurzel oder Proben'|'antwort'",
+        "'Zufall'|'geraet'",
+        "'Zufall'|'geraet'",
+        "'Zufall'|'geraet'",
+        "'auf der Kette gehoert der Token jemand anderem'|'kette'",
+        "'auf der Kette kein Token mit Stichprobe v2'|'kette'",
+        "'der Token ist tot'|'kette'",
+        "'der Token steht nicht auf der Kette'|'kette'",
+        "'die Annahmestellen auf der Kette weichen von der Bestellung ab'|'pruefung'",
+        "'die Blaetter ergeben nicht die Wurzel auf der Kette'|'pruefung'",
+        "'fuer die Inhaberin: kein JSON'|'antwort'",
+        "'fuer die Inhaberin: passt nicht'|'pruefung'",
+        "'fuer die Inhaberin: x'|'antwort'",
+        "'keine Blaetter'|-",
+        "'keine Blaetter'|-",
+        "'keine Teil-Hashes'|-",
+        "'n oder v auf der Kette weichen ab'|'pruefung'",
+        "'nicht fuer diesen Schluessel'|'pruefung'",
+        "'x'|-",
+        "`${o.abschnitte.length} Abschnitte fuer ${v} Validatoren`|'antwort'",
+        "`Abschnitt ${x} hat nicht die Form`|'antwort'",
+        "`Abschnitt ${x} ist nicht von Validator ${x} unterschrieben`|'pruefung'",
+        "`BEFUND: Validator ${xi} hat nicht in den eigenen Basen praepariert (Chiffrat getauscht)`|'pruefung'",
+        "`BEFUND: nach den Zaehlungen der Validatoren bestuende die ehrliche Vorlage an Stelle ${s} nicht`|'pruefung'",
+        "`Basen: ${a ? a.bis - a.von : 0} Bits verlangt, nur 0 und 1`|'geraet'",
+        "`Nummer ${x} bei ${v} Validatoren`|'geraet'",
+        "`Probe ${s} passt nicht zu den Teil-Hashes der Validatoren`|'pruefung'",
+      ].sort(),
+    );
+
+    const HERKUNFT = ['merkleWurzel', 'merklePfade', 'probeHashV2', 'vorlageText', 'eciesOeffnen', 'eciesVerschluesseln', 'basenVerschluesseln'];
+    const aufruf = new RegExp(`(?<![A-Za-z0-9_.$])(${HERKUNFT.join('|')})\\(`, 'g');
+    const huelle = /mitArt\('([a-z]+)', \(\) => $/;
+    const ohne: string[] = [];
+    const umhuellt: string[] = [];
+    for (const datei of [
+      'lib/quantenS.ts',
+      'lib/quantenSInhaberin.ts',
+      'lib/quantenSInhaberinPaket.ts',
+      'lib/quantenSNachweis.ts',
+      'lib/quantenSStelleNachweis.ts',
+      'lib/quantenSStelleWegB.ts',
+      'lib/quantenSHuelle.ts',
+      'lib/quantenSStelle.ts',
+    ]) {
+      const t = readFileSync(join(wurzel, datei), 'utf8');
+      for (const m of t.matchAll(aufruf)) {
+        if (imKommentar(t, m.index!) || /function\s+$/.test(t.slice(Math.max(0, m.index! - 10), m.index!))) continue;
+        const h = huelle.exec(t.slice(Math.max(0, m.index! - 40), m.index!));
+        if (!h || !arten.includes(h[1])) ohne.push(`${datei}|${zeileBei(t, m.index!)}`);
+        else umhuellt.push(`${datei}|${m[1]}|${h[1]}`);
+      }
+    }
+    expect(ohne).toEqual([]);
+    expect(umhuellt.sort()).toEqual(
+      [
+        // Daten der Validatoren (Abschnitte, Nachweise, Pakete, Öffnungen,
+        // Briefe) und ihr Schlüssel aus dem Dienst oder dem Register.
+        'lib/quantenS.ts|eciesOeffnen|antwort',
+        'lib/quantenS.ts|eciesVerschluesseln|antwort',
+        'lib/quantenS.ts|merkleWurzel|antwort',
+        'lib/quantenS.ts|probeHashV2|antwort',
+        'lib/quantenSHuelle.ts|eciesOeffnen|antwort',
+        'lib/quantenSInhaberin.ts|basenVerschluesseln|antwort',
+        'lib/quantenSNachweis.ts|merkleWurzel|antwort',
+        'lib/quantenSNachweis.ts|probeHashV2|antwort',
+        'lib/quantenSNachweis.ts|probeHashV2|antwort',
+        'lib/quantenSStelle.ts|eciesOeffnen|antwort',
+        'lib/quantenSStelle.ts|eciesOeffnen|antwort',
+        'lib/quantenSStelle.ts|merkleWurzel|antwort',
+        'lib/quantenSStelle.ts|merkleWurzel|antwort',
+        'lib/quantenSStelle.ts|merkleWurzel|antwort',
+        'lib/quantenSStelleWegB.ts|merkleWurzel|antwort',
+        // Eingaben: Empfänger einer Hülle, Stichprobe und Salze, die Vorlage.
+        'lib/quantenSHuelle.ts|eciesVerschluesseln|eingabe',
+        'lib/quantenSStelle.ts|probeHashV2|eingabe',
+        'lib/quantenSStelle.ts|vorlageText|eingabe',
+        'lib/quantenSStelleWegB.ts|vorlageText|eingabe',
+        // Zustand und Nachweis im Gerät.
+        'lib/quantenSInhaberin.ts|vorlageText|geraet',
+        'lib/quantenSStelle.ts|eciesOeffnen|geraet',
+        'lib/quantenSStelle.ts|eciesVerschluesseln|geraet',
+        'lib/quantenSStelle.ts|merkleWurzel|geraet',
+        'lib/quantenSStelleNachweis.ts|merklePfade|geraet',
       ].sort(),
     );
   });

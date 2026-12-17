@@ -33,7 +33,7 @@
 
 import { ethers } from 'ethers';
 import { INHALT_MAX, ZEIT_SPIEL } from './briefkasten';
-import { CHAIN_ID, QuantenSFehler, adresseVon, eciesOeffnen, eciesVerschluesseln, unterschreiben, unterschriftVon, type QuantenSArt } from './quantenS';
+import { CHAIN_ID, QuantenSFehler, adresseVon, eciesOeffnen, eciesVerschluesseln, mitArt, unterschreiben, unterschriftVon, type QuantenSArt } from './quantenS';
 import { schluesselPruefen, type Empfaenger, type Zufall } from './quantenSPraeparieren';
 
 const DOM = 'aequitas-quanten-s-huelle-v1';
@@ -104,7 +104,7 @@ export function einpacken(schluessel: string, an: Empfaenger, art: Art, nutzlast
     const stueck = nutzlast.slice(i * TEIL_NUTZLAST, (i + 1) * TEIL_NUTZLAST);
     const sig = unterschreiben(schluessel, huelleNachricht(art, von, empf, id, jetztSek, i, teile, gesamt, sha(stueck)));
     const innen = JSON.stringify({ v: 1, art, von, an: empf, id, zeit: jetztSek, teil: i, teile, gesamt, nutzlast: ethers.hexlify(stueck).slice(2), sig });
-    const brief = eciesVerschluesseln(pub, ethers.toUtf8Bytes(innen), zufall);
+    const brief = mitArt('eingabe', () => eciesVerschluesseln(pub, ethers.toUtf8Bytes(innen), zufall));
     if (brief.length / 2 > INHALT_MAX) fehler('Brief zu groß', 'eingabe');
     out.push(brief);
   }
@@ -137,7 +137,7 @@ export function oeffnen(schluessel: string, inhaltHex: string, jetztSek: number)
   const ich = adresseVon(schluessel);
   let o: unknown;
   try {
-    o = JSON.parse(ethers.toUtf8String(eciesOeffnen(schluessel, inhaltHex)));
+    o = JSON.parse(ethers.toUtf8String(mitArt('antwort', () => eciesOeffnen(schluessel, inhaltHex))));
   } catch (e) {
     if (e instanceof QuantenSFehler) throw e;
     return fehler('Hülle: kein JSON', 'antwort');
