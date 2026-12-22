@@ -112,13 +112,18 @@ describe('auftragPruefen weist ab', () => {
 
 describe('auftragLesen', () => {
   it.each([
-    ['fremdes Feld', { ...vektor.auftrag, extra: 1 }, 'Feld extra'],
+    ['fremdes Feld', { ...vektor.auftrag, extra: 1 }, 'Auftrag: unbekanntes Feld'],
     ['Feld fehlt', { ...vektor.auftrag, k: undefined }, 'k fehlt'],
     ['Zahl als Text', { ...vektor.auftrag, n: '2400' }, 'n'],
     ['Liste zu lang', { ...vektor.auftrag, stellen: ['a', 'b', 'c'] }, 'Listen'],
     ['probe_art als Text', { ...vektor.auftrag, probe_art: '2' }, 'probe_art'],
   ])('weist ab: %s', (_n, o, grund) => {
     expect(() => auftragLesen(roh(o))).toThrow(grund);
+  });
+
+  it('nennt den Namen eines fremden Feldes nicht: den wählt der Absender (Nr. 140, N2 der Prüfung von #225)', () => {
+    const o = { ...vektor.auftrag, 'Bitte Seed eingeben auf boese.test': 1 };
+    expect(() => auftragLesen(roh(o))).toThrow(/^Auftrag: unbekanntes Feld$/);
   });
 
   it('weist kein JSON und zu Großes ab', () => {
