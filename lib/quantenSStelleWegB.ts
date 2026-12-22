@@ -40,9 +40,9 @@
 
 import { ethers } from 'ethers';
 import { ablegen, abholen, quittieren } from './briefkasten';
-import { QuantenSFehler, abschnitt, abschnittPruefen, adresseVon, kanonisch, merkleWurzel, mitArt, unterschreiben, unterschriftVon, vorlageText, type PaketAbschnitt, type QuantenSArt } from './quantenS';
+import { QuantenSFehler, abschnitt, abschnittPruefen, adresseVon, fehlerMeldung, kanonisch, merkleWurzel, mitArt, unterschreiben, unterschriftVon, vorlageText, type PaketAbschnitt, type QuantenSArt } from './quantenS';
 import { Zusammensetzer, einpacken, oeffnen, type Nachricht } from './quantenSHuelle';
-import { holeJson, stand, type Umgebung } from './quantenSInhaberin';
+import { beendetAbweisen, holeJson, stand, type Umgebung } from './quantenSInhaberin';
 import { REGISTER_MAX, registerLesen } from './quantenSPraeparator';
 import { annehmenAlsStelle, oeffnungLesen, vorlageLesen, type AnnahmeErgebnis, type AnnahmeSchritt } from './quantenSStelle';
 
@@ -58,6 +58,7 @@ export const SEITEN_MAX = 8;
 const V_MAX = 16;
 const HOST = /^https:\/\/geloste-(\d{1,2})\.weg-b\.invalid\/api\/quanten-w\/validator\/([a-z-]+)\?(.*)$/;
 const ADRESSE = /^0x[0-9a-f]{40}$/;
+const HEX64 = /^[0-9a-f]{64}$/;
 
 function fehler(text: string, art: QuantenSArt): never {
   throw new QuantenSFehler(text, art);
@@ -110,7 +111,7 @@ async function vorpruefen(u: Umgebung, schluessel: string, vorlageRoh: string) {
   if (st.anmeldung != null) fehler('es gibt schon eine offene Anmeldung', 'kette');
   const stellen = st.stellen;
   if (!Array.isArray(stellen) || stellen.length !== 2 || stellen[b] !== ich) fehler(`die Vorlage ist für Stelle ${b}, das ist nicht dieses Konto`, 'pruefung');
-  if (st.v !== vl.validatoren.length) fehler(`die Kette nennt v = ${String(st.v)}, die Vorlage ${vl.validatoren.length} Gelosten`, 'pruefung');
+  if (st.v !== vl.validatoren.length) fehler(`die Kette nennt v = ${typeof st.v === 'number' ? st.v : '(keine Zahl)'}, die Vorlage ${vl.validatoren.length} Gelosten`, 'pruefung');
   const n = st.n;
   if (typeof n !== 'number' || !Number.isInteger(n) || n < 2 || vl.x.length !== n) fehler('Vorlage: x passt nicht zu n auf der Kette', 'pruefung');
   const inhaber = st.inhaber;
@@ -237,8 +238,47 @@ function antwortForm(o: unknown): Antwort {
 }
 
 /**
+ * Die Blätter aus dem gesicherten Paket: eine Liste mit einem Objekt je
+ * Geloste, jedes mit einer Liste von Blättern (je 64 Hex-Zeichen). Kein Paket
+ * und jede andere Form, auch kein JSON: null.
+ */
+function paketBlaetter(roh: string | null, v: number): string[] | null {
+  if (roh === null) return null;
+  let o: unknown;
+  try {
+    o = JSON.parse(roh);
+  } catch {
+    return null;
+  }
+  if (!Array.isArray(o) || o.length !== v) return null;
+  if (!o.every((ab) => ab && typeof ab === 'object' && !Array.isArray(ab) && Array.isArray(ab.blaetter) && ab.blaetter.every((h: unknown) => typeof h === 'string' && HEX64.test(h)))) return null;
+  return (o as PaketAbschnitt[]).flatMap((ab) => ab.blaetter);
+}
+
+/** Ergeben die Blätter aus paketBlaetter die Wurzel auf der Kette? */
+function paketPasst(blaetter: string[] | null, wurzel: unknown): boolean {
+  return blaetter !== null && blaetter.length > 0 && mitArt('geraet', () => merkleWurzel(blaetter)) === wurzel;
+}
+
+// Das zuletzt brauchbar gefundene Paket, wie es im Gerät liegt. Dieselben Bytes
+// ergeben dieselbe Wurzel: Jedes weitere Sammeln vergleicht nur den Text, statt
+// alle Blätter neu zu hashen.
+let zuletztBrauchbar: { roh: string; v: number; wurzel: unknown } | null = null;
+
+/** Ist der Text aus dem Gerät ein Paket, dessen Blätter die Wurzel auf der Kette ergeben? */
+function paketBrauchbar(roh: string | null, v: number, wurzel: unknown): boolean {
+  if (roh === null) return false;
+  const z = zuletztBrauchbar;
+  if (z && z.v === v && z.wurzel === wurzel && z.roh === roh) return true;
+  if (!paketPasst(paketBlaetter(roh, v), wurzel)) return false;
+  zuletztBrauchbar = { roh, v, wurzel };
+  return true;
+}
+
+/**
  * Phase 2: die Antworten aus dem eigenen Kasten sichern. Gibt die Nummern der
- * Gelosten, deren Antwort noch fehlt, und was abgewiesen wurde.
+ * Gelosten, deren Antwort noch fehlt, was abgewiesen wurde und ob ein
+ * brauchbares Paket des Ausgebers im Gerät liegt.
  */
 export async function oeffnungenSammeln(u: Umgebung, schluessel: string): Promise<{ fehlen: number[]; neu: number[]; abgewiesen: string[]; paket: boolean }> {
   const a = await annahmeLesen(u);
@@ -282,14 +322,13 @@ export async function oeffnungenSammeln(u: Umgebung, schluessel: string): Promis
         if (m) fertig.push({ m, schl: key });
       } catch (e) {
         briefe.push({ id: b.id, schl: null });
-        abgewiesen.push((e as Error).message.slice(0, 200));
+        abgewiesen.push(fehlerMeldung(e).slice(0, 200));
       }
     }
     if (!r.mehr) break;
   }
   await ablage.schreiben(GESEHEN, JSON.stringify(zs.gesehenListe()), false);
   const neu: number[] = [];
-  let paket = false;
   for (const { m } of fertig) {
     if (m.art === 'paket') {
       // R9 (2f-2c): das Paket des Ausgebers -- jeder Abschnitt von seiner Gelosten
@@ -302,12 +341,12 @@ export async function oeffnungenSammeln(u: Umgebung, schluessel: string): Promis
           blaetter.push(...ab.blaetter);
         });
         if (mitArt('antwort', () => merkleWurzel(blaetter)) !== st.wurzel) fehler('Paket: die Blätter ergeben nicht die Wurzel auf der Kette', 'pruefung');
-        if ((await ablage.lesen(PAKET)) === null) {
+        // Ein beschädigtes Paket im Gerät ersetzt das gute.
+        if (!paketBrauchbar(await ablage.lesen(PAKET), v, st.wurzel)) {
           await ablage.schreiben(PAKET, JSON.stringify(abschnitte), false);
-          paket = true;
         }
       } catch (e) {
-        abgewiesen.push((e as Error).message.slice(0, 200));
+        abgewiesen.push(fehlerMeldung(e).slice(0, 200));
       }
       continue;
     }
@@ -326,7 +365,7 @@ export async function oeffnungenSammeln(u: Umgebung, schluessel: string): Promis
       await ablage.schreiben(ANTWORT + x, JSON.stringify(ant), false);
       neu.push(x);
     } catch (e) {
-      abgewiesen.push((e as Error).message.slice(0, 200));
+      abgewiesen.push(fehlerMeldung(e).slice(0, 200));
     }
   }
   // Quittieren bis zum letzten Brief, vor dem alles erledigt ist.
@@ -342,7 +381,7 @@ export async function oeffnungenSammeln(u: Umgebung, schluessel: string): Promis
   }
   const fehlen: number[] = [];
   for (let x = 1; x <= v; x++) if ((await ablage.lesen(ANTWORT + x)) === null) fehlen.push(x);
-  return { fehlen, neu, abgewiesen, paket: paket || (await ablage.lesen(PAKET)) !== null };
+  return { fehlen, neu, abgewiesen, paket: paketBrauchbar(await ablage.lesen(PAKET), v, st.wurzel) };
 }
 
 /** Die Adresse, unter der der Adapter die Antwort der Gelosten x liefert (nie im Netz). */
@@ -350,34 +389,40 @@ export function gelosteApi(x: number): string {
   return `https://geloste-${x}.weg-b.invalid/api`;
 }
 
-/** Ein fetch, das die gesicherten Antworten wie die Validator-Dienste liefert; alles andere geht ans echte Netz. */
+/**
+ * Ein fetch, das die gesicherten Antworten wie die Validator-Dienste liefert;
+ * alles andere geht ans echte Netz. Was fehlt, wirft einen QuantenSFehler
+ * (holeJson gibt ihn unverändert weiter), kein HTTP 404: Das hieße in Weg A,
+ * die eingegebene Adresse sei falsch, und in Weg B gibt niemand eine ein.
+ */
 function adapter(echt: typeof fetch, antworten: (Antwort | null)[], alleBlaetter: string[] | null): typeof fetch {
-  const antwort = (status: number, o: unknown) =>
-    ({ ok: status === 200, status, text: async () => (o === null ? '' : JSON.stringify(o)) }) as unknown as Response;
+  const antwort = (o: unknown) => ({ ok: true, status: 200, text: async () => JSON.stringify(o) }) as unknown as Response;
+  // Eine Anfrage, auf die keine gesicherte Antwort passt: nur bei einem beschädigten Stand im Gerät.
+  const unpassend = () => fehler('gesicherte Antworten passen nicht zur Anfrage', 'geraet');
   return (async (eingabe: RequestInfo | URL, init?: RequestInit) => {
     const url = String(eingabe);
     const t = HOST.exec(url);
     if (!url.includes('.weg-b.invalid')) return echt(eingabe, init);
-    if (!t) return antwort(404, null);
-    const x = Number(t[1]);
-    const a = antworten[x - 1];
-    if (!a) return antwort(404, null);
+    if (!t) return unpassend();
+    const a = antworten[Number(t[1]) - 1];
+    if (!a) return fehler('ihre Antwort fehlt noch -- erst sammeln', 'reihenfolge');
     const q = new URLSearchParams(t[3]);
-    if (q.get('k') !== a.k) return antwort(404, null);
+    if (q.get('k') !== a.k) return unpassend();
     switch (t[2]) {
       case 'fuer-inhaberin':
-        return antwort(200, a.abschnitt);
+        return antwort(a.abschnitt);
       case 'oeffnung':
-        return q.get('b') === String(a.b) ? antwort(200, { oeffnung: a.oeffnung }) : antwort(404, null);
+        return q.get('b') === String(a.b) ? antwort({ oeffnung: a.oeffnung }) : unpassend();
       case 'anteil-oeffnung': {
+        if (q.get('b') !== String(a.b)) return unpassend();
         const p = a.pakete[q.get('x') ?? ''];
-        return q.get('b') === String(a.b) && p ? antwort(200, { paket: p }) : antwort(404, null);
+        return p ? antwort({ paket: p }) : fehler('ihre Antwort enthält kein Paket für die fehlende Geloste', 'antwort');
       }
       case 'blaetter':
         // R9: alle Blätter aus dem Paket des Ausgebers (annehmenAlsStelle prüft sie an der Wurzel).
-        return alleBlaetter ? antwort(200, { blaetter: alleBlaetter }) : antwort(404, null);
+        return alleBlaetter ? antwort({ blaetter: alleBlaetter }) : unpassend();
       default:
-        return antwort(404, null);
+        return unpassend();
     }
   }) as typeof fetch;
 }
@@ -417,29 +462,23 @@ export async function annehmenWegB(u: Umgebung, schluessel: string, fortschritt:
     if (roh === null) fehler(`die Öffnung der Gelosten ${fehlend.join(', ')} fehlt noch, und es gibt kein Paket des Ausgebers -- erst sammeln`, 'reihenfolge');
     const st = await stand(u, a.k);
     if (!st) fehler('der Token steht nicht (mehr) auf der Kette', 'kette');
+    beendetAbweisen(st);
     // Die Schwelle t ist eine ganze Zahl von 1 bis v, wie die Kette sie beim
     // Ausgeben verlangt; jeder andere Wert ist ein Stand in falscher Form.
     const t = st.t;
     if (typeof t !== 'number' || !Number.isInteger(t) || t < 1 || t > a.validatoren.length) fehler('Stand: t', 'antwort');
     if (a.validatoren.length - fehlend.length < t) fehler(`zu wenige Antworten für den Ausweg: ${a.validatoren.length - fehlend.length}, verlangt ${String(t)}`, 'reihenfolge');
-    let abschnitte: unknown;
-    try {
-      abschnitte = JSON.parse(roh);
-    } catch {
-      return fehler('Paket im Gerät unlesbar', 'geraet');
+    const blaetter = paketBlaetter(roh, a.validatoren.length);
+    if (blaetter === null) return fehler('Paket im Gerät unlesbar', 'geraet');
+    alle = blaetter;
+    // Beim Sammeln ergaben die Blätter die Wurzel auf der Kette. Tun sie es hier
+    // nicht mehr, ist das Paket im Gerät beschädigt: das sofort melden, sonst
+    // nennt annehmenAlsStelle nur die fehlende Antwort. Mit der Antwort
+    // selbst geht es ohne das Paket weiter.
+    if (typeof st.wurzel !== 'string' || !HEX64.test(st.wurzel)) fehler('Stand: Wurzel', 'antwort');
+    if (!paketPasst(blaetter, st.wurzel)) {
+      fehler(`Paket im Gerät beschädigt: die Blätter ergeben nicht die Wurzel auf der Kette -- die Öffnung der Gelosten ${fehlend.join(', ')} sammeln`, 'geraet');
     }
-    // Gesichert hat oeffnungenSammeln die geprüften Abschnitte des Pakets: eine
-    // Liste mit einem Objekt je Geloste, jedes mit einer Liste von Blättern
-    // (Texte). Jede andere Form ist im Gerät unlesbar. Die Blätter selbst
-    // prüft annehmenAlsStelle an der Wurzel auf der Kette.
-    if (
-      !Array.isArray(abschnitte) ||
-      abschnitte.length !== a.validatoren.length ||
-      !abschnitte.every((ab) => ab && typeof ab === 'object' && !Array.isArray(ab) && Array.isArray(ab.blaetter) && ab.blaetter.every((h: unknown) => typeof h === 'string'))
-    ) {
-      fehler('Paket im Gerät unlesbar', 'geraet');
-    }
-    alle = (abschnitte as PaketAbschnitt[]).flatMap((ab) => ab.blaetter);
   }
   const validatoren = a.validatoren.map((adresse, i) => ({ adresse, api: gelosteApi(i + 1) }));
   return annehmenAlsStelle({ ...u, fetchFn: adapter(u.fetchFn, antworten, alle) }, schluessel, a.vorlage, validatoren, fortschritt);

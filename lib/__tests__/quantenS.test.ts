@@ -14,11 +14,14 @@ import {
   basenVerschluesseln,
   eciesOeffnen,
   eciesVerschluesseln,
+  WALLET_MELDUNG_MAX,
+  fehlerMeldung,
   fuerInhaberinOeffnen,
   hashListe,
   hexZuBits,
   kanonisch,
   kNote,
+  knotenText,
   merkleWurzel,
   mitArt,
   probeHashV2,
@@ -32,6 +35,7 @@ import {
   type PaketAbschnitt,
   type QuantenSArt,
 } from '../quantenS';
+import { NETZ_FEHLT_IN_WALLET, NETZ_NICHT_FREIGEGEBEN } from '../signer';
 
 const V = vektor as any;
 const schl: string = V.inhaberin_schluessel_nur_test;
@@ -282,20 +286,230 @@ describe('quantenS: annehmen gegen die Kette', () => {
     expect(fehlerVon(() => lauf({ abschnitte: neuUnterschrieben(0, (a) => (a.basen_hash = '11'.repeat(32))) }))).toEqual(erwartet('pruefung', 'BEFUND: Validator 1 hat nicht in den eigenen Basen praepariert (Chiffrat getauscht)'));
     // antwort: der Stand oder ein Abschnitt hat nicht die erwartete Form,
     // auch ein Blatt oder Teil-Hash, den der Validator so unterschrieben hat.
-    // Das Blatt prueft erst merkleWurzel (mit mitArt); die Teil-Hashes prueft
-    // schon v2Pruefen, vor probeHashV2.
+    // Das Blatt prueft schon abschnittPruefen, vor merkleWurzel; die
+    // Teil-Hashes prueft v2Pruefen, vor probeHashV2.
     expect(fehlerVon(mit((s) => (s.t = 3)))).toEqual(erwartet('antwort', 'Schwelle oder Toleranz'));
     expect(fehlerVon(mit((s) => (s.wurzel = 'xx')))).toEqual(erwartet('antwort', 'Wurzel oder Proben'));
     expect(fehlerVon(() => lauf({ abschnitte: kopie(abschnitte).slice(0, 1) }))).toEqual(erwartet('antwort', '1 Abschnitte fuer 2 Validatoren'));
     expect(fehlerVon(() => lauf({ abschnitte: neuUnterschrieben(0, (a) => (a.teile = null)) }))).toEqual(erwartet('antwort', 'Teil-Hashes oder Zaehlung fehlen'));
     expect(fehlerVon(() => lauf({ abschnitte: neuUnterschrieben(0, (a) => (a.zaehlung![0] = [6, 0])) }))).toEqual(erwartet('antwort', 'Teil-Hash oder Zaehlung'));
-    expect(fehlerVon(() => lauf({ abschnitte: neuUnterschrieben(0, (a) => (a.blaetter[2] = 'zz')) }))).toEqual(erwartet('antwort', 'Blatt'));
+    expect(fehlerVon(() => lauf({ abschnitte: neuUnterschrieben(0, (a) => (a.blaetter[2] = 'zz')) }))).toEqual(erwartet('antwort', 'Abschnitt 1 hat nicht die Form'));
     expect(fehlerVon(() => lauf({ abschnitte: neuUnterschrieben(0, (a) => (a.teile![0] = 'zz')) }))).toEqual(erwartet('antwort', 'Teil-Hash oder Zaehlung'));
     // eingabe: K und die Liste der Validatoren kommen aus der App.
     expect(fehlerVon(() => lauf({ K: 'kein K' }))).toEqual(erwartet('eingabe', 'K'));
     expect(fehlerVon(() => lauf({ validatoren: ['x'] }))).toEqual(erwartet('eingabe', 'Validatoren'));
     // geraet: der Schluessel im Geraet gehoert nicht zur Bestellung.
     expect(fehlerVon(() => lauf({ schluessel: '52'.repeat(32) }))).toEqual(erwartet('geraet', 'Schluessel gehoert nicht zur Bestellung'));
+  });
+});
+
+describe('N1 der Pruefung von #226: kein Text eines Validators in der Meldung', () => {
+  // Ein einzelnes Surrogat kann ethers nicht in UTF-8 wandeln; die Meldung
+  // seines Fehlers enthielt den ganzen Text.
+  const MARKE = 'BOESE_MARKE boese.test';
+  const N_STELLEN = abschnitte[abschnitte.length - 1].bis;
+  const FELDER = Object.keys(abschnitte[0]) as (keyof PaketAbschnitt)[];
+
+  test('jedes Feld des Abschnitts mit fremdem Text, auch unterschrieben, ergibt eine feste Meldung', () => {
+    expect(FELDER).toEqual(expect.arrayContaining(['blaetter', 'fuer_inhaberin', 'buendel_hash', 'buendel_sig_hash', 'teile', 'zaehlung', 'sig']));
+    const werte = [MARKE, MARKE + '\ud800', [MARKE + '\ud800'], [[MARKE, MARKE]], { [MARKE]: 1 }, null, 4711, [null], [[null, 1]]];
+    for (const feld of [...FELDER, 'basen_hash'] as (keyof PaketAbschnitt)[]) {
+      for (const wert of werte) {
+        const ab = { ...kopie(abschnitte[0]), [feld]: wert } as PaketAbschnitt;
+        const e = fehlerVon(() => abschnittPruefen(ab, V.k, N_STELLEN, 2, 1, validatoren[0]));
+        const wo = `${feld} = ${JSON.stringify(wert)}: ${e.meldung}`;
+        // Fehlende Teil-Hashes oder Zaehlungen aendern nur die Nachricht.
+        const form = !(wert === null && (feld === 'teile' || feld === 'zaehlung')) && !(feld === 'teile' && Array.isArray(wert) && typeof wert[0] === 'string') && !(feld === 'sig' && typeof wert === 'string');
+        expect([wo, e.art, e.meldung]).toEqual(form
+          ? [wo, 'antwort', 'Abschnitt 1 hat nicht die Form']
+          : [wo, 'pruefung', 'Abschnitt 1 ist nicht von Validator 1 unterschrieben']);
+      }
+    }
+  });
+
+  test('ein Blatt oder das Chiffrat mit fremdem Text neben gueltigen Werten', () => {
+    for (const f of [
+      (a: PaketAbschnitt) => (a.blaetter[1] = MARKE + '\ud800'),
+      (a: PaketAbschnitt) => (a.blaetter[1] = a.blaetter[1].toUpperCase() + '\n'),
+      (a: PaketAbschnitt) => ((a.blaetter as unknown[])[1] = [a.blaetter[1]]),
+      (a: PaketAbschnitt) => (a.fuer_inhaberin += '\ud800'),
+      (a: PaketAbschnitt) => (a.fuer_inhaberin += '\n'),
+      (a: PaketAbschnitt) => (a.fuer_inhaberin = ''),
+      // H2 der Nachpruefung: eine Zaehlung ist genau ein Paar.
+      (a: PaketAbschnitt) => ((a.zaehlung as unknown[])[0] = [...a.zaehlung![0], 0]),
+      (a: PaketAbschnitt) => ((a.zaehlung as unknown[])[0] = [a.zaehlung![0][0]]),
+    ]) {
+      const ab = kopie(abschnitte[0]);
+      f(ab);
+      expect(fehlerVon(() => abschnittPruefen(ab, V.k, N_STELLEN, 2, 1, validatoren[0]))).toEqual(erwartet('antwort', 'Abschnitt 1 hat nicht die Form'));
+    }
+    expect(() => abschnittPruefen(kopie(abschnitte[0]), V.k, N_STELLEN, 2, 1, validatoren[0])).not.toThrow();
+  });
+});
+
+describe('N1 der Nachpruefung von #226: Meldung eines gefangenen Fehlers', () => {
+  const MARKE = 'BOESE_MARKE boese.test';
+  const gefangen = (f: () => unknown): unknown => {
+    try {
+      f();
+    } catch (e) {
+      return e;
+    }
+    throw new Error('kein Fehler');
+  };
+
+  const WERT = 'Wert hat nicht die erwartete Form';
+
+  test('eigene Fehler behalten ihre Meldung, fremde zeigen nie den abgelehnten Wert', () => {
+    expect(fehlerMeldung(new QuantenSFehler('Größe\n' + 'a'.repeat(300), 'antwort'))).toBe('Größe\n' + 'a'.repeat(300));
+    const { ethers } = require('ethers');
+    for (const [f, soll] of [
+      [() => ethers.toUtf8Bytes(MARKE + '\ud800'), WERT],
+      [() => ethers.getBytes(MARKE), WERT],
+      // H3 der zweiten Nachpruefung: hier steht der Wert auch in der Kurzfassung.
+      [() => ethers.getBigInt(MARKE), WERT],
+      [() => ethers.getNumber(MARKE), WERT],
+      [() => ethers.toBeHex(MARKE), WERT],
+      [() => BigInt(MARKE), 'Daten nicht lesbar'],
+      [() => JSON.parse(MARKE), 'Daten nicht lesbar'],
+      [() => JSON.parse(`{"${MARKE}":`), 'Daten nicht lesbar'],
+    ] as [() => unknown, string][]) {
+      const e = gefangen(f);
+      expect(fehlerMeldung(e)).toBe(soll);
+    }
+    // Vorbedingung: roh stuende der Text in der Meldung, bei Zahlen auch in der Kurzfassung.
+    expect((gefangen(() => ethers.toUtf8Bytes(MARKE + '\ud800')) as Error).message).toContain(MARKE);
+    expect((gefangen(() => ethers.getBigInt(MARKE)) as { shortMessage: string }).shortMessage).toContain(MARKE);
+    // Jeder Code, mit dem ethers einen Wert abweist; Netz und Wallet bleiben lesbar.
+    for (const code of ['INVALID_ARGUMENT', 'MISSING_ARGUMENT', 'UNEXPECTED_ARGUMENT', 'VALUE_MISMATCH', 'BAD_DATA', 'NUMERIC_FAULT', 'BUFFER_OVERRUN']) {
+      expect(fehlerMeldung(ethers.makeError(MARKE, code, {}))).toBe(WERT);
+    }
+    expect(fehlerMeldung(ethers.makeError('user rejected action', 'ACTION_REJECTED', { reason: MARKE }))).toBe('user rejected action');
+    expect(fehlerMeldung(ethers.makeError('request timeout', 'TIMEOUT', { reason: MARKE }))).toBe('request timeout');
+  });
+
+  test('anderes bleibt lesbar, in einer Zeile und hoechstens 200 Zeichen', () => {
+    expect(fehlerMeldung(new TypeError('Network request failed'))).toBe('Network request failed');
+    expect(fehlerMeldung(new Error('a\nb\u202e' + 'c'.repeat(300)))).toBe('a b ' + 'c'.repeat(196));
+    expect(fehlerMeldung('kein Error\n')).toBe('kein Error ');
+    for (const e of [undefined, null, 5, {}, { message: 5 }, { shortMessage: 5 }]) expect(fehlerMeldung(e)).toBe('');
+  });
+
+  test('H5 der zweiten Nachpruefung von #226: die laengste Meldung der Wallet bleibt ganz, eine laengere wird gekuerzt', () => {
+    // Zusammengesetzt wie in signer.ts: der Grund der Wallet hat dort hoechstens 160 Zeichen und ein Auslassungszeichen.
+    for (const kopf of [NETZ_NICHT_FREIGEGEBEN, NETZ_FEHLT_IN_WALLET]) {
+      const lang = `${kopf} (Wallet: ${'g'.repeat(160)}…)`;
+      expect(lang.length).toBeGreaterThan(200);
+      expect(fehlerMeldung(new Error(lang), WALLET_MELDUNG_MAX)).toBe(lang);
+      expect(fehlerMeldung(new Error(lang))).toBe(lang.slice(0, 200));
+    }
+    expect(WALLET_MELDUNG_MAX).toBe(400);
+    for (const e of [new Error('x'.repeat(1000)), 'x'.repeat(1000), { shortMessage: 'x'.repeat(1000) }]) expect(fehlerMeldung(e, WALLET_MELDUNG_MAX)).toBe('x'.repeat(400));
+    expect(fehlerMeldung(new Error('a\nb\u202ec'), WALLET_MELDUNG_MAX)).toBe('a b c');
+  });
+
+  /**
+   * Die Zeilen, die einen gefangenen Fehler selbst zu Text machen: ein Feld mit
+   * Text lesen (.message, .shortMessage, .stack, .cause, auch als ['message'] und
+   * { message }) oder ihn umwandeln (String(e), JSON.stringify(e), `${e}`,
+   * e.toString(), e + '...', auch mit "as"). Die Namen kommen aus catch (e) und
+   * .catch((e). Nicht gefunden wird ein Fehler, der erst in eine andere Variable,
+   * eine Liste oder eine eigene Funktion geht.
+   */
+  const rohGelesen = (text: string): string[] => {
+    const namen = [...new Set([...text.matchAll(/\bcatch\s*\(\s*\(?\s*([A-Za-z_$][\w$]*)/g)].map((m) => m[1]))].join('|').replace(/\$/g, '\\$');
+    const feld = '(?:message|shortMessage|stack|cause)';
+    const muster = [new RegExp(`\\.${feld}(?![\\w$])`), new RegExp(`\\[\\s*['"\`]${feld}['"\`]\\s*\\]`), new RegExp(`\\{[^{}]*\\b${feld}\\b[^{}]*\\}\\s*=(?!=)`)];
+    if (namen) {
+      muster.push(
+        new RegExp(`\\bString\\([\\s(]*(${namen})(?![\\w$])`),
+        new RegExp(`\\bJSON\\s*\\.\\s*stringify\\([^)]*(?<![\\w$.])(${namen})(?![\\w$])`),
+        new RegExp(`\\$\\{[\\s(]*(${namen})(?![\\w$(])`),
+        new RegExp(`(?<![\\w$.])(${namen})(\\s+as\\s+[\\w$.]+\\s*\\))?\\s*(\\?\\.|\\.)\\s*toString\\b`),
+        new RegExp(`(?<![\\w$.])(${namen})\\s*\\+(?!\\+)|\\+\\s*(${namen})(?![\\w$.?(])`),
+      );
+    }
+    return text.split('\n').filter((z) => muster.some((r) => r.test(z))).map((z) => z.trim());
+  };
+
+  test('der Suchtest erkennt die ueblichen Schreibweisen', () => {
+    for (const z of [
+      'zeige(e.message);', 'zeige(e?.message);', "zeige(e['message']);", 'const { message } = e;', 'const { code, message: m } = e as Error;',
+      'zeige(String(e));', 'zeige(String(e).slice(0, 200));', 'zeige(String(e ?? 5));', 'zeige(`Fehler: ${e}`);', 'zeige(`${ e }`);', 'zeige(e.toString());', 'zeige(e?.toString());', "zeige(e + '');", "zeige('Fehler: ' + e);",
+      'zeige(e.shortMessage);', "zeige((e as any)['shortMessage']);", 'const { shortMessage } = e as any;', 'zeige(e.stack);', 'zeige(String(e.cause));', 'zeige(String((e as Error)));',
+      'zeige(JSON.stringify(e));', 'zeige(JSON.stringify({ fehler: e }));', 'zeige(`${e as Error}`);', 'zeige(`${(e as Error)}`);', 'zeige((e as Error).toString());',
+    ]) {
+      expect([z, rohGelesen(`try { f(); } catch (e) {\n  ${z}\n}`)]).toEqual([z, [z]]);
+      expect([z, rohGelesen(`f().catch((e) => {\n  ${z}\n});`)]).toEqual([z, [z]]);
+    }
+    for (const z of ['zeige(fehlerMeldung(e));', 'throw e;', 'if (e instanceof Error) return;', 'zeige(String(ergebnis));', 'zeige(`${ende}`);', 'a.messages.push(1);', 'summe += wert;', "zeige(t('x') + ende);", 'zeige(`${fehlerMeldung(e)}`);', 'zeige(JSON.stringify(ergebnis));', 'zeige(JSON.stringify({ e2: 1 }));']) {
+      expect([z, rohGelesen(`try { f(); } catch (e) {\n  ${z}\n}`)]).toEqual([z, []]);
+    }
+  });
+
+  test('das Quantengeld macht einen gefangenen Fehler nur an den bekannten Stellen selbst zu Text', () => {
+    const { readFileSync, readdirSync } = require('fs');
+    const { join } = require('path');
+    const wurzel = join(__dirname, '..', '..');
+    // Alles mit quanten im Namen, dazu was es benutzt: Briefkasten, IBM,
+    // Zusage und Freigabe des Coordinators (beide auf Seiten des Quantengelds).
+    const dateien = [
+      ...['lib', 'app', 'components'].flatMap((o) => (readdirSync(join(wurzel, o)) as string[]).filter((d) => /quanten.*\.tsx?$/i.test(d)).map((d) => `${o}/${d}`)),
+      'lib/briefkasten.ts', 'lib/coordinatorBindung.ts', 'lib/ibmQuantum.ts', 'lib/pq.ts',
+    ];
+    expect(dateien).toEqual(expect.arrayContaining(['lib/quantenS.ts', 'lib/quantengeld.ts', 'lib/useQuantenSAutomatik.ts', 'app/quanten-token.tsx', 'app/quantengeld.tsx', 'app/quantenschutz.tsx', 'components/QuantenSAutomatik.tsx', 'components/QuantenschutzKarte.tsx']));
+    const stellen = dateien.flatMap((d) => rohGelesen(readFileSync(join(wurzel, d), 'utf8')).map((z) => `${d}|${z}`));
+    expect(stellen.sort()).toEqual([
+      "app/quanten-token.tsx|if (e instanceof Error && e.message === SCHLUESSEL_WEG) setStelleWeg(true);",
+      "lib/ibmQuantum.ts|const m = j?.errors?.[0]?.message ?? j?.message ?? j?.error;",
+      "lib/ibmQuantum.ts|if (e instanceof IbmFehler && /^Geräte: HTTP 40[13]$/.test(e.message)) continue;",
+      "lib/quantenS.ts|if (e instanceof QuantenSFehler) return e.message;",
+      "lib/quantenS.ts|if (typeof f?.shortMessage === 'string') {",
+      "lib/quantenS.ts|return typeof f.code === 'string' && WERT_ABGEWIESEN.has(f.code) ? 'Wert hat nicht die erwartete Form' : knotenText(f.shortMessage, max);",
+      "lib/quantenS.ts|return typeof f?.message === 'string' ? knotenText(f.message, max) : '';",
+      "lib/quantenS.ts|throw new QuantenSFehler(e.message, art);",
+      "lib/quantenSPraepIbm.ts|if (/^Anmeldung bei IBM: HTTP 4\\d\\d$/.test(String((e as Error)?.message ?? ''))) {",
+      "lib/quantenSPraepIbm.ts|const t = String((e as Error)?.message ?? '');",
+      "lib/quantenSStelle.ts|return { art, text: `Validator ${g.j}: ${g.fehler.message}` };",
+      "lib/quantenSStelle.ts|letzter = e.message;",
+      "lib/quantenSStelle.ts|if (optionen?.neuAnlegen !== true || !(e instanceof Error) || e.message !== SCHLUESSEL_WEG) throw e;",
+      "lib/quantenSStelle.ts|fehler(`Oeffnung: Validator ${x} gibt sie nicht: ${runde.map((g) => g.message).join('; ')}`, sammelArt(runde));",
+    ].sort());
+  });
+});
+
+describe('H1 der Pruefung von #226: Text des Knotens in einer Meldung', () => {
+  test('hoechstens 200 Zeichen, eine Zeile, nichts Unsichtbares', () => {
+    expect(knotenText('rejected: quanten_w_form: Größe 5 %')).toBe('rejected: quanten_w_form: Größe 5 %');
+    expect(knotenText('a'.repeat(5000))).toBe('a'.repeat(200));
+    const zeichen = ['\u0000', '\t', '\n', '\r', '\u001b', '\u007f', '\u0085', '\u200b', '\u200f', '\u2028', '\u2029', '\u202e', '\u2066', '\u2069', '\ufeff'];
+    for (const z of zeichen) expect(knotenText(`a${z}b${z}`)).toBe('a b ');
+  });
+
+  // Hinweis 2 der Pruefung von #227: Die Liste nannte nur einen Teil. Faellt
+  // dieser Test nach einem Update von Node, kennt dessen Unicode neue Zeichen.
+  test('jedes Steuer-, Format- und unsichtbare Zeichen und jedes halbe Zeichenpaar wird ein Leerzeichen, kein anderes', () => {
+    // Als Text, damit Babel das Muster nicht umschreibt: Es gelten die Klassen von Node.
+    const soll = new RegExp('[\\p{Cc}\\p{Cf}\\p{Cs}\\p{Zl}\\p{Zp}\\p{Default_Ignorable_Code_Point}]', 'u');
+    const falsch: string[] = [];
+    let ersetzt = 0;
+    for (let c = 0; c <= 0x10ffff; c++) {
+      const z = String.fromCodePoint(c);
+      const weg = soll.test(z);
+      if (weg) ersetzt++;
+      if (knotenText(`a${z}b`) !== (weg ? 'a b' : `a${z}b`)) falsch.push(c.toString(16));
+    }
+    expect(falsch).toEqual([]);
+    expect(ersetzt).toBeGreaterThan(6000);
+  });
+
+  test('das Kuerzen halbiert kein Zeichenpaar', () => {
+    const emoji = '\u{1f600}';
+    expect(knotenText('a'.repeat(199) + emoji + 'b')).toBe('a'.repeat(199) + ' ');
+    expect(knotenText('a'.repeat(198) + emoji + 'b')).toBe('a'.repeat(198) + emoji);
+    expect(knotenText('a'.repeat(199) + '\u{e0041}')).toBe('a'.repeat(199) + ' ');
+    // Vom Absender: umgedrehte und einzelne Haelften neben ganzen Paaren.
+    expect(knotenText(`\udc00\ud800${emoji}\ud83d${emoji}\ude00`)).toBe(`  ${emoji} ${emoji} `);
   });
 });
 

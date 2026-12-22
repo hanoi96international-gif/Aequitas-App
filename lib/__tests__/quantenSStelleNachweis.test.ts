@@ -361,6 +361,7 @@ describe('Nr. 140 Teil 2b: Arten der Fehler beim Nachweis der Stelle', () => {
   test('Missbrauch: ein Grund des Knotens wird auf 200 Zeichen gekürzt und ändert die Art nicht', async () => {
     const lang = 'a'.repeat(500);
     expect(await anmeldenMit(409, JSON.stringify({ error: lang }))).toEqual({ art: 'kette', meldung: `Knoten: HTTP 409 – ${'a'.repeat(200)}` });
+    expect(await anmeldenMit(409, JSON.stringify({ error: 'a\nb\u202ec' }))).toEqual({ art: 'kette', meldung: 'Knoten: HTTP 409 – a b c' });
     expect(await anmeldenMit(503, JSON.stringify({ error: 'netz' }))).toEqual({ art: 'netz', meldung: 'Knoten: HTTP 503 – netz' });
   });
 

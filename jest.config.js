@@ -14,9 +14,10 @@ module.exports = {
   // @noble/post-quantum (lib/pq.ts) und seine @noble-Abhaengigkeiten sind
   // reine ES-Module: Jest muss sie wie die Expo-Pakete uebersetzen. Ebenso
   // plist ab 5 (overrides in package.json); es kommt ueber
-  // @expo/config-plugins, das plugins/ laedt.
+  // @expo/config-plugins, das plugins/ laedt. Und domutils ab 4 mit seinen
+  // Abhaengigkeiten (overrides); react-native-svg/css laedt es ueber css-select.
   transformIgnorePatterns: [
-    expo.transformIgnorePatterns[0].replace('(?!(.pnpm|', '(?!(.pnpm|@noble|plist/|'),
+    expo.transformIgnorePatterns[0].replace('(?!(.pnpm|', '(?!(.pnpm|@noble|plist/|domutils/|dom-serializer/|domhandler/|domelementtype/|entities/|'),
     ...expo.transformIgnorePatterns.slice(1),
   ],
 };

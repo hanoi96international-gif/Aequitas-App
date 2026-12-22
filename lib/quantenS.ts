@@ -140,6 +140,70 @@ function fehler(text: string, art?: QuantenSArt): never {
   throw new QuantenSFehler(text, art);
 }
 
+// Steuerzeichen (auch Zeilenumbrueche), Formatzeichen (auch solche, die die
+// Schreibrichtung aendern) und alle Zeichen, die Unicode als unsichtbar fuehrt:
+// Cc, Cf, Zl, Zp und Default_Ignorable_Code_Point. Einzeln aufgezaehlt statt mit
+// \p{...}, damit es nicht davon abhaengt, ob Hermes diese Namen kennt; der Test
+// vergleicht die Liste mit \p{...} von Node. Zeichen ueber U+FFFF stehen als
+// Paar da.
+const UNSICHTBAR = new RegExp(
+  [
+    '[\\u0000-\\u001f\\u007f-\\u009f\\u00ad\\u034f\\u0600-\\u0605\\u061c\\u06dd\\u070f\\u0890\\u0891\\u08e2\\u115f\\u1160\\u17b4\\u17b5\\u180b-\\u180f\\u200b-\\u200f\\u2028-\\u202e\\u2060-\\u206f\\u3164\\ufe00-\\ufe0f\\ufeff\\uffa0\\ufff0-\\ufffb]',
+    '\\ud804[\\udcbd\\udccd]',
+    '\\ud80d[\\udc30-\\udc3f]',
+    '\\ud82f[\\udca0-\\udca3]',
+    '\\ud834[\\udd73-\\udd7a]',
+    '[\\udb40-\\udb43][\\udc00-\\udfff]',
+  ].join('|'),
+  'g',
+);
+
+// Ein ganzes Zeichenpaar (etwa ein Emoji) oder eine einzelne Haelfte davon.
+const PAAR_ODER_HAELFTE = /[\ud800-\udbff][\udc00-\udfff]|[\ud800-\udfff]/g;
+
+/**
+ * Ein Text des Knotens oder des Coordinators (der Grund einer Ablehnung) fuer
+ * eine Meldung: hoechstens max Zeichen (sonst 200) in einer Zeile. Steuerzeichen
+ * und unsichtbare Zeichen werden zu Leerzeichen, damit der Text in der Meldung
+ * nicht wie eine eigene Zeile der App aussieht und nichts darin umsortiert.
+ * Ebenso ein halbes Zeichenpaar, ob vom Absender oder vom Kuerzen.
+ */
+export function knotenText(text: string, max = 200): string {
+  return text.slice(0, max).replace(PAAR_ODER_HAELFTE, (z) => (z.length === 2 ? z : ' ')).replace(UNSICHTBAR, ' ');
+}
+
+/**
+ * Obergrenze fuer die Meldung einer Wallet. Die laengste eigene (signer.ts,
+ * NETZ_NICHT_FREIGEGEBEN) nennt am Ende den Grund der Wallet und hat damit
+ * mehr als 200 Zeichen; auch sie soll ganz zu lesen sein.
+ */
+export const WALLET_MELDUNG_MAX = 400;
+
+// Codes, mit denen ethers einen Wert abweist. Den Wert kann dann auch die
+// Kurzfassung wiederholen (getBigInt: "Cannot convert ... to a BigInt").
+const WERT_ABGEWIESEN = new Set(['INVALID_ARGUMENT', 'MISSING_ARGUMENT', 'UNEXPECTED_ARGUMENT', 'VALUE_MISMATCH', 'BAD_DATA', 'NUMERIC_FAULT', 'BUFFER_OVERRUN']);
+
+/**
+ * Die Meldung eines gefangenen Fehlers fuer die Anzeige oder einen Bericht.
+ * Die eigenen Fehler (QuantenSFehler) behalten ihre Meldung. Jeder andere kann
+ * Text eines Absenders enthalten: ethers haengt den abgelehnten Wert an seine
+ * Meldung, JSON.parse zitiert die Eingabe. Weist ethers einen Wert ab
+ * (WERT_ABGEWIESEN), steht darum ein fester Text da, ebenso fuer JSON.parse. Von
+ * den uebrigen Fehlern von ethers (Netz, Wallet) gilt nur die Kurzfassung
+ * (shortMessage). Sie und jede andere Meldung gehen durch knotenText: hoechstens
+ * max Zeichen in einer Zeile, der Inhalt bleibt.
+ */
+export function fehlerMeldung(e: unknown, max = 200): string {
+  if (e instanceof QuantenSFehler) return e.message;
+  if (e instanceof SyntaxError) return 'Daten nicht lesbar';
+  if (typeof e === 'string') return knotenText(e, max);
+  const f = e as { message?: unknown; shortMessage?: unknown; code?: unknown } | null | undefined;
+  if (typeof f?.shortMessage === 'string') {
+    return typeof f.code === 'string' && WERT_ABGEWIESEN.has(f.code) ? 'Wert hat nicht die erwartete Form' : knotenText(f.shortMessage, max);
+  }
+  return typeof f?.message === 'string' ? knotenText(f.message, max) : '';
+}
+
 /**
  * mitArt ruft f und gibt einem Fehler ohne Art und ohne Code, den diese Datei
  * wirft (genau QuantenSFehler, keine Unterklasse), die Art art, mit derselben
@@ -507,7 +571,14 @@ export interface PaketAbschnitt {
   basen_hash?: string;
 }
 
-/** quantenSPaketAbschnittPruefen: Form und Unterschrift des Validators (aus der eigenen Liste). */
+/**
+ * quantenSPaketAbschnittPruefen: Form und Unterschrift des Validators (aus der
+ * eigenen Liste). Jedes Feld, das in die unterschriebene Nachricht eingeht, hat
+ * vorher seine Form: Ein Text, den ethers nicht in UTF-8 wandeln kann, warf
+ * sonst einen fremden Fehler, dessen Meldung den ganzen Text enthielt. Ob
+ * Teil-Hashes und Zaehlungen fehlen duerfen und welche Werte sie haben, prueft
+ * v2Pruefen.
+ */
 export function abschnittPruefen(ab: PaketAbschnitt, K: string, n: number, v: number, x: number, validator: string): void {
   const a = abschnitt(n, v, x);
   if (
@@ -517,10 +588,17 @@ export function abschnittPruefen(ab: PaketAbschnitt, K: string, n: number, v: nu
     ab.bis !== a.bis ||
     !Array.isArray(ab.blaetter) ||
     ab.blaetter.length !== a.bis - a.von ||
+    !ab.blaetter.every((h) => typeof h === 'string' && HEX64.test(h)) ||
+    typeof ab.buendel_hash !== 'string' ||
     !HEX64.test(ab.buendel_hash) ||
+    typeof ab.buendel_sig_hash !== 'string' ||
     !HEX64.test(ab.buendel_sig_hash) ||
     typeof ab.fuer_inhaberin !== 'string' ||
-    (ab.basen_hash !== undefined && !HEX64.test(ab.basen_hash))
+    !/^[0-9a-f]+$/.test(ab.fuer_inhaberin) ||
+    !(ab.teile == null || (Array.isArray(ab.teile) && ab.teile.every((h) => typeof h === 'string'))) ||
+    !(ab.zaehlung == null || (Array.isArray(ab.zaehlung) && ab.zaehlung.every((p) => Array.isArray(p) && p.length === 2 && p.every((z) => typeof z === 'number')))) ||
+    typeof ab.sig !== 'string' ||
+    (ab.basen_hash !== undefined && (typeof ab.basen_hash !== 'string' || !HEX64.test(ab.basen_hash)))
   ) {
     fehler(`Abschnitt ${x} hat nicht die Form`, 'antwort');
   }

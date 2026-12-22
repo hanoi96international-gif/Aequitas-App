@@ -21,7 +21,7 @@
 
 import { ethers } from 'ethers';
 import { API_BASE } from './config';
-import { CHAIN_ID, QuantenSFehler, kanonisch, unterschriftVon } from './quantenS';
+import { CHAIN_ID, QuantenSFehler, kanonisch, knotenText, unterschriftVon } from './quantenS';
 import { schluesselPruefen } from './quantenSPraeparieren';
 
 const DOM_K = 'aequitas-quanten-s-praep-k-v1';
@@ -225,7 +225,7 @@ async function senden(fetchFn: typeof fetch, url: string, koerper: unknown): Pro
       let grund = '';
       try {
         const j = JSON.parse((await r.text()).slice(0, 2000)) as { error?: unknown };
-        if (typeof j.error === 'string') grund = j.error.slice(0, 200);
+        if (typeof j.error === 'string') grund = knotenText(j.error);
       } catch {
         // kein JSON
       }

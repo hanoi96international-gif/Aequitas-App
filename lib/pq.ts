@@ -20,6 +20,7 @@ import { geraetLesen, geraetLoeschen, geraetSchreiben } from './geraetSpeicher';
 import { ml_dsa65 } from '@noble/post-quantum/ml-dsa.js';
 import { ethers } from 'ethers';
 import { API_BASE } from './config';
+import { fehlerMeldung, knotenText } from './quantenS';
 import type { AequitasSigner } from './signer';
 
 const CHAIN = 1926;
@@ -148,9 +149,9 @@ export async function zusageHinterlegen(
     } catch {
       /* Statuscode reicht */
     }
-    return { ok: false, meldung: t.slice(0, 200) };
-  } catch (e: any) {
-    return { ok: false, meldung: String(e?.message ?? e).slice(0, 200) };
+    return { ok: false, meldung: knotenText(t) };
+  } catch (e) {
+    return { ok: false, meldung: fehlerMeldung(e) };
   }
 }
 

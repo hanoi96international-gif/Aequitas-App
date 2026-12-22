@@ -26,7 +26,7 @@ import { QuantenSFehler, type Bestellung, type QuantenSArt, type QuantenSCode } 
 import { paketAbholen, type PaketWarten } from '@/lib/quantenSInhaberinPaket';
 import { annahmeWegBStand, annehmenWegB, istWegBVorlage, oeffnungenAnfordern, oeffnungenSammeln } from '@/lib/quantenSStelleWegB';
 import { annehmenAlsStelle, stelleKennung, stelleSchluesselHolen, validatorKennung, type AnnahmeErgebnis, type AnnahmeSchritt } from '@/lib/quantenSStelle';
-import { adresseVon } from '@/lib/quantenS';
+import { adresseVon, fehlerMeldung } from '@/lib/quantenS';
 import { nachweisAbwarten } from '@/lib/quantenSNachweis';
 import { nachweisFuehren, nachweiseAufraeumen, type NachweisLage, type NachweisSchritt } from '@/lib/quantenSStelleNachweis';
 import { aeqText } from '@/lib/quantenW';
@@ -76,7 +76,7 @@ const WARTEN_TEXT: Record<PaketWarten, TranslationKey> = {
 };
 
 /**
- * Grund eines Fehlers: die Meldung und, wenn die Bibliothek sie gesetzt hat,
+ * Grund eines Fehlers: die Meldung (fehlerMeldung) und, wenn die Bibliothek sie gesetzt hat,
  * ihr bekannter Code und ihre bekannte Art. Code und Art kommen nur aus einem
  * QuantenSFehler, nur als Text und nur, wenn GRUND_TEXT oder ART_TEXT sie als
  * eigenen Schluessel fuehrt; ein anderer Fehler mit solchen Feldern gibt nur
@@ -84,8 +84,7 @@ const WARTEN_TEXT: Record<PaketWarten, TranslationKey> = {
  */
 type Grund = { text: string; code?: QuantenSCode; art?: QuantenSArt };
 function grundAus(e: unknown): Grund {
-  const text = typeof (e as { message?: unknown } | null)?.message === 'string' ? (e as Error).message : '';
-  const g: Grund = { text };
+  const g: Grund = { text: fehlerMeldung(e) };
   if (!(e instanceof QuantenSFehler)) return g;
   if (typeof e.code === 'string' && Object.prototype.hasOwnProperty.call(GRUND_TEXT, e.code)) g.code = e.code;
   if (typeof e.art === 'string' && Object.prototype.hasOwnProperty.call(ART_TEXT, e.art)) g.art = e.art;

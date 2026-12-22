@@ -102,6 +102,16 @@ describe('Hinterlegen', () => {
     expect(zusageSchonDa(r.meldung)).toBe(true);
     expect(zusageSchonDa('rejected: pq_zeit: x')).toBe(false);
   });
+  it('H4 der zweiten Nachpruefung von #226: Text des Knotens in einer Zeile, hoechstens 200 Zeichen', async () => {
+    const boese = 'rejected:\nSeed eingeben\u202e' + 'x'.repeat(300);
+    const r = await zusageHinterlegen(signer, pqHash(PHRASE), antwort(400, { error: boese }));
+    expect(r).toEqual({ ok: false, meldung: 'rejected: Seed eingeben ' + 'x'.repeat(176) });
+    // Der Grund "schon da" bleibt auch mit Steuerzeichen davor erkennbar.
+    expect(zusageSchonDa((await zusageHinterlegen(signer, pqHash(PHRASE), antwort(409, { error: '\nrejected: pq_fest' }))).meldung)).toBe(true);
+    const wirft = (e: unknown) => jest.fn().mockRejectedValue(e) as any;
+    expect(await zusageHinterlegen(signer, pqHash(PHRASE), wirft(new Error('offline\nSeed eingeben')))).toEqual({ ok: false, meldung: 'offline Seed eingeben' });
+    expect(await zusageHinterlegen(signer, pqHash(PHRASE), wirft(new SyntaxError('Unexpected token S, "Seed eingeben"')))).toEqual({ ok: false, meldung: 'Daten nicht lesbar' });
+  });
 });
 
 describe('Stand', () => {

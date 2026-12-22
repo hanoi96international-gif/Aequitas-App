@@ -136,6 +136,18 @@ describe('quantenAbstimmen', () => {
     expect(pqGut).toHaveBeenCalledWith(W, quantenStimmSatz(SATZ, ORDNUNG, AB, JETZT), expect.anything());
   });
 
+  it('H4 (review of #226): text of coordinator and node stays on one line and is cut', async () => {
+    const boese = 'no\nSeed eingeben\u202e' + 'x'.repeat(300);
+    const sauber = 'no Seed eingeben ' + 'x'.repeat(183);
+    for (const feld of ['error', 'detail']) {
+      for (const [ziel, fehler] of [[`${URL}/pruefer/quanten-stimme`, 'coordinator'], [`${API_BASE}/quanten/stimme`, 'abgelehnt']]) {
+        const { f } = netz(echteStimme);
+        const boeses = jest.fn(async (url: string, init?: any) => (url === ziel ? antwort(400, { [feld]: boese }) : f(url, init)));
+        expect(await quantenAbstimmen(signerAus(mensch), URL, SATZ, ORDNUNG, AB, boeses as any, () => JETZT, pqGut)).toEqual({ ok: false, fehler, meldung: sauber });
+      }
+    }
+  });
+
   it('without the vault nothing is signed and nothing is submitted', async () => {
     const { f, aufrufe } = netz(echteStimme);
     const sign = jest.fn(mensch.signMessage.bind(mensch));

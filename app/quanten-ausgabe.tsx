@@ -12,6 +12,7 @@ import type { RundenBericht } from '@/lib/quantenSPraepAblauf';
 import { praepUmgebung } from '@/lib/quantenSPraepGeraet';
 import { aeqText } from '@/lib/quantenW';
 import { entsperrterSchluessel, unlockWallet } from '@/lib/wallet';
+import { fehlerMeldung } from '@/lib/quantenS';
 import { ausgeberSchritt, walletNurEntsperrt } from '@/lib/quantenSAutomatik';
 import { useQuantenSAutomatik } from '@/lib/useQuantenSAutomatik';
 import { QuantenSAutomatik } from '@/components/QuantenSAutomatik';
@@ -60,7 +61,7 @@ export default function QuantenAusgabe() {
       else setFehlen(null);
     } catch (e: any) {
       // Ohne t: laden hängt nur an u (sonst lädt jede neue t-Funktion die Seite neu).
-      setLadeFehler(String(e?.message ?? '').slice(0, 200));
+      setLadeFehler(fehlerMeldung(e).slice(0, 200));
     }
   }, [u, ich]);
   useFocusEffect(useCallback(() => void laden(), [laden]));
@@ -71,7 +72,7 @@ export default function QuantenAusgabe() {
     try {
       await f();
     } catch (e: any) {
-      const text = String(e?.message ?? e).slice(0, 200);
+      const text = fehlerMeldung(e).slice(0, 200);
       setMeldung({ ok: false, text: `${t('node.qtFehler')} ${text}`.trim() });
       Alert.alert(t('node.qtFehler'), text);
     } finally {

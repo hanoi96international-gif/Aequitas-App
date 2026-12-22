@@ -12,6 +12,7 @@ jest.mock('../config', () => ({ API_BASE: 'https://knoten.test/api' }));
 import { ethers } from 'ethers';
 import fs from 'fs';
 import path from 'path';
+import * as quantenS from '../quantenS';
 import { QuantenSFehler, abschnitt, adresseVon, antwortNachricht, basenHash, fuerInhaberinOeffnen, hashListe, merkleWurzel, probeHashV2, pubVon, unterschreiben, type Bestellung } from '../quantenS';
 import { ANTWORT, BESTAETIGUNG, RAHMEN, bestellPfand, losRunde, vergessen, zustandLesen, zustandSchreiben, type AusgeberZustand } from '../quantenSAusgeber';
 import { ANTWORTEN_MAX, antwortenStand, rahmenPruefen, auftraegeSenden, auftragBauen, beauftragen, ausgeben, bestaetigenAnfrageBauen, paketSenden, bestaetigungenAnfordern, bestaetigungenStand, sAusgabeNachricht, type Rahmen } from '../quantenSAusgeberRunde';
@@ -271,7 +272,7 @@ describe('B4b-4c-2c: Ausgeber beauftragt und sammelt', () => {
       ['ohne Stichprobe v2', PRAEP[1], neuUnterschreiben({ ...a2, teile: undefined, zaehlung: undefined }, PRAEP[1]), 'Stichprobe v2 fehlt'],
       ['eigenes Bündel nicht leer', PRAEP[1], neuUnterschreiben({ ...a2, buendel: a2.buendel.map((b: string, i: number) => (i === 1 ? a2.buendel[0] : b)) }, PRAEP[1]), 'Bündel'],
       ['Bündel fehlt', PRAEP[1], neuUnterschreiben({ ...a2, buendel: a2.buendel.slice(0, 3), buendel_sig: a2.buendel_sig.slice(0, 3) }, PRAEP[1]), 'Bündel'],
-      ['fremdes Feld', PRAEP[1], { ...a2, mehr: 1 }, 'Feld mehr'],
+      ['fremdes Feld', PRAEP[1], { ...a2, mehr: 1 }, 'Antwort: unbekanntes Feld'],
     ];
     for (const [i, [, absender, antwort, grund]] of faelle.entries()) {
       // Jede Hülle mit eigener Kennung (sonst weist schon der Zusammensetzer die Wiederholung ab).
@@ -1023,6 +1024,41 @@ describe('B4b-4c-2f-2c: eine Geloste fehlt', () => {
     expect(erg).toMatchObject({ k: K, stelle_nummer: 1, vorab: 'besteht', urteil: 'eingeloest' });
   });
 
+  test('N1 der Prüfung von #225: fehlt eine Antwort und jedes Paket für sie, heißt es „erst sammeln“, nicht „falsche Adresse“, und ohne Warten', async () => {
+    const w = await bisVorlage(1);
+    const su = stelleUmgebung(w.k, '6d');
+    await oeffnenLassen(w, su, STELLE_SCHL[1]);
+    expect((await oeffnungenSammeln(su, STELLE_SCHL[1])).fehlen).toEqual([]);
+    // Die gesicherten Antworten ändern sich beim Warten nicht: gewartet wird nie.
+    let gewartet = 0;
+    const lauf = async () => {
+      const e: unknown = await annehmenWegB({ ...su, warten: async () => void gewartet++ }, STELLE_SCHL[1]).then(() => null, (x) => x);
+      expect(e).toBeInstanceOf(QuantenSFehler);
+      expect(gewartet).toBe(0);
+      expect(w.k.kette.anmeldungen).toHaveLength(0);
+      return { art: (e as QuantenSFehler).art, meldung: (e as QuantenSFehler).message };
+    };
+    const antwort = async (x: number) => JSON.parse((await su.ablage!.lesen(STELLE_ANTWORT + x))!);
+    const sichern = (x: number, a: unknown) => su.ablage!.schreiben(STELLE_ANTWORT + x, JSON.stringify(a), false);
+    // Beschädigter Stand im Gerät: alle Antworten da, aber ein Abschnitt ohne seine Felder.
+    const zwei = await antwort(2);
+    await sichern(2, { ...zwei, abschnitt: {} });
+    expect(await lauf()).toEqual({ art: 'antwort', meldung: 'Validator 2: kein Abschnitt, und kein anderer nannte passende Blaetter (Validator 2: Abschnitt: Felder)' });
+    await sichern(2, zwei);
+    // Antwort 3 fehlt, und keine andere enthält ein Paket für sie.
+    await su.ablage!.loeschen(STELLE_ANTWORT + 3);
+    for (const x of [1, 2, 4]) {
+      const a = await antwort(x);
+      expect(a.pakete['3']).toBeDefined();
+      delete a.pakete['3'];
+      await sichern(x, a);
+    }
+    expect(await lauf()).toEqual({
+      art: 'reihenfolge',
+      meldung: 'Oeffnung: Validator 3 gibt sie nicht: ihre Antwort fehlt noch -- erst sammeln; aus Anteilen: 0 Pakete, verlangt 1 (Validator 1: ihre Antwort enthält kein Paket für die fehlende Geloste)',
+    });
+  });
+
   test('Missbrauch: gefälschtes Paket wird nicht gesichert; ohne Paket oder mit zu wenigen Antworten kein Einlösen', async () => {
     const w = await bisVorlage(0);
     const su = stelleUmgebung(w.k, '6b');
@@ -1045,10 +1081,22 @@ describe('B4b-4c-2f-2c: eine Geloste fehlt', () => {
     // Blätter von 3 durch eigene ersetzt und als 3 neu unterschrieben (ein Fremder) -- Unterschrift passt nicht.
     werfen({ ...echt, abschnitte: echt.abschnitte.map((a: any, i: number) => (i === 2 ? { ...ab2, x: 3, von: a.von, bis: a.bis } : a)) }, 'c2');
     werfen({ ...echt, k: 'd0'.repeat(32) }, 'c3');
+    // H2 der zweiten Nachprüfung von #226: Geloste 1 unterschreibt selbst ein
+    // falsches Blatt. Form und Unterschrift stimmen, nur die Wurzel nicht.
+    const falschesBlatt = (ab: any) => {
+      const blaetter = [ab.blaetter[1], ...ab.blaetter.slice(1)];
+      const nachricht = antwortNachricht(echt.k, ab.x, ab.von, ab.bis, hashListe(blaetter), ab.fuer_inhaberin, ab.buendel_hash, ab.buendel_sig_hash, ab.teile, ab.zaehlung, ab.basen_hash ?? '');
+      return { ...ab, blaetter, sig: unterschreiben(PRAEP[0], nachricht) };
+    };
+    const signiertFalsch = { ...echt, abschnitte: echt.abschnitte.map((a: any, i: number) => (i === 0 ? falschesBlatt(a) : a)) };
+    expect(() => quantenS.abschnittPruefen(signiertFalsch.abschnitte[0], echt.k, w.k.kette.token!.n as number, V, 1, LOS[0])).not.toThrow();
+    werfen(signiertFalsch, 'c5');
     await oeffnenLassen(w, su, STELLE_SCHL[0], [1, 2, 4]);
     const s = await oeffnungenSammeln(su, STELLE_SCHL[0]);
     expect(s.paket).toBe(false);
     expect(s.fehlen).toEqual([3]);
+    expect(s.abgewiesen).toContain('Paket: die Blätter ergeben nicht die Wurzel auf der Kette');
+    expect(s.abgewiesen).toHaveLength(4);
     expect(s.abgewiesen.join(' | ')).toContain('Abschnitt 2 ist nicht von Validator 2 unterschrieben');
     expect(s.abgewiesen.join(' | ')).toContain('Paket: anderes K');
     expect(su.ablage!.lesen(STELLE_PAKET)).resolves.toBeNull();
@@ -1057,7 +1105,56 @@ describe('B4b-4c-2f-2c: eine Geloste fehlt', () => {
     // Das echte Paket (von wem auch immer) wird angenommen; dann geht es.
     werfen(echt, 'c4');
     expect((await oeffnungenSammeln(su, STELLE_SCHL[0])).paket).toBe(true);
+    // Über einem guten Paket ändert das falsche nichts.
+    const gut = await su.ablage!.lesen(STELLE_PAKET);
+    werfen(signiertFalsch, 'c6');
+    expect(await oeffnungenSammeln(su, STELLE_SCHL[0])).toMatchObject({ abgewiesen: ['Paket: die Blätter ergeben nicht die Wurzel auf der Kette'], paket: true });
+    expect(await su.ablage!.lesen(STELLE_PAKET)).toBe(gut);
     expect((await annehmenWegB(su, STELLE_SCHL[0])).urteil).toBe('eingeloest');
+  });
+
+  test('H6 der zweiten Nachprüfung von #226: dasselbe Paket im Gerät wird nur einmal gehasht, jede Änderung wieder', async () => {
+    const w = await bisVorlage(0);
+    const su = stelleUmgebung(w.k, '6d');
+    const S = STELLE_SCHL[0];
+    await oeffnungenAnfordern(su, S, w.vorlageText);
+    expect((await oeffnungenSammeln(su, S)).paket).toBe(true);
+    const paket = (await su.ablage!.lesen(STELLE_PAKET))!;
+    const wurzeln = jest.spyOn(quantenS, 'merkleWurzel');
+    const sammeln = async () => {
+      wurzeln.mockClear();
+      const r = await oeffnungenSammeln(su, S);
+      return [r.paket, wurzeln.mock.calls.length];
+    };
+    try {
+      expect(await sammeln()).toEqual([true, 0]);
+      expect(await sammeln()).toEqual([true, 0]);
+      // Ein verändertes Paket gilt nie wegen des vorigen Ergebnisses als gut, auch nicht mehrmals.
+      const p = JSON.parse(paket);
+      p[0].blaetter[0] = p[0].blaetter[1];
+      await su.ablage!.schreiben(STELLE_PAKET, JSON.stringify(p), false);
+      expect(await sammeln()).toEqual([false, 1]);
+      expect(await sammeln()).toEqual([false, 1]);
+      await su.ablage!.loeschen(STELLE_PAKET);
+      expect(await sammeln()).toEqual([false, 0]);
+      await su.ablage!.schreiben(STELLE_PAKET, paket, false);
+      expect(await sammeln()).toEqual([true, 0]);
+      // Derselbe Text gegen eine andere Wurzel auf der Kette: neu gerechnet, nicht brauchbar.
+      const token = w.k.kette.token!;
+      w.k.kette.token = { ...token, wurzel: 'd0'.repeat(32) };
+      expect(await sammeln()).toEqual([false, 1]);
+      w.k.kette.token = token;
+      // Derselbe Text bei einer Annahme mit drei statt vier Gelosten: die Form passt nicht mehr.
+      const annahme = (await su.ablage!.lesen(STELLE_ANNAHME))!;
+      const a = JSON.parse(annahme);
+      const drei = a.validatoren.slice(0, 3);
+      await su.ablage!.schreiben(STELLE_ANNAHME, JSON.stringify({ ...a, validatoren: drei, vorlage: JSON.stringify({ ...JSON.parse(a.vorlage), validatoren: drei }) }), false);
+      expect(await sammeln()).toEqual([false, 0]);
+      await su.ablage!.schreiben(STELLE_ANNAHME, annahme, false);
+      expect(await sammeln()).toEqual([true, 0]);
+    } finally {
+      wurzeln.mockRestore();
+    }
   });
 
   test('zu wenige Antworten für den Ausweg: keine Anmeldung', async () => {
@@ -1216,15 +1313,37 @@ describe('Nr. 140 Teil 2c: Arten der Fehler der Stelle in Weg B', () => {
     expect(p).toHaveLength(4);
     const ersterAnders = (ab: unknown) => JSON.stringify(p.map((x, i) => (i === 0 ? ab : x)));
     // Missbrauch: jedes gesicherte Paket, das keine Liste mit einem Abschnitt je
-    // Geloste ist, jeder mit einer Liste von Blättern (Texte), ist unlesbar.
+    // Geloste ist, jeder mit einer Liste von Blättern (64 Hex-Zeichen), ist unlesbar.
     for (const kaputt of [
       'kein json', 'null', '5', '"x"', '{}', '[]', '[null]',
       JSON.stringify(p.slice(1)), JSON.stringify([...p, p[0]]),
-      ersterAnders(null), ersterAnders([p[0]]), ersterAnders(ohne(p[0], 'blaetter')), ersterAnders({ ...p[0], blaetter: 5 }), ersterAnders({ ...p[0], blaetter: [1] }),
+      ersterAnders(null), ersterAnders([p[0]]), ersterAnders(ohne(p[0], 'blaetter')), ersterAnders({ ...p[0], blaetter: 5 }), ersterAnders({ ...p[0], blaetter: [1] }), ersterAnders({ ...p[0], blaetter: ['zz'] }),
     ]) {
       await su.ablage!.schreiben(STELLE_PAKET, kaputt, false);
       expect(await artVon(annehmenWegB(su, S))).toEqual({ art: 'geraet', meldung: 'Paket im Gerät unlesbar' });
     }
+    // H2 der Prüfung von #226: ein Paket mit richtiger Form, dessen Blätter
+    // nicht mehr die Wurzel ergeben -- vorher hieß es nur „erst sammeln“.
+    const bl = p[0].blaetter as string[];
+    for (const blaetter of [[bl[1], bl[0], ...bl.slice(2)], bl.slice(1)]) {
+      await su.ablage!.schreiben(STELLE_PAKET, ersterAnders({ ...p[0], blaetter }), false);
+      expect(await artVon(annehmenWegB(su, S))).toEqual({ art: 'geraet', meldung: 'Paket im Gerät beschädigt: die Blätter ergeben nicht die Wurzel auf der Kette -- die Öffnung der Gelosten 3 sammeln' });
+    }
+    // H1 der Nachprüfung von #226: ein neues Paket des Ausgebers ersetzt ein
+    // beschädigtes oder unlesbares im Gerät -- vorher blieb das alte liegen --,
+    // aber nie eines, das passt.
+    for (const da of ['kein json', ersterAnders({ ...p[0], blaetter: bl.slice(1) }), JSON.stringify(p.map((x) => ({ ...x, blaetter: [] })))]) {
+      await su.ablage!.schreiben(STELLE_PAKET, da, false);
+      expect((await oeffnungenSammeln(su, S)).paket).toBe(false);
+      await paketSenden(w.ua, wallet(AUSGEBER));
+      expect(await oeffnungenSammeln(su, S)).toMatchObject({ fehlen: [3], abgewiesen: [], paket: true });
+      expect(await su.ablage!.lesen(STELLE_PAKET)).toBe(paket);
+    }
+    const passt = JSON.stringify(p, null, 1);
+    await su.ablage!.schreiben(STELLE_PAKET, passt, false);
+    await paketSenden(w.ua, wallet(AUSGEBER));
+    expect(await oeffnungenSammeln(su, S)).toMatchObject({ abgewiesen: [], paket: true });
+    expect(await su.ablage!.lesen(STELLE_PAKET)).toBe(passt);
     await su.ablage!.loeschen(STELLE_PAKET);
     expect(await artVon(annehmenWegB(su, S))).toEqual({ art: 'reihenfolge', meldung: 'die Öffnung der Gelosten 3 fehlt noch, und es gibt kein Paket des Ausgebers -- erst sammeln' });
     await su.ablage!.schreiben(STELLE_PAKET, paket, false);
@@ -1237,6 +1356,13 @@ describe('Nr. 140 Teil 2c: Arten der Fehler der Stelle in Weg B', () => {
     for (const t of ['2', null, 0, -1, 2.5, 5]) {
       w.k.kette.token = { ...token, t };
       expect(await artVon(annehmenWegB(su, S))).toEqual({ art: 'antwort', meldung: 'Stand: t' });
+    }
+    // Ein beendeter Token steht nur noch als {k, tot, urteil} auf der Kette.
+    w.k.kette.token = { k: token.k, tot: true, urteil: 'eingeloest' } as unknown as typeof token;
+    expect(await artVon(annehmenWegB(su, S))).toEqual({ art: 'kette', meldung: 'der Token ist bereits eingeloest -- diese Vorlage gilt nicht mehr' });
+    for (const wurzel of [undefined, 'zz', 5]) {
+      w.k.kette.token = { ...token, wurzel } as unknown as typeof token;
+      expect(await artVon(annehmenWegB(su, S))).toEqual({ art: 'antwort', meldung: 'Stand: Wurzel' });
     }
     w.k.kette.token = { ...token, t: 4 };
     expect(await artVon(annehmenWegB(su, S))).toEqual({ art: 'reihenfolge', meldung: 'zu wenige Antworten für den Ausweg: 3, verlangt 4' });

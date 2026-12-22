@@ -32,7 +32,7 @@
 // RELAIS.length Versuche je Runde, eine offene Bestellung je Gerät.
 
 import { ethers } from 'ethers';
-import { CHAIN_ID, QuantenSFehler, adresseVon, kanonisch, unterschreiben, unterschriftVon } from './quantenS';
+import { CHAIN_ID, QuantenSFehler, adresseVon, fehlerMeldung, kanonisch, knotenText, unterschreiben, unterschriftVon } from './quantenS';
 import type { Speicher } from './quantenSInhaberin';
 import { REGISTER_MAX, holePraepPfandAb, holeRegister, type Register } from './quantenSPraeparator';
 import type { Zufall } from './quantenSPraeparieren';
@@ -248,11 +248,11 @@ export async function anfrage(u: AusgeberUmgebung, url: string, init: RequestIni
   }
 }
 
-/** Grund einer Abweisung aus {"error": ...} (gekürzt), sonst leer. */
+/** Grund einer Abweisung aus {"error": ...} (gekürzt, eine Zeile: knotenText), sonst leer. */
 function grundAus(text: string): string {
   try {
     const j = JSON.parse(text.slice(0, 4000)) as { error?: unknown };
-    return typeof j.error === 'string' ? j.error.slice(0, 200) : '';
+    return typeof j.error === 'string' ? knotenText(j.error) : '';
   } catch {
     return '';
   }
@@ -476,14 +476,14 @@ export async function losStand(u: AusgeberUmgebung): Promise<LosErgebnis> {
     try {
       sig = await drandHolen(u, relais, b.runde);
     } catch (e) {
-      gruende.push((e as Error).message);
+      gruende.push(fehlerMeldung(e));
       continue;
     }
     try {
       await einreichen(u, 's_losen', '', 0, { k: z.k, runde: b.runde, runde_sig: sig });
     } catch (e) {
       if (e instanceof AbweisungFehler && /quanten_s_los_doppelt/.test(e.grund)) break; // jemand war schneller
-      gruende.push((e as Error).message);
+      gruende.push(fehlerMeldung(e));
       continue;
     }
     break;
