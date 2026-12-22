@@ -119,8 +119,10 @@ export class SendenUnklar extends Error {
  * known", "nonce too low", "nonce already reserved", "nonce unknown"). Auch
  * "has not produced a block" und "MB of disk left" fehlen hier mit Absicht: So
  * antwortet auch ein Folgeknoten, der an den Leiter weiterleiten wollte und keine
- * Antwort bekam, und der Leiter kann da schon gebucht haben. Bei "server busy" und
- * "rate limited" loest das der Knoten (docs/OFFEN.md im Haupt-Repo, Nr. 162).
+ * Antwort bekam, und der Leiter kann da schon gebucht haben. Dasselbe gilt fuer
+ * "server busy", "rate limited", "nimmt gerade nichts an" und "nimmt keine". Sie
+ * stehen trotzdem hier, weil sie sonst fast immer stimmen; die Ausnahme behebt erst
+ * eine Korrektur im Knoten (docs/OFFEN.md im Haupt-Repo, Nr. 162).
  */
 const KLARE_ABLEHNUNG =
   /insufficient (balance|funds)|free address|wealth cap|self-transfer not allowed|invalid transfer amount|nonce too high|server busy|rate limited|does not accept|nimmt (gerade nichts an|keine)|zahlt nur das Protokoll|EIP-155|(missing|invalid) params/i;
