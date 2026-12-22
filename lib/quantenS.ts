@@ -155,6 +155,23 @@ export function knotenText(text: string): string {
 }
 
 /**
+ * Die Meldung eines gefangenen Fehlers fuer die Anzeige oder einen Bericht.
+ * Die eigenen Fehler (QuantenSFehler) behalten ihre Meldung. Jeder andere kann
+ * Text eines Absenders enthalten: ethers haengt den abgelehnten Wert an seine
+ * Meldung, JSON.parse zitiert die Eingabe. Von ethers gilt darum nur die
+ * Kurzfassung (shortMessage), fuer JSON.parse ein fester Text, und alles andere
+ * geht durch knotenText.
+ */
+export function fehlerMeldung(e: unknown): string {
+  if (e instanceof QuantenSFehler) return e.message;
+  if (e instanceof SyntaxError) return 'Daten nicht lesbar';
+  if (typeof e === 'string') return knotenText(e);
+  const f = e as { message?: unknown; shortMessage?: unknown } | null | undefined;
+  if (typeof f?.shortMessage === 'string') return knotenText(f.shortMessage);
+  return typeof f?.message === 'string' ? knotenText(f.message) : '';
+}
+
+/**
  * mitArt ruft f und gibt einem Fehler ohne Art und ohne Code, den diese Datei
  * wirft (genau QuantenSFehler, keine Unterklasse), die Art art, mit derselben
  * Meldung. Fuer die Funktionen, deren Formfehler von der Herkunft ihrer

@@ -14,6 +14,7 @@ import {
   basenVerschluesseln,
   eciesOeffnen,
   eciesVerschluesseln,
+  fehlerMeldung,
   fuerInhaberinOeffnen,
   hashListe,
   hexZuBits,
@@ -332,12 +333,74 @@ describe('N1 der Pruefung von #226: kein Text eines Validators in der Meldung', 
       (a: PaketAbschnitt) => (a.fuer_inhaberin += '\ud800'),
       (a: PaketAbschnitt) => (a.fuer_inhaberin += '\n'),
       (a: PaketAbschnitt) => (a.fuer_inhaberin = ''),
+      // H2 der Nachpruefung: eine Zaehlung ist genau ein Paar.
+      (a: PaketAbschnitt) => ((a.zaehlung as unknown[])[0] = [...a.zaehlung![0], 0]),
+      (a: PaketAbschnitt) => ((a.zaehlung as unknown[])[0] = [a.zaehlung![0][0]]),
     ]) {
       const ab = kopie(abschnitte[0]);
       f(ab);
       expect(fehlerVon(() => abschnittPruefen(ab, V.k, N_STELLEN, 2, 1, validatoren[0]))).toEqual(erwartet('antwort', 'Abschnitt 1 hat nicht die Form'));
     }
     expect(() => abschnittPruefen(kopie(abschnitte[0]), V.k, N_STELLEN, 2, 1, validatoren[0])).not.toThrow();
+  });
+});
+
+describe('N1 der Nachpruefung von #226: Meldung eines gefangenen Fehlers', () => {
+  const MARKE = 'BOESE_MARKE boese.test';
+  const gefangen = (f: () => unknown): unknown => {
+    try {
+      f();
+    } catch (e) {
+      return e;
+    }
+    throw new Error('kein Fehler');
+  };
+
+  test('eigene Fehler behalten ihre Meldung, fremde zeigen nie den abgelehnten Wert', () => {
+    expect(fehlerMeldung(new QuantenSFehler('Größe\n' + 'a'.repeat(300), 'antwort'))).toBe('Größe\n' + 'a'.repeat(300));
+    const { ethers } = require('ethers');
+    for (const [f, soll] of [
+      [() => ethers.toUtf8Bytes(MARKE + '\ud800'), 'invalid surrogate pair'],
+      [() => ethers.getBytes(MARKE), 'invalid BytesLike value'],
+      [() => JSON.parse(MARKE), 'Daten nicht lesbar'],
+      [() => JSON.parse(`{"${MARKE}":`), 'Daten nicht lesbar'],
+    ] as [() => unknown, string][]) {
+      const e = gefangen(f);
+      expect(fehlerMeldung(e)).toBe(soll);
+    }
+    // Vorbedingung: roh stuende der Text in der Meldung.
+    expect((gefangen(() => ethers.toUtf8Bytes(MARKE + '\ud800')) as Error).message).toContain(MARKE);
+  });
+
+  test('anderes bleibt lesbar, in einer Zeile und hoechstens 200 Zeichen', () => {
+    expect(fehlerMeldung(new TypeError('Network request failed'))).toBe('Network request failed');
+    expect(fehlerMeldung(new Error('a\nb\u202e' + 'c'.repeat(300)))).toBe('a b ' + 'c'.repeat(196));
+    expect(fehlerMeldung('kein Error\n')).toBe('kein Error ');
+    for (const e of [undefined, null, 5, {}, { message: 5 }, { shortMessage: 5 }]) expect(fehlerMeldung(e)).toBe('');
+  });
+
+  test('das Quantengeld liest .message nur an den bekannten Stellen selbst', () => {
+    const { readFileSync, readdirSync } = require('fs');
+    const { join } = require('path');
+    const wurzel = join(__dirname, '..', '..');
+    const dateien = ['lib', 'app'].flatMap((o) => (readdirSync(join(wurzel, o)) as string[]).filter((d) => /^quanten.*\.tsx?$/.test(d)).map((d) => `${o}/${d}`));
+    expect(dateien).toEqual(expect.arrayContaining(['lib/quantenS.ts', 'lib/quantengeld.ts', 'app/quanten-token.tsx', 'app/quantengeld.tsx']));
+    const stellen: string[] = [];
+    for (const d of dateien) {
+      for (const z of (readFileSync(join(wurzel, d), 'utf8') as string).split('\n')) if (/\.message(?![A-Za-z0-9_$])/.test(z)) stellen.push(`${d}|${z.trim()}`);
+    }
+    expect(stellen.sort()).toEqual([
+      "app/quanten-token.tsx|if (e instanceof Error && e.message === SCHLUESSEL_WEG) setStelleWeg(true);",
+      "lib/quantenS.ts|if (e instanceof QuantenSFehler) return e.message;",
+      "lib/quantenS.ts|return typeof f?.message === 'string' ? knotenText(f.message) : '';",
+      "lib/quantenS.ts|throw new QuantenSFehler(e.message, art);",
+      "lib/quantenSPraepIbm.ts|if (/^Anmeldung bei IBM: HTTP 4\\d\\d$/.test(String((e as Error)?.message ?? ''))) {",
+      "lib/quantenSPraepIbm.ts|const t = String((e as Error)?.message ?? '');",
+      "lib/quantenSStelle.ts|return { art, text: `Validator ${g.j}: ${g.fehler.message}` };",
+      "lib/quantenSStelle.ts|letzter = e.message;",
+      "lib/quantenSStelle.ts|if (optionen?.neuAnlegen !== true || !(e instanceof Error) || e.message !== SCHLUESSEL_WEG) throw e;",
+      "lib/quantenSStelle.ts|fehler(`Oeffnung: Validator ${x} gibt sie nicht: ${runde.map((g) => g.message).join('; ')}`, sammelArt(runde));",
+    ].sort());
   });
 });
 

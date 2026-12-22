@@ -793,14 +793,14 @@ describe('Nr. 140 Teil 1: feste Codes der Lesefehler', () => {
         'lib/quantenSInhaberin.ts|type QuantenSArt,',
         'lib/quantenSInhaberin.ts|function fehler(text: string, grund: QuantenSArt | QuantenSCode): never {',
         // Nr. 140 Teil 2b: die Bibliotheken des Pakets und der Nachweise.
-        "lib/quantenSInhaberinPaket.ts|import { QuantenSFehler, adresseVon, annehmen, bitsZuHex, unterschreiben, type PaketAbschnitt, type QuantenSArt } from './quantenS';",
+        "lib/quantenSInhaberinPaket.ts|import { QuantenSFehler, adresseVon, annehmen, bitsZuHex, fehlerMeldung, unterschreiben, type PaketAbschnitt, type QuantenSArt } from './quantenS';",
         'lib/quantenSInhaberinPaket.ts|function fehler(text: string, art: QuantenSArt): never {',
         "lib/quantenSNachweis.ts|import { CHAIN_ID, QuantenSFehler, abschnitt, kanonisch, merkleWurzel, mitArt, probeHashV2, unterschriftVon, type QuantenSArt } from './quantenS';",
         'lib/quantenSNachweis.ts|function fehler(text: string, art: QuantenSArt): never {',
         "lib/quantenSStelleNachweis.ts|import { CHAIN_ID, QuantenSFehler, adresseVon, bestuende, knotenText, merklePfade, mitArt, unterschreiben, type KettenStand, type QuantenSArt } from './quantenS';",
         'lib/quantenSStelleNachweis.ts|function fehler(text: string, art: QuantenSArt): never {',
         // Nr. 140 Teil 2c: die Stelle in Weg B.
-        "lib/quantenSStelleWegB.ts|import { QuantenSFehler, abschnitt, abschnittPruefen, adresseVon, kanonisch, merkleWurzel, mitArt, unterschreiben, unterschriftVon, vorlageText, type PaketAbschnitt, type QuantenSArt } from './quantenS';",
+        "lib/quantenSStelleWegB.ts|import { QuantenSFehler, abschnitt, abschnittPruefen, adresseVon, fehlerMeldung, kanonisch, merkleWurzel, mitArt, unterschreiben, unterschriftVon, vorlageText, type PaketAbschnitt, type QuantenSArt } from './quantenS';",
         'lib/quantenSStelleWegB.ts|function fehler(text: string, art: QuantenSArt): never {',
         // Nr. 140 Teil 2d: die Hülle.
         "lib/quantenSHuelle.ts|import { CHAIN_ID, QuantenSFehler, adresseVon, eciesOeffnen, eciesVerschluesseln, mitArt, unterschreiben, unterschriftVon, type QuantenSArt } from './quantenS';",
@@ -1082,7 +1082,6 @@ describe('Nr. 140 Teil 1: feste Codes der Lesefehler', () => {
         "lib/quantenSStelleWegB.ts|'Annahme im Gerät unlesbar'|'geraet'",
         "lib/quantenSStelleWegB.ts|'Annahme im Gerät unlesbar'|'geraet'",
         "lib/quantenSStelleWegB.ts|'Liste erledigter Hüllen beschädigt'|'geraet'",
-        "lib/quantenSStelleWegB.ts|'Paket im Gerät unlesbar'|'geraet'",
         "lib/quantenSStelleWegB.ts|'Paket im Gerät unlesbar'|'geraet'",
         "lib/quantenSStelleWegB.ts|'Paket: Abschnitt, Felder'|'antwort'",
         "lib/quantenSStelleWegB.ts|'Paket: Felder'|'antwort'",

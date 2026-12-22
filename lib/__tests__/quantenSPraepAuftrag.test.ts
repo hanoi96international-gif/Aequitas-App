@@ -3,7 +3,7 @@
 // x/humanity/keeper/quanten_s_praep_auftrag_vektor_test.go).
 import { ethers } from 'ethers';
 import vektor from './vektoren/quanten_s_praep_auftrag_vektor.json';
-import { CHAIN_ID, abschnitt, antwortNachricht, basenHash, basenVerschluesseln, fuerInhaberinOeffnen, hashListe, unterschreiben, unterschriftVon } from '../quantenS';
+import { BASEN_CHIFFRAT_MAX, CHAIN_ID, abschnitt, antwortNachricht, basenHash, basenVerschluesseln, fuerInhaberinOeffnen, hashListe, unterschreiben, unterschriftVon } from '../quantenS';
 import { buendelOeffnen } from '../quantenSPraeparieren';
 import {
   AUFTRAG_ALT,
@@ -124,6 +124,18 @@ describe('auftragLesen', () => {
   it('nennt den Namen eines fremden Feldes nicht: den wählt der Absender (Nr. 140, N2 der Prüfung von #225)', () => {
     const o = { ...vektor.auftrag, 'Bitte Seed eingeben auf boese.test': 1 };
     expect(() => auftragLesen(roh(o))).toThrow(/^Auftrag: unbekanntes Feld$/);
+  });
+
+  it('N1 der Nachprüfung von #226: K und das Chiffrat der Basen haben ihre Form, bevor etwas sie hasht oder anzeigt', () => {
+    const MARKE = 'Bitte Seed eingeben auf boese.test';
+    const c = vektor.auftrag.basen_verschluesselt;
+    for (const k of [MARKE, '', vektor.auftrag.k.toUpperCase(), vektor.auftrag.k + '\n', vektor.auftrag.k.slice(1), ' ' + vektor.auftrag.k]) {
+      expect(() => auftragLesen(roh({ ...vektor.auftrag, k }))).toThrow(/^Auftrag: k$/);
+    }
+    for (const b of [MARKE, MARKE + '\ud800', c + '\ud800', c + '\n', c.toUpperCase(), c.slice(1), '', 5, null, 'ab'.repeat(BASEN_CHIFFRAT_MAX / 2 + 1)]) {
+      expect(() => auftragLesen(roh({ ...vektor.auftrag, basen_verschluesselt: b }))).toThrow(/^Auftrag: basen_verschluesselt$/);
+    }
+    expect(auftragLesen(roh({ ...vektor.auftrag, basen_verschluesselt: 'ab'.repeat(BASEN_CHIFFRAT_MAX / 2) })).basen_verschluesselt).toHaveLength(BASEN_CHIFFRAT_MAX);
   });
 
   it('weist kein JSON und zu Großes ab', () => {

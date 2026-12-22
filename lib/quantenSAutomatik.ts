@@ -18,7 +18,7 @@ import type { WalletSchluessel } from './quantenSPraepAblauf';
 import type { AusgeberUmgebung, AusgeberZustand } from './quantenSAusgeber';
 import { losStand, zustandLesen } from './quantenSAusgeber';
 import { bestaetigungenAnfordern, paketSenden } from './quantenSAusgeberRunde';
-import { QuantenSFehler } from './quantenS';
+import { QuantenSFehler, fehlerMeldung } from './quantenS';
 
 export const AUTO_ABSTAND_MS = 90_000;
 export const AUTO_MAX_RUNDEN = 80; // 80 · 90 s = 2 h
@@ -70,7 +70,7 @@ export function automatikStarten(o: AutomatikOptionen): { stop: () => void; fert
         if (r !== 'weiter') return r;
       } catch (e: any) {
         fehlerInFolge++;
-        o.meldung?.({ runde, fehler: String(e?.message ?? e).slice(0, 200) });
+        o.meldung?.({ runde, fehler: fehlerMeldung(e).slice(0, 200) });
         if (e instanceof WalletGesperrt || fehlerInFolge >= maxFehler) return 'fehler';
       }
       if (ab.signal.aborted) return 'gestoppt';

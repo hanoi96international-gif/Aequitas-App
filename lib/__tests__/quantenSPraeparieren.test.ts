@@ -13,6 +13,7 @@ import { ethers } from 'ethers';
 import { abschnitt, adresseVon, eciesOeffnen, hashListe, merkleWurzel, probeHashV2, pubVon, unterschreiben, unterschriftVon } from '../quantenS';
 import { probeTeilHash, pruefsumme, zusammensetzen } from '../quantenSStelle';
 import {
+  BUENDEL_MAX,
   P,
   abschnittWerte,
   anteilOeffnungPakete,
@@ -391,6 +392,12 @@ describe('B4b-3c: Bestaetigen', () => {
     fremd[2] = q2.buendel[2];
     fremdSig[2] = q2.buendel_sig[2];
     expect(() => bestaetigen(umgeschrieben({ ...q, buendel: fremd, buendel_sig: fremdSig }), e)).toThrow();
+    // N1 der Nachpruefung von #226: die Form gilt vor dem Hashen, also auch
+    // ohne gueltige Unterschrift; ein fremder Text steht nie in der Meldung.
+    for (const c of ['BOESE_MARKE boese.test\ud800', q.buendel[1] + '\n', q.buendel[1].toUpperCase(), 'a'.repeat(BUENDEL_MAX + 1)]) {
+      expect(() => bestaetigen({ ...q, buendel: [q.buendel[0], c, q.buendel[2]] }, e)).toThrow(/^Bestaetigen: Buendel$/);
+    }
+    expect(() => bestaetigen({ ...q, buendel: [q.buendel[0], 'a'.repeat(BUENDEL_MAX), q.buendel[2]] }, e)).toThrow('beauftragt');
     // An sich selbst.
     const selbst = [...q.buendel];
     selbst[0] = q.buendel[1];

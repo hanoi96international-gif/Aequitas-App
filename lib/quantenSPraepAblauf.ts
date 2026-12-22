@@ -34,7 +34,7 @@
 
 import { ethers } from 'ethers';
 import { abholen, ablegen, quittieren, type Brief } from './briefkasten';
-import { QuantenSFehler, abschnitt, adresseVon, unterschreiben, unterschriftVon } from './quantenS';
+import { QuantenSFehler, abschnitt, adresseVon, fehlerMeldung, unterschreiben, unterschriftVon } from './quantenS';
 import { Zusammensetzer, einpacken, oeffnen, type Nachricht } from './quantenSHuelle';
 import type { Speicher } from './quantenSInhaberin';
 import { AUFTRAG_ALT, antwortAufAuftrag, auftragLesen, auftragNachricht, auftragPruefen, basenOeffnen, bestellungenLesen, messbitsZiehen, type AbschnittAuftrag, type GepruefterAuftrag } from './quantenSPraepAuftrag';
@@ -444,7 +444,7 @@ export async function runde(u: PraepUmgebung, wallet: WalletSchluessel, messer: 
         }
       } catch (e) {
         briefe.push({ b, schl: null });
-        bericht.abgewiesen.push({ id: b.id, grund: (e as Error).message.slice(0, 200) });
+        bericht.abgewiesen.push({ id: b.id, grund: fehlerMeldung(e).slice(0, 200) });
       }
     }
     if (!r.mehr) break;
@@ -470,7 +470,7 @@ export async function runde(u: PraepUmgebung, wallet: WalletSchluessel, messer: 
         if (r.art === 'neu') bericht.antworten.push({ k: r.k, x: r.x, fertig: r.ergebnis !== undefined });
         else bericht.wiederholt.push(r.k);
       } catch (e) {
-        bericht.abgelehnt.push({ k: '?', grund: (e as Error).message.slice(0, 200) });
+        bericht.abgelehnt.push({ k: '?', grund: fehlerMeldung(e).slice(0, 200) });
       }
       continue;
     }
@@ -480,7 +480,7 @@ export async function runde(u: PraepUmgebung, wallet: WalletSchluessel, messer: 
         if (r.art === 'neu') bericht.geoeffnet.push(r.k);
         else bericht.wiederholt.push(r.k);
       } catch (e) {
-        bericht.abgelehnt.push({ k: '?', grund: (e as Error).message.slice(0, 200) });
+        bericht.abgelehnt.push({ k: '?', grund: fehlerMeldung(e).slice(0, 200) });
       }
       continue;
     }
@@ -491,7 +491,7 @@ export async function runde(u: PraepUmgebung, wallet: WalletSchluessel, messer: 
         if (r.art === 'neu') bericht.bestaetigungen.push({ k: r.k, x: r.x, fertig: r.fertig });
         else bericht.wiederholt.push(r.k);
       } catch (e) {
-        bericht.abgelehnt.push({ k: '?', grund: (e as Error).message.slice(0, 200) });
+        bericht.abgelehnt.push({ k: '?', grund: fehlerMeldung(e).slice(0, 200) });
       }
       continue;
     }
@@ -501,7 +501,7 @@ export async function runde(u: PraepUmgebung, wallet: WalletSchluessel, messer: 
         if (r.art === 'neu') bericht.bestaetigt.push(r.k);
         else bericht.wiederholt.push(r.k);
       } catch (e) {
-        bericht.abgelehnt.push({ k: '?', grund: (e as Error).message.slice(0, 200) });
+        bericht.abgelehnt.push({ k: '?', grund: fehlerMeldung(e).slice(0, 200) });
       }
       continue;
     }
@@ -522,7 +522,7 @@ export async function runde(u: PraepUmgebung, wallet: WalletSchluessel, messer: 
       } catch {
         // unlesbar
       }
-      bericht.abgelehnt.push({ k, grund: (e as Error).message.slice(0, 200) });
+      bericht.abgelehnt.push({ k, grund: fehlerMeldung(e).slice(0, 200) });
     }
   }
 
@@ -545,7 +545,7 @@ export async function runde(u: PraepUmgebung, wallet: WalletSchluessel, messer: 
       if (r.art === 'neu') bericht.beantwortet.push(r.k);
       else bericht.wiederholt.push(r.k);
     } catch (e) {
-      bericht.abgelehnt.push({ k: K, grund: (e as Error).message.slice(0, 200) });
+      bericht.abgelehnt.push({ k: K, grund: fehlerMeldung(e).slice(0, 200) });
     }
   }
 

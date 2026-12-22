@@ -516,6 +516,8 @@ export function bestaetigen(q: BestaetigenAnfrage, e: EigenerAbschnitt): Bestaet
   }
   if (q.n < 2 || q.n > N_MAX || q.t < 1 || q.t > T_MAX || v < q.t || v > V_MAX || !toleranzBekannt(q.tol)) fehler('Bestaetigen: Groessen');
   if (q.proben.length !== 2 || !q.proben.every((h) => HEX64.test(h)) || !HEX64.test(q.wurzel)) fehler('Bestaetigen: Stichproben-Bindungen oder Wurzel');
+  // Die Form vor dem Hashen: die Unterschrift des Ausgebers ist erst danach geprüft.
+  if (!q.buendel.every((c) => c === '' || (c.length <= BUENDEL_MAX && KLEIN_HEX.test(c)))) fehler('Bestaetigen: Buendel');
   const auftrag = sAuftragNachricht(praeger, K, q.n, q.t, q.tol, q.x, q.wurzel, q.validatoren, q.proben, q.zeit, hashListe(q.buendel));
   if (!unterschriftVon(auftrag, q.praeger_sig, praeger)) fehler('Bestaetigen: nicht vom Ausgeber beauftragt');
   if (!q.blaetter.every((h) => HEX64.test(h)) || merkleWurzel(q.blaetter) !== q.wurzel) fehler('Bestaetigen: Blaetter ergeben nicht die Wurzel');
