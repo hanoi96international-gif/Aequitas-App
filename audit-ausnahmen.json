@@ -7,6 +7,13 @@
       "GHSA-w3rx-r6r6-pgpr"
     ]
   },
+  "plist": {
+    "bis": "2027-03-01",
+    "grund": "Nur beim iOS-Bau (expo prebuild), nicht in der App: @expo/config-plugins 54 -> xcode 4.0.0 -> simple-plist 1.3.1 -> plist 3.1.1; xcode liest damit nur die Versionsdatei eines Core-Data-Modells im eigenen Projekt, und die App hat keines. Die Meldung betrifft den binaeren Parser, den plist 3.1.1 nicht enthaelt (binaere Listen liest simple-plist mit bplist-parser). Behoben erst in plist 5.0.1, das nur noch ein ES-Modul ist; simple-plist laedt es mit require. Abhilfe: Expo SDK heben (docs/OFFEN.md im Haupt-Repo hanoi96international-gif/aequitas).",
+    "ghsa": [
+      "GHSA-rwwr-mcmf-whxp"
+    ]
+  },
   "tar": {
     "bis": "2027-03-01",
     "grund": "Nur im Werkzeug @expo/cli 54, nicht in der App: entpackt beim Bauen (expo prebuild) die Vorlage aus der npm-Registry, in Entwicklerwerkzeugen auch heruntergeladene Builds und Expo Go. Wer diese Dateien faelschen kann, braucht die tar-Luecke nicht. Behoben erst in tar 8 (GHSA-7c32-79xj-j3jp erst in 8.0.2); @expo/cli 54 verlangt tar ^7.5.2. Abhilfe: Expo SDK heben (docs/OFFEN.md im Haupt-Repo hanoi96international-gif/aequitas).",
