@@ -158,14 +158,18 @@ const UNSICHTBAR = new RegExp(
   'g',
 );
 
+// Ein ganzes Zeichenpaar (etwa ein Emoji) oder eine einzelne Haelfte davon.
+const PAAR_ODER_HAELFTE = /[\ud800-\udbff][\udc00-\udfff]|[\ud800-\udfff]/g;
+
 /**
  * Ein Text des Knotens oder des Coordinators (der Grund einer Ablehnung) fuer
  * eine Meldung: hoechstens max Zeichen (sonst 200) in einer Zeile. Steuerzeichen
  * und unsichtbare Zeichen werden zu Leerzeichen, damit der Text in der Meldung
  * nicht wie eine eigene Zeile der App aussieht und nichts darin umsortiert.
+ * Ebenso ein halbes Zeichenpaar, ob vom Absender oder vom Kuerzen.
  */
 export function knotenText(text: string, max = 200): string {
-  return text.slice(0, max).replace(UNSICHTBAR, ' ');
+  return text.slice(0, max).replace(PAAR_ODER_HAELFTE, (z) => (z.length === 2 ? z : ' ')).replace(UNSICHTBAR, ' ');
 }
 
 /**

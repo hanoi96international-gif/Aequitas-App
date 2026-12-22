@@ -488,12 +488,12 @@ describe('H1 der Pruefung von #226: Text des Knotens in einer Meldung', () => {
 
   // Hinweis 2 der Pruefung von #227: Die Liste nannte nur einen Teil. Faellt
   // dieser Test nach einem Update von Node, kennt dessen Unicode neue Zeichen.
-  test('jedes Steuer-, Format- und unsichtbare Zeichen wird ein Leerzeichen, kein anderes', () => {
-    const soll = /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}\p{Default_Ignorable_Code_Point}]/u;
+  test('jedes Steuer-, Format- und unsichtbare Zeichen und jedes halbe Zeichenpaar wird ein Leerzeichen, kein anderes', () => {
+    // Als Text, damit Babel das Muster nicht umschreibt: Es gelten die Klassen von Node.
+    const soll = new RegExp('[\\p{Cc}\\p{Cf}\\p{Cs}\\p{Zl}\\p{Zp}\\p{Default_Ignorable_Code_Point}]', 'u');
     const falsch: string[] = [];
     let ersetzt = 0;
     for (let c = 0; c <= 0x10ffff; c++) {
-      if (c >= 0xd800 && c <= 0xdfff) continue;
       const z = String.fromCodePoint(c);
       const weg = soll.test(z);
       if (weg) ersetzt++;
@@ -501,6 +501,15 @@ describe('H1 der Pruefung von #226: Text des Knotens in einer Meldung', () => {
     }
     expect(falsch).toEqual([]);
     expect(ersetzt).toBeGreaterThan(4000);
+  });
+
+  test('das Kuerzen halbiert kein Zeichenpaar', () => {
+    const emoji = '\u{1f600}';
+    expect(knotenText('a'.repeat(199) + emoji + 'b')).toBe('a'.repeat(199) + ' ');
+    expect(knotenText('a'.repeat(198) + emoji + 'b')).toBe('a'.repeat(198) + emoji);
+    expect(knotenText('a'.repeat(199) + '\u{e0041}')).toBe('a'.repeat(199) + ' ');
+    // Vom Absender: umgedrehte und einzelne Haelften neben ganzen Paaren.
+    expect(knotenText(`\udc00\ud800${emoji}\ud83d${emoji}\ude00`)).toBe(`  ${emoji} ${emoji} `);
   });
 });
 
