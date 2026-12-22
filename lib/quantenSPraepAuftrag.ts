@@ -37,6 +37,7 @@ import {
   adresseVon,
   basenHash,
   eciesOeffnen,
+  fehlerMeldung,
   kNote,
   kanonisch,
   toleranzBekannt,
@@ -86,6 +87,10 @@ function ganz(x: unknown): x is number {
   return typeof x === 'number' && Number.isSafeInteger(x);
 }
 
+function chiffratForm(x: unknown): x is string {
+  return typeof x === 'string' && x.length <= BASEN_CHIFFRAT_MAX && x.length % 2 === 0 && /^[0-9a-f]+$/.test(x);
+}
+
 function texte(x: unknown, max: number): x is string[] {
   return Array.isArray(x) && x.length <= max && x.every((s) => typeof s === 'string');
 }
@@ -93,7 +98,11 @@ function texte(x: unknown, max: number): x is string[] {
 const PFLICHT = ['basen', 'inhaberin', 'inhaberin_schluessel', 'k', 'n', 'praeger', 'praeger_sig', 'schluessel', 'stellen', 'stellen_schluessel', 't', 'tol', 'validatoren', 'x', 'zeit'];
 const WAHL = ['basen_verschluesselt', 'probe_art'];
 
-/** Den Auftrag aus der Nutzlast einer Hülle lesen: genau diese Felder, Typen streng. */
+/**
+ * Den Auftrag aus der Nutzlast einer Hülle lesen: genau diese Felder, Typen
+ * streng. K hat 64 Hex-Zeichen und das Chiffrat der Basen nur kleines Hex:
+ * Der Bericht einer Runde nennt K auch dann, wenn der Auftrag abgelehnt wird.
+ */
 export function auftragLesen(nutzlast: Uint8Array): AbschnittAuftrag {
   if (nutzlast.length > AUFTRAG_MAX) fehler('Auftrag zu groß');
   let o: unknown;
@@ -107,9 +116,10 @@ export function auftragLesen(nutzlast: Uint8Array): AbschnittAuftrag {
   for (const k of Object.keys(a)) if (!PFLICHT.includes(k) && !WAHL.includes(k)) fehler('Auftrag: unbekanntes Feld');
   for (const k of PFLICHT) if (!(k in a)) fehler(`Auftrag: ${k} fehlt`);
   for (const k of ['k', 'basen', 'inhaberin', 'inhaberin_schluessel', 'praeger', 'praeger_sig']) if (typeof a[k] !== 'string') fehler(`Auftrag: ${k}`);
+  if (!HEX64.test(a.k as string)) fehler('Auftrag: k');
   for (const k of ['n', 't', 'tol', 'x', 'zeit']) if (!ganz(a[k])) fehler(`Auftrag: ${k}`);
   if (!texte(a.validatoren, V_MAX) || !texte(a.schluessel, V_MAX) || !texte(a.stellen, 2) || !texte(a.stellen_schluessel, 2)) fehler('Auftrag: Listen');
-  if ('basen_verschluesselt' in a && typeof a.basen_verschluesselt !== 'string') fehler('Auftrag: basen_verschluesselt');
+  if ('basen_verschluesselt' in a && !chiffratForm(a.basen_verschluesselt)) fehler('Auftrag: basen_verschluesselt');
   if ('probe_art' in a && !ganz(a.probe_art)) fehler('Auftrag: probe_art');
   return a as unknown as AbschnittAuftrag;
 }
@@ -129,9 +139,7 @@ export function auftragNachricht(q: AbschnittAuftrag): string {
  */
 export function basenOeffnen(schluessel: string, chiffrat: string, n: number, validatoren: string[], x: number, inhaberin: string): string {
   const v = validatoren.length;
-  if (chiffrat.length === 0 || chiffrat.length > BASEN_CHIFFRAT_MAX || chiffrat.length % 2 !== 0 || !/^[0-9a-f]+$/.test(chiffrat)) {
-    fehler('verschlüsselte Basen: Form oder Größe');
-  }
+  if (!chiffratForm(chiffrat)) fehler('verschlüsselte Basen: Form oder Größe');
   const a = abschnitt(n, v, x);
   if (!a) fehler('Abschnitte');
   let klar: Uint8Array;
@@ -215,7 +223,7 @@ export function auftragPruefen(q: AbschnittAuftrag, schluessel: string, bestellu
     try {
       schluesselPruefen(q.schluessel[j], a);
     } catch (e) {
-      fehler(`Präparatorin ${j + 1}: ${(e as Error).message}`);
+      fehler(`Präparatorin ${j + 1}: ${fehlerMeldung(e)}`);
     }
   });
   if (q.x < 1 || q.x > v || q.validatoren[q.x - 1] !== ich) fehler(`Nummer ${q.x} gehört nicht zu dieser Präparatorin`);

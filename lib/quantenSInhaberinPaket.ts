@@ -8,7 +8,7 @@
 
 import { ethers } from 'ethers';
 import { abholen as briefeAbholen, quittieren } from './briefkasten';
-import { QuantenSFehler, adresseVon, annehmen, bitsZuHex, unterschreiben, type PaketAbschnitt, type QuantenSArt } from './quantenS';
+import { QuantenSFehler, adresseVon, annehmen, bitsZuHex, fehlerMeldung, unterschreiben, type PaketAbschnitt, type QuantenSArt } from './quantenS';
 import { Zusammensetzer, oeffnen, type Nachricht } from './quantenSHuelle';
 import { PAKET_GESEHEN, PAKET_NACH, bestellungAus, schluesselLesen, stand, zustandLesen, zustandSchreiben, type Umgebung } from './quantenSInhaberin';
 
@@ -105,7 +105,7 @@ export async function paketAbholen(u: Umgebung): Promise<{ stand: 'angenommen'; 
         if (m) fertig.push({ m, schl: key });
       } catch (e) {
         briefe.push({ id: b.id, schl: null });
-        abgewiesen.push((e as Error).message.slice(0, 200));
+        abgewiesen.push(fehlerMeldung(e).slice(0, 200));
       }
     }
     if (!r.mehr) break;
@@ -121,7 +121,7 @@ export async function paketAbholen(u: Umgebung): Promise<{ stand: 'angenommen'; 
       await zustandSchreiben(u, { ...z, k: K, x: bitsZuHex(erg.x), validatoren: z.verschluesseltAn });
       angenommen = true;
     } catch (e) {
-      abgewiesen.push((e as Error).message.slice(0, 200));
+      abgewiesen.push(fehlerMeldung(e).slice(0, 200));
     }
   }
   // Quittieren bis zum letzten Brief, vor dem alles erledigt ist (kaputt oder fertig).

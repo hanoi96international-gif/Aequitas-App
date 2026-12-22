@@ -32,7 +32,7 @@
 // RELAIS.length Versuche je Runde, eine offene Bestellung je Gerät.
 
 import { ethers } from 'ethers';
-import { CHAIN_ID, QuantenSFehler, adresseVon, kanonisch, knotenText, unterschreiben, unterschriftVon } from './quantenS';
+import { CHAIN_ID, QuantenSFehler, adresseVon, fehlerMeldung, kanonisch, knotenText, unterschreiben, unterschriftVon } from './quantenS';
 import type { Speicher } from './quantenSInhaberin';
 import { REGISTER_MAX, holePraepPfandAb, holeRegister, type Register } from './quantenSPraeparator';
 import type { Zufall } from './quantenSPraeparieren';
@@ -476,14 +476,14 @@ export async function losStand(u: AusgeberUmgebung): Promise<LosErgebnis> {
     try {
       sig = await drandHolen(u, relais, b.runde);
     } catch (e) {
-      gruende.push((e as Error).message);
+      gruende.push(fehlerMeldung(e));
       continue;
     }
     try {
       await einreichen(u, 's_losen', '', 0, { k: z.k, runde: b.runde, runde_sig: sig });
     } catch (e) {
       if (e instanceof AbweisungFehler && /quanten_s_los_doppelt/.test(e.grund)) break; // jemand war schneller
-      gruende.push((e as Error).message);
+      gruende.push(fehlerMeldung(e));
       continue;
     }
     break;

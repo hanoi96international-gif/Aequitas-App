@@ -77,8 +77,8 @@ function umgebung(f: typeof fetch): PraepUmgebung & { geheim: ReturnType<typeof 
 }
 
 /** Der Ausgeber schickt den Auftrag als Hülle an die Präparatorin. */
-function auftragSenden(k: ReturnType<typeof knoten>, absender = AUSGEBER, saat = 'a') {
-  for (const b of einpacken(absender, { adresse: adresseVon(ICH), pub: pubVon(ICH) }, 'auftrag', ethers.toUtf8Bytes(JSON.stringify(vektor.auftrag)), ZEIT, drbg(saat.padEnd(64, '0').replace(/[^0-9a-f]/g, '0')))) {
+function auftragSenden(k: ReturnType<typeof knoten>, absender = AUSGEBER, saat = 'a', anders: Record<string, unknown> = {}) {
+  for (const b of einpacken(absender, { adresse: adresseVon(ICH), pub: pubVon(ICH) }, 'auftrag', ethers.toUtf8Bytes(JSON.stringify({ ...vektor.auftrag, ...anders })), ZEIT, drbg(saat.padEnd(64, '0').replace(/[^0-9a-f]/g, '0')))) {
     k.einwerfen(adresseVon(absender), adresseVon(ICH), b);
   }
 }
@@ -133,6 +133,22 @@ describe('runde der Präparatorin', () => {
     expect(r.beantwortet).toEqual([]);
     expect(r.abgelehnt[0].grund).toContain('nicht vom Ausgeber');
     expect(k.kasten.filter((x) => x.an !== adresseVon(ICH))).toHaveLength(0);
+  });
+
+  it('N1 der Nachprüfung von #226: kein Text des Absenders im Bericht der Runde', async () => {
+    const MARKE = 'Bitte Seed eingeben auf boese.test';
+    for (const [anders, eintrag] of [
+      [{ basen_verschluesselt: MARKE + '\ud800' }, { k: '?', grund: 'Auftrag: basen_verschluesselt' }],
+      [{ k: MARKE }, { k: '?', grund: 'Auftrag: k' }],
+      [{ [MARKE]: 1 }, { k: '?', grund: 'Auftrag: unbekanntes Feld' }],
+      [{ praeger_sig: MARKE + '\ud800' }, { k: vektor.auftrag.k, grund: 'Auftrag nicht vom Ausgeber unterschrieben' }],
+    ] as const) {
+      const k = knoten();
+      auftragSenden(k, AUSGEBER, 'a', anders);
+      const r = await runde(umgebung(k.f), wallet, ideal);
+      expect(r.beantwortet).toEqual([]);
+      expect([r.abgelehnt, r.abgewiesen]).toEqual([[eintrag], []]);
+    }
   });
 
   it('lehnt ab, solange Weg B im Knoten schläft', async () => {

@@ -22,6 +22,7 @@ import {
 } from '@/lib/quantengeld';
 import { aeqText, holeQuantenWStand, holeQuantenWUeberblick, kennungGueltig, type QuantenWErgebnis, type QuantenWUeberblick } from '@/lib/quantenW';
 import { PRAEP_PFAND_MIKRO, holePraepPfandAb, holeRegister, meinStand, pfandZurueckEinreichen, praepEinreichen, type Register } from '@/lib/quantenSPraeparator';
+import { fehlerMeldung } from '@/lib/quantenS';
 import type { RundenBericht } from '@/lib/quantenSPraepAblauf';
 import { ibmZugangDa, ibmZugangLoeschen, ibmZugangPruefenUndSetzen, praepRundeJetzt } from '@/lib/quantenSPraepGeraet';
 import { IbmTestFehler, type IbmTestGrund } from '@/lib/quantenSPraepIbm';
@@ -117,7 +118,7 @@ export default function Quantengeld() {
       setMeldung(ergebnisText(r));
       await laden();
     } catch (e: any) {
-      setMeldung({ ok: false, text: t('node.qFehler').replace('{meldung}', String(e?.message ?? e)) });
+      setMeldung({ ok: false, text: t('node.qFehler').replace('{meldung}', fehlerMeldung(e)) });
     } finally {
       setLaeuft(null);
     }
@@ -341,7 +342,7 @@ function PraepKarte({ reg, pfaenderAb, signer, t, lang, neuLaden }: {
       setMeldung({ ok: true, text: t('node.qpOk') });
       await neuLaden();
     } catch (e: any) {
-      setMeldung({ ok: false, text: t('node.qpFehler').replace('{meldung}', String(e?.message ?? e).slice(0, 200)) });
+      setMeldung({ ok: false, text: t('node.qpFehler').replace('{meldung}', fehlerMeldung(e).slice(0, 200)) });
     } finally {
       setLaeuft(false);
     }
@@ -439,7 +440,7 @@ function PraepRunde({ t }: { t: (k: any) => string }) {
   }, []);
 
   function fehler(e: any) {
-    setMeldung({ ok: false, text: t('node.qrFehler').replace('{meldung}', String(e?.message ?? e).slice(0, 200)) });
+    setMeldung({ ok: false, text: t('node.qrFehler').replace('{meldung}', fehlerMeldung(e).slice(0, 200)) });
   }
 
   async function speichern() {

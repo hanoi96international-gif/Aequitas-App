@@ -20,6 +20,7 @@
 import { ethers } from 'ethers';
 import { API_BASE } from './config';
 import { coordinatorAdresse, coordinatorFreigabeNachricht, holeBesitznachweis, COORDINATOR_BINDUNG_CHAIN_ID } from './coordinatorBindung';
+import { fehlerMeldung } from './quantenS';
 import type { AequitasSigner } from './signer';
 import { prueferPQTeil, type PrueferPQTeil } from './tresor';
 
@@ -260,7 +261,7 @@ export async function quantenAbstimmen(
     if (text.length > 4096) return { ok: false, fehler: 'stimme_ungueltig' };
     stimme = JSON.parse(text);
   } catch (e: any) {
-    return { ok: false, fehler: 'coordinator', meldung: String(e?.message ?? e).slice(0, 200) };
+    return { ok: false, fehler: 'coordinator', meldung: fehlerMeldung(e).slice(0, 200) };
   }
   const b = stimme?.bescheinigung;
   if (
@@ -295,6 +296,6 @@ export async function quantenAbstimmen(
       noetig: ganz(j?.noetig) ?? undefined,
     };
   } catch (e: any) {
-    return { ok: false, fehler: 'abgelehnt', meldung: String(e?.message ?? e).slice(0, 200) };
+    return { ok: false, fehler: 'abgelehnt', meldung: fehlerMeldung(e).slice(0, 200) };
   }
 }

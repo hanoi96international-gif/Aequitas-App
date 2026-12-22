@@ -40,7 +40,7 @@
 
 import { ethers } from 'ethers';
 import { ablegen, abholen, quittieren } from './briefkasten';
-import { QuantenSFehler, abschnitt, abschnittPruefen, adresseVon, kanonisch, merkleWurzel, mitArt, unterschreiben, unterschriftVon, vorlageText, type PaketAbschnitt, type QuantenSArt } from './quantenS';
+import { QuantenSFehler, abschnitt, abschnittPruefen, adresseVon, fehlerMeldung, kanonisch, merkleWurzel, mitArt, unterschreiben, unterschriftVon, vorlageText, type PaketAbschnitt, type QuantenSArt } from './quantenS';
 import { Zusammensetzer, einpacken, oeffnen, type Nachricht } from './quantenSHuelle';
 import { beendetAbweisen, holeJson, stand, type Umgebung } from './quantenSInhaberin';
 import { REGISTER_MAX, registerLesen } from './quantenSPraeparator';
@@ -238,8 +238,32 @@ function antwortForm(o: unknown): Antwort {
 }
 
 /**
+ * Die Blätter aus dem gesicherten Paket: eine Liste mit einem Objekt je
+ * Geloste, jedes mit einer Liste von Blättern (je 64 Hex-Zeichen). Kein Paket
+ * und jede andere Form, auch kein JSON: null.
+ */
+function paketBlaetter(roh: string | null, v: number): string[] | null {
+  if (roh === null) return null;
+  let o: unknown;
+  try {
+    o = JSON.parse(roh);
+  } catch {
+    return null;
+  }
+  if (!Array.isArray(o) || o.length !== v) return null;
+  if (!o.every((ab) => ab && typeof ab === 'object' && !Array.isArray(ab) && Array.isArray(ab.blaetter) && ab.blaetter.every((h: unknown) => typeof h === 'string' && HEX64.test(h)))) return null;
+  return (o as PaketAbschnitt[]).flatMap((ab) => ab.blaetter);
+}
+
+/** Ergeben die Blätter aus paketBlaetter die Wurzel auf der Kette? */
+function paketPasst(blaetter: string[] | null, wurzel: unknown): boolean {
+  return blaetter !== null && blaetter.length > 0 && mitArt('geraet', () => merkleWurzel(blaetter)) === wurzel;
+}
+
+/**
  * Phase 2: die Antworten aus dem eigenen Kasten sichern. Gibt die Nummern der
- * Gelosten, deren Antwort noch fehlt, und was abgewiesen wurde.
+ * Gelosten, deren Antwort noch fehlt, was abgewiesen wurde und ob ein
+ * brauchbares Paket des Ausgebers im Gerät liegt.
  */
 export async function oeffnungenSammeln(u: Umgebung, schluessel: string): Promise<{ fehlen: number[]; neu: number[]; abgewiesen: string[]; paket: boolean }> {
   const a = await annahmeLesen(u);
@@ -283,14 +307,13 @@ export async function oeffnungenSammeln(u: Umgebung, schluessel: string): Promis
         if (m) fertig.push({ m, schl: key });
       } catch (e) {
         briefe.push({ id: b.id, schl: null });
-        abgewiesen.push((e as Error).message.slice(0, 200));
+        abgewiesen.push(fehlerMeldung(e).slice(0, 200));
       }
     }
     if (!r.mehr) break;
   }
   await ablage.schreiben(GESEHEN, JSON.stringify(zs.gesehenListe()), false);
   const neu: number[] = [];
-  let paket = false;
   for (const { m } of fertig) {
     if (m.art === 'paket') {
       // R9 (2f-2c): das Paket des Ausgebers -- jeder Abschnitt von seiner Gelosten
@@ -303,12 +326,12 @@ export async function oeffnungenSammeln(u: Umgebung, schluessel: string): Promis
           blaetter.push(...ab.blaetter);
         });
         if (mitArt('antwort', () => merkleWurzel(blaetter)) !== st.wurzel) fehler('Paket: die Blätter ergeben nicht die Wurzel auf der Kette', 'pruefung');
-        if ((await ablage.lesen(PAKET)) === null) {
+        // Ein beschädigtes Paket im Gerät ersetzt das gute.
+        if (!paketPasst(paketBlaetter(await ablage.lesen(PAKET), v), st.wurzel)) {
           await ablage.schreiben(PAKET, JSON.stringify(abschnitte), false);
-          paket = true;
         }
       } catch (e) {
-        abgewiesen.push((e as Error).message.slice(0, 200));
+        abgewiesen.push(fehlerMeldung(e).slice(0, 200));
       }
       continue;
     }
@@ -327,7 +350,7 @@ export async function oeffnungenSammeln(u: Umgebung, schluessel: string): Promis
       await ablage.schreiben(ANTWORT + x, JSON.stringify(ant), false);
       neu.push(x);
     } catch (e) {
-      abgewiesen.push((e as Error).message.slice(0, 200));
+      abgewiesen.push(fehlerMeldung(e).slice(0, 200));
     }
   }
   // Quittieren bis zum letzten Brief, vor dem alles erledigt ist.
@@ -343,7 +366,7 @@ export async function oeffnungenSammeln(u: Umgebung, schluessel: string): Promis
   }
   const fehlen: number[] = [];
   for (let x = 1; x <= v; x++) if ((await ablage.lesen(ANTWORT + x)) === null) fehlen.push(x);
-  return { fehlen, neu, abgewiesen, paket: paket || (await ablage.lesen(PAKET)) !== null };
+  return { fehlen, neu, abgewiesen, paket: paketPasst(paketBlaetter(await ablage.lesen(PAKET), v), st.wurzel) };
 }
 
 /** Die Adresse, unter der der Adapter die Antwort der Gelosten x liefert (nie im Netz). */
@@ -430,29 +453,15 @@ export async function annehmenWegB(u: Umgebung, schluessel: string, fortschritt:
     const t = st.t;
     if (typeof t !== 'number' || !Number.isInteger(t) || t < 1 || t > a.validatoren.length) fehler('Stand: t', 'antwort');
     if (a.validatoren.length - fehlend.length < t) fehler(`zu wenige Antworten für den Ausweg: ${a.validatoren.length - fehlend.length}, verlangt ${String(t)}`, 'reihenfolge');
-    let abschnitte: unknown;
-    try {
-      abschnitte = JSON.parse(roh);
-    } catch {
-      return fehler('Paket im Gerät unlesbar', 'geraet');
-    }
-    // Gesichert hat oeffnungenSammeln die geprüften Abschnitte des Pakets: eine
-    // Liste mit einem Objekt je Geloste, jedes mit einer Liste von Blättern
-    // (je 64 Hex-Zeichen). Jede andere Form ist im Gerät unlesbar.
-    if (
-      !Array.isArray(abschnitte) ||
-      abschnitte.length !== a.validatoren.length ||
-      !abschnitte.every((ab) => ab && typeof ab === 'object' && !Array.isArray(ab) && Array.isArray(ab.blaetter) && ab.blaetter.every((h: unknown) => typeof h === 'string' && HEX64.test(h)))
-    ) {
-      fehler('Paket im Gerät unlesbar', 'geraet');
-    }
-    alle = (abschnitte as PaketAbschnitt[]).flatMap((ab) => ab.blaetter);
+    const blaetter = paketBlaetter(roh, a.validatoren.length);
+    if (blaetter === null) return fehler('Paket im Gerät unlesbar', 'geraet');
+    alle = blaetter;
     // Beim Sammeln ergaben die Blätter die Wurzel auf der Kette. Tun sie es hier
     // nicht mehr, ist das Paket im Gerät beschädigt: das sofort melden, sonst
     // nennt annehmenAlsStelle nur die fehlende Antwort. Mit der Antwort
     // selbst geht es ohne das Paket weiter.
     if (typeof st.wurzel !== 'string' || !HEX64.test(st.wurzel)) fehler('Stand: Wurzel', 'antwort');
-    if (mitArt('geraet', () => merkleWurzel(alle as string[])) !== st.wurzel) {
+    if (!paketPasst(blaetter, st.wurzel)) {
       fehler(`Paket im Gerät beschädigt: die Blätter ergeben nicht die Wurzel auf der Kette -- die Öffnung der Gelosten ${fehlend.join(', ')} sammeln`, 'geraet');
     }
   }

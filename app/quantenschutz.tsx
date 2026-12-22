@@ -11,6 +11,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { router, useFocusEffect } from 'expo-router';
 import { useLanguage } from '@/contexts/LanguageContext';
 import { useWallet } from '@/contexts/WalletContext';
+import { fehlerMeldung } from '@/lib/quantenS';
 import { theme } from '@/constants/aequitas-theme';
 import { withTimeout } from '@/lib/signer';
 import { pqHashFuerWallet, pqHashGemerkt, pqHashVergessen, pqStand, zusageHinterlegen, zusageSchonDa, type PQStand } from '@/lib/pq';
@@ -56,7 +57,7 @@ export default function Quantenschutz() {
         setMeldung({ ok: false, text: t('pq.fehler').replace('{grund}', r.meldung ?? '') });
       }
     } catch (e: any) {
-      setMeldung({ ok: false, text: t('pq.fehler').replace('{grund}', e?.message ?? '') });
+      setMeldung({ ok: false, text: t('pq.fehler').replace('{grund}', fehlerMeldung(e)) });
     } finally {
       setLaeuft(false);
       laden();

@@ -1267,6 +1267,21 @@ describe('Nr. 140 Teil 2c: Arten der Fehler der Stelle in Weg B', () => {
       await su.ablage!.schreiben(STELLE_PAKET, ersterAnders({ ...p[0], blaetter }), false);
       expect(await artVon(annehmenWegB(su, S))).toEqual({ art: 'geraet', meldung: 'Paket im Gerät beschädigt: die Blätter ergeben nicht die Wurzel auf der Kette -- die Öffnung der Gelosten 3 sammeln' });
     }
+    // H1 der Nachprüfung von #226: ein neues Paket des Ausgebers ersetzt ein
+    // beschädigtes oder unlesbares im Gerät -- vorher blieb das alte liegen --,
+    // aber nie eines, das passt.
+    for (const da of ['kein json', ersterAnders({ ...p[0], blaetter: bl.slice(1) }), JSON.stringify(p.map((x) => ({ ...x, blaetter: [] })))]) {
+      await su.ablage!.schreiben(STELLE_PAKET, da, false);
+      expect((await oeffnungenSammeln(su, S)).paket).toBe(false);
+      await paketSenden(w.ua, wallet(AUSGEBER));
+      expect(await oeffnungenSammeln(su, S)).toMatchObject({ fehlen: [3], abgewiesen: [], paket: true });
+      expect(await su.ablage!.lesen(STELLE_PAKET)).toBe(paket);
+    }
+    const passt = JSON.stringify(p, null, 1);
+    await su.ablage!.schreiben(STELLE_PAKET, passt, false);
+    await paketSenden(w.ua, wallet(AUSGEBER));
+    expect(await oeffnungenSammeln(su, S)).toMatchObject({ abgewiesen: [], paket: true });
+    expect(await su.ablage!.lesen(STELLE_PAKET)).toBe(passt);
     await su.ablage!.loeschen(STELLE_PAKET);
     expect(await artVon(annehmenWegB(su, S))).toEqual({ art: 'reihenfolge', meldung: 'die Öffnung der Gelosten 3 fehlt noch, und es gibt kein Paket des Ausgebers -- erst sammeln' });
     await su.ablage!.schreiben(STELLE_PAKET, paket, false);
