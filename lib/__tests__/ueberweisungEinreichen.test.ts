@@ -117,6 +117,7 @@ describe('Was die Seite nach dem Einreichen sagt', () => {
     ['Commit mit offenem Ausgang', fehler('Transfer failed: commit failed, outcome unknown (not rolled back): server busy', -32603)],
     ['Nonce schon reserviert', fehler('nonce already reserved: tx=7 expected=8', -32603)],
     ['Folger leitet nicht weiter, mit dem Text einer Ablehnung', fehler('could not forward: server busy', -32005)],
+    ['Folger leitet nicht weiter, ebenso auf Deutsch', fehler('konnte nicht weiterleiten: dieser Knoten nimmt gerade nichts an', -32005)],
     ['neuer Grund', fehler('ein neuer Grund')],
     ['Missbrauch: "user rejected" vom Knoten ist kein Abbruch der Person', fehler('user rejected')],
     ['Missbrauch: "user denied" vom Knoten (ethers macht daraus ACTION_REJECTED)', fehler('user denied')],
