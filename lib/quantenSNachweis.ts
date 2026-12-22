@@ -13,7 +13,7 @@
 // Das zeigt: genau diese Praeparation war bei der Ausgabe festgelegt, so viele
 // Messfehler gab es. Es zeigt NICHT, dass ein Quantenrechner gemessen hat.
 import { ethers } from 'ethers';
-import { CHAIN_ID, QuantenSFehler, abschnitt, kanonisch, merkleWurzel, probeHashV2, unterschriftVon, type QuantenSArt } from './quantenS';
+import { CHAIN_ID, QuantenSFehler, abschnitt, kanonisch, merkleWurzel, mitArt, probeHashV2, unterschriftVon, type QuantenSArt } from './quantenS';
 import { ABSCHNITT_MAX, apiPruefen, holeJson, type Umgebung, type ValidatorAngabe } from './quantenSInhaberin';
 import { probeTeilHash, pruefsumme } from './quantenSStelle';
 
@@ -175,9 +175,9 @@ export function nachweisePruefen(K: string, validatoren: string[], nw: Nachweis[
       ber.stichprobe[s] += stellen[s].length;
     }
   });
-  ber.wurzel = merkleWurzel(blaetter);
+  ber.wurzel = mitArt('antwort', () => merkleWurzel(blaetter));
   if (ber.wurzel !== nw[0].wurzel) fehler('die Werte ergeben nicht die Wurzel, die der Validator nennt', 'pruefung');
-  ber.proben = [probeHashV2(K, 0, teile[0]), probeHashV2(K, 1, teile[1])];
+  ber.proben = [mitArt('antwort', () => probeHashV2(K, 0, teile[0])), mitArt('antwort', () => probeHashV2(K, 1, teile[1]))];
   if (nw[0].proben.length !== 2 || ber.proben[0] !== nw[0].proben[0] || ber.proben[1] !== nw[0].proben[1]) fehler('Werte und Salze ergeben nicht die Proben, die der Validator nennt', 'pruefung');
   if (soll !== null) {
     if (ber.wurzel !== soll) fehler('BEFUND: die offengelegte Praeparation ergibt nicht die Wurzel der Ausgabe', 'pruefung');

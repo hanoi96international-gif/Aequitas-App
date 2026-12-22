@@ -40,7 +40,7 @@
 
 import { ethers } from 'ethers';
 import { ablegen, abholen, quittieren } from './briefkasten';
-import { QuantenSFehler, abschnitt, abschnittPruefen, adresseVon, kanonisch, merkleWurzel, unterschreiben, unterschriftVon, vorlageText, type PaketAbschnitt, type QuantenSArt } from './quantenS';
+import { QuantenSFehler, abschnitt, abschnittPruefen, adresseVon, kanonisch, merkleWurzel, mitArt, unterschreiben, unterschriftVon, vorlageText, type PaketAbschnitt, type QuantenSArt } from './quantenS';
 import { Zusammensetzer, einpacken, oeffnen, type Nachricht } from './quantenSHuelle';
 import { holeJson, stand, type Umgebung } from './quantenSInhaberin';
 import { REGISTER_MAX, registerLesen } from './quantenSPraeparator';
@@ -115,7 +115,7 @@ async function vorpruefen(u: Umgebung, schluessel: string, vorlageRoh: string) {
   if (typeof n !== 'number' || !Number.isInteger(n) || n < 2 || vl.x.length !== n) fehler('Vorlage: x passt nicht zu n auf der Kette', 'pruefung');
   const inhaber = st.inhaber;
   if (typeof inhaber !== 'string' || !ADRESSE.test(inhaber)) fehler('Stand: Inhaberin', 'antwort');
-  if (!kanonisch(vl.vorlage) || !unterschriftVon(vorlageText(K, b, vl.x), vl.vorlage, inhaber)) fehler('die Vorlage ist nicht von der Inhaberin auf der Kette unterschrieben', 'pruefung');
+  if (!kanonisch(vl.vorlage) || !unterschriftVon(mitArt('eingabe', () => vorlageText(K, b, vl.x)), vl.vorlage, inhaber)) fehler('die Vorlage ist nicht von der Inhaberin auf der Kette unterschrieben', 'pruefung');
   return { ich, vl, K, b, n, v: vl.validatoren.length, los: vl.validatoren };
 }
 
@@ -301,7 +301,7 @@ export async function oeffnungenSammeln(u: Umgebung, schluessel: string): Promis
           abschnittPruefen(ab, a.k, n, v, i + 1, a.validatoren[i]);
           blaetter.push(...ab.blaetter);
         });
-        if (merkleWurzel(blaetter) !== st.wurzel) fehler('Paket: die Blätter ergeben nicht die Wurzel auf der Kette', 'pruefung');
+        if (mitArt('antwort', () => merkleWurzel(blaetter)) !== st.wurzel) fehler('Paket: die Blätter ergeben nicht die Wurzel auf der Kette', 'pruefung');
         if ((await ablage.lesen(PAKET)) === null) {
           await ablage.schreiben(PAKET, JSON.stringify(abschnitte), false);
           paket = true;

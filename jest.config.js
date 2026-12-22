@@ -12,9 +12,11 @@ module.exports = {
   // scheitert jetzt nach 120 s.
   testTimeout: 120_000,
   // @noble/post-quantum (lib/pq.ts) und seine @noble-Abhaengigkeiten sind
-  // reine ES-Module: Jest muss sie wie die Expo-Pakete uebersetzen.
+  // reine ES-Module: Jest muss sie wie die Expo-Pakete uebersetzen. Ebenso
+  // plist ab 5 (overrides in package.json); es kommt ueber
+  // @expo/config-plugins, das plugins/ laedt.
   transformIgnorePatterns: [
-    expo.transformIgnorePatterns[0].replace('(?!(.pnpm|', '(?!(.pnpm|@noble|'),
+    expo.transformIgnorePatterns[0].replace('(?!(.pnpm|', '(?!(.pnpm|@noble|plist/|'),
     ...expo.transformIgnorePatterns.slice(1),
   ],
 };

@@ -42,6 +42,7 @@ import {
   kanonisch,
   unterschriftVon,
   hexZuBits,
+  mitArt,
   N_MAX,
   V_MAX,
   pubVon,
@@ -736,7 +737,7 @@ async function neuMit(
     const chiffrate: string[] = [];
     for (let x = 1; x <= v; x++) {
       const pub = await pubFuer(x);
-      chiffrate.push(basenVerschluesseln(pub, an, n, x, inhaberin, basen[x - 1], u.zufall));
+      chiffrate.push(mitArt('antwort', () => basenVerschluesseln(pub, an, n, x, inhaberin, basen[x - 1], u.zufall)));
     }
     zustand.basenHash = chiffrate.map(basenHash);
     zustand.verschluesseltAn = an;
@@ -981,7 +982,7 @@ export async function einloesen(
   }
   if (st.c !== (b ^ mz)) fehler(`gewaehlt ist die andere Stelle; eine Vorlage fuer Stelle ${b} waere eine Doppelvorlage -- nicht unterschrieben`, 'kette');
   fortschritt('vorlage');
-  const vorlage = unterschreiben(schl, vorlageText(K, b, x));
+  const vorlage = unterschreiben(schl, mitArt('geraet', () => vorlageText(K, b, x)));
   return z.wegB && z.validatoren ? { k: K, b, x, vorlage, validatoren: [...z.validatoren] } : { k: K, b, x, vorlage };
 }
 

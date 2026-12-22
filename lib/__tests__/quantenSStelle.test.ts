@@ -207,8 +207,8 @@ describe('Annahmestelle: der ganze Weg', () => {
     await expect(annehmenAlsStelle(w.u, SCHL, vorlageText_(), VALIDATOREN)).rejects.toThrow('BEFUND');
   });
 
-  // Vierte Spalte: die Art des Fehlers (Nr. 140 Teil 2e).
-  const angriffe: [string, (w: Welt) => string | void, string, QuantenSArt | undefined][] = [
+  // Vierte Spalte: die Art des Fehlers (Nr. 140 Teil 2e und 2f).
+  const angriffe: [string, (w: Welt) => string | void, string, QuantenSArt][] = [
     ['Vorlage fuer die andere Stelle', () => vorlageText_({ ...V.vorlage, b: 0 }), 'nicht dieses Konto', 'pruefung'],
     ['von jemand anderem unterschrieben', () => vorlageText_({ ...V.vorlage, vorlage: unterschreiben('82'.repeat(32), vorlageText(V.k, V.b, V.vorlage.x)) }), 'nicht von der Inhaberin', 'pruefung'],
     ['x veraendert', () => vorlageText_({ ...V.vorlage, x: (V.vorlage.x[0] === '0' ? '1' : '0') + V.vorlage.x.slice(1) }), 'nicht von der Inhaberin', 'pruefung'],
@@ -223,12 +223,13 @@ describe('Annahmestelle: der ganze Weg', () => {
     ['alte Stichprobe (v1)', (w) => void (w.kette!.probe_art = 1), 'Stichprobe v2', 'kette'],
     ['zwei Fehlversuche (Urteil nicht eindeutig)', (w) => void (w.kette!.fehl = 2), 'Fehlversuche', 'kette'],
     // Die Fehler aus lib/quantenS.ts (hier abschnittPruefen und eciesOeffnen)
-    // laufen ohne Art durch; ihre Art folgt mit Nr. 140 Teil 2f.
-    ['Blatt vertauscht', (w) => void (w.abschnitt.blaetter[3] = w.abschnitt.blaetter[4]), 'Abschnitt', undefined],
+    // nennen ihre Art selbst (Nr. 140 Teil 2f): Unterschrift und MAC passen
+    // nicht, also pruefung.
+    ['Blatt vertauscht', (w) => void (w.abschnitt.blaetter[3] = w.abschnitt.blaetter[4]), 'Abschnitt', 'pruefung'],
     // Schon vor der Oeffnung (die eigene Meldung, nicht erst die der Ladung).
     ['Wurzel auf der Kette anders', (w) => void ((w.kette!.wurzel = '11'.repeat(32)), (w.vorFinal = 1e9)), 'ergeben nicht die Wurzel', 'pruefung'],
     ['Bindung der Stichprobe anders', (w) => void (w.kette!.proben = [w.kette!.proben[0], '22'.repeat(32)]), 'Bindung der Ausgabe', 'pruefung'],
-    ['Oeffnung fuer einen anderen Schluessel', (w) => void (w.oeffnung = V.falsche_oeffnung), 'nicht fuer diesen Schluessel', undefined],
+    ['Oeffnung fuer einen anderen Schluessel', (w) => void (w.oeffnung = V.falsche_oeffnung), 'nicht fuer diesen Schluessel', 'pruefung'],
     ['Oeffnung kommt nie (nicht final)', (w) => void (w.vorFinal = 1e9), 'gibt sie nicht heraus', 'kette'],
   ];
   it('letzter Versuch mit eindeutigem Urteil der Kette: eingeloest bzw. tot', async () => {
@@ -471,6 +472,15 @@ describe('Nr. 140 Teil 2e: die Fehler der Annahmestelle nennen ihre Art', () => 
       const u = umgebung({ status: 404, text: '' }, { ablage: { lesen: async () => roh, schreiben: async () => {}, loeschen: async () => {} } } as any);
       expect(await artVonAsync(nachweisLaden(u, SCHL, V.k))).toEqual(erwartet('geraet', meldung));
     }
+  });
+
+  it('Teil 2f: ein Formfehler aus lib/quantenS.ts in einer Antwort der Validatoren ist antwort', () => {
+    const { anteilPaketLesen } = require('../quantenSStelle');
+    // Ohne Art aus eciesOeffnen; die Annahmestelle nennt sie mit mitArt.
+    expect(artVon(() => oeffnungLesen(SCHL, 'zz', V.k, V.b, 1, 0, N))).toEqual(erwartet('antwort', 'Chiffrat: Form'));
+    expect(artVon(() => anteilPaketLesen(SCHL, '04', V.k, V.b, 1, 1, 0, N))).toEqual(erwartet('antwort', 'Chiffrat: zu kurz'));
+    // Ein Chiffrat fuer einen anderen Schluessel behaelt seine eigene Art.
+    expect(artVon(() => oeffnungLesen(SCHL, V.falsche_oeffnung, V.k, V.b, 1, 0, N))).toEqual(erwartet('pruefung', 'nicht fuer diesen Schluessel'));
   });
 
   it('validatorKennung: 404 vom eigenen Knoten und eine Antwort ohne Felder sind antwort, ein fremder Schluessel pruefung', async () => {

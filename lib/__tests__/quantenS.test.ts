@@ -11,13 +11,16 @@ import {
   binden,
   bindenNachricht,
   bitsZuHex,
+  basenVerschluesseln,
   eciesOeffnen,
+  eciesVerschluesseln,
   fuerInhaberinOeffnen,
   hashListe,
   hexZuBits,
   kanonisch,
   kNote,
   merkleWurzel,
+  mitArt,
   probeHashV2,
   pubVon,
   QuantenSFehler,
@@ -27,6 +30,7 @@ import {
   wahlNachricht,
   bestuende,
   type PaketAbschnitt,
+  type QuantenSArt,
 } from '../quantenS';
 
 const V = vektor as any;
@@ -34,6 +38,20 @@ const schl: string = V.inhaberin_schluessel_nur_test;
 const abschnitte: PaketAbschnitt[] = V.abschnitte.map((a: any) => a.abschnitt);
 const validatoren: string[] = V.abschnitte.map((a: any) => a.validator);
 const kopie = <T>(x: T): T => JSON.parse(JSON.stringify(x));
+
+// Nr. 140 Teil 2f: Art, Code und Meldung des geworfenen Fehlers; ein fremder
+// Fehler oder keiner faellt auf. Die Meldung legt die Pruefung fest, an der
+// der Fehler entstand.
+type Ergebnis = { art: unknown; code: unknown; meldung: string };
+const fehlerVon = (f: () => unknown): Ergebnis => {
+  try {
+    f();
+  } catch (e) {
+    return e instanceof QuantenSFehler ? { art: e.art, code: e.code, meldung: e.message } : { art: 'kein QuantenSFehler', code: undefined, meldung: String(e) };
+  }
+  return { art: 'kein Fehler', code: undefined, meldung: '' };
+};
+const erwartet = (art: QuantenSArt | undefined, meldung: string): Ergebnis => ({ art, code: undefined, meldung });
 
 describe('quantenS: wie der Knoten', () => {
   test('Schluessel, Adresse, oeffentlicher Schluessel', () => {
@@ -183,7 +201,7 @@ describe('quantenS: annehmen gegen die Kette', () => {
     const a = ab[i];
     a.sig = unterschreiben(
       V.abschnitte[i].validator_schluessel_nur_test,
-      antwortNachricht(V.k, a.x, a.von, a.bis, hashListe(a.blaetter), a.fuer_inhaberin, a.buendel_hash, a.buendel_sig_hash, a.teile, a.zaehlung),
+      antwortNachricht(V.k, a.x, a.von, a.bis, hashListe(a.blaetter), a.fuer_inhaberin, a.buendel_hash, a.buendel_sig_hash, a.teile, a.zaehlung, a.basen_hash),
     );
     return ab;
   };
@@ -237,5 +255,124 @@ describe('quantenS: annehmen gegen die Kette', () => {
     expect(() => lauf({ validatoren: [validatoren[1], validatoren[0]] })).toThrow('nicht von Validator 1');
     expect(() => lauf({ schluessel: '52'.repeat(32) })).toThrow('gehoert nicht zur Bestellung');
     expect(() => lauf({ abschnitte: kopie(abschnitte).slice(0, 1) })).toThrow('1 Abschnitte fuer 2');
+  });
+
+  test('Nr. 140 Teil 2f: jeder Fehler von annehmen nennt seine Art', () => {
+    const mit = (f: (s: Record<string, unknown>) => void) => {
+      const s = stand();
+      f(s);
+      return () => lauf({ stand: s });
+    };
+    // kette: der Stand auf der Kette laesst die Annahme nicht zu.
+    expect(fehlerVon(() => lauf({ stand: null }))).toEqual(erwartet('kette', 'der Token steht nicht auf der Kette'));
+    expect(fehlerVon(mit((s) => (s.probe_art = undefined)))).toEqual(erwartet('kette', 'auf der Kette kein Token mit Stichprobe v2'));
+    expect(fehlerVon(mit((s) => (s.inhaber = validatoren[0])))).toEqual(erwartet('kette', 'auf der Kette gehoert der Token jemand anderem'));
+    expect(fehlerVon(mit((s) => (s.tot = true)))).toEqual(erwartet('kette', 'der Token ist tot'));
+    expect(fehlerVon(mit((s) => (s.gebunden = true)))).toEqual(erwartet('kette', 'BEFUND: der Token ist schon gebunden oder angemeldet, bevor die Inhaberin ihn angenommen hat'));
+    // pruefung: Kette, Bestellung und Abschnitte passen nicht zusammen.
+    expect(fehlerVon(mit((s) => (s.n = 12)))).toEqual(erwartet('pruefung', 'n oder v auf der Kette weichen ab'));
+    expect(fehlerVon(mit((s) => (s.stellen = [bestellung.stellen[1].adresse, bestellung.stellen[0].adresse])))).toEqual(erwartet('pruefung', 'die Annahmestellen auf der Kette weichen von der Bestellung ab'));
+    expect(fehlerVon(mit((s) => (s.wurzel = '00'.repeat(32))))).toEqual(erwartet('pruefung', 'die Blaetter ergeben nicht die Wurzel auf der Kette'));
+    expect(fehlerVon(mit((s) => (s.proben = [V.proben[1], V.proben[0]])))).toEqual(erwartet('pruefung', 'Probe 0 passt nicht zu den Teil-Hashes der Validatoren'));
+    expect(fehlerVon(() => lauf({ abschnitte: neuUnterschrieben(1, (a) => (a.zaehlung![1] = [a.zaehlung![1][0], 2])) }))).toEqual(erwartet('pruefung', 'BEFUND: nach den Zaehlungen der Validatoren bestuende die ehrliche Vorlage an Stelle 1 nicht'));
+    expect(fehlerVon(() => lauf({ abschnitte: neuUnterschrieben(0, (a) => (a.fuer_inhaberin = V.falsch_fuer_inhaberin)) }))).toEqual(erwartet('pruefung', 'nicht fuer diesen Schluessel'));
+    expect(fehlerVon(() => lauf({ validatoren: [validatoren[1], validatoren[0]] }))).toEqual(erwartet('pruefung', 'Abschnitt 1 ist nicht von Validator 1 unterschrieben'));
+    // Die Bestellung nennt die Basen im Klartext; der Validator unterschreibt
+    // den Hash eines Chiffrats, das die Inhaberin ihm nie schickte.
+    expect(fehlerVon(() => lauf({ abschnitte: neuUnterschrieben(0, (a) => (a.basen_hash = '11'.repeat(32))) }))).toEqual(erwartet('pruefung', 'BEFUND: Validator 1 hat nicht in den eigenen Basen praepariert (Chiffrat getauscht)'));
+    // antwort: der Stand oder ein Abschnitt hat nicht die erwartete Form,
+    // auch ein Blatt oder Teil-Hash, den der Validator so unterschrieben hat.
+    // Das Blatt prueft erst merkleWurzel (mit mitArt); die Teil-Hashes prueft
+    // schon v2Pruefen, vor probeHashV2.
+    expect(fehlerVon(mit((s) => (s.t = 3)))).toEqual(erwartet('antwort', 'Schwelle oder Toleranz'));
+    expect(fehlerVon(mit((s) => (s.wurzel = 'xx')))).toEqual(erwartet('antwort', 'Wurzel oder Proben'));
+    expect(fehlerVon(() => lauf({ abschnitte: kopie(abschnitte).slice(0, 1) }))).toEqual(erwartet('antwort', '1 Abschnitte fuer 2 Validatoren'));
+    expect(fehlerVon(() => lauf({ abschnitte: neuUnterschrieben(0, (a) => (a.teile = null)) }))).toEqual(erwartet('antwort', 'Teil-Hashes oder Zaehlung fehlen'));
+    expect(fehlerVon(() => lauf({ abschnitte: neuUnterschrieben(0, (a) => (a.zaehlung![0] = [6, 0])) }))).toEqual(erwartet('antwort', 'Teil-Hash oder Zaehlung'));
+    expect(fehlerVon(() => lauf({ abschnitte: neuUnterschrieben(0, (a) => (a.blaetter[2] = 'zz')) }))).toEqual(erwartet('antwort', 'Blatt'));
+    expect(fehlerVon(() => lauf({ abschnitte: neuUnterschrieben(0, (a) => (a.teile![0] = 'zz')) }))).toEqual(erwartet('antwort', 'Teil-Hash oder Zaehlung'));
+    // eingabe: K und die Liste der Validatoren kommen aus der App.
+    expect(fehlerVon(() => lauf({ K: 'kein K' }))).toEqual(erwartet('eingabe', 'K'));
+    expect(fehlerVon(() => lauf({ validatoren: ['x'] }))).toEqual(erwartet('eingabe', 'Validatoren'));
+    // geraet: der Schluessel im Geraet gehoert nicht zur Bestellung.
+    expect(fehlerVon(() => lauf({ schluessel: '52'.repeat(32) }))).toEqual(erwartet('geraet', 'Schluessel gehoert nicht zur Bestellung'));
+  });
+});
+
+describe('Nr. 140 Teil 2f: die Fehler aus lib/quantenS.ts nennen ihre Art', () => {
+  const c: string = abschnitte[0].fuer_inhaberin;
+  const nullen = (n: number) => new Uint8Array(n);
+  const zufall = (n: number) => new Uint8Array(n).fill(7);
+
+  test('mitArt gibt nur einem Fehler dieser Datei ohne Art und ohne Code die Art', () => {
+    expect(mitArt('antwort', () => 42)).toBe(42);
+    // Ohne mitArt hat ein Formfehler keine Art, mit mitArt die des Aufrufers.
+    expect(fehlerVon(() => eciesOeffnen(schl, 'zz'))).toEqual(erwartet(undefined, 'Chiffrat: Form'));
+    expect(fehlerVon(() => mitArt('antwort', () => eciesOeffnen(schl, 'zz')))).toEqual(erwartet('antwort', 'Chiffrat: Form'));
+    expect(fehlerVon(() => mitArt('geraet', () => merkleWurzel([])))).toEqual(erwartet('geraet', 'keine Blaetter'));
+    // Eine Art, die der Fehler schon hat, bleibt.
+    expect(fehlerVon(() => mitArt('antwort', () => eciesOeffnen(schl, V.falsch_fuer_inhaberin)))).toEqual(erwartet('pruefung', 'nicht fuer diesen Schluessel'));
+    // Ein Fehler mit Code (der Code bringt die Art geraet mit) bleibt, wie er ist.
+    expect(fehlerVon(() => mitArt('antwort', () => { throw new QuantenSFehler('Zustand', 'keine_ablage'); }))).toEqual({ art: 'geraet', code: 'keine_ablage', meldung: 'Zustand' });
+    // Eine Unterklasse und ein fremder Fehler gehen unveraendert weiter.
+    class Unter extends QuantenSFehler {}
+    const u = new Unter('unter');
+    const t = new TypeError('fremd');
+    for (const e of [u, t]) {
+      let gefangen: unknown;
+      try {
+        mitArt('antwort', () => {
+          throw e;
+        });
+      } catch (x) {
+        gefangen = x;
+      }
+      expect(gefangen).toBe(e);
+    }
+    expect(u.art).toBeUndefined();
+  });
+
+  test('Chiffrat: falscher Schluessel pruefung, Form antwort, Inhalt antwort oder pruefung', () => {
+    expect(fehlerVon(() => eciesOeffnen(schl, V.falsch_fuer_inhaberin))).toEqual(erwartet('pruefung', 'nicht fuer diesen Schluessel'));
+    expect(fehlerVon(() => fuerInhaberinOeffnen(schl, V.falsch_fuer_inhaberin, V.k, 0, 5))).toEqual(erwartet('pruefung', 'nicht fuer diesen Schluessel'));
+    expect(fehlerVon(() => fuerInhaberinOeffnen(schl, 'zz', V.k, 0, 5))).toEqual(erwartet('antwort', 'Chiffrat: Form'));
+    expect(fehlerVon(() => fuerInhaberinOeffnen(schl, '04', V.k, 0, 5))).toEqual(erwartet('antwort', 'Chiffrat: zu kurz'));
+    expect(fehlerVon(() => fuerInhaberinOeffnen(schl, c, '0'.repeat(64), 0, 5))).toEqual(erwartet('pruefung', 'fuer die Inhaberin: passt nicht'));
+    const an = (klar: string) => eciesVerschluesseln(pubVon(schl), new TextEncoder().encode(klar), zufall);
+    expect(fehlerVon(() => fuerInhaberinOeffnen(schl, an('kein json'), V.k, 0, 5))).toEqual(erwartet('antwort', 'fuer die Inhaberin: kein JSON'));
+    const inhalt = JSON.parse(new TextDecoder().decode(eciesOeffnen(schl, c)));
+    expect(fehlerVon(() => fuerInhaberinOeffnen(schl, an(JSON.stringify({ ...inhalt, x: '2' })), inhalt.k, inhalt.von, inhalt.bis))).toEqual(erwartet('antwort', 'fuer die Inhaberin: x'));
+    expect(fuerInhaberinOeffnen(schl, an(JSON.stringify(inhalt)), inhalt.k, inhalt.von, inhalt.bis)).toBe(inhalt.x);
+  });
+
+  test('Abschnitt: Form antwort, Unterschrift pruefung', () => {
+    const a = kopie(abschnitte[0]);
+    expect(fehlerVon(() => abschnittPruefen(a, V.k, V.n, V.v, 1, validatoren[1]))).toEqual(erwartet('pruefung', 'Abschnitt 1 ist nicht von Validator 1 unterschrieben'));
+    a.buendel_hash = 'xx';
+    expect(fehlerVon(() => abschnittPruefen(a, V.k, V.n, V.v, 1, validatoren[0]))).toEqual(erwartet('antwort', 'Abschnitt 1 hat nicht die Form'));
+  });
+
+  test('Zufall, Bits und Bindung im Geraet: geraet', () => {
+    expect(fehlerVon(() => eciesVerschluesseln(pubVon(schl), new Uint8Array(1), nullen))).toEqual(erwartet('geraet', 'Zufall'));
+    expect(fehlerVon(() => eciesVerschluesseln(pubVon(schl), new Uint8Array(1), (n) => new Uint8Array(n - 1)))).toEqual(erwartet('geraet', 'Zufall'));
+    expect(fehlerVon(() => bitsZuHex('2'))).toEqual(erwartet('geraet', 'Bits'));
+    expect(fehlerVon(() => hexZuBits('g', 4))).toEqual(erwartet('geraet', 'Bits: Form'));
+    expect(fehlerVon(() => hexZuBits('f', 1))).toEqual(erwartet('geraet', 'Bits: Rest'));
+    expect(fehlerVon(() => binden('2', 0))).toEqual(erwartet('geraet', 'Bindung'));
+    expect(fehlerVon(() => binden(V.y, 2))).toEqual(erwartet('geraet', 'Bindung'));
+  });
+
+  test('Basen: fremder Schluessel pruefung; Zufall, Nummer und Basen geraet; Form des Schluessels ohne Art', () => {
+    const pub = V.abschnitte[0].validator_pub ?? pubVon(V.abschnitte[0].validator_schluessel_nur_test);
+    const basen = '0'.repeat(abschnitte[0].bis - abschnitte[0].von);
+    expect(fehlerVon(() => basenVerschluesseln(pubVon(schl), validatoren, V.n, 1, V.inhaberin, basen, zufall))).toEqual(erwartet('pruefung', 'Validator: Schluessel gehoert nicht zur Adresse'));
+    expect(fehlerVon(() => basenVerschluesseln(pub, validatoren, V.n, 1, V.inhaberin, basen, nullen))).toEqual(erwartet('geraet', 'Zufall'));
+    // Nummer und Basen berechnet die Inhaberin im Geraet.
+    expect(fehlerVon(() => basenVerschluesseln(pub, validatoren, V.n, 0, V.inhaberin, basen, zufall))).toEqual(erwartet('geraet', `Nummer 0 bei ${validatoren.length} Validatoren`));
+    expect(fehlerVon(() => basenVerschluesseln(pub, validatoren, V.n, 1, V.inhaberin, basen + '0', zufall))).toEqual(erwartet('geraet', `Basen: ${basen.length} Bits verlangt, nur 0 und 1`));
+    expect(fehlerVon(() => basenVerschluesseln(pub, validatoren, V.n, 1, V.inhaberin, '2'.repeat(basen.length), zufall))).toEqual(erwartet('geraet', `Basen: ${basen.length} Bits verlangt, nur 0 und 1`));
+    // Die Form des Schluessels haengt von seiner Herkunft ab: die Art nennt der Aufrufer (mitArt).
+    expect(fehlerVon(() => basenVerschluesseln('04zz', validatoren, V.n, 1, V.inhaberin, basen, zufall))).toEqual(erwartet(undefined, 'Validator: Form'));
+    expect(basenVerschluesseln(pub, validatoren, V.n, 1, V.inhaberin, basen, zufall)).toMatch(/^04[0-9a-f]+$/);
   });
 });

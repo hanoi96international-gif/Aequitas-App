@@ -29,7 +29,7 @@
 // Antworten des Knotens höchstens ANTWORT_MAX Zeichen.
 
 import { ethers } from 'ethers';
-import { CHAIN_ID, QuantenSFehler, adresseVon, bestuende, merklePfade, unterschreiben, type KettenStand, type QuantenSArt } from './quantenS';
+import { CHAIN_ID, QuantenSFehler, adresseVon, bestuende, merklePfade, mitArt, unterschreiben, type KettenStand, type QuantenSArt } from './quantenS';
 import { TAKT_MS, WARTEN_MAX_MS, stand, type Umgebung } from './quantenSInhaberin';
 import { nachweisLaden, nachweisVergessen, nachweiseGesichert, type NachweisStoff } from './quantenSStelle';
 
@@ -226,7 +226,7 @@ export async function nachweisFuehren(u: Umgebung, schluesselHex: string, K: str
   // Offenlegen ab dem Stand der Kette, in Teilen; je Stelle w und Merkle-Pfad.
   const offenAb = (lage as { offen: number }).offen;
   if (offenAb > s.probe.length) fehler('die Kette nennt mehr offene Stellen, als die Stichprobe hat', 'pruefung');
-  const pfade = merklePfade(s.blaetter, s.probe.slice(offenAb));
+  const pfade = mitArt('geraet', () => merklePfade(s.blaetter, s.probe.slice(offenAb)));
   let letzt: Record<string, unknown> = {};
   for (let ab = offenAb; ab < s.probe.length; ab += TEIL) {
     fortschritt('offenlegen', { offen: ab, von: s.probe.length });

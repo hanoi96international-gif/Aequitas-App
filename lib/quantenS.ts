@@ -95,11 +95,17 @@ export type QuantenSCode = (typeof CODES)[number];
  * lib/quantenSNachweis.ts und lib/quantenSStelleNachweis.ts (Teil 2b-1),
  * lib/quantenSInhaberinPaket.ts (Teil 2b-2), lib/quantenSStelleWegB.ts
  * (Teil 2c), lib/quantenSHuelle.ts (Teil 2d) und lib/quantenSStelle.ts
- * (Teil 2e, auch nachweisLaden) selbst werfen. Fehler, die nur durch ihre
- * Funktionen laufen, bleiben, wie sie sind: die Fehler dieser Datei (fehler
- * ohne Art, etwa aus annehmen, hexZuBits, abschnittPruefen oder
- * eciesOeffnen) und fremde Fehler, etwa aus SecureStore oder der Ablage,
- * haben keine Art. Die Formfehler dieser Datei und die Bibliotheken der
+ * (Teil 2e, auch nachweisLaden) selbst werfen. In dieser Datei (Teil 2f)
+ * nennen annehmen, abschnittPruefen, fuerInhaberinOeffnen, bitsZuHex,
+ * hexZuBits und binden ihre Art selbst, ebenso der Zufall in
+ * eciesVerschluesseln, die Nummer, die Basen und ein Schluessel, der nicht
+ * zur Adresse gehoert, in basenVerschluesseln und ein Chiffrat, das nicht
+ * zum Schluessel passt (eciesOeffnen). Die uebrigen Formfehler von
+ * merkleWurzel, merklePfade, probeHashV2, vorlageText, eciesOeffnen,
+ * eciesVerschluesseln und basenVerschluesseln haengen von der Herkunft der
+ * Daten ab und haben hier keine Art; jeder Aufruf in den genannten
+ * Bibliotheken und in dieser Datei nennt sie mit mitArt. Fremde Fehler,
+ * etwa aus SecureStore oder der Ablage, haben keine Art. Die Bibliotheken der
  * uebrigen Schritte folgen in weiteren Teilen von Nr. 140.
  * Die Token-Seite zeigt in jeder Sprache ausser Deutsch den Text der Art und
  * darunter die Meldung als technische Angabe; hat ein Fehler mit Art keine
@@ -130,8 +136,30 @@ export class QuantenSFehler extends Error {
     }
   }
 }
-function fehler(text: string): never {
-  throw new QuantenSFehler(text);
+function fehler(text: string, art?: QuantenSArt): never {
+  throw new QuantenSFehler(text, art);
+}
+
+/**
+ * mitArt ruft f und gibt einem Fehler ohne Art und ohne Code, den diese Datei
+ * wirft (genau QuantenSFehler, keine Unterklasse), die Art art, mit derselben
+ * Meldung. Fuer die Funktionen, deren Formfehler von der Herkunft ihrer
+ * Daten abhaengen
+ * (merkleWurzel, merklePfade, probeHashV2, vorlageText, eciesOeffnen,
+ * eciesVerschluesseln, basenVerschluesseln): die Art nennt der Aufrufer, der
+ * die Herkunft kennt. Ein Fehler mit Art oder Code und jeder fremde Fehler
+ * gehen unveraendert weiter; nichts wird verschluckt. Nur fuer synchrone
+ * Funktionen.
+ */
+export function mitArt<T>(art: QuantenSArt, f: () => T): T {
+  try {
+    return f();
+  } catch (e) {
+    if (e instanceof QuantenSFehler && e.constructor === QuantenSFehler && e.art === undefined && e.code === undefined) {
+      throw new QuantenSFehler(e.message, art);
+    }
+    throw e;
+  }
 }
 
 const utf8 = (s: string) => ethers.toUtf8Bytes(s);
@@ -361,7 +389,7 @@ export function eciesOeffnen(schluesselHex: string, chiffratHex: string): Uint8A
   const ke = k.slice(0, 16);
   const km = ethers.getBytes(ethers.sha256(k.slice(16, 32)));
   const soll = ethers.getBytes(ethers.computeHmac('sha256', km, em));
-  if (!gleich(soll, tag)) fehler('nicht fuer diesen Schluessel');
+  if (!gleich(soll, tag)) fehler('nicht fuer diesen Schluessel', 'pruefung');
   return ctr(ke, em.slice(0, 16)).decrypt(em.slice(16));
 }
 
@@ -375,13 +403,13 @@ export function eciesVerschluesseln(pubHex: string, klar: Uint8Array, zufall: (n
   let eph = '';
   for (let i = 0; i < 8 && !eph; i++) {
     const r = zufall(32);
-    if (r.length !== 32) fehler('Zufall');
+    if (r.length !== 32) fehler('Zufall', 'geraet');
     const k = BigInt(ethers.hexlify(r));
     if (k > 0n && k < N_KURVE) eph = ethers.hexlify(r);
   }
-  if (!eph) fehler('Zufall');
+  if (!eph) fehler('Zufall', 'geraet');
   const iv = zufall(16);
-  if (iv.length !== 16) fehler('Zufall');
+  if (iv.length !== 16) fehler('Zufall', 'geraet');
   let geteilt: Uint8Array;
   const sk = new ethers.SigningKey(eph);
   try {
@@ -410,7 +438,9 @@ export function basenHash(chiffrat: string): string {
 
 /**
  * quantenSBasenVerschluesseln: y des Abschnitts x an dessen Validator
- * validatoren[x-1]; pubHex muss zu dieser Adresse gehoeren.
+ * validatoren[x-1]; pubHex muss zu dieser Adresse gehoeren. x und basen
+ * berechnet die Inhaberin im Geraet; ihre Formfehler haben die Art geraet.
+ * Die Formfehler des Schluessels haben keine Art (der Aufrufer nennt sie).
  */
 export function basenVerschluesseln(
   pubHex: string,
@@ -422,7 +452,7 @@ export function basenVerschluesseln(
   zufall: (n: number) => Uint8Array,
 ): string {
   const v = validatoren.length;
-  if (!Number.isInteger(x) || x < 1 || x > v) fehler(`Nummer ${x} bei ${v} Validatoren`);
+  if (!Number.isInteger(x) || x < 1 || x > v) fehler(`Nummer ${x} bei ${v} Validatoren`, 'geraet');
   const an = validatoren[x - 1].trim().toLowerCase();
   const pub = pubHex.trim().toLowerCase().replace(/^0x/, '');
   if (!ADRESSE.test(an) || !/^04[0-9a-f]{128}$/.test(pub)) fehler('Validator: Form');
@@ -432,31 +462,31 @@ export function basenVerschluesseln(
   } catch {
     fehler('Validator: kein Punkt der Kurve');
   }
-  if (ab !== an) fehler('Validator: Schluessel gehoert nicht zur Adresse');
+  if (ab !== an) fehler('Validator: Schluessel gehoert nicht zur Adresse', 'pruefung');
   const a = abschnitt(n, v, x);
-  if (!a || basen.length !== a.bis - a.von || !BITS.test(basen)) fehler(`Basen: ${a ? a.bis - a.von : 0} Bits verlangt, nur 0 und 1`);
+  if (!a || basen.length !== a.bis - a.von || !BITS.test(basen)) fehler(`Basen: ${a ? a.bis - a.von : 0} Bits verlangt, nur 0 und 1`, 'geraet');
   // Felder wie quantenSBasenInhalt (Go liest streng, die Reihenfolge ist egal).
   const klar = JSON.stringify({
     dom: DOM_BASEN, chain: CHAIN_ID, an, n, v, x, validatoren: validatorenHash(validatoren), inhaberin: inhaberin.toLowerCase(), basen,
   });
-  return eciesVerschluesseln(pub, utf8(klar), zufall);
+  return mitArt('antwort', () => eciesVerschluesseln(pub, utf8(klar), zufall));
 }
 
 /** quantenSFuerInhaberinOeffnen: x des Abschnitts [von, bis) als '0'/'1'. */
 export function fuerInhaberinOeffnen(schluesselHex: string, chiffratHex: string, K: string, von: number, bis: number): string {
-  const roh = eciesOeffnen(schluesselHex, chiffratHex);
+  const roh = mitArt('antwort', () => eciesOeffnen(schluesselHex, chiffratHex));
   let inhalt: any;
   try {
     inhalt = JSON.parse(ethers.toUtf8String(roh));
   } catch {
-    fehler('fuer die Inhaberin: kein JSON');
+    fehler('fuer die Inhaberin: kein JSON', 'antwort');
   }
   const schluesselOk =
     inhalt && typeof inhalt === 'object' && !Array.isArray(inhalt) && Object.keys(inhalt).sort().join(',') === 'bis,dom,k,von,x';
   if (!schluesselOk || inhalt.dom !== DOM_FUER_INHABERIN || inhalt.k !== K || inhalt.von !== von || inhalt.bis !== bis) {
-    fehler('fuer die Inhaberin: passt nicht');
+    fehler('fuer die Inhaberin: passt nicht', 'pruefung');
   }
-  if (typeof inhalt.x !== 'string' || inhalt.x.length !== bis - von || !BITS.test(inhalt.x)) fehler('fuer die Inhaberin: x');
+  if (typeof inhalt.x !== 'string' || inhalt.x.length !== bis - von || !BITS.test(inhalt.x)) fehler('fuer die Inhaberin: x', 'antwort');
   return inhalt.x;
 }
 
@@ -492,19 +522,19 @@ export function abschnittPruefen(ab: PaketAbschnitt, K: string, n: number, v: nu
     typeof ab.fuer_inhaberin !== 'string' ||
     (ab.basen_hash !== undefined && !HEX64.test(ab.basen_hash))
   ) {
-    fehler(`Abschnitt ${x} hat nicht die Form`);
+    fehler(`Abschnitt ${x} hat nicht die Form`, 'antwort');
   }
   const m = antwortNachricht(K, x, a.von, a.bis, hashListe(ab.blaetter), ab.fuer_inhaberin, ab.buendel_hash, ab.buendel_sig_hash, ab.teile, ab.zaehlung, ab.basen_hash ?? '');
-  if (!unterschriftVon(m, ab.sig, validator)) fehler(`Abschnitt ${x} ist nicht von Validator ${x} unterschrieben`);
+  if (!unterschriftVon(m, ab.sig, validator)) fehler(`Abschnitt ${x} ist nicht von Validator ${x} unterschrieben`, 'pruefung');
 }
 
 /** quantenSAntwortV2Pruefen: zwei Teil-Hashes, zwei Zaehlungen 0 <= Fehler <= Treffer <= Stellen. */
 function v2Pruefen(ab: PaketAbschnitt, stellen: number): void {
-  if (!ab.teile || !ab.zaehlung || ab.teile.length !== 2 || ab.zaehlung.length !== 2) fehler('Teil-Hashes oder Zaehlung fehlen');
+  if (!ab.teile || !ab.zaehlung || ab.teile.length !== 2 || ab.zaehlung.length !== 2) fehler('Teil-Hashes oder Zaehlung fehlen', 'antwort');
   for (let s = 0; s < 2; s++) {
     const [tr, fe] = ab.zaehlung[s];
     if (!HEX64.test(ab.teile[s]) || !Number.isInteger(tr) || !Number.isInteger(fe) || fe < 0 || fe > tr || tr > stellen) {
-      fehler('Teil-Hash oder Zaehlung');
+      fehler('Teil-Hash oder Zaehlung', 'antwort');
     }
   }
 }
@@ -533,6 +563,9 @@ export interface Bestellung {
  * annehmen: quantenSInhaberinAnnehmen. Die Abschnitte kommen direkt von den
  * Validatoren (abholen) oder aus einem Paket; die Validatoren (Adressen in der
  * Reihenfolge der Abschnitte) nennt die App selbst. Wirft bei jeder Abweichung.
+ * Ein Formfehler von K und Validatoren hat die Art eingabe, auch wenn der
+ * Aufrufer sie aus dem Zustand im Geraet nimmt (paketAbholen; dort erscheint
+ * nur die Meldung, in der Liste der abgewiesenen Pakete).
  */
 export function annehmen(o: {
   schluessel: string;
@@ -547,30 +580,30 @@ export function annehmen(o: {
   const chiffrate = o.bestellung.basen_verschluesselt;
   const { schluessel, bestellung: best, stand: st } = o;
   const K = o.K.toLowerCase();
-  if (!HEX64.test(K)) fehler('K');
+  if (!HEX64.test(K)) fehler('K', 'eingabe');
   const inhaberin = adresseVon(schluessel);
-  if (inhaberin !== best.inhaberin) fehler('Schluessel gehoert nicht zur Bestellung');
+  if (inhaberin !== best.inhaberin) fehler('Schluessel gehoert nicht zur Bestellung', 'geraet');
   const v = o.validatoren.length;
   const n = best.n;
-  if (v < 1 || v > V_MAX || o.validatoren.some((a) => !ADRESSE.test(a))) fehler('Validatoren');
-  if (!st) fehler('der Token steht nicht auf der Kette');
+  if (v < 1 || v > V_MAX || o.validatoren.some((a) => !ADRESSE.test(a))) fehler('Validatoren', 'eingabe');
+  if (!st) fehler('der Token steht nicht auf der Kette', 'kette');
   const stellen = st.stellen as unknown;
   const proben = st.proben as unknown;
-  if (st.art !== 's' || st.probe_art !== 2) fehler('auf der Kette kein Token mit Stichprobe v2');
-  if (st.inhaber !== inhaberin) fehler('auf der Kette gehoert der Token jemand anderem');
-  if (st.n !== n || st.v !== v) fehler('n oder v auf der Kette weichen ab');
+  if (st.art !== 's' || st.probe_art !== 2) fehler('auf der Kette kein Token mit Stichprobe v2', 'kette');
+  if (st.inhaber !== inhaberin) fehler('auf der Kette gehoert der Token jemand anderem', 'kette');
+  if (st.n !== n || st.v !== v) fehler('n oder v auf der Kette weichen ab', 'pruefung');
   const t = st.t as number;
   const tol = st.tol as number;
-  if (!Number.isInteger(t) || t < 1 || t > v || kNote(tol, t, v) === 0) fehler('Schwelle oder Toleranz');
+  if (!Number.isInteger(t) || t < 1 || t > v || kNote(tol, t, v) === 0) fehler('Schwelle oder Toleranz', 'antwort');
   if (!Array.isArray(stellen) || stellen.length !== 2 || stellen[0] !== best.stellen[0].adresse || stellen[1] !== best.stellen[1].adresse) {
-    fehler('die Annahmestellen auf der Kette weichen von der Bestellung ab');
+    fehler('die Annahmestellen auf der Kette weichen von der Bestellung ab', 'pruefung');
   }
-  if (!Array.isArray(proben) || proben.length !== 2 || typeof st.wurzel !== 'string' || !HEX64.test(st.wurzel)) fehler('Wurzel oder Proben');
-  if (st.tot === true) fehler('der Token ist tot');
+  if (!Array.isArray(proben) || proben.length !== 2 || typeof st.wurzel !== 'string' || !HEX64.test(st.wurzel)) fehler('Wurzel oder Proben', 'antwort');
+  if (st.tot === true) fehler('der Token ist tot', 'kette');
   if (st.gebunden === true || st.anmeldung != null || st.fehl !== 0) {
-    fehler('BEFUND: der Token ist schon gebunden oder angemeldet, bevor die Inhaberin ihn angenommen hat');
+    fehler('BEFUND: der Token ist schon gebunden oder angemeldet, bevor die Inhaberin ihn angenommen hat', 'kette');
   }
-  if (o.abschnitte.length !== v) fehler(`${o.abschnitte.length} Abschnitte fuer ${v} Validatoren`);
+  if (o.abschnitte.length !== v) fehler(`${o.abschnitte.length} Abschnitte fuer ${v} Validatoren`, 'antwort');
   const blaetter: string[] = [];
   let xBits = '';
   const treffer: [number, number] = [0, 0];
@@ -580,7 +613,7 @@ export function annehmen(o: {
     const xi = i + 1;
     abschnittPruefen(ab, K, n, v, xi, o.validatoren[i]);
     const soll = chiffrate ? basenHash(chiffrate[i] ?? '') : '';
-    if ((ab.basen_hash ?? '') !== soll) fehler(`BEFUND: Validator ${xi} hat nicht in den eigenen Basen praepariert (Chiffrat getauscht)`);
+    if ((ab.basen_hash ?? '') !== soll) fehler(`BEFUND: Validator ${xi} hat nicht in den eigenen Basen praepariert (Chiffrat getauscht)`, 'pruefung');
     v2Pruefen(ab, ab.bis - ab.von);
     blaetter.push(...ab.blaetter);
     xBits += fuerInhaberinOeffnen(schluessel, ab.fuer_inhaberin, K, ab.von, ab.bis);
@@ -590,13 +623,13 @@ export function annehmen(o: {
       fehlerZ[s] += ab.zaehlung![s][1];
     }
   });
-  if (merkleWurzel(blaetter) !== st.wurzel) fehler('die Blaetter ergeben nicht die Wurzel auf der Kette');
+  if (mitArt('antwort', () => merkleWurzel(blaetter)) !== st.wurzel) fehler('die Blaetter ergeben nicht die Wurzel auf der Kette', 'pruefung');
   for (let s = 0; s < 2; s++) {
-    if (probeHashV2(K, s, teile[s]) !== proben[s]) fehler(`Probe ${s} passt nicht zu den Teil-Hashes der Validatoren`);
+    if (mitArt('antwort', () => probeHashV2(K, s, teile[s])) !== proben[s]) fehler(`Probe ${s} passt nicht zu den Teil-Hashes der Validatoren`, 'pruefung');
   }
   for (let s = 0; s < 2; s++) {
     if (!bestuende(treffer[s], fehlerZ[s], tol)) {
-      fehler(`BEFUND: nach den Zaehlungen der Validatoren bestuende die ehrliche Vorlage an Stelle ${s} nicht`);
+      fehler(`BEFUND: nach den Zaehlungen der Validatoren bestuende die ehrliche Vorlage an Stelle ${s} nicht`, 'pruefung');
     }
   }
   return { x: xBits, treffer, fehler: fehlerZ };
@@ -604,25 +637,29 @@ export function annehmen(o: {
 
 // ------------------------------------------------------------ Bits kompakt
 
-/** '0'/'1' -> hex (4 Stellen je Zeichen, aufgefuellt mit 0); n wird mitgespeichert. */
+/**
+ * '0'/'1' -> hex (4 Stellen je Zeichen, aufgefuellt mit 0); n wird
+ * mitgespeichert. bitsZuHex, hexZuBits und binden arbeiten auf den Bits des
+ * Zustands im Geraet; ein Formfehler hat darum die Art geraet.
+ */
 export function bitsZuHex(bits: string): string {
-  if (!BITS.test(bits)) fehler('Bits');
+  if (!BITS.test(bits)) fehler('Bits', 'geraet');
   let out = '';
   for (let i = 0; i < bits.length; i += 4) out += parseInt(bits.slice(i, i + 4).padEnd(4, '0'), 2).toString(16);
   return out;
 }
 
 export function hexZuBits(h: string, n: number): string {
-  if (!/^[0-9a-f]*$/.test(h) || h.length !== Math.ceil(n / 4)) fehler('Bits: Form');
+  if (!/^[0-9a-f]*$/.test(h) || h.length !== Math.ceil(n / 4)) fehler('Bits: Form', 'geraet');
   let out = '';
   for (const c of h) out += parseInt(c, 16).toString(2).padStart(4, '0');
-  if (/1/.test(out.slice(n))) fehler('Bits: Rest');
+  if (/1/.test(out.slice(n))) fehler('Bits: Rest', 'geraet');
   return out.slice(0, n);
 }
 
 /** d = y XOR z (z = 0 oder 1). */
 export function binden(yBits: string, z: number): string {
-  if (!BITS.test(yBits) || (z !== 0 && z !== 1)) fehler('Bindung');
+  if (!BITS.test(yBits) || (z !== 0 && z !== 1)) fehler('Bindung', 'geraet');
   let d = '';
   for (const c of yBits) d += c === '1' ? String(1 ^ z) : String(z);
   return d;
