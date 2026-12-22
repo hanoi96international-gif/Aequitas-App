@@ -166,6 +166,23 @@ export function oeffnungLesen(schluesselHex: string, chiffratHex: string, K: str
   return { werte, salz: inhalt.salz };
 }
 
+// ------------------------------------------------------------ Gruende mehrerer Validatoren
+
+/**
+ * Die Art einer Meldung, die Fehler mehrerer Validatoren zusammenfasst (Nr. 140,
+ * N2 der Pruefung von #223). netz zuerst: Antwortet einer gerade nicht, kann ein
+ * spaeterer Versuch helfen. Sonst hilft er nicht, und es gilt die erste der
+ * uebrigen Arten in dieser Reihenfolge: eingabe (eine falsche Adresse kann die
+ * Person berichtigen), kette, pruefung, antwort. Ein Grund ohne Art zaehlt als
+ * antwort. Die Art waehlt nur den Text der Seite.
+ */
+export function sammelArt(gruende: readonly QuantenSFehler[]): QuantenSArt {
+  for (const art of ['netz', 'eingabe', 'kette', 'pruefung'] as const) {
+    if (gruende.some((g) => g.art === art)) return art;
+  }
+  return 'antwort';
+}
+
 // ------------------------------------------------------------ Oeffnung aus t Anteilen (R9)
 
 export interface AnteilPaket {
@@ -288,16 +305,21 @@ export async function ausAnteilenLaden(
   const v = validatoren.length;
   if (t < 1 || v - 1 < t) fehler(`aus Anteilen: ${v - 1} andere Validatoren, Schwelle ${t}`, 'eingabe');
   const pakete: AnteilPaket[] = [];
+  const gruende: QuantenSFehler[] = [];
   for (let j = 1; j <= v; j++) {
     if (j === x) continue;
     try {
       const { status, json } = await holeJson(u, `${apiPruefen(validatoren[j - 1].api)}/quanten-w/validator/anteil-oeffnung?k=${K}&x=${x}&b=${b}`, PAKET_MAX + 4096);
+      if (status === 404) fehler('Paket: unter dieser Adresse kein Dienst der Validatoren (HTTP 404)', 'eingabe');
       const c = (json as { paket?: unknown } | null)?.paket;
-      if (status === 200 && typeof c === 'string') pakete.push(anteilPaketLesen(schluesselHex, c, K, b, x, j, von, bis));
+      if (status !== 200 || typeof c !== 'string') fehler('Paket: keine Antwort', 'antwort');
+      pakete.push(anteilPaketLesen(schluesselHex, c, K, b, x, j, von, bis));
     } catch (e) {
       if (!(e instanceof QuantenSFehler)) throw e;
+      gruende.push(e);
     }
   }
+  if (pakete.length < t) fehler(`aus Anteilen: ${pakete.length} Pakete, verlangt ${t}`, sammelArt(gruende));
   const grenze = 1n << BigInt(SALZ_BITS + 2);
   return ausAnteilenZusammensetzen(pakete, t, (werte) => {
     if (werte.size === 0) fehler('aus Anteilen: keine Stelle', 'pruefung');
@@ -308,16 +330,13 @@ export async function ausAnteilenLaden(
   });
 }
 
-/** Alle Blaetter von Validator j (R9: wenn einer fuer seinen Abschnitt fehlt; geprueft wird an der Wurzel). */
-async function alleBlaetterHolen(u: Umgebung, api: string, K: string, n: number): Promise<string[] | null> {
-  try {
-    const { status, json } = await holeJson(u, `${apiPruefen(api)}/quanten-w/validator/blaetter?k=${K}`, ABSCHNITT_MAX);
-    const bl = (json as { blaetter?: unknown } | null)?.blaetter;
-    if (status === 200 && Array.isArray(bl) && bl.length === n && bl.every((h) => typeof h === 'string' && HEX64.test(h))) return bl as string[];
-  } catch (e) {
-    if (!(e instanceof QuantenSFehler)) throw e;
-  }
-  return null;
+/** Alle Blaetter von Validator j (R9: wenn einer fuer seinen Abschnitt fehlt; geprueft wird an der Wurzel). Ohne sie ein QuantenSFehler. */
+async function alleBlaetterHolen(u: Umgebung, api: string, K: string, n: number): Promise<string[]> {
+  const { status, json } = await holeJson(u, `${apiPruefen(api)}/quanten-w/validator/blaetter?k=${K}`, ABSCHNITT_MAX);
+  if (status === 404) fehler('Blaetter: unter dieser Adresse kein Dienst der Validatoren (HTTP 404)', 'eingabe');
+  const bl = (json as { blaetter?: unknown } | null)?.blaetter;
+  if (status !== 200 || !Array.isArray(bl) || bl.length !== n || !bl.every((h) => typeof h === 'string' && HEX64.test(h))) fehler('Blaetter: Form', 'antwort');
+  return bl as string[];
 }
 
 /**
@@ -474,16 +493,22 @@ async function standWarten(u: Umgebung, K: string, fertig: (st: KettenStand | nu
   }
 }
 
-async function oeffnungEinmal(u: Umgebung, api: string, K: string, b: number): Promise<string | null> {
+/**
+ * Die Oeffnung eines Validators, oder der Grund, warum er sie gerade nicht gibt.
+ * Vor der Finalitaet antwortet er mit HTTP 409 (Art kette); der Aufrufer fragt nach.
+ * Die Meldung des Grundes enthaelt keinen Text des Validators, nur den HTTP-Status.
+ */
+async function oeffnungEinmal(u: Umgebung, api: string, K: string, b: number): Promise<string | QuantenSFehler> {
   try {
     const { status, json } = await holeJson(u, `${apiPruefen(api)}/quanten-w/validator/oeffnung?k=${K}&b=${b}`, ABSCHNITT_MAX);
+    if (status === 404) fehler('unter dieser Adresse kein Dienst der Validatoren (HTTP 404)', 'eingabe');
     const o = (json as { oeffnung?: unknown } | null)?.oeffnung;
-    if (status === 200 && typeof o === 'string' && /^[0-9a-f]+$/.test(o)) return o;
+    if (status !== 200 || typeof o !== 'string' || !/^[0-9a-f]+$/.test(o)) fehler('Antwort ohne Oeffnung', 'antwort');
+    return o;
   } catch (e) {
-    // Vor der Finalitaet antwortet der Validator mit einem Fehler -- nachfragen.
     if (!(e instanceof QuantenSFehler)) throw e;
+    return e;
   }
-  return null;
 }
 
 /**
@@ -537,14 +562,16 @@ export async function annehmenAlsStelle(
   if (adressen.some((a) => !ADRESSE.test(a)) || new Set(adressen).size !== adressen.length) fehler('Validatoren: Adresse', 'eingabe');
   let blaetter: string[] = new Array(n).fill('');
   const fehlend: number[] = [];
+  const gruende: QuantenSFehler[] = [];
   for (let x = 1; x <= v; x++) {
     let ab;
     try {
       ab = await abschnittHolen(u, validatoren[x - 1].api, K);
     } catch (e) {
-      // R9: nicht erreichbar -- ein anderer Validator nennt alle Blaetter.
+      // R9: kein Abschnitt -- ein anderer Validator nennt alle Blaetter.
       if (!(e instanceof QuantenSFehler)) throw e;
       fehlend.push(x);
+      gruende.push(e);
       continue;
     }
     abschnittPruefen(ab, K, n, v, x, adressen[x - 1]);
@@ -555,16 +582,24 @@ export async function annehmenAlsStelle(
     let voll: string[] | null = null;
     for (let j = 1; j <= v && !voll; j++) {
       if (fehlend.includes(j)) continue;
-      const alle = await alleBlaetterHolen(u, validatoren[j - 1].api, K, n);
-      if (!alle) continue;
+      let alle: string[];
+      try {
+        alle = await alleBlaetterHolen(u, validatoren[j - 1].api, K, n);
+      } catch (e) {
+        if (!(e instanceof QuantenSFehler)) throw e;
+        gruende.push(e);
+        continue;
+      }
       const kandidat = [...blaetter];
       for (const x of fehlend) {
         const a = abschnitt(n, v, x)!;
         for (let i = a.von; i < a.bis; i++) kandidat[i] = alle[i];
       }
       if (mitArt('antwort', () => merkleWurzel(kandidat)) === wurzel) voll = kandidat;
+      else gruende.push(new QuantenSFehler(`Blaetter von Validator ${j} ergeben nicht die Wurzel`, 'pruefung'));
     }
-    if (!voll) fehler(`Validator ${fehlend.join(', ')}: Abschnitt nicht erreichbar, und kein anderer nannte passende Blaetter`, 'netz');
+    // gruende[0] gehoert zu fehlend[0]; seine Meldung (abschnittHolen) enthaelt keinen Text des Validators.
+    if (!voll) fehler(`Validator ${fehlend.join(', ')}: kein Abschnitt, und kein anderer nannte passende Blaetter (${gruende[0].message})`, sammelArt(gruende));
     blaetter = voll;
   }
   if (mitArt('antwort', () => merkleWurzel(blaetter)) !== wurzel) fehler('die Blaetter ergeben nicht die Wurzel auf der Kette', 'pruefung');
@@ -579,20 +614,26 @@ export async function annehmenAlsStelle(
     let o: { werte: Map<number, bigint>; salz: string } | null = null;
     for (;;) {
       const ch = await oeffnungEinmal(u, validatoren[x - 1].api, K, b);
-      if (ch !== null) {
+      if (typeof ch === 'string') {
         o = oeffnungLesen(schluesselHex, ch, K, b, x, a.von, a.bis);
         break;
       }
-      // R9: der Praeparator antwortet nicht -- aus t Paketen der anderen.
+      // R9: der Praeparator gibt sie nicht -- aus t Paketen der anderen.
+      const runde = [ch];
       if (v - 1 >= t) {
         try {
           o = await ausAnteilenLaden(u, validatoren, schluesselHex, K, b, x, t, a.von, a.bis, blaetter);
           break;
         } catch (e) {
           if (!(e instanceof QuantenSFehler)) throw e;
+          runde.push(e);
         }
       }
-      if (u.jetzt() >= ende) fehler('Oeffnung: der Validator gibt sie nicht heraus (Bindung und Wahl noch nicht final?)', 'kette');
+      if (u.jetzt() >= ende) {
+        // HTTP 409: der Validator antwortet, gibt sie aber (noch) nicht heraus.
+        if (ch.art === 'kette') fehler('Oeffnung: der Validator gibt sie nicht heraus (Bindung und Wahl noch nicht final?)', 'kette');
+        fehler(`Oeffnung: Validator ${x} gibt sie nicht: ${ch.message}`, sammelArt(runde));
+      }
       await u.warten(NACHFRAGEN_MS);
     }
     o.werte.forEach((w, i) => oe.set(i, w));
