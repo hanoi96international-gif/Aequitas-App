@@ -500,7 +500,7 @@ describe('H1 der Pruefung von #226: Text des Knotens in einer Meldung', () => {
       if (knotenText(`a${z}b`) !== (weg ? 'a b' : `a${z}b`)) falsch.push(c.toString(16));
     }
     expect(falsch).toEqual([]);
-    expect(ersetzt).toBeGreaterThan(4000);
+    expect(ersetzt).toBeGreaterThan(6000);
   });
 
   test('das Kuerzen halbiert kein Zeichenpaar', () => {
