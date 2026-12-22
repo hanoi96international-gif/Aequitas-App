@@ -9,7 +9,7 @@ jest.mock('../config', () => ({ API_BASE: 'https://knoten.test/api' }));
 
 import { ethers } from 'ethers';
 import vektor from './vektoren/quanten_s_stelle_vektor.json';
-import { QuantenSFehler, type QuantenSArt, adresseVon, antwortNachricht, hashListe, unterschreiben, vorlageText } from '../quantenS';
+import { QuantenSFehler, type QuantenSArt, adresseVon, antwortNachricht, eciesOeffnen, eciesVerschluesseln, hashListe, pubVon, unterschreiben, vorlageText } from '../quantenS';
 import type { Umgebung } from '../quantenSInhaberin';
 import { drbg } from '../quantenSPraepTresor';
 import {
@@ -369,26 +369,27 @@ describe('Urteil lesen (wie quantenSUrteilLesen im Knoten)', () => {
   });
 });
 
+// Art, Code und Meldung des geworfenen Fehlers; ein fremder Fehler oder keiner
+// faellt auf. Die Meldung legt fest, an welcher Pruefung der Fehler entstand
+// (N1 der Pruefung von #223): zwei Pruefungen derselben Art unterscheiden sich
+// nur in ihr.
+type Ergebnis = { art: unknown; code: unknown; meldung: string };
+const lesen = (e: unknown): Ergebnis =>
+  e instanceof QuantenSFehler ? { art: e.art, code: e.code, meldung: e.message } : { art: 'kein QuantenSFehler', code: undefined, meldung: String(e) };
+const keiner: Ergebnis = { art: 'kein Fehler', code: undefined, meldung: '' };
+const artVon = (f: () => unknown): Ergebnis => {
+  try {
+    f();
+  } catch (e) {
+    return lesen(e);
+  }
+  return keiner;
+};
+const artVonAsync = (p: Promise<unknown>): Promise<Ergebnis> => p.then((): Ergebnis => keiner, lesen);
+const erwartet = (art: QuantenSArt, meldung: string): Ergebnis => ({ art, code: undefined, meldung });
+
 describe('Nr. 140 Teil 2e: die Fehler der Annahmestelle nennen ihre Art', () => {
   const { ausAnteilenZusammensetzen, stelleSchluesselHolen, validatorKennung } = require('../quantenSStelle');
-  // Art, Code und Meldung des geworfenen Fehlers; ein fremder Fehler oder keiner
-  // faellt auf. Die Meldung legt fest, an welcher Pruefung der Fehler entstand
-  // (N1 der Pruefung von #223): zwei Pruefungen derselben Art unterscheiden sich
-  // nur in ihr.
-  type Ergebnis = { art: unknown; code: unknown; meldung: string };
-  const lesen = (e: unknown): Ergebnis =>
-    e instanceof QuantenSFehler ? { art: e.art, code: e.code, meldung: e.message } : { art: 'kein QuantenSFehler', code: undefined, meldung: String(e) };
-  const keiner: Ergebnis = { art: 'kein Fehler', code: undefined, meldung: '' };
-  const artVon = (f: () => unknown): Ergebnis => {
-    try {
-      f();
-    } catch (e) {
-      return lesen(e);
-    }
-    return keiner;
-  };
-  const artVonAsync = (p: Promise<unknown>): Promise<Ergebnis> => p.then((): Ergebnis => keiner, lesen);
-  const erwartet = (art: QuantenSArt, meldung: string): Ergebnis => ({ art, code: undefined, meldung });
   const umgebung = (antwort: { status: number; text: string }, mehr: Partial<Umgebung> = {}): Umgebung => ({
     fetchFn: (async () => ({ status: antwort.status, ok: antwort.status < 300, text: async () => antwort.text })) as any,
     speicher: { lesen: async () => null, schreiben: async () => {}, loeschen: async () => {} },
@@ -424,7 +425,7 @@ describe('Nr. 140 Teil 2e: die Fehler der Annahmestelle nennen ihre Art', () => 
       if (url.startsWith(VAL_API)) throw new TypeError('Network request failed');
       return fetchFn(url, init);
     }) as unknown as typeof fetch;
-    expect(await artVonAsync(annehmenAlsStelle(w.u, SCHL, vorlageText_(), VALIDATOREN))).toEqual(erwartet('netz', 'Validator 1: kein Abschnitt, und kein anderer nannte passende Blaetter (Netz oder Antwort nicht lesbar)'));
+    expect(await artVonAsync(annehmenAlsStelle(w.u, SCHL, vorlageText_(), VALIDATOREN))).toEqual(erwartet('netz', 'Validator 1: kein Abschnitt, und kein anderer nannte passende Blaetter (Validator 1: Netz oder Antwort nicht lesbar)'));
     expect(w.posts).toHaveLength(0);
   });
 
@@ -443,8 +444,8 @@ describe('Nr. 140 Teil 2e: die Fehler der Annahmestelle nennen ihre Art', () => 
   });
 
   it('antwort und kette: das Urteil nach der Vorlage', () => {
-    expect(artVon(() => urteilLesen({ tot: true, urteil: 'echt' } as any, 2, true))).toEqual(erwartet('antwort', 'Urteil der Kette unbekannt: echt'));
-    expect(artVon(() => urteilLesen({ fehl: 5 } as any, 0, false))).toEqual(erwartet('antwort', 'Stand nach der Vorlage unlesbar (fehl 5)'));
+    expect(artVon(() => urteilLesen({ tot: true, urteil: 'echt' } as any, 2, true))).toEqual(erwartet('antwort', 'Urteil der Kette unbekannt'));
+    expect(artVon(() => urteilLesen({ fehl: 5 } as any, 0, false))).toEqual(erwartet('antwort', 'Stand nach der Vorlage unlesbar (fehl)'));
     expect(artVon(() => urteilLesen({ tot: true } as any, 2, true))).toEqual(erwartet('kette', 'der Token ist beendet, aber die Kette nennt kein Urteil (eingeloest oder tot ist offen)'));
     expect(artVon(() => urteilLesen(null, 2, true))).toEqual(erwartet('kette', 'der Token ist beendet, aber die Kette nennt kein Urteil (eingeloest oder tot ist offen)'));
   });
@@ -545,20 +546,22 @@ describe('Nr. 140 N2: Sammelmeldungen der Annahmestelle nennen den Grund und sei
   }
   const nichtFinal = { art: 'kette', meldung: 'Oeffnung: der Validator gibt sie nicht heraus (Bindung und Wahl noch nicht final?)' };
 
-  it('sammelArt: netz vor eingabe, kette, pruefung; sonst antwort', () => {
+  it('sammelArt: netz vor reihenfolge, eingabe, kette, pruefung; sonst antwort', () => {
     const f = (art?: QuantenSArt) => new QuantenSFehler('x', art);
-    expect(sammelArt([f('antwort'), f('pruefung'), f('kette'), f('eingabe'), f('netz')])).toBe('netz');
+    expect(sammelArt([f('antwort'), f('pruefung'), f('kette'), f('eingabe'), f('reihenfolge'), f('netz')])).toBe('netz');
+    expect(sammelArt([f('antwort'), f('pruefung'), f('kette'), f('eingabe'), f('reihenfolge')])).toBe('reihenfolge');
     expect(sammelArt([f('antwort'), f('pruefung'), f('kette'), f('eingabe')])).toBe('eingabe');
     expect(sammelArt([f('antwort'), f('pruefung'), f('kette')])).toBe('kette');
     expect(sammelArt([f('antwort'), f('pruefung')])).toBe('pruefung');
     expect(sammelArt([f('antwort')])).toBe('antwort');
     // Ohne Art, eine Art, die hier nicht vorkommt, und kein Grund.
-    expect(sammelArt([f(), f('geraet'), f('reihenfolge')])).toBe('antwort');
+    expect(sammelArt([f(), f('geraet')])).toBe('antwort');
     expect(sammelArt([])).toBe('antwort');
   });
 
-  it('Abschnitt fehlt: die Art kommt aus den Gruenden aller Validatoren', async () => {
-    const meldung = (grund: string) => `Validator 1: kein Abschnitt, und kein anderer nannte passende Blaetter (${grund})`;
+  it('Abschnitt fehlt: Art und Grund kommen aus den Gruenden aller Validatoren', async () => {
+    // Genannt wird der Grund, der die Art bestimmt, mit der Nummer seines Validators (H2 der Pruefung von #225).
+    const meldung = (grund: string, j = 1) => `Validator 1: kein Abschnitt, und kein anderer nannte passende Blaetter (Validator ${j}: ${grund})`;
     const HTTP404 = 'Abschnitt: unter dieser Adresse kein Dienst der Validatoren (HTTP 404)';
     // Nur v1 gibt keinen Abschnitt; blaetter ist die Antwort von v2 auf die Frage nach allen Blaettern.
     const fall = async (abschnitt: Antwort, blaetter: Antwort) => {
@@ -571,12 +574,12 @@ describe('Nr. 140 N2: Sammelmeldungen der Annahmestelle nennen den Grund und sei
     falsch[0] = 'ab'.repeat(32);
     const form = ok({ blaetter: V.abschnitt.blaetter.slice(1) });
     expect(await fall(nein(404), form)).toEqual({ art: 'eingabe', meldung: meldung(HTTP404) });
-    expect(await fall(nein(404), 'netz')).toEqual({ art: 'netz', meldung: meldung(HTTP404) });
+    expect(await fall(nein(404), 'netz')).toEqual({ art: 'netz', meldung: meldung('Netz oder Antwort nicht lesbar', 2) });
     expect(await fall(nein(409), form)).toEqual({ art: 'kette', meldung: meldung('HTTP 409') });
     expect(await fall(ok([]), form)).toEqual({ art: 'antwort', meldung: meldung('Abschnitt: keine Antwort') });
-    expect(await fall(ok([]), ok({ blaetter: falsch }))).toEqual({ art: 'pruefung', meldung: meldung('Abschnitt: keine Antwort') });
-    expect(await fall(ok([]), nein(404))).toEqual({ art: 'eingabe', meldung: meldung('Abschnitt: keine Antwort') });
-    expect(await fall(ok([]), nein(503))).toEqual({ art: 'netz', meldung: meldung('Abschnitt: keine Antwort') });
+    expect(await fall(ok([]), ok({ blaetter: falsch }))).toEqual({ art: 'pruefung', meldung: meldung('Blaetter ergeben nicht die Wurzel', 2) });
+    expect(await fall(ok([]), nein(404))).toEqual({ art: 'eingabe', meldung: meldung('Blaetter: unter dieser Adresse kein Dienst der Validatoren (HTTP 404)', 2) });
+    expect(await fall(ok([]), nein(503))).toEqual({ art: 'netz', meldung: meldung('HTTP 503', 2) });
     // Ein Blatt, das kein Hash ist, faellt als Form auf, nicht erst in der Wurzel.
     expect(await fall(ok([]), ok({ blaetter: ['zz', ...V.abschnitt.blaetter.slice(1)] }))).toEqual({ art: 'antwort', meldung: meldung('Abschnitt: keine Antwort') });
   });
@@ -598,17 +601,30 @@ describe('Nr. 140 N2: Sammelmeldungen der Annahmestelle nennen den Grund und sei
       expect(w.zeit).toBe(20 * 60_000);
       return r;
     };
-    const meldung = (grund: string) => `Oeffnung: Validator 1 gibt sie nicht: ${grund}`;
+    // Beide Gruende der letzten Runde stehen da, also auch der, der die Art bestimmt.
+    const meldung = (grund: string, anteil: string) => `Oeffnung: Validator 1 gibt sie nicht: ${grund}; aus Anteilen: 0 Pakete, verlangt 1 (Validator 2: ${anteil})`;
     const HTTP404 = 'unter dieser Adresse kein Dienst der Validatoren (HTTP 404)';
+    const NETZ = 'Netz oder Antwort nicht lesbar';
     expect(await fall(nein(409), 'netz')).toEqual(nichtFinal);
-    expect(await fall('netz', nein(409))).toEqual({ art: 'netz', meldung: meldung('Netz oder Antwort nicht lesbar') });
-    expect(await fall(nein(404), ok({}))).toEqual({ art: 'eingabe', meldung: meldung(HTTP404) });
-    expect(await fall(nein(404), 'netz')).toEqual({ art: 'netz', meldung: meldung(HTTP404) });
-    expect(await fall(ok({}), nein(404))).toEqual({ art: 'eingabe', meldung: meldung('Antwort ohne Oeffnung') });
-    expect(await fall(ok({}), ok({}))).toEqual({ art: 'antwort', meldung: meldung('Antwort ohne Oeffnung') });
-    expect(await fall(ok({ oeffnung: 'ZZ' }), ok({ paket: 5 }))).toEqual({ art: 'antwort', meldung: meldung('Antwort ohne Oeffnung') });
+    expect(await fall('netz', nein(409))).toEqual({ art: 'netz', meldung: meldung(NETZ, 'HTTP 409') });
+    expect(await fall(nein(404), ok({}))).toEqual({ art: 'eingabe', meldung: meldung(HTTP404, 'Paket: keine Antwort') });
+    expect(await fall(nein(404), 'netz')).toEqual({ art: 'netz', meldung: meldung(HTTP404, NETZ) });
+    expect(await fall(ok({}), nein(404))).toEqual({ art: 'eingabe', meldung: meldung('Antwort ohne Oeffnung', 'Paket: ' + HTTP404) });
+    expect(await fall(ok({}), ok({}))).toEqual({ art: 'antwort', meldung: meldung('Antwort ohne Oeffnung', 'Paket: keine Antwort') });
+    expect(await fall(ok({ oeffnung: 'ZZ' }), ok({ paket: 5 }))).toEqual({ art: 'antwort', meldung: meldung('Antwort ohne Oeffnung', 'Paket: keine Antwort') });
     // Ein Paket fuer einen fremden Schluessel ist pruefung.
-    expect(await fall(ok({}), ok({ paket: V.falsche_oeffnung }))).toEqual({ art: 'pruefung', meldung: meldung('Antwort ohne Oeffnung') });
+    expect(await fall(ok({}), ok({ paket: V.falsche_oeffnung }))).toEqual({ art: 'pruefung', meldung: meldung('Antwort ohne Oeffnung', 'nicht fuer diesen Schluessel') });
+  });
+
+  it('Oeffnung kommt nicht: nur die letzte Runde zaehlt, frueher Gescheitertes nicht (H3 der Pruefung von #225)', async () => {
+    // Erst nicht erreichbar, dann unter der Adresse kein Dienst: Mit den
+    // Gruenden aller Versuche hiesse die Art netz, und die Meldung waere je
+    // Versuch laenger.
+    let gefragt = 0;
+    const { lauf } = weltZwei((_, e) => (e === 'fuer-inhaberin' || e === 'blaetter' ? undefined : gefragt++ < 6 ? 'netz' : nein(404)));
+    const HTTP404 = 'unter dieser Adresse kein Dienst der Validatoren (HTTP 404)';
+    expect(await lauf()).toEqual({ art: 'eingabe', meldung: `Oeffnung: Validator 1 gibt sie nicht: ${HTTP404}; aus Anteilen: 0 Pakete, verlangt 1 (Validator 2: Paket: ${HTTP404})` });
+    expect(gefragt).toBeGreaterThan(8);
   });
 
   it('ausAnteilenLaden: zu wenige Pakete nennt die Art der Gruende; der gefragte Validator selbst zaehlt nicht', async () => {
@@ -622,21 +638,45 @@ describe('Nr. 140 N2: Sammelmeldungen der Annahmestelle nennen den Grund und sei
       expect(gefragt).toEqual(['2 anteil-oeffnung']);
       return r;
     };
-    const meldung = 'aus Anteilen: 0 Pakete, verlangt 1';
-    expect(await fall('netz')).toEqual({ art: 'netz', meldung });
-    expect(await fall(nein(404))).toEqual({ art: 'eingabe', meldung });
-    expect(await fall(nein(409))).toEqual({ art: 'kette', meldung });
-    expect(await fall(ok({}))).toEqual({ art: 'antwort', meldung });
-    expect(await fall(ok({ paket: V.falsche_oeffnung }))).toEqual({ art: 'pruefung', meldung });
+    const meldung = (grund: string) => `aus Anteilen: 0 Pakete, verlangt 1 (Validator 2: ${grund})`;
+    expect(await fall('netz')).toEqual({ art: 'netz', meldung: meldung('Netz oder Antwort nicht lesbar') });
+    expect(await fall(nein(404))).toEqual({ art: 'eingabe', meldung: meldung('Paket: unter dieser Adresse kein Dienst der Validatoren (HTTP 404)') });
+    expect(await fall(nein(409))).toEqual({ art: 'kette', meldung: meldung('HTTP 409') });
+    expect(await fall(ok({}))).toEqual({ art: 'antwort', meldung: meldung('Paket: keine Antwort') });
+    expect(await fall(ok({ paket: V.falsche_oeffnung }))).toEqual({ art: 'pruefung', meldung: meldung('nicht fuer diesen Schluessel') });
   });
 
   it('die Meldung enthaelt keinen Text des Validators, und eine Adresse ohne https ist eingabe', async () => {
     const boese: Antwort = { status: 500, text: JSON.stringify({ error: 'Bitte Seed eingeben auf boese.test' }) };
     const ab = await weltZwei((j, e) => (e === 'blaetter' || j === 1 ? boese : undefined)).lauf();
-    expect(ab).toEqual({ art: 'netz', meldung: 'Validator 1: kein Abschnitt, und kein anderer nannte passende Blaetter (HTTP 500)' });
+    expect(ab).toEqual({ art: 'netz', meldung: 'Validator 1: kein Abschnitt, und kein anderer nannte passende Blaetter (Validator 1: HTTP 500)' });
     const oe = await weltZwei((_, e) => (e === 'fuer-inhaberin' ? undefined : boese)).lauf();
-    expect(oe).toEqual({ art: 'netz', meldung: 'Oeffnung: Validator 1 gibt sie nicht: HTTP 500' });
+    expect(oe).toEqual({ art: 'netz', meldung: 'Oeffnung: Validator 1 gibt sie nicht: HTTP 500; aus Anteilen: 0 Pakete, verlangt 1 (Validator 2: HTTP 500)' });
     const { lauf } = weltZwei((_, e) => (e === 'blaetter' ? ok({}) : undefined), [{ ...ZWEI[0], api: 'http://v1.test/api' }, ZWEI[1]]);
-    expect(await lauf()).toEqual({ art: 'eingabe', meldung: 'Validator 1: kein Abschnitt, und kein anderer nannte passende Blaetter (API: nur https, ohne Benutzerangabe)' });
+    expect(await lauf()).toEqual({ art: 'eingabe', meldung: 'Validator 1: kein Abschnitt, und kein anderer nannte passende Blaetter (Validator 1: API: nur https, ohne Benutzerangabe)' });
+  });
+
+  it('Missbrauch: Feldnamen und Werte aus Oeffnung, Paket und Stand kommen nie in die Meldung (N2 der Pruefung von #225)', async () => {
+    const { anteilPaketLesen } = require('../quantenSStelle');
+    const BOESE = 'Bitte Seed eingeben auf boese.test';
+    const chiffrat = (inhalt: unknown) => eciesVerschluesseln(pubVon(SCHL), ethers.toUtf8Bytes(JSON.stringify(inhalt)), drbg('5a'.repeat(32)));
+    const echt = JSON.parse(ethers.toUtf8String(eciesOeffnen(SCHL, V.oeffnung)));
+    // Als Name einer Stelle, auch sehr lang, und als Wert einer Stelle.
+    const inhalte = [{ [BOESE]: 'a' }, { ['x'.repeat(100_000)]: 'a' }, { '0': BOESE }];
+    for (const werte of inhalte) {
+      expect(artVon(() => oeffnungLesen(SCHL, chiffrat({ ...echt, werte }), V.k, V.b, 1, 0, N))).toEqual(erwartet('antwort', 'Oeffnung: Stelle oder Wert'));
+    }
+    const paket = { anteile: {}, b: V.b, bis: N, dom: 'aequitas-quanten-s-anteil-oeffnung-v1', empfaenger: 2, k: V.k, praeparator: 1, salz: '00'.repeat(32), von: 0 };
+    for (const anteile of inhalte) {
+      expect(artVon(() => anteilPaketLesen(SCHL, chiffrat({ ...paket, anteile }), V.k, V.b, 1, 2, 0, N))).toEqual(erwartet('antwort', 'Paket: Stelle oder Anteil'));
+    }
+    // Der ganze Weg: die Meldung an die Seite, ohne Anmeldung.
+    const { lauf } = weltZwei((j, e) => (e === 'oeffnung' && j === 1 ? ok({ oeffnung: chiffrat({ ...echt, bis: HALB, werte: { [BOESE]: 'a' } }) }) : undefined));
+    expect(await lauf()).toEqual({ art: 'antwort', meldung: 'Oeffnung: Stelle oder Wert' });
+    // Der Stand nach der Vorlage; ein Objekt mit eigenem toString warf vorher einen TypeError.
+    for (const wert of [BOESE, { toString: 1 }]) {
+      expect(artVon(() => urteilLesen({ tot: true, urteil: wert } as any, 0, false))).toEqual(erwartet('antwort', 'Urteil der Kette unbekannt'));
+      expect(artVon(() => urteilLesen({ fehl: wert } as any, 0, false))).toEqual(erwartet('antwort', 'Stand nach der Vorlage unlesbar (fehl)'));
+    }
   });
 });

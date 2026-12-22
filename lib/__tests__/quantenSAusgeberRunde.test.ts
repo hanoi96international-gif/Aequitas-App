@@ -271,7 +271,7 @@ describe('B4b-4c-2c: Ausgeber beauftragt und sammelt', () => {
       ['ohne Stichprobe v2', PRAEP[1], neuUnterschreiben({ ...a2, teile: undefined, zaehlung: undefined }, PRAEP[1]), 'Stichprobe v2 fehlt'],
       ['eigenes Bündel nicht leer', PRAEP[1], neuUnterschreiben({ ...a2, buendel: a2.buendel.map((b: string, i: number) => (i === 1 ? a2.buendel[0] : b)) }, PRAEP[1]), 'Bündel'],
       ['Bündel fehlt', PRAEP[1], neuUnterschreiben({ ...a2, buendel: a2.buendel.slice(0, 3), buendel_sig: a2.buendel_sig.slice(0, 3) }, PRAEP[1]), 'Bündel'],
-      ['fremdes Feld', PRAEP[1], { ...a2, mehr: 1 }, 'Feld mehr'],
+      ['fremdes Feld', PRAEP[1], { ...a2, mehr: 1 }, 'Antwort: unbekanntes Feld'],
     ];
     for (const [i, [, absender, antwort, grund]] of faelle.entries()) {
       // Jede Hülle mit eigener Kennung (sonst weist schon der Zusammensetzer die Wiederholung ab).
@@ -1021,6 +1021,41 @@ describe('B4b-4c-2f-2c: eine Geloste fehlt', () => {
     expect(s.paket).toBe(true);
     const erg = await annehmenWegB(su, STELLE_SCHL[1]);
     expect(erg).toMatchObject({ k: K, stelle_nummer: 1, vorab: 'besteht', urteil: 'eingeloest' });
+  });
+
+  test('N1 der Prüfung von #225: fehlt eine Antwort und jedes Paket für sie, heißt es „erst sammeln“, nicht „falsche Adresse“, und ohne Warten', async () => {
+    const w = await bisVorlage(1);
+    const su = stelleUmgebung(w.k, '6d');
+    await oeffnenLassen(w, su, STELLE_SCHL[1]);
+    expect((await oeffnungenSammeln(su, STELLE_SCHL[1])).fehlen).toEqual([]);
+    // Die gesicherten Antworten ändern sich beim Warten nicht: gewartet wird nie.
+    let gewartet = 0;
+    const lauf = async () => {
+      const e: unknown = await annehmenWegB({ ...su, warten: async () => void gewartet++ }, STELLE_SCHL[1]).then(() => null, (x) => x);
+      expect(e).toBeInstanceOf(QuantenSFehler);
+      expect(gewartet).toBe(0);
+      expect(w.k.kette.anmeldungen).toHaveLength(0);
+      return { art: (e as QuantenSFehler).art, meldung: (e as QuantenSFehler).message };
+    };
+    const antwort = async (x: number) => JSON.parse((await su.ablage!.lesen(STELLE_ANTWORT + x))!);
+    const sichern = (x: number, a: unknown) => su.ablage!.schreiben(STELLE_ANTWORT + x, JSON.stringify(a), false);
+    // Beschädigter Stand im Gerät: alle Antworten da, aber ein Abschnitt ohne seine Felder.
+    const zwei = await antwort(2);
+    await sichern(2, { ...zwei, abschnitt: {} });
+    expect(await lauf()).toEqual({ art: 'antwort', meldung: 'Validator 2: kein Abschnitt, und kein anderer nannte passende Blaetter (Validator 2: Abschnitt: Felder)' });
+    await sichern(2, zwei);
+    // Antwort 3 fehlt, und keine andere enthält ein Paket für sie.
+    await su.ablage!.loeschen(STELLE_ANTWORT + 3);
+    for (const x of [1, 2, 4]) {
+      const a = await antwort(x);
+      expect(a.pakete['3']).toBeDefined();
+      delete a.pakete['3'];
+      await sichern(x, a);
+    }
+    expect(await lauf()).toEqual({
+      art: 'reihenfolge',
+      meldung: 'Oeffnung: Validator 3 gibt sie nicht: ihre Antwort fehlt noch -- erst sammeln; aus Anteilen: 0 Pakete, verlangt 1 (Validator 1: ihre Antwort enthält kein Paket für die fehlende Geloste)',
+    });
   });
 
   test('Missbrauch: gefälschtes Paket wird nicht gesichert; ohne Paket oder mit zu wenigen Antworten kein Einlösen', async () => {
