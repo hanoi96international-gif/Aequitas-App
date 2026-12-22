@@ -86,7 +86,9 @@ export function fehlerArt(e: unknown): FehlerArt {
     .filter((x) => typeof x === 'string')
     .join(' ')
     .toLowerCase();
-  if (code === 'ACTION_REJECTED' || code === 4001 || /user rejected|user denied|abgelehnt vom nutzer/.test(text)) return 'abgebrochen';
+  // Ein Text als Code kommt von ethers und beschreibt eine Antwort des Knotens,
+  // auch ACTION_REJECTED. Ob die Person abgelehnt hat, sagt nur ihre Wallet.
+  if (code === 4001 || (typeof code !== 'string' && /user rejected|user denied|abgelehnt vom nutzer/.test(text))) return 'abgebrochen';
   if (code === 'TIMEOUT' || /zeit.?ueberschreitung|zeitüberschreitung|timeout|timed out/.test(text)) return 'zeitueberschreitung';
   if (code === 'INSUFFICIENT_FUNDS' || /insufficient|nicht genug|guthaben reicht/.test(text)) return 'guthaben';
   if (/free address|freie adresse/.test(text)) return 'freieAdresseVoll';
@@ -98,17 +100,59 @@ export function fehlerArt(e: unknown): FehlerArt {
 }
 
 /**
+ * Eingereicht, aber nicht klar abgelehnt: Die Ueberweisung kann angekommen sein,
+ * ein erneutes Senden kann also doppelt zahlen. grund ist der Fehler dazu.
+ */
+export class SendenUnklar extends Error {
+  constructor(readonly grund: unknown) {
+    super('Keine sichere Antwort auf das Einreichen');
+  }
+}
+
+/** Sie kann diese Ueberweisung selbst meinen, oder der Leiter kann sie trotz des Fehlers gebucht haben. */
+const VIELLEICHT_GEBUCHT = /already known|nonce too low|already been used|verbraucht|weiterleiten|forward/i;
+
+/**
+ * Hat der Knoten das Einreichen (eth_sendRawTransaction) klar abgelehnt? e ist
+ * der Fehler von ethers dazu. Klar ist nur ein Fehler, den der Knoten als
+ * JSON-RPC-Antwort nennt. Eine fehlende, abgerissene oder unlesbare Antwort und
+ * jeder HTTP-Fehler sind es nicht, ebenso wenig VIELLEICHT_GEBUCHT.
+ */
+export function knotenLehntAb(e: unknown): boolean {
+  const f = e as { code?: unknown; error?: { message?: unknown } | null } | null | undefined;
+  if (f?.code === 'INSUFFICIENT_FUNDS') return true;
+  const grund = f?.code === 'UNKNOWN_ERROR' ? f.error?.message : undefined;
+  return typeof grund === 'string' && !VIELLEICHT_GEBUCHT.test(grund);
+}
+
+/**
+ * Hat eine fremde Wallet eth_sendTransaction klar abgelehnt? Klar ist: Die Person
+ * hat abgelehnt, oder die Wallet nennt einen JSON-RPC-Fehler. -32603 (innerer
+ * Fehler) ist es nicht: So melden Wallets auch, dass ihr Knoten nicht antwortet.
+ */
+export function walletLehntAb(e: unknown): boolean {
+  const f = e as { code?: unknown; message?: unknown } | null | undefined;
+  if (fehlerArt(e) === 'abgebrochen') return true;
+  if (typeof f?.code !== 'number' || VIELLEICHT_GEBUCHT.test(String(f.message ?? ''))) return false;
+  return (f.code >= -32768 && f.code <= -32000 && f.code !== -32603) || (f.code >= 4001 && f.code <= 4902);
+}
+
+/**
  * Was die Seite zeigt, wenn eine Ueberweisung aus der Wallet scheitert: zu einer
- * bekannten Art ihren Text, sonst die Meldung (fehlerMeldung). Nach einer
- * Zeitueberschreitung ist offen, ob gesendet wurde: withTimeout haelt die Wallet
- * nicht auf, und der Knoten kann angenommen haben, ohne dass die Antwort ankam.
+ * bekannten Art ihren Text, sonst die Meldung (fehlerMeldung). Bei SendenUnklar
+ * und nach einer Zeitueberschreitung (withTimeout haelt das Senden nicht auf) ist
+ * offen, ob gesendet wurde; dann steht das da, nie "nichts gesendet".
  */
 export function sendeFehlerText(e: unknown, t: (key: TranslationKey) => string): string {
+  const mitGrund = (text: string, grund: unknown): string => {
+    const m = fehlerMeldung(grund, WALLET_MELDUNG_MAX);
+    return m ? `${text} (${m})` : text;
+  };
+  if (e instanceof SendenUnklar) return mitGrund(t('wallet.err_sendenUnklar'), e.grund);
   const art = fehlerArt(e);
   if (art === 'zeitueberschreitung') return t('wallet.err_sendenUnklar');
   if (art !== 'unbekannt') return t(('wallet.err_' + art) as TranslationKey);
-  const m = fehlerMeldung(e, WALLET_MELDUNG_MAX);
-  return t('wallet.errUnknown') + (m ? ' (' + m + ')' : '');
+  return mitGrund(t('wallet.errUnknown'), e);
 }
 
 /** Betrag exakt, ohne Abkuerzung ("1500.5", nicht "1.50K") -- fuer Bestaetigung und Gebuehr. */

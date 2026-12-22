@@ -3,6 +3,7 @@ import { caipAusHex, chainCaip, chainIdHex, domaeneTraegt } from './kette';
 import { signierChainId } from './ketteLive';
 import { WALLET_MELDUNG_MAX, fehlerMeldung } from './quantenS';
 import * as wallet from './wallet';
+import { SendenUnklar, walletLehntAb } from './ueberweisung';
 
 // Die Aequitas-Kette hat zwei CAIP-Kennungen: eip155:1926 bis zum Stichtag
 // des Chain-ID-Wechsels, eip155:19260930 ab ihm (lib/kette.ts). Ueber welche
@@ -297,6 +298,15 @@ export function walletConnectSigner(
   chainIdLesen: ChainIdLesen = chainIdLive,
 ): AequitasSigner {
   const umschalten = walletUmschalten ?? walletWechseln;
+  // Lehnt die Wallet eine Ueberweisung nicht klar ab, kann sie gesendet haben.
+  const anfragen = async (args: { method: string; params: unknown[] }, weg: string) => {
+    try {
+      return await request(args, weg);
+    } catch (e) {
+      if (args.method !== 'eth_sendTransaction' || walletLehntAb(e) || istFalscheKette(e) || istUnbekannteKette(e)) throw e;
+      throw new SendenUnklar(e);
+    }
+  };
   const aufAequitas = async (args: { method: string; params: unknown[] }, cid: number) => {
     const weg = chainCaip(cid);
     if (!freigegebeneKetten().includes(weg)) {
@@ -307,10 +317,10 @@ export function walletConnectSigner(
       // Fail-closed.
       if (walletWechseln) await walletWechseln(cid);
       if (!freigegebeneKetten().includes(weg)) throw new Error(NETZ_NICHT_FREIGEGEBEN);
-      return request(args, weg);
+      return anfragen(args, weg);
     }
     try {
-      return await request(args, weg);
+      return await anfragen(args, weg);
     } catch (e) {
       // Vorfall 01.10.2026 (MetaMask Mobile): "Invalid chainId". Die Kette
       // ist fuer die Sitzung freigegeben, aber in MetaMask ist ein anderes
@@ -318,7 +328,7 @@ export function walletConnectSigner(
       // Einmal wechseln, einmal wiederholen -- nicht mehr.
       if (!umschalten || !istFalscheKette(e)) throw e;
       await umschalten(cid);
-      return request(args, weg);
+      return anfragen(args, weg);
     }
   };
   return {

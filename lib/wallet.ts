@@ -7,6 +7,7 @@ import { signierChainId } from './ketteLive';
 import { geraetLesen, geraetLoeschen, geraetSchreiben } from './geraetSpeicher';
 import { ensureDeviceAuthentication } from './geraetesperre';
 import { pqHashMerken } from './pq';
+import { SendenUnklar, fehlerArt, knotenLehntAb } from './ueberweisung';
 import { RESOURCES, gewaehlteTexte } from './i18n';
 
 // Der private Schluessel der Wallet liegt unter einem von zwei Namen.
@@ -84,28 +85,29 @@ async function abfrage<T>(f: () => Promise<T>): Promise<T> {
   }
 }
 
-// Je Chain-ID ein Provider -- nur fuer IDs aus AEQUITAS_CHAIN_IDS, also
-// hoechstens zwei Eintraege.
-const provider = new Map<number, ethers.AbstractProvider>();
+// Je Chain-ID die Knoten und ein Provider ueber alle, zum Lesen -- nur fuer IDs
+// aus AEQUITAS_CHAIN_IDS, also hoechstens zwei Eintraege.
+type Netzzugang = { lesen: ethers.AbstractProvider; knoten: ethers.JsonRpcProvider[] };
+const zugang = new Map<number, Netzzugang>();
 
-function providerFuer(chainId: number): ethers.AbstractProvider {
+function zugangFuer(chainId: number): Netzzugang {
   if (!istAequitasChainId(chainId)) throw new Error('Chain-ID nicht im Aequitas-Netz');
-  let p = provider.get(chainId);
-  if (!p) {
+  let z = zugang.get(chainId);
+  if (!z) {
     const netz = ethers.Network.from(chainId);
-    const einzel = (url: string) => new ethers.JsonRpcProvider(url, netz, { staticNetwork: netz });
-    if (RPC_FALLBACKS.length === 0) {
-      p = einzel(RPC_URL);
-    } else {
-      p = new ethers.FallbackProvider(
-        [RPC_URL, ...RPC_FALLBACKS].map((url, i) => ({ provider: einzel(url), priority: i + 1, weight: 1, stallTimeout: 4000 })),
-        netz,
-        { quorum: 1 }
-      );
-    }
-    provider.set(chainId, p);
+    const knoten = [RPC_URL, ...RPC_FALLBACKS].map((url) => new ethers.JsonRpcProvider(url, netz, { staticNetwork: netz }));
+    const lesen =
+      knoten.length === 1
+        ? knoten[0]
+        : new ethers.FallbackProvider(
+            knoten.map((provider, i) => ({ provider, priority: i + 1, weight: 1, stallTimeout: 4000 })),
+            netz,
+            { quorum: 1 }
+          );
+    z = { lesen, knoten };
+    zugang.set(chainId, z);
   }
-  return p;
+  return z;
 }
 
 /** The chain over JSON-RPC, NUR ZUM LESEN (Kontostand, Nonce). With
@@ -115,14 +117,42 @@ function providerFuer(chainId: number): ethers.AbstractProvider {
  * die Chain-ID darin ist fuers Lesen ohne Bedeutung. Nie einen Schluessel
  * damit verbinden: Senden geht nur ueber sendeUeberweisung. */
 export function getProvider(): ethers.AbstractProvider {
-  return providerFuer(CHAIN_ID_ALT);
+  return zugangFuer(CHAIN_ID_ALT).lesen;
+}
+
+/**
+ * Reicht die unterschriebene Ueberweisung bei allen Knoten gleichzeitig ein und
+ * gibt ihren Hash zurueck, sobald ein Knoten ihn nennt. Nennt ihn keiner, wirft
+ * es: Haben alle klar abgelehnt (knotenLehntAb), den Fehler eines Knotens, der
+ * Ueberweisungen annimmt, sonst SendenUnklar. Nicht ueber broadcastTransaction
+ * von ethers: Das wirft auch, wenn nur die Blockhoehe nicht zu lesen war, und
+ * gibt von mehreren Knoten nur einen Fehler weiter.
+ */
+function einreichen(knoten: ethers.JsonRpcProvider[], unterschrieben: string): Promise<string> {
+  const hash = ethers.Transaction.from(unterschrieben).hash!;
+  return new Promise((gesendet, gescheitert) => {
+    const fehler: unknown[] = [];
+    for (const k of knoten) {
+      k.send('eth_sendRawTransaction', [unterschrieben])
+        .then((antwort: unknown) => {
+          if (String(antwort).toLowerCase() !== hash) throw new Error('Der Knoten nennt einen anderen Hash');
+          gesendet(hash);
+        })
+        .catch((e: unknown) => {
+          if (fehler.push(e) < knoten.length) return;
+          if (!fehler.every(knotenLehntAb)) gescheitert(new SendenUnklar(fehler.find(knotenLehntAb) ?? fehler[0]));
+          else gescheitert(fehler.find((f) => fehlerArt(f) !== 'nichtAngenommen') ?? fehler[0]);
+        });
+    }
+  });
 }
 
 /**
  * Sendet eine Ueberweisung mit der Chain-ID, die der Knoten JETZT meldet
  * (lib/ketteLive.ts: /api/status und eth_chainId, nur 1926 oder 19260930,
  * Pause vor dem Stichtag beachtet). Unklar -> wirft vor dem Signieren.
- * Der Provider traegt dieselbe ID; ethers lehnt eine abweichende ab.
+ * Der Provider traegt dieselbe ID; ethers lehnt eine abweichende ab. Scheitert
+ * es vor dem Einreichen, ist nichts gesendet; danach gilt einreichen.
  */
 export async function sendeUeberweisung(
   schluessel: LocalSigner,
@@ -132,8 +162,10 @@ export async function sendeUeberweisung(
 ): Promise<string> {
   const chainId = await chainIdLesen();
   if (!istAequitasChainId(chainId)) throw new Error('Chain-ID nicht im Aequitas-Netz');
-  const tx = await schluessel.connect(providerFuer(chainId)).sendTransaction({ to, value, chainId: BigInt(chainId) });
-  return tx.hash;
+  const { lesen, knoten } = zugangFuer(chainId);
+  const verbunden = schluessel.connect(lesen);
+  const { from: _absender, ...tx } = await verbunden.populateTransaction({ to, value, chainId: BigInt(chainId) });
+  return einreichen(knoten, await verbunden.signTransaction(ethers.Transaction.from(tx)));
 }
 
 export async function hasStoredWallet(): Promise<boolean> {

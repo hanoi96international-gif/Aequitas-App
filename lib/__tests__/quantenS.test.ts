@@ -520,6 +520,9 @@ describe('N1 der Nachpruefung von #226: Meldung eines gefangenen Fehlers', () =>
       "lib/quantenS.ts|if (typeof f?.shortMessage === 'string') {",
       "lib/quantenS.ts|return NENNT_EINTRAG.test(f.message) ? 'sicherer Speicher: Zugriff gescheitert' : knotenText(f.message, max);",
       "lib/quantenS.ts|const grund = f.code === 'UNKNOWN_ERROR' ? f.error?.message : undefined;",
+      // Vergleicht nur, zeigt nichts: hat Knoten oder Wallet klar abgelehnt?
+      "lib/ueberweisung.ts|const grund = f?.code === 'UNKNOWN_ERROR' ? f.error?.message : undefined;",
+      "lib/ueberweisung.ts|if (typeof f?.code !== 'number' || VIELLEICHT_GEBUCHT.test(String(f.message ?? ''))) return false;",
       "lib/quantenS.ts|return knotenText(typeof grund === 'string' && grund ? grund : f.shortMessage, max);",
       "lib/quantenS.ts|throw new QuantenSFehler(e.message, art);",
       "lib/quantenSStelle.ts|return { art, text: `Validator ${g.j}: ${g.fehler.message}` };",
@@ -572,7 +575,9 @@ describe('N1 der Nachpruefung von #226: Meldung eines gefangenen Fehlers', () =>
     const feld = '(?:error|detail|reason|trust_reasons|challenge_type|challenge_passed)';
     const muster = [new RegExp(`\\.${feld}\\b(?!\\()`), new RegExp(`\\[\\s*['"\`]${feld}['"\`]\\s*\\]`), new RegExp(`\\{[^{}]*\\b${feld}\\b[^{}]*\\}\\s*=(?![=>])`)];
     const rest = (z: string) => ohneKnotenText(z).replace(/typeof [\w$?.]+/g, '').replace(/&&\s*[\w$?.]+\s*\?(?!\.)/g, '?');
-    return text.split('\n').map((z) => z.trim()).filter((z) => !/^(\/\/|\*|\/\*)/.test(z) && !z.includes('console.error') && muster.some((r) => r.test(rest(z))));
+    // const {, error, } = r ueber mehrere Zeilen: als eine Zeile gemeldet.
+    const mehrzeilig = [...text.matchAll(new RegExp(`\\{[^{}]*\\b${feld}\\b[^{}]*\\}\\s*=(?![=>])[^\\n]*`, 'g'))].map((m) => m[0]).filter((m) => m.includes('\n')).map((m) => m.replace(/\s+/g, ' '));
+    return [...text.split('\n').map((z) => z.trim()).filter((z) => !/^(\/\/|\*|\/\*)/.test(z) && !z.includes('console.error') && muster.some((r) => r.test(rest(z)))), ...mehrzeilig];
   };
 
   test('der Suchtest fuer Antworten erkennt die ueblichen Schreibweisen', () => {
@@ -580,6 +585,8 @@ describe('N1 der Nachpruefung von #226: Meldung eines gefangenen Fehlers', () =>
       'zeige(r.error);', 'zeige(r?.detail);', "zeige(r['error']);", 'const { error } = r;', 'const { ok, detail: d } = await res.json();', 'zeige(r.reason);', "zeige(r.trust_reasons.join('; '));", 'zeige(v.challenge_type);',
       'zeige(knotenText(r.detail), r.error);', "zeige(typeof r.error === 'string' ? r.error : '');", "zeige(typeof r.error === 'string' && r.error ? r.error.slice(0, 200) : '');",
     ]) expect([z, dienstGelesen(`  ${z}`)]).toEqual([z, [z]]);
+    expect(dienstGelesen('  const {\n    ok,\n    error,\n  } = await res.json();\n')).toEqual(['{ ok, error, } = await res.json();']);
+    expect(dienstGelesen('  const x = {\n    ok,\n    error,\n  };\n')).toEqual([]);
     for (const z of [
       'zeige(knotenText(r.error));', 'zeige(knotenText(String(r.votes[0].error), 60));', "zeige(typeof r?.error === 'string' ? knotenText(r.error, 300) : '');", "zeige(typeof r?.error === 'string' && r.error ? knotenText(r.error) : '');",
       '// r.error', 'console.error(r);', 'zeige(r.errors);', 'if (r.ok) return { error: null };',
@@ -602,6 +609,8 @@ describe('N1 der Nachpruefung von #226: Meldung eines gefangenen Fehlers', () =>
       "lib/biometricIdentity.ts|return { nonce: body.nonce, challengeType: body.challenge_type, flashSequence };",
       // Diese oder die naechsten Zeilen begrenzen es (knotenText, vomKnoten, IBM selbst).
       "lib/quantenS.ts|const grund = f.code === 'UNKNOWN_ERROR' ? f.error?.message : undefined;",
+      // Vergleicht nur, zeigt nichts (knotenLehntAb).
+      "lib/ueberweisung.ts|const grund = f?.code === 'UNKNOWN_ERROR' ? f.error?.message : undefined;",
       "lib/ibmQuantum.ts|const m = j?.errors?.[0]?.message ?? j?.message ?? j?.error;",
       "lib/pq.ts|if (typeof j?.error === 'string') t = j.error;",
       "lib/prueferRegister.ts|const t = typeof j?.error === 'string' ? j.error : typeof j?.detail === 'string' ? j.detail : '';",

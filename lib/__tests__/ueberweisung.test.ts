@@ -59,7 +59,10 @@ describe('Hoechstbetrag samt Gebuehr', () => {
 
 describe('Fehlerarten', () => {
   it.each([
-    [{ code: 'ACTION_REJECTED', message: 'user rejected action' }, 'abgebrochen'],
+    [{ code: 4001, message: 'nein' }, 'abgebrochen'],
+    [{ message: 'User rejected the request.' }, 'abgebrochen'],
+    // Diesen Code setzt ethers, wenn ein Knoten "user denied" schreibt.
+    [{ code: 'ACTION_REJECTED', message: 'user rejected action' }, 'unbekannt'],
     [{ message: 'Zeitüberschreitung — keine Antwort' }, 'zeitueberschreitung'],
     [{ message: '超时 — 钱包没有响应。请重试。', code: 'TIMEOUT' }, 'zeitueberschreitung'],
     [{ code: 'INSUFFICIENT_FUNDS', message: 'insufficient funds' }, 'guthaben'],
@@ -101,6 +104,6 @@ describe('Text einer gescheiterten Ueberweisung', () => {
 
   it('ohne Meldung nur der eigene Text', () => {
     expect(sendeFehlerText(undefined, t)).toBe('wallet.errUnknown');
-    expect(sendeFehlerText({ code: 'ACTION_REJECTED' }, t)).toBe('wallet.err_abgebrochen');
+    expect(sendeFehlerText({ code: 4001 }, t)).toBe('wallet.err_abgebrochen');
   });
 });
