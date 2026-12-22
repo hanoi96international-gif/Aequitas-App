@@ -117,6 +117,13 @@ describe('ablegen, abholen, quittieren', () => {
     await expect(ablegen(vektor.absender, vektor.empfaenger, vektor.inhalt, absender, vektor.zeit, k.f, API)).rejects.toThrow('HTTP 429: Kontingent des Absenders voll');
   });
 
+  it('zeigt den Grund des Knotens gekürzt und in einer Zeile (H1 der Prüfung von #226)', async () => {
+    const k = knoten(400, JSON.stringify({ error: `a\nb\u202ec${'d'.repeat(500)}` }));
+    const e = await abholen(vektor.empfaenger, 0, empfaenger, vektor.zeit, k.f, API).then(() => null, (x) => x);
+    expect(e).toBeInstanceOf(QuantenSFehler);
+    expect((e as Error).message).toBe(`HTTP 400: a b c${'d'.repeat(195)}`);
+  });
+
   it('weist eine zu große Antwort ab', async () => {
     const k = knoten(200, JSON.stringify({ briefe: [], mehr: false }) + ' '.repeat(ANTWORT_MAX));
     await expect(abholen(vektor.empfaenger, 0, empfaenger, vektor.zeit, k.f, API)).rejects.toThrow('zu groß');

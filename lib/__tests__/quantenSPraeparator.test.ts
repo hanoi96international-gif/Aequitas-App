@@ -100,6 +100,12 @@ describe('Einreichen: fail-closed', () => {
     );
   });
 
+  it('zeigt den Grund des Knotens gekürzt und in einer Zeile (H1 der Prüfung von #226)', async () => {
+    const f = (async () => antwort(400, JSON.stringify({ error: `a\nb\u202ec${'d'.repeat(500)}` }))) as unknown as typeof fetch;
+    const e = await praepEinreichen('melden', vektor.konto, lokalerSigner(vektor.schluessel_nur_test), vektor.zeit, f, API).then(() => null, (x) => x);
+    expect((e as Error).message).toBe(`HTTP 400: a b c${'d'.repeat(195)}`);
+  });
+
   it('meldet Netzfehler als Netz', async () => {
     const f = (async () => {
       throw new TypeError('offline');

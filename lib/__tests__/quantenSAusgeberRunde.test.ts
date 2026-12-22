@@ -1251,14 +1251,21 @@ describe('Nr. 140 Teil 2c: Arten der Fehler der Stelle in Weg B', () => {
     expect(p).toHaveLength(4);
     const ersterAnders = (ab: unknown) => JSON.stringify(p.map((x, i) => (i === 0 ? ab : x)));
     // Missbrauch: jedes gesicherte Paket, das keine Liste mit einem Abschnitt je
-    // Geloste ist, jeder mit einer Liste von Blättern (Texte), ist unlesbar.
+    // Geloste ist, jeder mit einer Liste von Blättern (64 Hex-Zeichen), ist unlesbar.
     for (const kaputt of [
       'kein json', 'null', '5', '"x"', '{}', '[]', '[null]',
       JSON.stringify(p.slice(1)), JSON.stringify([...p, p[0]]),
-      ersterAnders(null), ersterAnders([p[0]]), ersterAnders(ohne(p[0], 'blaetter')), ersterAnders({ ...p[0], blaetter: 5 }), ersterAnders({ ...p[0], blaetter: [1] }),
+      ersterAnders(null), ersterAnders([p[0]]), ersterAnders(ohne(p[0], 'blaetter')), ersterAnders({ ...p[0], blaetter: 5 }), ersterAnders({ ...p[0], blaetter: [1] }), ersterAnders({ ...p[0], blaetter: ['zz'] }),
     ]) {
       await su.ablage!.schreiben(STELLE_PAKET, kaputt, false);
       expect(await artVon(annehmenWegB(su, S))).toEqual({ art: 'geraet', meldung: 'Paket im Gerät unlesbar' });
+    }
+    // H2 der Prüfung von #226: ein Paket mit richtiger Form, dessen Blätter
+    // nicht mehr die Wurzel ergeben -- vorher hieß es nur „erst sammeln“.
+    const bl = p[0].blaetter as string[];
+    for (const blaetter of [[bl[1], bl[0], ...bl.slice(2)], bl.slice(1)]) {
+      await su.ablage!.schreiben(STELLE_PAKET, ersterAnders({ ...p[0], blaetter }), false);
+      expect(await artVon(annehmenWegB(su, S))).toEqual({ art: 'geraet', meldung: 'Paket im Gerät beschädigt: die Blätter ergeben nicht die Wurzel auf der Kette -- die Öffnung der Gelosten 3 sammeln' });
     }
     await su.ablage!.loeschen(STELLE_PAKET);
     expect(await artVon(annehmenWegB(su, S))).toEqual({ art: 'reihenfolge', meldung: 'die Öffnung der Gelosten 3 fehlt noch, und es gibt kein Paket des Ausgebers -- erst sammeln' });
@@ -1272,6 +1279,13 @@ describe('Nr. 140 Teil 2c: Arten der Fehler der Stelle in Weg B', () => {
     for (const t of ['2', null, 0, -1, 2.5, 5]) {
       w.k.kette.token = { ...token, t };
       expect(await artVon(annehmenWegB(su, S))).toEqual({ art: 'antwort', meldung: 'Stand: t' });
+    }
+    // Ein beendeter Token steht nur noch als {k, tot, urteil} auf der Kette.
+    w.k.kette.token = { k: token.k, tot: true, urteil: 'eingeloest' } as unknown as typeof token;
+    expect(await artVon(annehmenWegB(su, S))).toEqual({ art: 'kette', meldung: 'der Token ist bereits eingeloest -- diese Vorlage gilt nicht mehr' });
+    for (const wurzel of [undefined, 'zz', 5]) {
+      w.k.kette.token = { ...token, wurzel } as unknown as typeof token;
+      expect(await artVon(annehmenWegB(su, S))).toEqual({ art: 'antwort', meldung: 'Stand: Wurzel' });
     }
     w.k.kette.token = { ...token, t: 4 };
     expect(await artVon(annehmenWegB(su, S))).toEqual({ art: 'reihenfolge', meldung: 'zu wenige Antworten für den Ausweg: 3, verlangt 4' });

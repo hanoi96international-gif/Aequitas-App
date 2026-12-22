@@ -42,7 +42,7 @@ import { ethers } from 'ethers';
 import { ablegen, abholen, quittieren } from './briefkasten';
 import { QuantenSFehler, abschnitt, abschnittPruefen, adresseVon, kanonisch, merkleWurzel, mitArt, unterschreiben, unterschriftVon, vorlageText, type PaketAbschnitt, type QuantenSArt } from './quantenS';
 import { Zusammensetzer, einpacken, oeffnen, type Nachricht } from './quantenSHuelle';
-import { holeJson, stand, type Umgebung } from './quantenSInhaberin';
+import { beendetAbweisen, holeJson, stand, type Umgebung } from './quantenSInhaberin';
 import { REGISTER_MAX, registerLesen } from './quantenSPraeparator';
 import { annehmenAlsStelle, oeffnungLesen, vorlageLesen, type AnnahmeErgebnis, type AnnahmeSchritt } from './quantenSStelle';
 
@@ -58,6 +58,7 @@ export const SEITEN_MAX = 8;
 const V_MAX = 16;
 const HOST = /^https:\/\/geloste-(\d{1,2})\.weg-b\.invalid\/api\/quanten-w\/validator\/([a-z-]+)\?(.*)$/;
 const ADRESSE = /^0x[0-9a-f]{40}$/;
+const HEX64 = /^[0-9a-f]{64}$/;
 
 function fehler(text: string, art: QuantenSArt): never {
   throw new QuantenSFehler(text, art);
@@ -423,6 +424,7 @@ export async function annehmenWegB(u: Umgebung, schluessel: string, fortschritt:
     if (roh === null) fehler(`die Öffnung der Gelosten ${fehlend.join(', ')} fehlt noch, und es gibt kein Paket des Ausgebers -- erst sammeln`, 'reihenfolge');
     const st = await stand(u, a.k);
     if (!st) fehler('der Token steht nicht (mehr) auf der Kette', 'kette');
+    beendetAbweisen(st);
     // Die Schwelle t ist eine ganze Zahl von 1 bis v, wie die Kette sie beim
     // Ausgeben verlangt; jeder andere Wert ist ein Stand in falscher Form.
     const t = st.t;
@@ -436,16 +438,23 @@ export async function annehmenWegB(u: Umgebung, schluessel: string, fortschritt:
     }
     // Gesichert hat oeffnungenSammeln die geprüften Abschnitte des Pakets: eine
     // Liste mit einem Objekt je Geloste, jedes mit einer Liste von Blättern
-    // (Texte). Jede andere Form ist im Gerät unlesbar. Die Blätter selbst
-    // prüft annehmenAlsStelle an der Wurzel auf der Kette.
+    // (je 64 Hex-Zeichen). Jede andere Form ist im Gerät unlesbar.
     if (
       !Array.isArray(abschnitte) ||
       abschnitte.length !== a.validatoren.length ||
-      !abschnitte.every((ab) => ab && typeof ab === 'object' && !Array.isArray(ab) && Array.isArray(ab.blaetter) && ab.blaetter.every((h: unknown) => typeof h === 'string'))
+      !abschnitte.every((ab) => ab && typeof ab === 'object' && !Array.isArray(ab) && Array.isArray(ab.blaetter) && ab.blaetter.every((h: unknown) => typeof h === 'string' && HEX64.test(h)))
     ) {
       fehler('Paket im Gerät unlesbar', 'geraet');
     }
     alle = (abschnitte as PaketAbschnitt[]).flatMap((ab) => ab.blaetter);
+    // Beim Sammeln ergaben die Blätter die Wurzel auf der Kette. Tun sie es hier
+    // nicht mehr, ist das Paket im Gerät beschädigt: das sofort melden, sonst
+    // nennt annehmenAlsStelle nur die fehlende Antwort. Mit der Antwort
+    // selbst geht es ohne das Paket weiter.
+    if (typeof st.wurzel !== 'string' || !HEX64.test(st.wurzel)) fehler('Stand: Wurzel', 'antwort');
+    if (mitArt('geraet', () => merkleWurzel(alle as string[])) !== st.wurzel) {
+      fehler(`Paket im Gerät beschädigt: die Blätter ergeben nicht die Wurzel auf der Kette -- die Öffnung der Gelosten ${fehlend.join(', ')} sammeln`, 'geraet');
+    }
   }
   const validatoren = a.validatoren.map((adresse, i) => ({ adresse, api: gelosteApi(i + 1) }));
   return annehmenAlsStelle({ ...u, fetchFn: adapter(u.fetchFn, antworten, alle) }, schluessel, a.vorlage, validatoren, fortschritt);
