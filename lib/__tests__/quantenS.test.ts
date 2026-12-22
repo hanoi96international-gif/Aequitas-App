@@ -14,6 +14,7 @@ import {
   basenVerschluesseln,
   eciesOeffnen,
   eciesVerschluesseln,
+  WALLET_MELDUNG_MAX,
   fehlerMeldung,
   fuerInhaberinOeffnen,
   hashListe,
@@ -34,6 +35,7 @@ import {
   type PaketAbschnitt,
   type QuantenSArt,
 } from '../quantenS';
+import { NETZ_FEHLT_IN_WALLET, NETZ_NICHT_FREIGEGEBEN } from '../signer';
 
 const V = vektor as any;
 const schl: string = V.inhaberin_schluessel_nur_test;
@@ -356,20 +358,34 @@ describe('N1 der Nachpruefung von #226: Meldung eines gefangenen Fehlers', () =>
     throw new Error('kein Fehler');
   };
 
+  const WERT = 'Wert hat nicht die erwartete Form';
+
   test('eigene Fehler behalten ihre Meldung, fremde zeigen nie den abgelehnten Wert', () => {
     expect(fehlerMeldung(new QuantenSFehler('Größe\n' + 'a'.repeat(300), 'antwort'))).toBe('Größe\n' + 'a'.repeat(300));
     const { ethers } = require('ethers');
     for (const [f, soll] of [
-      [() => ethers.toUtf8Bytes(MARKE + '\ud800'), 'invalid surrogate pair'],
-      [() => ethers.getBytes(MARKE), 'invalid BytesLike value'],
+      [() => ethers.toUtf8Bytes(MARKE + '\ud800'), WERT],
+      [() => ethers.getBytes(MARKE), WERT],
+      // H3 der zweiten Nachpruefung: hier steht der Wert auch in der Kurzfassung.
+      [() => ethers.getBigInt(MARKE), WERT],
+      [() => ethers.getNumber(MARKE), WERT],
+      [() => ethers.toBeHex(MARKE), WERT],
+      [() => BigInt(MARKE), 'Daten nicht lesbar'],
       [() => JSON.parse(MARKE), 'Daten nicht lesbar'],
       [() => JSON.parse(`{"${MARKE}":`), 'Daten nicht lesbar'],
     ] as [() => unknown, string][]) {
       const e = gefangen(f);
       expect(fehlerMeldung(e)).toBe(soll);
     }
-    // Vorbedingung: roh stuende der Text in der Meldung.
+    // Vorbedingung: roh stuende der Text in der Meldung, bei Zahlen auch in der Kurzfassung.
     expect((gefangen(() => ethers.toUtf8Bytes(MARKE + '\ud800')) as Error).message).toContain(MARKE);
+    expect((gefangen(() => ethers.getBigInt(MARKE)) as { shortMessage: string }).shortMessage).toContain(MARKE);
+    // Jeder Code, mit dem ethers einen Wert abweist; Netz und Wallet bleiben lesbar.
+    for (const code of ['INVALID_ARGUMENT', 'MISSING_ARGUMENT', 'UNEXPECTED_ARGUMENT', 'VALUE_MISMATCH', 'BAD_DATA', 'NUMERIC_FAULT', 'BUFFER_OVERRUN']) {
+      expect(fehlerMeldung(ethers.makeError(MARKE, code, {}))).toBe(WERT);
+    }
+    expect(fehlerMeldung(ethers.makeError('user rejected action', 'ACTION_REJECTED', { reason: MARKE }))).toBe('user rejected action');
+    expect(fehlerMeldung(ethers.makeError('request timeout', 'TIMEOUT', { reason: MARKE }))).toBe('request timeout');
   });
 
   test('anderes bleibt lesbar, in einer Zeile und hoechstens 200 Zeichen', () => {
@@ -379,20 +395,69 @@ describe('N1 der Nachpruefung von #226: Meldung eines gefangenen Fehlers', () =>
     for (const e of [undefined, null, 5, {}, { message: 5 }, { shortMessage: 5 }]) expect(fehlerMeldung(e)).toBe('');
   });
 
-  test('das Quantengeld liest .message nur an den bekannten Stellen selbst', () => {
+  test('H5 der zweiten Nachpruefung von #226: die laengste Meldung der Wallet bleibt ganz, eine laengere wird gekuerzt', () => {
+    // Zusammengesetzt wie in signer.ts: der Grund der Wallet hat dort hoechstens 160 Zeichen und ein Auslassungszeichen.
+    for (const kopf of [NETZ_NICHT_FREIGEGEBEN, NETZ_FEHLT_IN_WALLET]) {
+      const lang = `${kopf} (Wallet: ${'g'.repeat(160)}…)`;
+      expect(lang.length).toBeGreaterThan(200);
+      expect(fehlerMeldung(new Error(lang), WALLET_MELDUNG_MAX)).toBe(lang);
+      expect(fehlerMeldung(new Error(lang))).toBe(lang.slice(0, 200));
+    }
+    expect(WALLET_MELDUNG_MAX).toBe(400);
+    for (const e of [new Error('x'.repeat(1000)), 'x'.repeat(1000), { shortMessage: 'x'.repeat(1000) }]) expect(fehlerMeldung(e, WALLET_MELDUNG_MAX)).toBe('x'.repeat(400));
+    expect(fehlerMeldung(new Error('a\nb\u202ec'), WALLET_MELDUNG_MAX)).toBe('a b c');
+  });
+
+  /**
+   * Die Zeilen, die einen gefangenen Fehler selbst zu Text machen: seine Meldung
+   * lesen (.message, ['message'], { message }) oder ihn umwandeln (String(e),
+   * `${e}`, e.toString(), e + '...'). Die Namen kommen aus catch (e) und .catch((e).
+   */
+  const rohGelesen = (text: string): string[] => {
+    const namen = [...new Set([...text.matchAll(/\bcatch\s*\(\s*\(?\s*([A-Za-z_$][\w$]*)/g)].map((m) => m[1]))].join('|').replace(/\$/g, '\\$');
+    const muster = [/\.message(?![\w$])/, /\[\s*['"`]message['"`]\s*\]/, /\{[^{}]*\bmessage\b[^{}]*\}\s*=(?!=)/];
+    if (namen) {
+      muster.push(
+        new RegExp(`\\bString\\(\\s*(${namen})(?![\\w$])`),
+        new RegExp(`\\$\\{\\s*(${namen})\\s*\\}`),
+        new RegExp(`(?<![\\w$.])(${namen})\\s*(\\?\\.|\\.)\\s*toString\\b`),
+        new RegExp(`(?<![\\w$.])(${namen})\\s*\\+(?!\\+)|\\+\\s*(${namen})(?![\\w$.?(])`),
+      );
+    }
+    return text.split('\n').filter((z) => muster.some((r) => r.test(z))).map((z) => z.trim());
+  };
+
+  test('der Suchtest erkennt jede Schreibweise', () => {
+    for (const z of [
+      'zeige(e.message);', 'zeige(e?.message);', "zeige(e['message']);", 'const { message } = e;', 'const { code, message: m } = e as Error;',
+      'zeige(String(e));', 'zeige(String(e).slice(0, 200));', 'zeige(String(e ?? 5));', 'zeige(`Fehler: ${e}`);', 'zeige(`${ e }`);', 'zeige(e.toString());', 'zeige(e?.toString());', "zeige(e + '');", "zeige('Fehler: ' + e);",
+    ]) {
+      expect([z, rohGelesen(`try { f(); } catch (e) {\n  ${z}\n}`)]).toEqual([z, [z]]);
+      expect([z, rohGelesen(`f().catch((e) => {\n  ${z}\n});`)]).toEqual([z, [z]]);
+    }
+    for (const z of ['zeige(fehlerMeldung(e));', 'throw e;', 'if (e instanceof Error) return;', 'zeige(String(ergebnis));', 'zeige(`${ende}`);', 'a.messages.push(1);', 'summe += wert;', "zeige(t('x') + ende);"]) {
+      expect([z, rohGelesen(`try { f(); } catch (e) {\n  ${z}\n}`)]).toEqual([z, []]);
+    }
+  });
+
+  test('das Quantengeld macht einen gefangenen Fehler nur an den bekannten Stellen selbst zu Text', () => {
     const { readFileSync, readdirSync } = require('fs');
     const { join } = require('path');
     const wurzel = join(__dirname, '..', '..');
-    const dateien = ['lib', 'app'].flatMap((o) => (readdirSync(join(wurzel, o)) as string[]).filter((d) => /^quanten.*\.tsx?$/.test(d)).map((d) => `${o}/${d}`));
-    expect(dateien).toEqual(expect.arrayContaining(['lib/quantenS.ts', 'lib/quantengeld.ts', 'app/quanten-token.tsx', 'app/quantengeld.tsx']));
-    const stellen: string[] = [];
-    for (const d of dateien) {
-      for (const z of (readFileSync(join(wurzel, d), 'utf8') as string).split('\n')) if (/\.message(?![A-Za-z0-9_$])/.test(z)) stellen.push(`${d}|${z.trim()}`);
-    }
+    // Alles mit quanten im Namen, dazu was es benutzt: Briefkasten, IBM,
+    // Zusage und Freigabe des Coordinators (beide auf Seiten des Quantengelds).
+    const dateien = [
+      ...['lib', 'app', 'components'].flatMap((o) => (readdirSync(join(wurzel, o)) as string[]).filter((d) => /quanten.*\.tsx?$/i.test(d)).map((d) => `${o}/${d}`)),
+      'lib/briefkasten.ts', 'lib/coordinatorBindung.ts', 'lib/ibmQuantum.ts', 'lib/pq.ts',
+    ];
+    expect(dateien).toEqual(expect.arrayContaining(['lib/quantenS.ts', 'lib/quantengeld.ts', 'lib/useQuantenSAutomatik.ts', 'app/quanten-token.tsx', 'app/quantengeld.tsx', 'app/quantenschutz.tsx', 'components/QuantenSAutomatik.tsx', 'components/QuantenschutzKarte.tsx']));
+    const stellen = dateien.flatMap((d) => rohGelesen(readFileSync(join(wurzel, d), 'utf8')).map((z) => `${d}|${z}`));
     expect(stellen.sort()).toEqual([
       "app/quanten-token.tsx|if (e instanceof Error && e.message === SCHLUESSEL_WEG) setStelleWeg(true);",
+      "lib/ibmQuantum.ts|const m = j?.errors?.[0]?.message ?? j?.message ?? j?.error;",
+      "lib/ibmQuantum.ts|if (e instanceof IbmFehler && /^Geräte: HTTP 40[13]$/.test(e.message)) continue;",
       "lib/quantenS.ts|if (e instanceof QuantenSFehler) return e.message;",
-      "lib/quantenS.ts|return typeof f?.message === 'string' ? knotenText(f.message) : '';",
+      "lib/quantenS.ts|return typeof f?.message === 'string' ? knotenText(f.message, max) : '';",
       "lib/quantenS.ts|throw new QuantenSFehler(e.message, art);",
       "lib/quantenSPraepIbm.ts|if (/^Anmeldung bei IBM: HTTP 4\\d\\d$/.test(String((e as Error)?.message ?? ''))) {",
       "lib/quantenSPraepIbm.ts|const t = String((e as Error)?.message ?? '');",

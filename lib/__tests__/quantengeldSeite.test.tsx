@@ -17,7 +17,7 @@ jest.mock('expo-router', () => {
   return { useFocusEffect: (f: any) => R.useEffect(f, [f]) };
 });
 jest.mock('react-native-safe-area-context', () => ({ SafeAreaView: ({ children }: any) => children }));
-jest.mock('@/contexts/LanguageContext', () => ({ useLanguage: () => ({ t: (k: string) => k, lang: 'de' }) }));
+jest.mock('@/contexts/LanguageContext', () => ({ useLanguage: () => ({ t: (k: string) => (k === 'node.qFehler' ? 'node.qFehler {meldung}' : k), lang: 'de' }) }));
 jest.mock('@/contexts/WalletContext', () => ({ useWallet: () => ({ signer: { address: mockIch } }) }));
 jest.mock('@/lib/signer', () => ({ withTimeout: (p: Promise<any>) => p }));
 jest.mock('@/lib/prueferRegister', () => ({
@@ -119,6 +119,21 @@ describe('Quantengeld-Seite', () => {
     expect(text).not.toContain('node.qWenigePruefer');
     await act(async () => { knoepfe[1].onPress(); });
     expect(mockAbstimmen).toHaveBeenCalledTimes(1);
+  });
+
+  it('H5 (review of #226): the longest message of the wallet is shown completely, a longer one is cut', async () => {
+    const lang = `${jest.requireActual('@/lib/signer').NETZ_NICHT_FREIGEGEBEN} (Wallet: ${'g'.repeat(160)}…)`;
+    const alert = jest.spyOn(RN.Alert, 'alert').mockImplementation(() => {});
+    mockPruefer = [mockIch];
+    const r = await rendern();
+    for (const [fehler, soll] of [[lang, lang], ['a\nb' + 'x'.repeat(1000), 'a b' + 'x'.repeat(397)]]) {
+      mockAbstimmen.mockRejectedValueOnce(new Error(fehler));
+      await act(async () => { r.root.findAllByType(RN.TouchableOpacity).find((k: any) => texteIn(k).includes('node.qZustimmen')).props.onPress(); });
+      await act(async () => { (alert.mock.calls.at(-1) as any[])[2][1].onPress(); });
+      expect(texte(r)).toContain(`node.qFehler ${soll}`);
+    }
+    alert.mockRestore();
+    act(() => r.unmount());
   });
 
   it('just above the minimum it warns that few votes enable a set', async () => {

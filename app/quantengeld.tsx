@@ -22,7 +22,7 @@ import {
 } from '@/lib/quantengeld';
 import { aeqText, holeQuantenWStand, holeQuantenWUeberblick, kennungGueltig, type QuantenWErgebnis, type QuantenWUeberblick } from '@/lib/quantenW';
 import { PRAEP_PFAND_MIKRO, holePraepPfandAb, holeRegister, meinStand, pfandZurueckEinreichen, praepEinreichen, type Register } from '@/lib/quantenSPraeparator';
-import { fehlerMeldung } from '@/lib/quantenS';
+import { WALLET_MELDUNG_MAX, fehlerMeldung } from '@/lib/quantenS';
 import type { RundenBericht } from '@/lib/quantenSPraepAblauf';
 import { ibmZugangDa, ibmZugangLoeschen, ibmZugangPruefenUndSetzen, praepRundeJetzt } from '@/lib/quantenSPraepGeraet';
 import { IbmTestFehler, type IbmTestGrund } from '@/lib/quantenSPraepIbm';
@@ -118,7 +118,7 @@ export default function Quantengeld() {
       setMeldung(ergebnisText(r));
       await laden();
     } catch (e: any) {
-      setMeldung({ ok: false, text: t('node.qFehler').replace('{meldung}', fehlerMeldung(e)) });
+      setMeldung({ ok: false, text: t('node.qFehler').replace('{meldung}', fehlerMeldung(e, WALLET_MELDUNG_MAX)) });
     } finally {
       setLaeuft(null);
     }

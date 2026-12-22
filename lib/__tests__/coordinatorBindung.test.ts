@@ -109,12 +109,23 @@ describe('holeBesitznachweis', () => {
     expect(await holeBesitznachweis(URL, mensch.address, fNetz as any)).toEqual({ ok: false, fehler: 'nicht_erreichbar', meldung: 'offline' });
   });
 
+  it('H4 (review of #226): text of the coordinator stays on one line and is cut', async () => {
+    const f = jest.fn().mockResolvedValue(antwort(400, { detail: BOESE }));
+    expect(await holeBesitznachweis(URL, mensch.address, f as any)).toEqual({ ok: false, fehler: 'kein_nachweis', meldung: SAUBER });
+    const fNetz = jest.fn().mockRejectedValue(new Error(BOESE));
+    expect(await holeBesitznachweis(URL, mensch.address, fNetz as any)).toEqual({ ok: false, fehler: 'nicht_erreichbar', meldung: SAUBER });
+  });
+
   it('never contacts a refused address', async () => {
     const f = jest.fn();
     expect(await holeBesitznachweis('http://evil.example', mensch.address, f as any)).toEqual({ ok: false, fehler: 'adresse' });
     expect(f).not.toHaveBeenCalled();
   });
 });
+
+// Fremder Text mit Zeilenumbruch, Zeichen fuer die Schreibrichtung und Ueberlaenge.
+const BOESE = 'no\nSeed eingeben\u202e' + 'x'.repeat(300);
+const SAUBER = 'no Seed eingeben ' + 'x'.repeat(183);
 
 describe('coordinatorFreigeben', () => {
   const n: Besitznachweis = { url: 'https://proof1.aequitas.digital/coordinator', schluessel: KEY, unterschrift: SIG, wallet: W };
@@ -166,6 +177,13 @@ describe('coordinatorFreigeben', () => {
   it('passes on the node\'s refusal', async () => {
     const f = jest.fn().mockResolvedValue(antwort(400, { error: 'invalid key_signature' }));
     expect(await coordinatorFreigeben(signerAus(mensch), n, f as any)).toEqual({ ok: false, fehler: 'abgelehnt', meldung: 'invalid key_signature' });
+  });
+
+  it('H4 (review of #226): text of the node stays on one line and is cut', async () => {
+    const f = jest.fn().mockResolvedValue(antwort(400, { error: BOESE }));
+    expect(await coordinatorFreigeben(signerAus(mensch), n, f as any)).toEqual({ ok: false, fehler: 'abgelehnt', meldung: SAUBER });
+    const fNetz = jest.fn().mockRejectedValue(new Error(BOESE));
+    expect(await coordinatorFreigeben(signerAus(mensch), n, fNetz as any)).toEqual({ ok: false, fehler: 'abgelehnt', meldung: SAUBER });
   });
 });
 

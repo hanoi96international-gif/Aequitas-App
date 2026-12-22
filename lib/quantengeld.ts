@@ -20,7 +20,7 @@
 import { ethers } from 'ethers';
 import { API_BASE } from './config';
 import { coordinatorAdresse, coordinatorFreigabeNachricht, holeBesitznachweis, COORDINATOR_BINDUNG_CHAIN_ID } from './coordinatorBindung';
-import { fehlerMeldung } from './quantenS';
+import { fehlerMeldung, knotenText } from './quantenS';
 import type { AequitasSigner } from './signer';
 import { prueferPQTeil, type PrueferPQTeil } from './tresor';
 
@@ -209,7 +209,7 @@ async function fehlerText(r: Response): Promise<string> {
   try {
     const j = await r.json();
     const t = typeof j?.error === 'string' ? j.error : typeof j?.detail === 'string' ? j.detail : '';
-    if (t) return t.slice(0, 200);
+    if (t) return knotenText(t);
   } catch {
     /* Statuscode reicht */
   }

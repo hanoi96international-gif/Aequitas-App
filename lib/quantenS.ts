@@ -145,30 +145,45 @@ function fehler(text: string, art?: QuantenSArt): never {
 const UNSICHTBAR = /[\u0000-\u001f\u007f-\u009f\u00ad\u061c\u180e\u200b-\u200f\u2028-\u202e\u2060-\u206f\ufeff\ufff9-\ufffb]/g;
 
 /**
- * Ein Text des Knotens (der Grund einer Ablehnung) fuer eine Meldung: hoechstens
- * 200 Zeichen in einer Zeile. Steuerzeichen und unsichtbare Zeichen werden zu
- * Leerzeichen, damit der Text in der Meldung nicht wie eine eigene Zeile der
- * App aussieht und nichts darin umsortiert.
+ * Ein Text des Knotens oder des Coordinators (der Grund einer Ablehnung) fuer
+ * eine Meldung: hoechstens max Zeichen (sonst 200) in einer Zeile. Steuerzeichen
+ * und unsichtbare Zeichen werden zu Leerzeichen, damit der Text in der Meldung
+ * nicht wie eine eigene Zeile der App aussieht und nichts darin umsortiert.
  */
-export function knotenText(text: string): string {
-  return text.slice(0, 200).replace(UNSICHTBAR, ' ');
+export function knotenText(text: string, max = 200): string {
+  return text.slice(0, max).replace(UNSICHTBAR, ' ');
 }
+
+/**
+ * Obergrenze fuer die Meldung einer Wallet. Die laengste eigene (signer.ts,
+ * NETZ_NICHT_FREIGEGEBEN) nennt am Ende den Grund der Wallet und hat damit
+ * mehr als 200 Zeichen; auch sie soll ganz zu lesen sein.
+ */
+export const WALLET_MELDUNG_MAX = 400;
+
+// Codes, mit denen ethers einen Wert abweist. Den Wert kann dann auch die
+// Kurzfassung wiederholen (getBigInt: "Cannot convert ... to a BigInt").
+const WERT_ABGEWIESEN = new Set(['INVALID_ARGUMENT', 'MISSING_ARGUMENT', 'UNEXPECTED_ARGUMENT', 'VALUE_MISMATCH', 'BAD_DATA', 'NUMERIC_FAULT', 'BUFFER_OVERRUN']);
 
 /**
  * Die Meldung eines gefangenen Fehlers fuer die Anzeige oder einen Bericht.
  * Die eigenen Fehler (QuantenSFehler) behalten ihre Meldung. Jeder andere kann
  * Text eines Absenders enthalten: ethers haengt den abgelehnten Wert an seine
- * Meldung, JSON.parse zitiert die Eingabe. Von ethers gilt darum nur die
- * Kurzfassung (shortMessage), fuer JSON.parse ein fester Text, und alles andere
- * geht durch knotenText.
+ * Meldung, JSON.parse zitiert die Eingabe. Weist ethers einen Wert ab
+ * (WERT_ABGEWIESEN), steht darum ein fester Text da, ebenso fuer JSON.parse. Von
+ * den uebrigen Fehlern von ethers (Netz, Wallet) gilt nur die Kurzfassung
+ * (shortMessage). Sie und jede andere Meldung gehen durch knotenText: hoechstens
+ * max Zeichen in einer Zeile, der Inhalt bleibt.
  */
-export function fehlerMeldung(e: unknown): string {
+export function fehlerMeldung(e: unknown, max = 200): string {
   if (e instanceof QuantenSFehler) return e.message;
   if (e instanceof SyntaxError) return 'Daten nicht lesbar';
-  if (typeof e === 'string') return knotenText(e);
-  const f = e as { message?: unknown; shortMessage?: unknown } | null | undefined;
-  if (typeof f?.shortMessage === 'string') return knotenText(f.shortMessage);
-  return typeof f?.message === 'string' ? knotenText(f.message) : '';
+  if (typeof e === 'string') return knotenText(e, max);
+  const f = e as { message?: unknown; shortMessage?: unknown; code?: unknown } | null | undefined;
+  if (typeof f?.shortMessage === 'string') {
+    return typeof f.code === 'string' && WERT_ABGEWIESEN.has(f.code) ? 'Wert hat nicht die erwartete Form' : knotenText(f.shortMessage, max);
+  }
+  return typeof f?.message === 'string' ? knotenText(f.message, max) : '';
 }
 
 /**

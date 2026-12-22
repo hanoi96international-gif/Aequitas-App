@@ -12,6 +12,7 @@ jest.mock('../config', () => ({ API_BASE: 'https://knoten.test/api' }));
 import { ethers } from 'ethers';
 import fs from 'fs';
 import path from 'path';
+import * as quantenS from '../quantenS';
 import { QuantenSFehler, abschnitt, adresseVon, antwortNachricht, basenHash, fuerInhaberinOeffnen, hashListe, merkleWurzel, probeHashV2, pubVon, unterschreiben, type Bestellung } from '../quantenS';
 import { ANTWORT, BESTAETIGUNG, RAHMEN, bestellPfand, losRunde, vergessen, zustandLesen, zustandSchreiben, type AusgeberZustand } from '../quantenSAusgeber';
 import { ANTWORTEN_MAX, antwortenStand, rahmenPruefen, auftraegeSenden, auftragBauen, beauftragen, ausgeben, bestaetigenAnfrageBauen, paketSenden, bestaetigungenAnfordern, bestaetigungenStand, sAusgabeNachricht, type Rahmen } from '../quantenSAusgeberRunde';
@@ -1080,10 +1081,22 @@ describe('B4b-4c-2f-2c: eine Geloste fehlt', () => {
     // Blätter von 3 durch eigene ersetzt und als 3 neu unterschrieben (ein Fremder) -- Unterschrift passt nicht.
     werfen({ ...echt, abschnitte: echt.abschnitte.map((a: any, i: number) => (i === 2 ? { ...ab2, x: 3, von: a.von, bis: a.bis } : a)) }, 'c2');
     werfen({ ...echt, k: 'd0'.repeat(32) }, 'c3');
+    // H2 der zweiten Nachprüfung von #226: Geloste 1 unterschreibt selbst ein
+    // falsches Blatt. Form und Unterschrift stimmen, nur die Wurzel nicht.
+    const falschesBlatt = (ab: any) => {
+      const blaetter = [ab.blaetter[1], ...ab.blaetter.slice(1)];
+      const nachricht = antwortNachricht(echt.k, ab.x, ab.von, ab.bis, hashListe(blaetter), ab.fuer_inhaberin, ab.buendel_hash, ab.buendel_sig_hash, ab.teile, ab.zaehlung, ab.basen_hash ?? '');
+      return { ...ab, blaetter, sig: unterschreiben(PRAEP[0], nachricht) };
+    };
+    const signiertFalsch = { ...echt, abschnitte: echt.abschnitte.map((a: any, i: number) => (i === 0 ? falschesBlatt(a) : a)) };
+    expect(() => quantenS.abschnittPruefen(signiertFalsch.abschnitte[0], echt.k, w.k.kette.token!.n as number, V, 1, LOS[0])).not.toThrow();
+    werfen(signiertFalsch, 'c5');
     await oeffnenLassen(w, su, STELLE_SCHL[0], [1, 2, 4]);
     const s = await oeffnungenSammeln(su, STELLE_SCHL[0]);
     expect(s.paket).toBe(false);
     expect(s.fehlen).toEqual([3]);
+    expect(s.abgewiesen).toContain('Paket: die Blätter ergeben nicht die Wurzel auf der Kette');
+    expect(s.abgewiesen).toHaveLength(4);
     expect(s.abgewiesen.join(' | ')).toContain('Abschnitt 2 ist nicht von Validator 2 unterschrieben');
     expect(s.abgewiesen.join(' | ')).toContain('Paket: anderes K');
     expect(su.ablage!.lesen(STELLE_PAKET)).resolves.toBeNull();
@@ -1092,7 +1105,56 @@ describe('B4b-4c-2f-2c: eine Geloste fehlt', () => {
     // Das echte Paket (von wem auch immer) wird angenommen; dann geht es.
     werfen(echt, 'c4');
     expect((await oeffnungenSammeln(su, STELLE_SCHL[0])).paket).toBe(true);
+    // Über einem guten Paket ändert das falsche nichts.
+    const gut = await su.ablage!.lesen(STELLE_PAKET);
+    werfen(signiertFalsch, 'c6');
+    expect(await oeffnungenSammeln(su, STELLE_SCHL[0])).toMatchObject({ abgewiesen: ['Paket: die Blätter ergeben nicht die Wurzel auf der Kette'], paket: true });
+    expect(await su.ablage!.lesen(STELLE_PAKET)).toBe(gut);
     expect((await annehmenWegB(su, STELLE_SCHL[0])).urteil).toBe('eingeloest');
+  });
+
+  test('H6 der zweiten Nachprüfung von #226: dasselbe Paket im Gerät wird nur einmal gehasht, jede Änderung wieder', async () => {
+    const w = await bisVorlage(0);
+    const su = stelleUmgebung(w.k, '6d');
+    const S = STELLE_SCHL[0];
+    await oeffnungenAnfordern(su, S, w.vorlageText);
+    expect((await oeffnungenSammeln(su, S)).paket).toBe(true);
+    const paket = (await su.ablage!.lesen(STELLE_PAKET))!;
+    const wurzeln = jest.spyOn(quantenS, 'merkleWurzel');
+    const sammeln = async () => {
+      wurzeln.mockClear();
+      const r = await oeffnungenSammeln(su, S);
+      return [r.paket, wurzeln.mock.calls.length];
+    };
+    try {
+      expect(await sammeln()).toEqual([true, 0]);
+      expect(await sammeln()).toEqual([true, 0]);
+      // Ein verändertes Paket gilt nie wegen des vorigen Ergebnisses als gut, auch nicht mehrmals.
+      const p = JSON.parse(paket);
+      p[0].blaetter[0] = p[0].blaetter[1];
+      await su.ablage!.schreiben(STELLE_PAKET, JSON.stringify(p), false);
+      expect(await sammeln()).toEqual([false, 1]);
+      expect(await sammeln()).toEqual([false, 1]);
+      await su.ablage!.loeschen(STELLE_PAKET);
+      expect(await sammeln()).toEqual([false, 0]);
+      await su.ablage!.schreiben(STELLE_PAKET, paket, false);
+      expect(await sammeln()).toEqual([true, 0]);
+      // Derselbe Text gegen eine andere Wurzel auf der Kette: neu gerechnet, nicht brauchbar.
+      const token = w.k.kette.token!;
+      w.k.kette.token = { ...token, wurzel: 'd0'.repeat(32) };
+      expect(await sammeln()).toEqual([false, 1]);
+      w.k.kette.token = token;
+      // Derselbe Text bei einer Annahme mit drei statt vier Gelosten: die Form passt nicht mehr.
+      const annahme = (await su.ablage!.lesen(STELLE_ANNAHME))!;
+      const a = JSON.parse(annahme);
+      const drei = a.validatoren.slice(0, 3);
+      await su.ablage!.schreiben(STELLE_ANNAHME, JSON.stringify({ ...a, validatoren: drei, vorlage: JSON.stringify({ ...JSON.parse(a.vorlage), validatoren: drei }) }), false);
+      expect(await sammeln()).toEqual([false, 0]);
+      await su.ablage!.schreiben(STELLE_ANNAHME, annahme, false);
+      expect(await sammeln()).toEqual([true, 0]);
+    } finally {
+      wurzeln.mockRestore();
+    }
   });
 
   test('zu wenige Antworten für den Ausweg: keine Anmeldung', async () => {

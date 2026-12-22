@@ -260,6 +260,21 @@ function paketPasst(blaetter: string[] | null, wurzel: unknown): boolean {
   return blaetter !== null && blaetter.length > 0 && mitArt('geraet', () => merkleWurzel(blaetter)) === wurzel;
 }
 
+// Das zuletzt brauchbar gefundene Paket, wie es im Gerät liegt. Dieselben Bytes
+// ergeben dieselbe Wurzel: Jedes weitere Sammeln vergleicht nur den Text, statt
+// alle Blätter neu zu hashen.
+let zuletztBrauchbar: { roh: string; v: number; wurzel: unknown } | null = null;
+
+/** Ist der Text aus dem Gerät ein Paket, dessen Blätter die Wurzel auf der Kette ergeben? */
+function paketBrauchbar(roh: string | null, v: number, wurzel: unknown): boolean {
+  if (roh === null) return false;
+  const z = zuletztBrauchbar;
+  if (z && z.v === v && z.wurzel === wurzel && z.roh === roh) return true;
+  if (!paketPasst(paketBlaetter(roh, v), wurzel)) return false;
+  zuletztBrauchbar = { roh, v, wurzel };
+  return true;
+}
+
 /**
  * Phase 2: die Antworten aus dem eigenen Kasten sichern. Gibt die Nummern der
  * Gelosten, deren Antwort noch fehlt, was abgewiesen wurde und ob ein
@@ -327,7 +342,7 @@ export async function oeffnungenSammeln(u: Umgebung, schluessel: string): Promis
         });
         if (mitArt('antwort', () => merkleWurzel(blaetter)) !== st.wurzel) fehler('Paket: die Blätter ergeben nicht die Wurzel auf der Kette', 'pruefung');
         // Ein beschädigtes Paket im Gerät ersetzt das gute.
-        if (!paketPasst(paketBlaetter(await ablage.lesen(PAKET), v), st.wurzel)) {
+        if (!paketBrauchbar(await ablage.lesen(PAKET), v, st.wurzel)) {
           await ablage.schreiben(PAKET, JSON.stringify(abschnitte), false);
         }
       } catch (e) {
@@ -366,7 +381,7 @@ export async function oeffnungenSammeln(u: Umgebung, schluessel: string): Promis
   }
   const fehlen: number[] = [];
   for (let x = 1; x <= v; x++) if ((await ablage.lesen(ANTWORT + x)) === null) fehlen.push(x);
-  return { fehlen, neu, abgewiesen, paket: paketPasst(paketBlaetter(await ablage.lesen(PAKET), v), st.wurzel) };
+  return { fehlen, neu, abgewiesen, paket: paketBrauchbar(await ablage.lesen(PAKET), v, st.wurzel) };
 }
 
 /** Die Adresse, unter der der Adapter die Antwort der Gelosten x liefert (nie im Netz). */

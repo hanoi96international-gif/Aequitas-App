@@ -40,6 +40,7 @@
 // Geld bewegt die Unterschrift nicht.
 import { ethers } from 'ethers';
 import { API_BASE, sichereAdresse } from './config';
+import { fehlerMeldung, knotenText } from './quantenS';
 import type { AequitasSigner } from './signer';
 
 /** Eingefroren wie im Knoten (eingefroreneChainID, coordinator_nachrichten.go). */
@@ -118,8 +119,8 @@ export async function holeBesitznachweis(
       method: 'GET',
       headers: { Accept: 'application/json' },
     });
-  } catch (e: any) {
-    return { ok: false, fehler: 'nicht_erreichbar', meldung: String(e?.message ?? e).slice(0, 200) };
+  } catch (e) {
+    return { ok: false, fehler: 'nicht_erreichbar', meldung: fehlerMeldung(e) };
   }
   let text = '';
   try {
@@ -135,7 +136,7 @@ export async function holeBesitznachweis(
     return { ok: false, fehler: antwort.ok ? 'antwort_ungueltig' : 'nicht_erreichbar', meldung: `HTTP ${antwort.status}` };
   }
   if (!antwort.ok) {
-    const d = typeof j?.detail === 'string' ? j.detail.slice(0, 200) : `HTTP ${antwort.status}`;
+    const d = typeof j?.detail === 'string' ? knotenText(j.detail) : `HTTP ${antwort.status}`;
     return { ok: false, fehler: 'kein_nachweis', meldung: d };
   }
   const schluessel = typeof j?.public_key === 'string' ? j.public_key.trim().toLowerCase() : '';
@@ -204,8 +205,8 @@ export async function coordinatorFreigeben(
         url: n.url,
       }),
     });
-  } catch (e: any) {
-    return { ok: false, fehler: 'abgelehnt', meldung: String(e?.message ?? e).slice(0, 200) };
+  } catch (e) {
+    return { ok: false, fehler: 'abgelehnt', meldung: fehlerMeldung(e) };
   }
   let j: any = null;
   try {
@@ -214,7 +215,7 @@ export async function coordinatorFreigeben(
     j = null;
   }
   if (!antwort.ok || j?.success !== true) {
-    const m = typeof j?.error === 'string' ? j.error.slice(0, 200) : `HTTP ${antwort.status}`;
+    const m = typeof j?.error === 'string' ? knotenText(j.error) : `HTTP ${antwort.status}`;
     return { ok: false, fehler: 'abgelehnt', meldung: m };
   }
   return { ok: true, tauglich: j?.bescheinigungstauglich === true };
