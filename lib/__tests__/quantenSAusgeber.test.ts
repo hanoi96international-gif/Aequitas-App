@@ -10,6 +10,7 @@ import { adresseVon, unterschreiben, unterschriftVon } from '../quantenS';
 import type { Speicher } from '../quantenSInhaberin';
 import {
   AbweisungFehler,
+  einreichen,
   BESTELL_FRIST,
   DRAND_KETTE,
   RELAIS,
@@ -231,6 +232,13 @@ describe('B4b-4c-2a: bestellen und losen', () => {
     const u = umgebung(k.f, uhr);
     await bestellen(u, wallet, 5, 3, 5_000_000);
     await expect(losStand(u)).rejects.toThrow('nicht aktiv');
+  });
+
+  test('der Grund des Knotens steht gekürzt und in einer Zeile in der Meldung (H1 der Prüfung von #226)', async () => {
+    const f = (async () => ({ ok: false, status: 400, text: async () => JSON.stringify({ error: `a\nb\u202ec${'d'.repeat(500)}` }) })) as unknown as typeof fetch;
+    const e = await einreichen(umgebung(f, { t: BUCH }), 's_bestellen', '', 0, {}).then(() => null, (x) => x);
+    expect(e).toBeInstanceOf(AbweisungFehler);
+    expect((e as Error).message).toBe(`HTTP 400: a b c${'d'.repeat(195)}`);
   });
 
   test('abgewiesen: Zustand gelöscht; Netzfehler: Zustand bleibt, später verworfen', async () => {

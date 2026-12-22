@@ -18,7 +18,7 @@
 
 import { ethers } from 'ethers';
 import { API_BASE } from './config';
-import { CHAIN_ID, QuantenSFehler, kanonisch, unterschriftVon } from './quantenS';
+import { CHAIN_ID, QuantenSFehler, kanonisch, knotenText, unterschriftVon } from './quantenS';
 import { sigNormal, type Unterzeichner } from './quantenSPraeparator';
 
 const DOM_ABLEGEN = 'aequitas-briefkasten-ablegen-v1';
@@ -93,7 +93,7 @@ async function posten(fetchFn: typeof fetch, url: string, koerper: unknown, max:
       let grund = '';
       try {
         const j = JSON.parse(text.slice(0, 2000)) as { error?: unknown };
-        if (typeof j.error === 'string') grund = j.error.slice(0, 200);
+        if (typeof j.error === 'string') grund = knotenText(j.error);
       } catch {
         // kein JSON
       }

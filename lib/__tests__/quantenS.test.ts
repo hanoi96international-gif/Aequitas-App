@@ -19,6 +19,7 @@ import {
   hexZuBits,
   kanonisch,
   kNote,
+  knotenText,
   merkleWurzel,
   mitArt,
   probeHashV2,
@@ -282,20 +283,70 @@ describe('quantenS: annehmen gegen die Kette', () => {
     expect(fehlerVon(() => lauf({ abschnitte: neuUnterschrieben(0, (a) => (a.basen_hash = '11'.repeat(32))) }))).toEqual(erwartet('pruefung', 'BEFUND: Validator 1 hat nicht in den eigenen Basen praepariert (Chiffrat getauscht)'));
     // antwort: der Stand oder ein Abschnitt hat nicht die erwartete Form,
     // auch ein Blatt oder Teil-Hash, den der Validator so unterschrieben hat.
-    // Das Blatt prueft erst merkleWurzel (mit mitArt); die Teil-Hashes prueft
-    // schon v2Pruefen, vor probeHashV2.
+    // Das Blatt prueft schon abschnittPruefen, vor merkleWurzel; die
+    // Teil-Hashes prueft v2Pruefen, vor probeHashV2.
     expect(fehlerVon(mit((s) => (s.t = 3)))).toEqual(erwartet('antwort', 'Schwelle oder Toleranz'));
     expect(fehlerVon(mit((s) => (s.wurzel = 'xx')))).toEqual(erwartet('antwort', 'Wurzel oder Proben'));
     expect(fehlerVon(() => lauf({ abschnitte: kopie(abschnitte).slice(0, 1) }))).toEqual(erwartet('antwort', '1 Abschnitte fuer 2 Validatoren'));
     expect(fehlerVon(() => lauf({ abschnitte: neuUnterschrieben(0, (a) => (a.teile = null)) }))).toEqual(erwartet('antwort', 'Teil-Hashes oder Zaehlung fehlen'));
     expect(fehlerVon(() => lauf({ abschnitte: neuUnterschrieben(0, (a) => (a.zaehlung![0] = [6, 0])) }))).toEqual(erwartet('antwort', 'Teil-Hash oder Zaehlung'));
-    expect(fehlerVon(() => lauf({ abschnitte: neuUnterschrieben(0, (a) => (a.blaetter[2] = 'zz')) }))).toEqual(erwartet('antwort', 'Blatt'));
+    expect(fehlerVon(() => lauf({ abschnitte: neuUnterschrieben(0, (a) => (a.blaetter[2] = 'zz')) }))).toEqual(erwartet('antwort', 'Abschnitt 1 hat nicht die Form'));
     expect(fehlerVon(() => lauf({ abschnitte: neuUnterschrieben(0, (a) => (a.teile![0] = 'zz')) }))).toEqual(erwartet('antwort', 'Teil-Hash oder Zaehlung'));
     // eingabe: K und die Liste der Validatoren kommen aus der App.
     expect(fehlerVon(() => lauf({ K: 'kein K' }))).toEqual(erwartet('eingabe', 'K'));
     expect(fehlerVon(() => lauf({ validatoren: ['x'] }))).toEqual(erwartet('eingabe', 'Validatoren'));
     // geraet: der Schluessel im Geraet gehoert nicht zur Bestellung.
     expect(fehlerVon(() => lauf({ schluessel: '52'.repeat(32) }))).toEqual(erwartet('geraet', 'Schluessel gehoert nicht zur Bestellung'));
+  });
+});
+
+describe('N1 der Pruefung von #226: kein Text eines Validators in der Meldung', () => {
+  // Ein einzelnes Surrogat kann ethers nicht in UTF-8 wandeln; die Meldung
+  // seines Fehlers enthielt den ganzen Text.
+  const MARKE = 'BOESE_MARKE boese.test';
+  const N_STELLEN = abschnitte[abschnitte.length - 1].bis;
+  const FELDER = Object.keys(abschnitte[0]) as (keyof PaketAbschnitt)[];
+
+  test('jedes Feld des Abschnitts mit fremdem Text, auch unterschrieben, ergibt eine feste Meldung', () => {
+    expect(FELDER).toEqual(expect.arrayContaining(['blaetter', 'fuer_inhaberin', 'buendel_hash', 'buendel_sig_hash', 'teile', 'zaehlung', 'sig']));
+    const werte = [MARKE, MARKE + '\ud800', [MARKE + '\ud800'], [[MARKE, MARKE]], { [MARKE]: 1 }, null, 4711, [null], [[null, 1]]];
+    for (const feld of [...FELDER, 'basen_hash'] as (keyof PaketAbschnitt)[]) {
+      for (const wert of werte) {
+        const ab = { ...kopie(abschnitte[0]), [feld]: wert } as PaketAbschnitt;
+        const e = fehlerVon(() => abschnittPruefen(ab, V.k, N_STELLEN, 2, 1, validatoren[0]));
+        const wo = `${feld} = ${JSON.stringify(wert)}: ${e.meldung}`;
+        // Fehlende Teil-Hashes oder Zaehlungen aendern nur die Nachricht.
+        const form = !(wert === null && (feld === 'teile' || feld === 'zaehlung')) && !(feld === 'teile' && Array.isArray(wert) && typeof wert[0] === 'string') && !(feld === 'sig' && typeof wert === 'string');
+        expect([wo, e.art, e.meldung]).toEqual(form
+          ? [wo, 'antwort', 'Abschnitt 1 hat nicht die Form']
+          : [wo, 'pruefung', 'Abschnitt 1 ist nicht von Validator 1 unterschrieben']);
+      }
+    }
+  });
+
+  test('ein Blatt oder das Chiffrat mit fremdem Text neben gueltigen Werten', () => {
+    for (const f of [
+      (a: PaketAbschnitt) => (a.blaetter[1] = MARKE + '\ud800'),
+      (a: PaketAbschnitt) => (a.blaetter[1] = a.blaetter[1].toUpperCase() + '\n'),
+      (a: PaketAbschnitt) => ((a.blaetter as unknown[])[1] = [a.blaetter[1]]),
+      (a: PaketAbschnitt) => (a.fuer_inhaberin += '\ud800'),
+      (a: PaketAbschnitt) => (a.fuer_inhaberin += '\n'),
+      (a: PaketAbschnitt) => (a.fuer_inhaberin = ''),
+    ]) {
+      const ab = kopie(abschnitte[0]);
+      f(ab);
+      expect(fehlerVon(() => abschnittPruefen(ab, V.k, N_STELLEN, 2, 1, validatoren[0]))).toEqual(erwartet('antwort', 'Abschnitt 1 hat nicht die Form'));
+    }
+    expect(() => abschnittPruefen(kopie(abschnitte[0]), V.k, N_STELLEN, 2, 1, validatoren[0])).not.toThrow();
+  });
+});
+
+describe('H1 der Pruefung von #226: Text des Knotens in einer Meldung', () => {
+  test('hoechstens 200 Zeichen, eine Zeile, nichts Unsichtbares', () => {
+    expect(knotenText('rejected: quanten_w_form: Größe 5 %')).toBe('rejected: quanten_w_form: Größe 5 %');
+    expect(knotenText('a'.repeat(5000))).toBe('a'.repeat(200));
+    const zeichen = ['\u0000', '\t', '\n', '\r', '\u001b', '\u007f', '\u0085', '\u200b', '\u200f', '\u2028', '\u2029', '\u202e', '\u2066', '\u2069', '\ufeff'];
+    for (const z of zeichen) expect(knotenText(`a${z}b${z}`)).toBe('a b ');
   });
 });
 

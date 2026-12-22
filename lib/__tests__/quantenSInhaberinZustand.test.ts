@@ -797,7 +797,7 @@ describe('Nr. 140 Teil 1: feste Codes der Lesefehler', () => {
         'lib/quantenSInhaberinPaket.ts|function fehler(text: string, art: QuantenSArt): never {',
         "lib/quantenSNachweis.ts|import { CHAIN_ID, QuantenSFehler, abschnitt, kanonisch, merkleWurzel, mitArt, probeHashV2, unterschriftVon, type QuantenSArt } from './quantenS';",
         'lib/quantenSNachweis.ts|function fehler(text: string, art: QuantenSArt): never {',
-        "lib/quantenSStelleNachweis.ts|import { CHAIN_ID, QuantenSFehler, adresseVon, bestuende, merklePfade, mitArt, unterschreiben, type KettenStand, type QuantenSArt } from './quantenS';",
+        "lib/quantenSStelleNachweis.ts|import { CHAIN_ID, QuantenSFehler, adresseVon, bestuende, knotenText, merklePfade, mitArt, unterschreiben, type KettenStand, type QuantenSArt } from './quantenS';",
         'lib/quantenSStelleNachweis.ts|function fehler(text: string, art: QuantenSArt): never {',
         // Nr. 140 Teil 2c: die Stelle in Weg B.
         "lib/quantenSStelleWegB.ts|import { QuantenSFehler, abschnitt, abschnittPruefen, adresseVon, kanonisch, merkleWurzel, mitArt, unterschreiben, unterschriftVon, vorlageText, type PaketAbschnitt, type QuantenSArt } from './quantenS';",
@@ -1094,6 +1094,7 @@ describe('Nr. 140 Teil 1: feste Codes der Lesefehler', () => {
         "lib/quantenSStelleWegB.ts|'Register: Form'|'antwort'",
         "lib/quantenSStelleWegB.ts|'Register: keine Antwort'|'antwort'",
         "lib/quantenSStelleWegB.ts|'Stand: Inhaberin'|'antwort'",
+        "lib/quantenSStelleWegB.ts|'Stand: Wurzel'|'antwort'",
         "lib/quantenSStelleWegB.ts|'Stand: t'|'antwort'",
         "lib/quantenSStelleWegB.ts|'Vorlage: x passt nicht zu n auf der Kette'|'pruefung'",
         "lib/quantenSStelleWegB.ts|'Zähler beschädigt'|'geraet'",
@@ -1123,6 +1124,7 @@ describe('Nr. 140 Teil 1: feste Codes der Lesefehler', () => {
         "lib/quantenSStelleWegB.ts|`Antwort ${x} im Gerät passt nicht`|'geraet'",
         "lib/quantenSStelleWegB.ts|`Antwort ${x} im Gerät unlesbar`|'geraet'",
         "lib/quantenSStelleWegB.ts|`Geloste ${konto} nicht (eindeutig) im Register`|'pruefung'",
+        "lib/quantenSStelleWegB.ts|`Paket im Gerät beschädigt: die Blätter ergeben nicht die Wurzel auf der Kette -- die Öffnung der Gelosten ${fehlend.join(', ')} sammeln`|'geraet'",
         "lib/quantenSStelleWegB.ts|`die Kette nennt v = ${typeof st.v === 'number' ? st.v : '(keine Zahl)'}, die Vorlage ${vl.validatoren.length} Gelosten`|'pruefung'",
         "lib/quantenSStelleWegB.ts|`die Vorlage ist für Stelle ${b}, das ist nicht dieses Konto`|'pruefung'",
         "lib/quantenSStelleWegB.ts|`die Öffnung der Gelosten ${fehlend.join(', ')} fehlt noch, und es gibt kein Paket des Ausgebers -- erst sammeln`|'reihenfolge'",
@@ -1391,6 +1393,7 @@ describe('Nr. 140 Teil 1: feste Codes der Lesefehler', () => {
         'lib/quantenSStelle.ts|eciesOeffnen|geraet',
         'lib/quantenSStelle.ts|eciesVerschluesseln|geraet',
         'lib/quantenSStelle.ts|merkleWurzel|geraet',
+        'lib/quantenSStelleWegB.ts|merkleWurzel|geraet',
         'lib/quantenSStelleNachweis.ts|merklePfade|geraet',
       ].sort(),
     );

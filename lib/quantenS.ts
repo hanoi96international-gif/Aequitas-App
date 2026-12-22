@@ -140,6 +140,20 @@ function fehler(text: string, art?: QuantenSArt): never {
   throw new QuantenSFehler(text, art);
 }
 
+// Steuerzeichen (auch Zeilenumbrueche), unsichtbare Zeichen und solche, die
+// die Schreibrichtung aendern.
+const UNSICHTBAR = /[\u0000-\u001f\u007f-\u009f\u00ad\u061c\u180e\u200b-\u200f\u2028-\u202e\u2060-\u206f\ufeff\ufff9-\ufffb]/g;
+
+/**
+ * Ein Text des Knotens (der Grund einer Ablehnung) fuer eine Meldung: hoechstens
+ * 200 Zeichen in einer Zeile. Steuerzeichen und unsichtbare Zeichen werden zu
+ * Leerzeichen, damit der Text in der Meldung nicht wie eine eigene Zeile der
+ * App aussieht und nichts darin umsortiert.
+ */
+export function knotenText(text: string): string {
+  return text.slice(0, 200).replace(UNSICHTBAR, ' ');
+}
+
 /**
  * mitArt ruft f und gibt einem Fehler ohne Art und ohne Code, den diese Datei
  * wirft (genau QuantenSFehler, keine Unterklasse), die Art art, mit derselben
@@ -507,7 +521,14 @@ export interface PaketAbschnitt {
   basen_hash?: string;
 }
 
-/** quantenSPaketAbschnittPruefen: Form und Unterschrift des Validators (aus der eigenen Liste). */
+/**
+ * quantenSPaketAbschnittPruefen: Form und Unterschrift des Validators (aus der
+ * eigenen Liste). Jedes Feld, das in die unterschriebene Nachricht eingeht, hat
+ * vorher seine Form: Ein Text, den ethers nicht in UTF-8 wandeln kann, warf
+ * sonst einen fremden Fehler, dessen Meldung den ganzen Text enthielt. Ob
+ * Teil-Hashes und Zaehlungen fehlen duerfen und welche Werte sie haben, prueft
+ * v2Pruefen.
+ */
 export function abschnittPruefen(ab: PaketAbschnitt, K: string, n: number, v: number, x: number, validator: string): void {
   const a = abschnitt(n, v, x);
   if (
@@ -517,10 +538,17 @@ export function abschnittPruefen(ab: PaketAbschnitt, K: string, n: number, v: nu
     ab.bis !== a.bis ||
     !Array.isArray(ab.blaetter) ||
     ab.blaetter.length !== a.bis - a.von ||
+    !ab.blaetter.every((h) => typeof h === 'string' && HEX64.test(h)) ||
+    typeof ab.buendel_hash !== 'string' ||
     !HEX64.test(ab.buendel_hash) ||
+    typeof ab.buendel_sig_hash !== 'string' ||
     !HEX64.test(ab.buendel_sig_hash) ||
     typeof ab.fuer_inhaberin !== 'string' ||
-    (ab.basen_hash !== undefined && !HEX64.test(ab.basen_hash))
+    !/^[0-9a-f]+$/.test(ab.fuer_inhaberin) ||
+    !(ab.teile == null || (Array.isArray(ab.teile) && ab.teile.every((h) => typeof h === 'string'))) ||
+    !(ab.zaehlung == null || (Array.isArray(ab.zaehlung) && ab.zaehlung.every((p) => Array.isArray(p) && p.length === 2 && p.every((z) => typeof z === 'number')))) ||
+    typeof ab.sig !== 'string' ||
+    (ab.basen_hash !== undefined && (typeof ab.basen_hash !== 'string' || !HEX64.test(ab.basen_hash)))
   ) {
     fehler(`Abschnitt ${x} hat nicht die Form`, 'antwort');
   }

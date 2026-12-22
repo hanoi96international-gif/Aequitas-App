@@ -29,7 +29,7 @@
 // Antworten des Knotens höchstens ANTWORT_MAX Zeichen.
 
 import { ethers } from 'ethers';
-import { CHAIN_ID, QuantenSFehler, adresseVon, bestuende, merklePfade, mitArt, unterschreiben, type KettenStand, type QuantenSArt } from './quantenS';
+import { CHAIN_ID, QuantenSFehler, adresseVon, bestuende, knotenText, merklePfade, mitArt, unterschreiben, type KettenStand, type QuantenSArt } from './quantenS';
 import { TAKT_MS, WARTEN_MAX_MS, stand, type Umgebung } from './quantenSInhaberin';
 import { nachweisLaden, nachweisVergessen, nachweiseGesichert, type NachweisStoff } from './quantenSStelle';
 
@@ -128,14 +128,13 @@ export async function nachweiseAufraeumen(u: Umgebung, schluesselHex: string): P
 
 /**
  * Ein Wert aus der Antwort des Knotens als Text fuer eine Meldung: ein Text
- * hoechstens GRUND_MAX Zeichen, eine Zahl, true, false, null oder undefined
- * wie sie sind, eine Liste oder ein Objekt nur als "(Liste)" oder
+ * gekuerzt und in einer Zeile (knotenText), eine Zahl, true, false, null oder
+ * undefined wie sie sind, eine Liste oder ein Objekt nur als "(Liste)" oder
  * "(Objekt)". So wird die Meldung nie laenger als noetig, und String() auf
  * einem Objekt aus der Antwort (etwa {"toString":1}) wirft keinen TypeError.
  */
-const GRUND_MAX = 200;
 function vomKnoten(wert: unknown): string {
-  if (typeof wert === 'string') return wert.slice(0, GRUND_MAX);
+  if (typeof wert === 'string') return knotenText(wert);
   if (typeof wert === 'number' || typeof wert === 'boolean' || wert === null || wert === undefined) return String(wert);
   return Array.isArray(wert) ? '(Liste)' : '(Objekt)';
 }
