@@ -1,5 +1,5 @@
 import { ethers } from 'ethers';
-import { fehlerArt, freierRest, gebuehrFuer, hoechstbetrag, imGleichgewicht, sendeFehlerText, type WirtschaftKonto } from '../ueberweisung';
+import { fehlerArt, freierRest, gebuehrFuer, hoechstbetrag, imGleichgewicht, knotenLehntAb, sendeFehlerText, type WirtschaftKonto } from '../ueberweisung';
 import { withTimeout } from '../signer';
 
 const mensch = (rest: number): WirtschaftKonto => ({ art: 'mensch', guthaben: 0, aktiv: true, gebuehrenfrei_rest_monat: rest });
@@ -88,6 +88,11 @@ describe('Text einer gescheiterten Ueberweisung', () => {
     ['ein neuer Grund', 'wallet.errUnknown (ein neuer Grund)'],
   ])('der Grund des Knotens bleibt: %s', (grund, text) => {
     expect(sendeFehlerText(vomKnoten(grund), t)).toBe(text);
+  });
+
+  it('klar abgelehnt ist nur eine JSON-RPC-Antwort des Knotens, kein HTTP-Fehler mit demselben Text', () => {
+    expect(knotenLehntAb(vomKnoten('server busy'))).toBe(true);
+    for (const code of ['SERVER_ERROR', 'NETWORK_ERROR', 'TIMEOUT', undefined]) expect(knotenLehntAb({ code, error: { message: 'server busy' } })).toBe(false);
   });
 
   it('Missbrauch: der Grund des Knotens steht begrenzt und in einer Zeile da', () => {
