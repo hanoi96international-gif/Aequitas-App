@@ -26,7 +26,7 @@ function aufbau(knoten: Record<string, Knoten>) {
     wallet = require('../wallet');
     u = require('../ueberweisung');
   });
-  const eingereicht: { url: string; roh: string }[] = [];
+  const eingereicht: { url: string; roh: string; frist: number }[] = [];
   const gesund = (method: string, params: any[]): Antwort => {
     if (method === 'eth_sendRawTransaction') return { result: ethers.Transaction.from(params[0]).hash };
     if (method === 'eth_getBlockByNumber') {
@@ -39,7 +39,7 @@ function aufbau(knoten: Record<string, Knoten>) {
     const anfrage = JSON.parse(ethers.toUtf8String(req.body!));
     const alle = Array.isArray(anfrage) ? anfrage : [anfrage];
     const antworten = alle.map(({ method, params, id }: any) => {
-      if (method === 'eth_sendRawTransaction') eingereicht.push({ url: req.url, roh: params[0] });
+      if (method === 'eth_sendRawTransaction') eingereicht.push({ url: req.url, roh: params[0], frist: req.timeout });
       return { id, a: knoten[req.url]?.(method, params) ?? gesund(method, params) };
     });
     const erste = antworten[0].a;
@@ -78,11 +78,20 @@ describe('sendeUeberweisung: unterschreiben und einreichen', () => {
       const { senden, eingereicht, ethers } = aufbau({ [A]: a ? beimEinreichen(a) : () => undefined, [B]: b ? beimEinreichen(b) : () => undefined });
       const hash = await senden();
       // Ein Knoten genuegt; der andere bekommt sie trotzdem.
-      while (eingereicht.length < 2) await new Promise((weiter) => setTimeout(weiter, 5));
+      for (let i = 0; i < 200 && eingereicht.length < 2; i++) await new Promise((weiter) => setTimeout(weiter, 5));
       expect(eingereicht.map((e) => e.url).sort()).toEqual([A, B]);
       expect(new Set(eingereicht.map((e) => e.roh)).size).toBe(1);
       expect(ethers.Transaction.from(eingereicht[0].roh).hash).toBe(hash);
     }
+  });
+
+  it('ein Knoten, der nicht antwortet, haelt die Seite hoechstens die eigene Frist auf', async () => {
+    const { senden, eingereicht, wallet } = aufbau({ [A]: () => undefined });
+    await senden();
+    expect(wallet.RPC_FRIST_MS).toBeGreaterThan(20_000);
+    expect(wallet.RPC_FRIST_MS).toBeLessThan(60_000);
+    expect(eingereicht[0].frist).toBeGreaterThan(0);
+    expect(eingereicht[0].frist).toBeLessThanOrEqual(wallet.RPC_FRIST_MS);
   });
 
   it('die Blockhoehe ist nicht zu lesen: gesendet ist gesendet', async () => {
@@ -103,6 +112,13 @@ describe('Was die Seite nach dem Einreichen sagt', () => {
     ['schon bekannt', fehler('already known')],
     ['Nonce verbraucht', fehler('nonce too low: 7 (next allowed 8)')],
     ['Folger konnte nicht weiterleiten', fehler('dieser Knoten ist gerade nicht der Leiter und konnte nicht weiterleiten (Leiterwechsel laeuft) -- bitte in wenigen Sekunden erneut versuchen', -32005)],
+    ['gebucht, aber nicht gesichert', fehler('Transfer failed: transfer applied but not durable: write wal: no space left on device', -32603)],
+    ['gebucht, aber nicht gesichert, mit dem Text einer Ablehnung', fehler('Transfer failed: transfer applied but not durable: insufficient funds', -32603)],
+    ['Commit mit offenem Ausgang', fehler('Transfer failed: commit failed, outcome unknown (not rolled back): server busy', -32603)],
+    ['Nonce schon reserviert', fehler('nonce already reserved: tx=7 expected=8', -32603)],
+    ['Folger leitet nicht weiter, mit dem Text einer Ablehnung', fehler('could not forward: server busy', -32005)],
+    ['neuer Grund', fehler('ein neuer Grund')],
+    ['Missbrauch: "user rejected" vom Knoten ist kein Abbruch der Person', fehler('user rejected')],
     ['Missbrauch: "user denied" vom Knoten (ethers macht daraus ACTION_REJECTED)', fehler('user denied')],
   ])('unklar, nie "nichts gesendet": %s', async (_name, a) => {
     const { anzeige, eingereicht } = aufbau({ [A]: beimEinreichen(a) });
@@ -115,8 +131,14 @@ describe('Was die Seite nach dem Einreichen sagt', () => {
     ['Nonce zu hoch', fehler('nonce too high: 9 (next allowed 7)'), 'wallet.err_nonce'],
     ['beschaeftigt', fehler('server busy: earlier transfers of this sender are still being written, try again shortly', -32005), 'wallet.err_beschaeftigt'],
     ['freie Adresse voll', fehler('recipient is a free address and may hold at most 1000 AEQ'), 'wallet.err_freieAdresseVoll'],
-    ['neuer Grund', fehler('ein neuer Grund'), 'wallet.errUnknown (ein neuer Grund)'],
-    ['Missbrauch: "user rejected" vom Knoten ist kein Abbruch der Person', fehler('user rejected'), 'wallet.errUnknown (user rejected)'],
+    ['nimmt keine an', fehler('this node does not accept transfers'), 'wallet.err_nichtAngenommen'],
+    ['nimmt gerade nichts an', fehler('dieser Knoten nimmt gerade nichts an'), 'wallet.errUnknown (dieser Knoten nimmt gerade nichts an)'],
+    ['zu viele Anfragen', fehler('rate limited: too many requests, try again shortly', -32005), 'wallet.err_beschaeftigt'],
+    ['Vermoegensgrenze', fehler('Transfer failed: recipient would exceed the wealth cap of 1 AEQ', -32603), 'wallet.errUnknown (Transfer failed: recipient would exceed the wealth cap of 1 AEQ)'],
+    ['an sich selbst', fehler('Transfer failed: self-transfer not allowed', -32603), 'wallet.errUnknown (Transfer failed: self-transfer not allowed)'],
+    ['Betrag ungueltig', fehler('Transfer failed: invalid transfer amount: 0', -32603), 'wallet.errUnknown (Transfer failed: invalid transfer amount: 0)'],
+    ['Kette falsch', fehler('transaction must be replay-protected with chain id 1926 (EIP-155)'), 'wallet.errUnknown (transaction must be replay-protected with chain id 1926 (EIP-155))'],
+    ['Anfrage ungueltig', fehler('invalid params', -32602), 'wallet.errUnknown (invalid params)'],
   ])('klar abgelehnt: %s', async (_name, a, text) => {
     expect(await aufbau({ [A]: beimEinreichen(a) }).anzeige()).toBe(text);
   });

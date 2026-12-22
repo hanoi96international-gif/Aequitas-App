@@ -109,32 +109,44 @@ export class SendenUnklar extends Error {
   }
 }
 
-/** Sie kann diese Ueberweisung selbst meinen, oder der Leiter kann sie trotz des Fehlers gebucht haben. */
-const VIELLEICHT_GEBUCHT = /already known|nonce too low|already been used|verbraucht|weiterleiten|forward/i;
+/**
+ * Gruende, aus denen ein Knoten eine Ueberweisung ablehnt, bevor er bucht. Nur
+ * sie sind eine klare Ablehnung. Jeder andere Text ist es nicht: Der Knoten kann
+ * trotz eines Fehlers gebucht haben ("transfer applied but not durable",
+ * "outcome unknown"), oder die Meldung meint diese Ueberweisung selbst ("already
+ * known", "nonce too low", "nonce already reserved").
+ */
+const KLARE_ABLEHNUNG =
+  /insufficient (balance|funds)|free address|wealth cap|self-transfer not allowed|invalid transfer amount|nonce too high|server busy|rate limited|does not accept|nimmt (gerade nichts an|keine)|EIP-155|(missing|invalid) params/i;
+/** Steht das dabei, zaehlt auch ein bekannter Grund nicht. */
+const NICHT_KLAR = /not durable|outcome unknown|forward|weiterleiten/i;
+const klarerGrund = (text: unknown): boolean => typeof text === 'string' && KLARE_ABLEHNUNG.test(text) && !NICHT_KLAR.test(text);
 
 /**
  * Hat der Knoten das Einreichen (eth_sendRawTransaction) klar abgelehnt? e ist
- * der Fehler von ethers dazu. Klar ist nur ein Fehler, den der Knoten als
- * JSON-RPC-Antwort nennt. Eine fehlende, abgerissene oder unlesbare Antwort und
- * jeder HTTP-Fehler sind es nicht, ebenso wenig VIELLEICHT_GEBUCHT.
+ * der Fehler von ethers dazu. Klar ist nur ein Grund aus KLARE_ABLEHNUNG, den der
+ * Knoten als JSON-RPC-Antwort nennt; ethers legt sie in error ab, bei
+ * INSUFFICIENT_FUNDS in info.error. Eine fehlende, abgerissene oder unlesbare
+ * Antwort und jeder HTTP-Fehler sind es nicht.
  */
 export function knotenLehntAb(e: unknown): boolean {
-  const f = e as { code?: unknown; error?: { message?: unknown } | null } | null | undefined;
-  if (f?.code === 'INSUFFICIENT_FUNDS') return true;
-  const grund = f?.code === 'UNKNOWN_ERROR' ? f.error?.message : undefined;
-  return typeof grund === 'string' && !VIELLEICHT_GEBUCHT.test(grund);
+  type Rpc = { message?: unknown } | null;
+  const f = e as { code?: unknown; error?: Rpc; info?: { error?: Rpc } | null } | null | undefined;
+  if (f?.code === 'INSUFFICIENT_FUNDS') return klarerGrund(f.info?.error?.message);
+  return f?.code === 'UNKNOWN_ERROR' && klarerGrund(f.error?.message);
 }
 
 /**
  * Hat eine fremde Wallet eth_sendTransaction klar abgelehnt? Klar ist: Die Person
- * hat abgelehnt, oder die Wallet nennt einen JSON-RPC-Fehler. -32603 (innerer
- * Fehler) ist es nicht: So melden Wallets auch, dass ihr Knoten nicht antwortet.
+ * hat abgelehnt; die Wallet erlaubt oder kennt die Anfrage oder die Kette nicht
+ * (4100, 4200, 4902, -32700 bis -32600 ohne -32603); oder sie nennt einen Grund aus
+ * KLARE_ABLEHNUNG. Alles andere ist es nicht, auch nicht "getrennt" (4900, 4901).
  */
 export function walletLehntAb(e: unknown): boolean {
   const f = e as { code?: unknown; message?: unknown } | null | undefined;
   if (fehlerArt(e) === 'abgebrochen') return true;
-  if (typeof f?.code !== 'number' || VIELLEICHT_GEBUCHT.test(String(f.message ?? ''))) return false;
-  return (f.code >= -32768 && f.code <= -32000 && f.code !== -32603) || (f.code >= 4001 && f.code <= 4902);
+  if (typeof f?.code !== 'number') return false;
+  return [4100, 4200, 4902, -32700, -32600, -32601, -32602].includes(f.code) || klarerGrund(f.message);
 }
 
 /**

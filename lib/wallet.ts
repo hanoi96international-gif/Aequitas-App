@@ -85,6 +85,13 @@ async function abfrage<T>(f: () => Promise<T>): Promise<T> {
   }
 }
 
+/**
+ * So lange wartet eine Anfrage an einen Knoten (Vorgabe von ethers: 300 s):
+ * laenger, als ein Knoten auf den Leiter wartet (20 s), und kuerzer, als eine
+ * Seite auf das Senden wartet (60 s).
+ */
+export const RPC_FRIST_MS = 45_000;
+
 // Je Chain-ID die Knoten und ein Provider ueber alle, zum Lesen -- nur fuer IDs
 // aus AEQUITAS_CHAIN_IDS, also hoechstens zwei Eintraege.
 type Netzzugang = { lesen: ethers.AbstractProvider; knoten: ethers.JsonRpcProvider[] };
@@ -95,7 +102,11 @@ function zugangFuer(chainId: number): Netzzugang {
   let z = zugang.get(chainId);
   if (!z) {
     const netz = ethers.Network.from(chainId);
-    const knoten = [RPC_URL, ...RPC_FALLBACKS].map((url) => new ethers.JsonRpcProvider(url, netz, { staticNetwork: netz }));
+    const knoten = [RPC_URL, ...RPC_FALLBACKS].map((url) => {
+      const anfrage = new ethers.FetchRequest(url);
+      anfrage.timeout = RPC_FRIST_MS;
+      return new ethers.JsonRpcProvider(anfrage, netz, { staticNetwork: netz });
+    });
     const lesen =
       knoten.length === 1
         ? knoten[0]

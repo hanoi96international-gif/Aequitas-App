@@ -486,7 +486,10 @@ describe('walletConnectSigner: Fehler beim Senden', () => {
     ['Person lehnt ab (nur Text)', new Error('User rejected the request.'), 'wallet.err_abgebrochen'],
     ['Person lehnt ab (WalletConnect 5000)', mitCode(5000, 'User rejected.'), 'wallet.err_abgebrochen'],
     ['Knoten der Wallet lehnt ab', mitCode(-32000, 'insufficient funds'), 'wallet.err_guthaben'],
-    ['neuer Grund', mitCode(-32602, 'ein neuer Grund'), 'wallet.errUnknown (ein neuer Grund)'],
+    ['Anfrage nicht erlaubt', mitCode(4100, 'nicht erlaubt'), 'wallet.errUnknown (nicht erlaubt)'],
+    ['Anfrage unbekannt', mitCode(4200, 'kenne ich nicht'), 'wallet.errUnknown (kenne ich nicht)'],
+    ['Kette unbekannt', mitCode(4902, 'ein neuer Grund'), 'wallet.errUnknown (ein neuer Grund)'],
+    ['Anfrage ungueltig', mitCode(-32602, 'ein neuer Grund'), 'wallet.errUnknown (ein neuer Grund)'],
     ['fremdes Netz', new Error('Invalid chainId'), 'wallet.errUnknown (Invalid chainId)'],
     ['Netz unbekannt', new Error('Unrecognized chain'), 'wallet.errUnknown (Unrecognized chain)'],
   ])('klar abgelehnt: %s', async (_name, fehler, text) => {
@@ -499,6 +502,12 @@ describe('walletConnectSigner: Fehler beim Senden', () => {
     ['innerer Fehler der Wallet', mitCode(-32603, 'Internal JSON-RPC error.')],
     ['schon bekannt', mitCode(-32000, 'already known')],
     ['Nonce verbraucht', mitCode(-32000, 'nonce too low')],
+    ['getrennt (4900)', mitCode(4900, 'Disconnected')],
+    ['von der Kette getrennt (4901)', mitCode(4901, 'Chain disconnected')],
+    ['Netzfehler der Wallet', mitCode(-32000, 'failed to fetch')],
+    ['neuer Grund', mitCode(-32000, 'ein neuer Grund')],
+    ['gebucht, nicht gesichert', mitCode(-32000, 'transfer applied but not durable: insufficient funds')],
+    ['Grund ohne Code', new Error('insufficient funds')],
     ['gar kein Fehler', undefined],
   ])('unklar: %s', async (_name, fehler) => {
     expect((await anzeige(fehler)).startsWith('wallet.err_sendenUnklar')).toBe(true);

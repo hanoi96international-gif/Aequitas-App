@@ -427,6 +427,8 @@ describe('N1 der Nachpruefung von #226: Meldung eines gefangenen Fehlers', () =>
     expect(fehlerMeldung(new Error('a\nb\u202ec'), WALLET_MELDUNG_MAX)).toBe('a b c');
   });
 
+  /** In { ... }: der Rest einer Destrukturierung, auch mit { ... } darin (eine Ebene). */
+  const INNEN = '(?:[^{}]|\\{[^{}]*\\})*';
   /**
    * Die Zeilen, die einen gefangenen Fehler selbst zu Text machen: ein Feld mit
    * Text lesen (.message, .shortMessage, .stack, .cause, auch als ['message'] und
@@ -438,7 +440,7 @@ describe('N1 der Nachpruefung von #226: Meldung eines gefangenen Fehlers', () =>
   const rohGelesen = (text: string): string[] => {
     const namen = [...new Set([...text.matchAll(/\bcatch\s*\(\s*\(?\s*([A-Za-z_$][\w$]*)/g)].map((m) => m[1]))].join('|').replace(/\$/g, '\\$');
     const feld = '(?:message|shortMessage|stack|cause)';
-    const muster = [new RegExp(`\\.${feld}(?![\\w$])`), new RegExp(`\\[\\s*['"\`]${feld}['"\`]\\s*\\]`), new RegExp(`\\{[^{}]*\\b${feld}\\b[^{}]*\\}\\s*=(?!=)`)];
+    const muster = [new RegExp(`\\.${feld}(?![\\w$])`), new RegExp(`\\[\\s*['"\`]${feld}['"\`]\\s*\\]`), new RegExp(`\\{${INNEN}\\b${feld}\\b${INNEN}\\}[\\s}]*=(?!=)`)];
     if (namen) {
       muster.push(
         new RegExp(`\\bString\\([\\s(]*(${namen})(?![\\w$])`),
@@ -453,7 +455,7 @@ describe('N1 der Nachpruefung von #226: Meldung eines gefangenen Fehlers', () =>
 
   test('der Suchtest erkennt die ueblichen Schreibweisen', () => {
     for (const z of [
-      'zeige(e.message);', 'zeige(e?.message);', "zeige(e['message']);", 'const { message } = e;', 'const { code, message: m } = e as Error;',
+      'zeige(e.message);', 'zeige(e?.message);', "zeige(e['message']);", 'const { message } = e;', 'const { code, message: m } = e as Error;', 'const { info: { x }, message } = e as any;', 'const { message, info: { x } } = e as any;',
       'zeige(String(e));', 'zeige(String(e).slice(0, 200));', 'zeige(String(e ?? 5));', 'zeige(`Fehler: ${e}`);', 'zeige(`${ e }`);', 'zeige(e.toString());', 'zeige(e?.toString());', "zeige(e + '');", "zeige('Fehler: ' + e);",
       'zeige(e.shortMessage);', "zeige((e as any)['shortMessage']);", 'const { shortMessage } = e as any;', 'zeige(e.stack);', 'zeige(String(e.cause));', 'zeige(String((e as Error)));',
       'zeige(JSON.stringify(e));', 'zeige(JSON.stringify({ fehler: e }));', 'zeige(`${e as Error}`);', 'zeige(`${(e as Error)}`);', 'zeige((e as Error).toString());',
@@ -521,8 +523,9 @@ describe('N1 der Nachpruefung von #226: Meldung eines gefangenen Fehlers', () =>
       "lib/quantenS.ts|return NENNT_EINTRAG.test(f.message) ? 'sicherer Speicher: Zugriff gescheitert' : knotenText(f.message, max);",
       "lib/quantenS.ts|const grund = f.code === 'UNKNOWN_ERROR' ? f.error?.message : undefined;",
       // Vergleicht nur, zeigt nichts: hat Knoten oder Wallet klar abgelehnt?
-      "lib/ueberweisung.ts|const grund = f?.code === 'UNKNOWN_ERROR' ? f.error?.message : undefined;",
-      "lib/ueberweisung.ts|if (typeof f?.code !== 'number' || VIELLEICHT_GEBUCHT.test(String(f.message ?? ''))) return false;",
+      "lib/ueberweisung.ts|if (f?.code === 'INSUFFICIENT_FUNDS') return klarerGrund(f.info?.error?.message);",
+      "lib/ueberweisung.ts|return f?.code === 'UNKNOWN_ERROR' && klarerGrund(f.error?.message);",
+      "lib/ueberweisung.ts|return [4100, 4200, 4902, -32700, -32600, -32601, -32602].includes(f.code) || klarerGrund(f.message);",
       "lib/quantenS.ts|return knotenText(typeof grund === 'string' && grund ? grund : f.shortMessage, max);",
       "lib/quantenS.ts|throw new QuantenSFehler(e.message, art);",
       "lib/quantenSStelle.ts|return { art, text: `Validator ${g.j}: ${g.fehler.message}` };",
@@ -573,16 +576,16 @@ describe('N1 der Nachpruefung von #226: Meldung eines gefangenen Fehlers', () =>
    */
   const dienstGelesen = (text: string): string[] => {
     const feld = '(?:error|detail|reason|trust_reasons|challenge_type|challenge_passed)';
-    const muster = [new RegExp(`\\.${feld}\\b(?!\\()`), new RegExp(`\\[\\s*['"\`]${feld}['"\`]\\s*\\]`), new RegExp(`\\{[^{}]*\\b${feld}\\b[^{}]*\\}\\s*=(?![=>])`)];
+    const muster = [new RegExp(`\\.${feld}\\b(?!\\()`), new RegExp(`\\[\\s*['"\`]${feld}['"\`]\\s*\\]`), new RegExp(`\\{${INNEN}\\b${feld}\\b${INNEN}\\}[\\s}]*=(?![=>])`)];
     const rest = (z: string) => ohneKnotenText(z).replace(/typeof [\w$?.]+/g, '').replace(/&&\s*[\w$?.]+\s*\?(?!\.)/g, '?');
     // const {, error, } = r ueber mehrere Zeilen: als eine Zeile gemeldet.
-    const mehrzeilig = [...text.matchAll(new RegExp(`\\{[^{}]*\\b${feld}\\b[^{}]*\\}\\s*=(?![=>])[^\\n]*`, 'g'))].map((m) => m[0]).filter((m) => m.includes('\n')).map((m) => m.replace(/\s+/g, ' '));
+    const mehrzeilig = [...text.matchAll(new RegExp(`\\{${INNEN}\\b${feld}\\b${INNEN}\\}[\\s}]*=(?![=>])[^\\n]*`, 'g'))].map((m) => m[0]).filter((m) => m.includes('\n')).map((m) => m.replace(/\s+/g, ' '));
     return [...text.split('\n').map((z) => z.trim()).filter((z) => !/^(\/\/|\*|\/\*)/.test(z) && !z.includes('console.error') && muster.some((r) => r.test(rest(z)))), ...mehrzeilig];
   };
 
   test('der Suchtest fuer Antworten erkennt die ueblichen Schreibweisen', () => {
     for (const z of [
-      'zeige(r.error);', 'zeige(r?.detail);', "zeige(r['error']);", 'const { error } = r;', 'const { ok, detail: d } = await res.json();', 'zeige(r.reason);', "zeige(r.trust_reasons.join('; '));", 'zeige(v.challenge_type);',
+      'zeige(r.error);', 'zeige(r?.detail);', "zeige(r['error']);", 'const { error } = r;', 'const { ok, detail: d } = await res.json();', 'const { a: { b }, error } = r;', 'const { error, a: { b } } = r;', 'const { a: { error } } = r;', 'zeige(r.reason);', "zeige(r.trust_reasons.join('; '));", 'zeige(v.challenge_type);',
       'zeige(knotenText(r.detail), r.error);', "zeige(typeof r.error === 'string' ? r.error : '');", "zeige(typeof r.error === 'string' && r.error ? r.error.slice(0, 200) : '');",
     ]) expect([z, dienstGelesen(`  ${z}`)]).toEqual([z, [z]]);
     expect(dienstGelesen('  const {\n    ok,\n    error,\n  } = await res.json();\n')).toEqual(['{ ok, error, } = await res.json();']);
@@ -610,7 +613,8 @@ describe('N1 der Nachpruefung von #226: Meldung eines gefangenen Fehlers', () =>
       // Diese oder die naechsten Zeilen begrenzen es (knotenText, vomKnoten, IBM selbst).
       "lib/quantenS.ts|const grund = f.code === 'UNKNOWN_ERROR' ? f.error?.message : undefined;",
       // Vergleicht nur, zeigt nichts (knotenLehntAb).
-      "lib/ueberweisung.ts|const grund = f?.code === 'UNKNOWN_ERROR' ? f.error?.message : undefined;",
+      "lib/ueberweisung.ts|if (f?.code === 'INSUFFICIENT_FUNDS') return klarerGrund(f.info?.error?.message);",
+      "lib/ueberweisung.ts|return f?.code === 'UNKNOWN_ERROR' && klarerGrund(f.error?.message);",
       "lib/ibmQuantum.ts|const m = j?.errors?.[0]?.message ?? j?.message ?? j?.error;",
       "lib/pq.ts|if (typeof j?.error === 'string') t = j.error;",
       "lib/prueferRegister.ts|const t = typeof j?.error === 'string' ? j.error : typeof j?.detail === 'string' ? j.detail : '';",
