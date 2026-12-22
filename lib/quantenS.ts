@@ -140,9 +140,23 @@ function fehler(text: string, art?: QuantenSArt): never {
   throw new QuantenSFehler(text, art);
 }
 
-// Steuerzeichen (auch Zeilenumbrueche), unsichtbare Zeichen und solche, die
-// die Schreibrichtung aendern.
-const UNSICHTBAR = /[\u0000-\u001f\u007f-\u009f\u00ad\u061c\u180e\u200b-\u200f\u2028-\u202e\u2060-\u206f\ufeff\ufff9-\ufffb]/g;
+// Steuerzeichen (auch Zeilenumbrueche), Formatzeichen (auch solche, die die
+// Schreibrichtung aendern) und alle Zeichen, die Unicode als unsichtbar fuehrt:
+// Cc, Cf, Zl, Zp und Default_Ignorable_Code_Point. Einzeln aufgezaehlt statt mit
+// \p{...}, damit es nicht davon abhaengt, ob Hermes diese Namen kennt; der Test
+// vergleicht die Liste mit \p{...} von Node. Zeichen ueber U+FFFF stehen als
+// Paar da.
+const UNSICHTBAR = new RegExp(
+  [
+    '[\\u0000-\\u001f\\u007f-\\u009f\\u00ad\\u034f\\u0600-\\u0605\\u061c\\u06dd\\u070f\\u0890\\u0891\\u08e2\\u115f\\u1160\\u17b4\\u17b5\\u180b-\\u180f\\u200b-\\u200f\\u2028-\\u202e\\u2060-\\u206f\\u3164\\ufe00-\\ufe0f\\ufeff\\uffa0\\ufff0-\\ufffb]',
+    '\\ud804[\\udcbd\\udccd]',
+    '\\ud80d[\\udc30-\\udc3f]',
+    '\\ud82f[\\udca0-\\udca3]',
+    '\\ud834[\\udd73-\\udd7a]',
+    '[\\udb40-\\udb43][\\udc00-\\udfff]',
+  ].join('|'),
+  'g',
+);
 
 /**
  * Ein Text des Knotens oder des Coordinators (der Grund einer Ablehnung) fuer

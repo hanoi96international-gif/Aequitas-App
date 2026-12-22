@@ -409,33 +409,40 @@ describe('N1 der Nachpruefung von #226: Meldung eines gefangenen Fehlers', () =>
   });
 
   /**
-   * Die Zeilen, die einen gefangenen Fehler selbst zu Text machen: seine Meldung
-   * lesen (.message, ['message'], { message }) oder ihn umwandeln (String(e),
-   * `${e}`, e.toString(), e + '...'). Die Namen kommen aus catch (e) und .catch((e).
+   * Die Zeilen, die einen gefangenen Fehler selbst zu Text machen: ein Feld mit
+   * Text lesen (.message, .shortMessage, .stack, .cause, auch als ['message'] und
+   * { message }) oder ihn umwandeln (String(e), JSON.stringify(e), `${e}`,
+   * e.toString(), e + '...', auch mit "as"). Die Namen kommen aus catch (e) und
+   * .catch((e). Nicht gefunden wird ein Fehler, der erst in eine andere Variable,
+   * eine Liste oder eine eigene Funktion geht.
    */
   const rohGelesen = (text: string): string[] => {
     const namen = [...new Set([...text.matchAll(/\bcatch\s*\(\s*\(?\s*([A-Za-z_$][\w$]*)/g)].map((m) => m[1]))].join('|').replace(/\$/g, '\\$');
-    const muster = [/\.message(?![\w$])/, /\[\s*['"`]message['"`]\s*\]/, /\{[^{}]*\bmessage\b[^{}]*\}\s*=(?!=)/];
+    const feld = '(?:message|shortMessage|stack|cause)';
+    const muster = [new RegExp(`\\.${feld}(?![\\w$])`), new RegExp(`\\[\\s*['"\`]${feld}['"\`]\\s*\\]`), new RegExp(`\\{[^{}]*\\b${feld}\\b[^{}]*\\}\\s*=(?!=)`)];
     if (namen) {
       muster.push(
-        new RegExp(`\\bString\\(\\s*(${namen})(?![\\w$])`),
-        new RegExp(`\\$\\{\\s*(${namen})\\s*\\}`),
-        new RegExp(`(?<![\\w$.])(${namen})\\s*(\\?\\.|\\.)\\s*toString\\b`),
+        new RegExp(`\\bString\\([\\s(]*(${namen})(?![\\w$])`),
+        new RegExp(`\\bJSON\\s*\\.\\s*stringify\\([^)]*(?<![\\w$.])(${namen})(?![\\w$])`),
+        new RegExp(`\\$\\{[\\s(]*(${namen})(?![\\w$(])`),
+        new RegExp(`(?<![\\w$.])(${namen})(\\s+as\\s+[\\w$.]+\\s*\\))?\\s*(\\?\\.|\\.)\\s*toString\\b`),
         new RegExp(`(?<![\\w$.])(${namen})\\s*\\+(?!\\+)|\\+\\s*(${namen})(?![\\w$.?(])`),
       );
     }
     return text.split('\n').filter((z) => muster.some((r) => r.test(z))).map((z) => z.trim());
   };
 
-  test('der Suchtest erkennt jede Schreibweise', () => {
+  test('der Suchtest erkennt die ueblichen Schreibweisen', () => {
     for (const z of [
       'zeige(e.message);', 'zeige(e?.message);', "zeige(e['message']);", 'const { message } = e;', 'const { code, message: m } = e as Error;',
       'zeige(String(e));', 'zeige(String(e).slice(0, 200));', 'zeige(String(e ?? 5));', 'zeige(`Fehler: ${e}`);', 'zeige(`${ e }`);', 'zeige(e.toString());', 'zeige(e?.toString());', "zeige(e + '');", "zeige('Fehler: ' + e);",
+      'zeige(e.shortMessage);', "zeige((e as any)['shortMessage']);", 'const { shortMessage } = e as any;', 'zeige(e.stack);', 'zeige(String(e.cause));', 'zeige(String((e as Error)));',
+      'zeige(JSON.stringify(e));', 'zeige(JSON.stringify({ fehler: e }));', 'zeige(`${e as Error}`);', 'zeige(`${(e as Error)}`);', 'zeige((e as Error).toString());',
     ]) {
       expect([z, rohGelesen(`try { f(); } catch (e) {\n  ${z}\n}`)]).toEqual([z, [z]]);
       expect([z, rohGelesen(`f().catch((e) => {\n  ${z}\n});`)]).toEqual([z, [z]]);
     }
-    for (const z of ['zeige(fehlerMeldung(e));', 'throw e;', 'if (e instanceof Error) return;', 'zeige(String(ergebnis));', 'zeige(`${ende}`);', 'a.messages.push(1);', 'summe += wert;', "zeige(t('x') + ende);"]) {
+    for (const z of ['zeige(fehlerMeldung(e));', 'throw e;', 'if (e instanceof Error) return;', 'zeige(String(ergebnis));', 'zeige(`${ende}`);', 'a.messages.push(1);', 'summe += wert;', "zeige(t('x') + ende);", 'zeige(`${fehlerMeldung(e)}`);', 'zeige(JSON.stringify(ergebnis));', 'zeige(JSON.stringify({ e2: 1 }));']) {
       expect([z, rohGelesen(`try { f(); } catch (e) {\n  ${z}\n}`)]).toEqual([z, []]);
     }
   });
@@ -457,6 +464,8 @@ describe('N1 der Nachpruefung von #226: Meldung eines gefangenen Fehlers', () =>
       "lib/ibmQuantum.ts|const m = j?.errors?.[0]?.message ?? j?.message ?? j?.error;",
       "lib/ibmQuantum.ts|if (e instanceof IbmFehler && /^Geräte: HTTP 40[13]$/.test(e.message)) continue;",
       "lib/quantenS.ts|if (e instanceof QuantenSFehler) return e.message;",
+      "lib/quantenS.ts|if (typeof f?.shortMessage === 'string') {",
+      "lib/quantenS.ts|return typeof f.code === 'string' && WERT_ABGEWIESEN.has(f.code) ? 'Wert hat nicht die erwartete Form' : knotenText(f.shortMessage, max);",
       "lib/quantenS.ts|return typeof f?.message === 'string' ? knotenText(f.message, max) : '';",
       "lib/quantenS.ts|throw new QuantenSFehler(e.message, art);",
       "lib/quantenSPraepIbm.ts|if (/^Anmeldung bei IBM: HTTP 4\\d\\d$/.test(String((e as Error)?.message ?? ''))) {",
@@ -475,6 +484,23 @@ describe('H1 der Pruefung von #226: Text des Knotens in einer Meldung', () => {
     expect(knotenText('a'.repeat(5000))).toBe('a'.repeat(200));
     const zeichen = ['\u0000', '\t', '\n', '\r', '\u001b', '\u007f', '\u0085', '\u200b', '\u200f', '\u2028', '\u2029', '\u202e', '\u2066', '\u2069', '\ufeff'];
     for (const z of zeichen) expect(knotenText(`a${z}b${z}`)).toBe('a b ');
+  });
+
+  // Hinweis 2 der Pruefung von #227: Die Liste nannte nur einen Teil. Faellt
+  // dieser Test nach einem Update von Node, kennt dessen Unicode neue Zeichen.
+  test('jedes Steuer-, Format- und unsichtbare Zeichen wird ein Leerzeichen, kein anderes', () => {
+    const soll = /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}\p{Default_Ignorable_Code_Point}]/u;
+    const falsch: string[] = [];
+    let ersetzt = 0;
+    for (let c = 0; c <= 0x10ffff; c++) {
+      if (c >= 0xd800 && c <= 0xdfff) continue;
+      const z = String.fromCodePoint(c);
+      const weg = soll.test(z);
+      if (weg) ersetzt++;
+      if (knotenText(`a${z}b`) !== (weg ? 'a b' : `a${z}b`)) falsch.push(c.toString(16));
+    }
+    expect(falsch).toEqual([]);
+    expect(ersetzt).toBeGreaterThan(4000);
   });
 });
 
