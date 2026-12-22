@@ -1,10 +1,10 @@
 /**
  * app/(tabs)/identity.tsx, Weg ueber das Geraetegeheimnis: Meldet
- * getDeviceIdentity GEHEIMNIS_WEG (Geheimnis nach einer Aenderung der
+ * getDeviceIdentity GeheimnisWegFehler (Geheimnis nach einer Aenderung der
  * Biometrie nicht mehr lesbar), zeigt die Seite eine Rueckfrage mit eigenem
  * Knopf. Nur dieser Knopf ruft getDeviceIdentity mit { neuAnlegen: true }
  * auf; "Menschlichkeit nachweisen" und "Erneut versuchen" nie. Andere Fehler
- * zeigen keine Rueckfrage. lib/identity.ts ist ersetzt; was getDeviceIdentity
+ * zeigen keine Rueckfrage, auch nicht mit demselben Text. lib/identity.ts ist ersetzt; was getDeviceIdentity
  * mit den Optionen tut, pruefen identitaetSchluessel.test.ts.
  */
 import React from 'react';
@@ -12,11 +12,17 @@ const TestRenderer: any = require('react-test-renderer');
 const { act } = TestRenderer;
 
 const mockGetDeviceIdentity = jest.fn();
+const mockProveAndRegister = jest.fn();
+const mockCheck = jest.fn();
 jest.mock('@/lib/identity', () => ({
-  GEHEIMNIS_WEG: 'GEHEIMNIS_WEG (Attrappe)',
+  GeheimnisWegFehler: class extends Error {
+    constructor() {
+      super('GEHEIMNIS_WEG (Attrappe)');
+    }
+  },
   getDeviceIdentity: (...a: unknown[]) => mockGetDeviceIdentity(...a),
-  checkAlreadyRegistered: jest.fn(async () => ({ registered: true, is_human: true })),
-  proveAndRegister: jest.fn(),
+  checkAlreadyRegistered: (...a: unknown[]) => mockCheck(...a),
+  proveAndRegister: (...a: unknown[]) => mockProveAndRegister(...a),
 }));
 jest.mock('@/lib/config', () => ({ BIOMETRIC_ENABLED: false, ALLOW_DEVICE_SECRET_REGISTER: true }));
 jest.mock('@/contexts/WalletContext', () => ({
@@ -54,6 +60,7 @@ jest.mock('expo-router', () => ({ router: { push: jest.fn() } }));
 
 import Identity from '../../app/(tabs)/identity';
 
+const { GeheimnisWegFehler } = jest.requireMock('@/lib/identity');
 const GEHEIMNIS_WEG = 'GEHEIMNIS_WEG (Attrappe)';
 
 async function zeigen(): Promise<any> {
@@ -80,11 +87,13 @@ async function druecken(r: any, id: string) {
 
 beforeEach(() => {
   mockGetDeviceIdentity.mockReset();
+  mockProveAndRegister.mockReset();
+  mockCheck.mockReset().mockResolvedValue({ registered: true, is_human: true });
 });
 
 describe('Seite Identitaet: Geraetegeheimnis nicht mehr lesbar', () => {
   it('Rueckfrage mit eigenem Knopf; erst dieser legt ein neues Geheimnis an', async () => {
-    mockGetDeviceIdentity.mockRejectedValue(new Error(GEHEIMNIS_WEG));
+    mockGetDeviceIdentity.mockRejectedValue(new GeheimnisWegFehler());
     const r = await zeigen();
     await druecken(r, 'menschsein-beweisen');
     expect(mockGetDeviceIdentity).toHaveBeenLastCalledWith({ neuAnlegen: false });
@@ -112,5 +121,17 @@ describe('Seite Identitaet: Geraetegeheimnis nicht mehr lesbar', () => {
     expect(text(r)).not.toContain('identity.geheimnisNeuBtn');
     expect(knopf(r, 'geheimnis-neu')).toBeUndefined();
     expect(mockGetDeviceIdentity).toHaveBeenCalledWith({ neuAnlegen: false });
+  });
+
+  it('Missbrauch: ein Knoten antwortet mit genau diesem Text und loest die Rueckfrage nicht aus', async () => {
+    mockGetDeviceIdentity.mockResolvedValue({ bio: '1', salt: '2' });
+    mockCheck.mockResolvedValue({ registered: false });
+    mockProveAndRegister.mockResolvedValue({ success: false, message: GEHEIMNIS_WEG });
+    const r = await zeigen();
+    await druecken(r, 'menschsein-beweisen');
+    expect(mockProveAndRegister).toHaveBeenCalledTimes(1);
+    expect(text(r)).toContain(GEHEIMNIS_WEG);
+    expect(text(r)).not.toContain('identity.geheimnisNeuBtn');
+    expect(knopf(r, 'geheimnis-neu')).toBeUndefined();
   });
 });

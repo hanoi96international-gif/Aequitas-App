@@ -8,7 +8,7 @@ import { useLanguage } from '@/contexts/LanguageContext';
 import { useAbfrage } from '@/hooks/use-abfrage';
 import { formatBalance, shortWallet } from '@/lib/format';
 import { BIOMETRIC_ENABLED, ALLOW_DEVICE_SECRET_REGISTER } from '@/lib/config';
-import { getDeviceIdentity, checkAlreadyRegistered, proveAndRegister, GEHEIMNIS_WEG } from '@/lib/identity';
+import { getDeviceIdentity, checkAlreadyRegistered, proveAndRegister, GeheimnisWegFehler } from '@/lib/identity';
 import { UmzugIdentitaet } from '@/components/UmzugKarten';
 import { QuantenschutzKarte } from '@/components/QuantenschutzKarte';
 import { storedBioHash, deleteEnrollment, nachgezogenAt, geloeschtAt, zwillingWegAbgeschaltet } from '@/lib/biometricIdentity';
@@ -16,6 +16,7 @@ import { getBalance, staffelEingesprochen, staffelErneuerungAb, staffelFreiAb, s
 import { AlterNachholen } from '@/components/AlterNachholen';
 import { LebensnachweisKarte } from '@/components/Lebensnachweis';
 import { tresorAdresse } from '@/lib/tresor';
+import { WALLET_MELDUNG_MAX, fehlerMeldung } from '@/lib/quantenS';
 import { theme, purpleTint, purpleTintBorder, neonTint, neonTintBorder, redTintBorder } from '@/constants/aequitas-theme';
 
 type Status = 'checking' | 'idle' | 'proving' | 'registered' | 'already_registered' | 'error';
@@ -205,7 +206,7 @@ export default function Identity() {
         addLog(`${t('identity.deleteFailed')} (${res.status})`, 'error');
       }
     } catch (e: any) {
-      setDeleteMsg({ text: e?.message ?? t('identity.deleteFailed'), ok: false });
+      setDeleteMsg({ text: fehlerMeldung(e) || t('identity.deleteFailed'), ok: false });
       addLog(t('identity.deleteFailed'), 'error');
     } finally {
       setDeleting(false);
@@ -274,11 +275,11 @@ export default function Identity() {
       setStatus('registered');
       refreshBalance();
     } catch (e: any) {
-      if (e?.message === GEHEIMNIS_WEG) {
+      if (e instanceof GeheimnisWegFehler) {
         setGeheimnisWeg(true);
         addLog(t('identity.geheimnisWeg'), 'error');
       } else {
-        addLog(t('identity.logErrorPrefix') + (e?.message ?? t('identity.logUnknownError')), 'error');
+        addLog(t('identity.logErrorPrefix') + (fehlerMeldung(e, WALLET_MELDUNG_MAX) || t('identity.logUnknownError')), 'error');
       }
       setStatus('error');
     } finally {

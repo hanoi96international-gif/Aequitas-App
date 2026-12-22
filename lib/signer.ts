@@ -1,7 +1,9 @@
 import { ethers } from 'ethers';
 import { caipAusHex, chainCaip, chainIdHex, domaeneTraegt } from './kette';
 import { signierChainId } from './ketteLive';
+import { WALLET_MELDUNG_MAX, fehlerMeldung } from './quantenS';
 import * as wallet from './wallet';
+import { SendenUnklar, walletLehntAb } from './ueberweisung';
 
 // Die Aequitas-Kette hat zwei CAIP-Kennungen: eip155:1926 bis zum Stichtag
 // des Chain-ID-Wechsels, eip155:19260930 ab ihm (lib/kette.ts). Ueber welche
@@ -96,7 +98,7 @@ export const WALLET_ANTWORTET_NICHT =
 
 /** Kurzer, sicherer Auszug einer Wallet-Fehlermeldung fuer die Anzeige. */
 function walletMeldung(e: unknown): string {
-  const text = String((e as any)?.message ?? e ?? '').replace(/\s+/g, ' ').trim();
+  const text = fehlerMeldung(e, WALLET_MELDUNG_MAX).replace(/\s+/g, ' ').trim();
   return text.length > 160 ? text.slice(0, 160) + '…' : text;
 }
 
@@ -296,6 +298,15 @@ export function walletConnectSigner(
   chainIdLesen: ChainIdLesen = chainIdLive,
 ): AequitasSigner {
   const umschalten = walletUmschalten ?? walletWechseln;
+  // Lehnt die Wallet eine Ueberweisung nicht klar ab, kann sie gesendet haben.
+  const anfragen = async (args: { method: string; params: unknown[] }, weg: string) => {
+    try {
+      return await request(args, weg);
+    } catch (e) {
+      if (args.method !== 'eth_sendTransaction' || walletLehntAb(e) || istFalscheKette(e) || istUnbekannteKette(e)) throw e;
+      throw new SendenUnklar(e);
+    }
+  };
   const aufAequitas = async (args: { method: string; params: unknown[] }, cid: number) => {
     const weg = chainCaip(cid);
     if (!freigegebeneKetten().includes(weg)) {
@@ -306,10 +317,10 @@ export function walletConnectSigner(
       // Fail-closed.
       if (walletWechseln) await walletWechseln(cid);
       if (!freigegebeneKetten().includes(weg)) throw new Error(NETZ_NICHT_FREIGEGEBEN);
-      return request(args, weg);
+      return anfragen(args, weg);
     }
     try {
-      return await request(args, weg);
+      return await anfragen(args, weg);
     } catch (e) {
       // Vorfall 01.10.2026 (MetaMask Mobile): "Invalid chainId". Die Kette
       // ist fuer die Sitzung freigegeben, aber in MetaMask ist ein anderes
@@ -317,7 +328,7 @@ export function walletConnectSigner(
       // Einmal wechseln, einmal wiederholen -- nicht mehr.
       if (!umschalten || !istFalscheKette(e)) throw e;
       await umschalten(cid);
-      return request(args, weg);
+      return anfragen(args, weg);
     }
   };
   return {
@@ -375,11 +386,13 @@ export function walletConnectSigner(
  * transition to force a reconnect. Without this, a stalled response looks to
  * the user like "I confirmed and nothing happened" with zero feedback.
  * Racing every signer call against a timeout turns that silent hang into a
- * visible, retryable error instead.
+ * visible, retryable error instead. It does not stop the call: a transfer the
+ * wallet still confirms later goes out (code TIMEOUT, see sendeFehlerText in
+ * ueberweisung.ts).
  */
 export function withTimeout<T>(promise: Promise<T>, ms: number, timeoutMessage: string): Promise<T> {
   return new Promise((resolve, reject) => {
-    const timer = setTimeout(() => reject(new Error(timeoutMessage)), ms);
+    const timer = setTimeout(() => reject(Object.assign(new Error(timeoutMessage), { code: 'TIMEOUT' })), ms);
     promise.then(
       (v) => { clearTimeout(timer); resolve(v); },
       (e) => { clearTimeout(timer); reject(e); }

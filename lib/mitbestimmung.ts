@@ -14,6 +14,7 @@
 
 import { ethers } from 'ethers';
 import type { AequitasSigner } from './signer';
+import { knotenText } from './quantenS';
 
 // Wie in mitbestimmung.go.
 export const TITEL_MAX = 120;
@@ -252,7 +253,7 @@ export type Ergebnis = { ok: true; id: string } | { ok: false; fehler: string };
 
 function antwort(d: { ok?: boolean; id?: string; error?: string } | null | undefined): Ergebnis {
   if (d?.ok === true && typeof d.id === 'string' && ID.test(d.id)) return { ok: true, id: d.id };
-  return { ok: false, fehler: typeof d?.error === 'string' && d.error ? d.error.slice(0, 300) : 'unbekannter Fehler' };
+  return { ok: false, fehler: typeof d?.error === 'string' && d.error ? knotenText(d.error, 300) : 'unbekannter Fehler' };
 }
 
 const jetztSek = () => Math.floor(Date.now() / 1000);

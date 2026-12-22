@@ -18,6 +18,7 @@ import { useLanguage } from '@/contexts/LanguageContext';
 import { useWallet } from '@/contexts/WalletContext';
 import { theme } from '@/constants/aequitas-theme';
 import { withTimeout } from '@/lib/signer';
+import { WALLET_MELDUNG_MAX, fehlerMeldung } from '@/lib/quantenS';
 import { codeAnzeige, codeErzeugen, codeHinterlegen, codeNormal, codeSchonDa, umzugGrundSchluessel, umzugStand, type Unterzeichner } from '@/lib/umzug';
 import { tresorAdresse, tresorUnterzeichner } from '@/lib/tresor';
 
@@ -102,7 +103,7 @@ export default function Wiederherstellungscode() {
       }
     } catch (e: any) {
       if (await dochAngekommen(vorher).catch(() => false)) geschafft();
-      else setMeldung({ ok: false, text: t('umzug.codeFehler').replace('{grund}', e?.message ?? '') });
+      else setMeldung({ ok: false, text: t('umzug.codeFehler').replace('{grund}', fehlerMeldung(e, WALLET_MELDUNG_MAX)) });
     } finally {
       setLaeuft(false);
     }

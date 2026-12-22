@@ -164,6 +164,7 @@ const pt: Translations = {
     errUnknown: 'A transferência falhou.',
     err_abgebrochen: 'Cancelado — nada foi enviado.',
     err_zeitueberschreitung: 'Sem resposta da carteira. Nada foi enviado — tente novamente.',
+    err_sendenUnklar: 'Sem resposta segura. A transferência pode chegar mesmo assim. Confira seu saldo antes de enviá-la de novo; caso contrário, você pode pagar duas vezes.',
     err_guthaben: 'Seu saldo não cobre o valor mais a taxa.',
     err_nonce: 'Esta transferência chegou duas vezes ou fora de ordem. Aguarde um momento e envie de novo.',
     err_beschaeftigt: 'A rede está ocupada agora. Tente novamente em alguns segundos.',

@@ -821,7 +821,9 @@ describe('Nr. 140 Teil 1: feste Codes der Lesefehler', () => {
     // keinen Fehler. Die zwei Zeilen aus app/quanten-token.tsx füllen den
     // Grund der Seite (grundAus), auch keinen Fehler: aus einem
     // QuantenSFehler, nur mit einem Text, den GRUND_TEXT oder ART_TEXT als
-    // Schlüssel führt.
+    // Schlüssel führt. Die Zeile aus lib/signer.ts kennzeichnet die
+    // Zeitüberschreitung für fehlerArt (lib/ueberweisung.ts); der Fehler ist
+    // kein QuantenSFehler, grundAus nimmt seinen Code also nicht.
     expect(anhaengen.sort()).toEqual(
       [
         'lib/quantenS.ts|this.art = art;',
@@ -831,6 +833,7 @@ describe('Nr. 140 Teil 1: feste Codes der Lesefehler', () => {
         "app/quanten-token.tsx|if (typeof e.art === 'string' && Object.prototype.hasOwnProperty.call(ART_TEXT, e.art)) g.art = e.art;",
         'lib/biometricIdentity.ts|Object.assign(ergebnis, await lebensnachweisAnKette(nachweis));',
         'lib/biometricIdentity.ts|Object.assign(ergebnis, ketteAntwortDeuten(await submitLivenessRenewal(ergebnis.erneuerung)));',
+        "lib/signer.ts|const timer = setTimeout(() => reject(Object.assign(new Error(timeoutMessage), { code: 'TIMEOUT' })), ms);",
       ].sort(),
     );
     expect(zweitesArgument.sort()).toEqual(

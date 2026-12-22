@@ -8,6 +8,8 @@ import { useWallet } from '@/contexts/WalletContext';
 import { theme } from '@/constants/aequitas-theme';
 import { getWirtschaftKonto, postUnternehmen } from '@/lib/api';
 import { withTimeout } from '@/lib/signer';
+import { sendeFehlerText } from '@/lib/ueberweisung';
+import { WALLET_MELDUNG_MAX, fehlerMeldung } from '@/lib/quantenS';
 import { Kasse } from '@/components/Kasse';
 import {
   ausPhrase,
@@ -126,7 +128,7 @@ function Auszahlen({ firma, setFehler }: { firma: GespeichertesUnternehmen; setF
       setOk(t('firma.auszahlenOk'));
       setBetrag('');
     } catch (e: any) {
-      setFehler(t('firma.fehler').replace('{meldung}', String(e?.shortMessage ?? e?.message ?? e).slice(0, 200)));
+      setFehler(sendeFehlerText(e, t));
     } finally {
       setSendet(false);
     }
@@ -182,7 +184,7 @@ function VerzeichnisEintragen({ firma, mensch, signer, setFehler }: {
       if (r.ok) setOk(t('firma.gespeichert'));
       else setFehler(t('firma.fehler').replace('{meldung}', r.fehler ?? ''));
     } catch (e: any) {
-      setFehler(t('firma.fehler').replace('{meldung}', String(e?.message ?? e).slice(0, 200)));
+      setFehler(t('firma.fehler').replace('{meldung}', fehlerMeldung(e, WALLET_MELDUNG_MAX)));
     } finally {
       setSendet(false);
     }
@@ -242,7 +244,7 @@ function Anmelden(props: {
       await speichern(neu.wallet, n);
       fertig();
     } catch (e: any) {
-      setFehler(t('firma.fehler').replace('{meldung}', String(e?.message ?? e).slice(0, 200)));
+      setFehler(t('firma.fehler').replace('{meldung}', fehlerMeldung(e, WALLET_MELDUNG_MAX)));
     } finally {
       setLaeuft(false);
     }

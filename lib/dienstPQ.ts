@@ -21,6 +21,7 @@ import { ethers } from 'ethers';
 import { API_BASE } from './config';
 import { coordinatorAdresse } from './coordinatorBindung';
 import { pqStand } from './pq';
+import { fehlerMeldung, knotenText } from './quantenS';
 import { seedLaden, tresorSchluessel } from './tresor';
 
 const KETTE = 1926;
@@ -79,7 +80,7 @@ async function holeDienstNachweis(
       headers: { Accept: 'application/json' },
     });
   } catch (e: any) {
-    return { ok: false, fehler: 'nicht_erreichbar', meldung: String(e?.message ?? e).slice(0, 200) };
+    return { ok: false, fehler: 'nicht_erreichbar', meldung: fehlerMeldung(e) };
   }
   let j: any;
   try {
@@ -90,7 +91,7 @@ async function holeDienstNachweis(
     return { ok: false, fehler: antwort.ok ? 'antwort_ungueltig' : 'nicht_erreichbar' };
   }
   if (!antwort.ok) {
-    return { ok: false, fehler: 'nicht_erreichbar', meldung: typeof j?.detail === 'string' ? j.detail.slice(0, 200) : `HTTP ${antwort.status}` };
+    return { ok: false, fehler: 'nicht_erreichbar', meldung: typeof j?.detail === 'string' ? knotenText(j.detail) : `HTTP ${antwort.status}` };
   }
   const klein = (x: unknown) => (typeof x === 'string' ? x.trim().toLowerCase() : '');
   if (klein(j?.human_wallet) !== wallet) return { ok: false, fehler: 'andere_wallet' };
@@ -163,11 +164,11 @@ export async function dienstPQEintragen(
       /* Statuscode reicht */
     }
     if (!r.ok) {
-      const m = typeof j?.error === 'string' ? j.error : `HTTP ${r.status}`;
-      return { ok: false, fehler: 'abgelehnt', meldung: m.slice(0, 200) };
+      const m = typeof j?.error === 'string' ? knotenText(j.error) : `HTTP ${r.status}`;
+      return { ok: false, fehler: 'abgelehnt', meldung: m };
     }
     return { ok: true, ed, wirktAb: typeof j?.wirkt_ab === 'number' ? j.wirkt_ab : undefined };
   } catch (e: any) {
-    return { ok: false, fehler: 'abgelehnt', meldung: String(e?.message ?? e).slice(0, 200) };
+    return { ok: false, fehler: 'abgelehnt', meldung: fehlerMeldung(e) };
   }
 }

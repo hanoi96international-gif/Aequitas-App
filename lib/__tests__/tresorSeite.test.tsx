@@ -466,3 +466,34 @@ describe('Tresor-Seite: Senden', () => {
     expect(mitId(r, 'tresor-senden')[0].props.disabled).toBe(false);
   });
 });
+
+// Einzahlen aus der Wallet: die Seite sagt, woran es lag (Pruefung von #228, Befund 1).
+describe('Tresor-Seite: Einzahlen', () => {
+  const vomKnoten = (message: string) => Object.assign(new Error(`could not coalesce error (error={ "message": "${message}" }, code=UNKNOWN_ERROR, version=6)`), {
+    shortMessage: 'could not coalesce error', code: 'UNKNOWN_ERROR', error: { code: -32000, message },
+  });
+  afterEach(() => {
+    act(() => offen?.unmount());
+    offen = null;
+    jest.restoreAllMocks();
+    mockSigner = WALLET_A;
+  });
+
+  it.each([
+    ['nur lesend', vomKnoten('this node does not accept transfers'), 'wallet.err_nichtAngenommen'],
+    ['beschaeftigt', vomKnoten('server busy'), 'wallet.err_beschaeftigt'],
+    ['unbekannter Grund', vomKnoten('ein neuer Grund'), 'wallet.errUnknown (ein neuer Grund)'],
+    ['Zeitueberschreitung', Object.assign(new Error('x'), { code: 'TIMEOUT' }), 'wallet.err_sendenUnklar'],
+  ])('%s', async (_name, fehler, erwartet) => {
+    const sendTransaction = jest.fn(async () => { throw fehler; });
+    mockSigner = { ...WALLET_A, sendTransaction } as any;
+    const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+    const r = await seite();
+    await act(async () => mitId(r, 'tresor-einzahlen-betrag')[0].props.onChangeText('1,5'));
+    await act(async () => mitId(r, 'tresor-einzahlen')[0].props.onPress());
+    await act(async () => (alert.mock.calls[0][2] as any[]).find((k) => k.text === 'tresor.einzahlenKnopf').onPress());
+    expect(sendTransaction).toHaveBeenCalledWith({ to: TRESOR, value: 1_500_000_000_000_000_000n });
+    expect(text(r)).toContain(erwartet);
+    expect(text(r)).not.toContain('could not coalesce');
+  });
+});

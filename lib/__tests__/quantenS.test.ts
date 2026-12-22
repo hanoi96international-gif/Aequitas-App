@@ -388,6 +388,25 @@ describe('N1 der Nachpruefung von #226: Meldung eines gefangenen Fehlers', () =>
     expect(fehlerMeldung(ethers.makeError('request timeout', 'TIMEOUT', { reason: MARKE }))).toBe('request timeout');
   });
 
+  test('Nr. 158: ein Fehler des sicheren Speichers nennt den Namen des Eintrags nicht', () => {
+    // Texte aus SecureStoreExceptions.kt (Android) und lib/geraetSpeicher.ts.
+    for (const m of [
+      "Calling the 'getValueWithKeyAsync' function has failed\n→ Caused by: Could not decrypt the value for key 'aequitas_pq_seed_v1' under keychain 'key_v1'. Caused by: unknown",
+      "An error occurred when writing to key: 'aequitas_pq_seed_v1' under keychain: 'key_v1'. Caused by: unknown",
+      'Schluesselbund: aequitas_pq_seed_v1 nicht geloescht',
+    ]) expect(fehlerMeldung(new Error(m))).toBe('sicherer Speicher: Zugriff gescheitert');
+    for (const m of ['Could not Authenticate the user: canceled', 'User has no key', 'Fehler im Schluesselbund: x']) expect(fehlerMeldung(new Error(m))).toBe(m);
+  });
+
+  test('Nr. 158: kennt ethers die Ablehnung des Knotens nicht, gilt dessen Text, begrenzt', () => {
+    const { ethers } = require('ethers');
+    const e = (error: unknown) => ethers.makeError('could not coalesce error', 'UNKNOWN_ERROR', { error, payload: { params: [MARKE] } } as any);
+    expect(fehlerMeldung(e({ code: -32000, message: 'server busy\n\u202e' + 'x'.repeat(5000) }))).toBe('server busy  ' + 'x'.repeat(187));
+    for (const ohne of [{ code: 1 }, { message: '' }, { message: 5 }, null, undefined]) expect(fehlerMeldung(e(ohne))).toBe('could not coalesce error');
+    // Nur bei diesem Code: sonst sagt die Kurzfassung, was war.
+    expect(fehlerMeldung({ shortMessage: 'insufficient funds', code: 'INSUFFICIENT_FUNDS', error: { message: 'anderes' } })).toBe('insufficient funds');
+  });
+
   test('anderes bleibt lesbar, in einer Zeile und hoechstens 200 Zeichen', () => {
     expect(fehlerMeldung(new TypeError('Network request failed'))).toBe('Network request failed');
     expect(fehlerMeldung(new Error('a\nb\u202e' + 'c'.repeat(300)))).toBe('a b ' + 'c'.repeat(196));
@@ -408,6 +427,8 @@ describe('N1 der Nachpruefung von #226: Meldung eines gefangenen Fehlers', () =>
     expect(fehlerMeldung(new Error('a\nb\u202ec'), WALLET_MELDUNG_MAX)).toBe('a b c');
   });
 
+  /** In { ... }: der Rest einer Destrukturierung, auch mit { ... } darin (eine Ebene). */
+  const INNEN = '(?:[^{}]|\\{[^{}]*\\})*';
   /**
    * Die Zeilen, die einen gefangenen Fehler selbst zu Text machen: ein Feld mit
    * Text lesen (.message, .shortMessage, .stack, .cause, auch als ['message'] und
@@ -419,7 +440,7 @@ describe('N1 der Nachpruefung von #226: Meldung eines gefangenen Fehlers', () =>
   const rohGelesen = (text: string): string[] => {
     const namen = [...new Set([...text.matchAll(/\bcatch\s*\(\s*\(?\s*([A-Za-z_$][\w$]*)/g)].map((m) => m[1]))].join('|').replace(/\$/g, '\\$');
     const feld = '(?:message|shortMessage|stack|cause)';
-    const muster = [new RegExp(`\\.${feld}(?![\\w$])`), new RegExp(`\\[\\s*['"\`]${feld}['"\`]\\s*\\]`), new RegExp(`\\{[^{}]*\\b${feld}\\b[^{}]*\\}\\s*=(?!=)`)];
+    const muster = [new RegExp(`\\.${feld}(?![\\w$])`), new RegExp(`\\[\\s*['"\`]${feld}['"\`]\\s*\\]`), new RegExp(`\\{${INNEN}\\b${feld}\\b${INNEN}\\}[\\s}]*=(?!=)`)];
     if (namen) {
       muster.push(
         new RegExp(`\\bString\\([\\s(]*(${namen})(?![\\w$])`),
@@ -434,7 +455,7 @@ describe('N1 der Nachpruefung von #226: Meldung eines gefangenen Fehlers', () =>
 
   test('der Suchtest erkennt die ueblichen Schreibweisen', () => {
     for (const z of [
-      'zeige(e.message);', 'zeige(e?.message);', "zeige(e['message']);", 'const { message } = e;', 'const { code, message: m } = e as Error;',
+      'zeige(e.message);', 'zeige(e?.message);', "zeige(e['message']);", 'const { message } = e;', 'const { code, message: m } = e as Error;', 'const { info: { x }, message } = e as any;', 'const { message, info: { x } } = e as any;',
       'zeige(String(e));', 'zeige(String(e).slice(0, 200));', 'zeige(String(e ?? 5));', 'zeige(`Fehler: ${e}`);', 'zeige(`${ e }`);', 'zeige(e.toString());', 'zeige(e?.toString());', "zeige(e + '');", "zeige('Fehler: ' + e);",
       'zeige(e.shortMessage);', "zeige((e as any)['shortMessage']);", 'const { shortMessage } = e as any;', 'zeige(e.stack);', 'zeige(String(e.cause));', 'zeige(String((e as Error)));',
       'zeige(JSON.stringify(e));', 'zeige(JSON.stringify({ fehler: e }));', 'zeige(`${e as Error}`);', 'zeige(`${(e as Error)}`);', 'zeige((e as Error).toString());',
@@ -447,33 +468,158 @@ describe('N1 der Nachpruefung von #226: Meldung eines gefangenen Fehlers', () =>
     }
   });
 
-  test('das Quantengeld macht einen gefangenen Fehler nur an den bekannten Stellen selbst zu Text', () => {
-    const { readFileSync, readdirSync } = require('fs');
-    const { join } = require('path');
-    const wurzel = join(__dirname, '..', '..');
-    // Alles mit quanten im Namen, dazu was es benutzt: Briefkasten, IBM,
-    // Zusage und Freigabe des Coordinators (beide auf Seiten des Quantengelds).
-    const dateien = [
-      ...['lib', 'app', 'components'].flatMap((o) => (readdirSync(join(wurzel, o)) as string[]).filter((d) => /quanten.*\.tsx?$/i.test(d)).map((d) => `${o}/${d}`)),
-      'lib/briefkasten.ts', 'lib/coordinatorBindung.ts', 'lib/ibmQuantum.ts', 'lib/pq.ts',
-    ];
-    expect(dateien).toEqual(expect.arrayContaining(['lib/quantenS.ts', 'lib/quantengeld.ts', 'lib/useQuantenSAutomatik.ts', 'app/quanten-token.tsx', 'app/quantengeld.tsx', 'app/quantenschutz.tsx', 'components/QuantenSAutomatik.tsx', 'components/QuantenschutzKarte.tsx']));
-    const stellen = dateien.flatMap((d) => rohGelesen(readFileSync(join(wurzel, d), 'utf8')).map((z) => `${d}|${z}`));
+  // Der ganze Code der App: jeder Ordner mit .ts oder .tsx ausser Tests, Bau und
+  // Paketen. Ein neuer Ordner ist damit von selbst dabei.
+  const { readFileSync, readdirSync } = require('fs');
+  const { join } = require('path');
+  const wurzel = join(__dirname, '..', '..');
+  const AUSSEN = new Set(['node_modules', '__tests__', 'android', 'ios', 'plugins', 'scripts', 'vendor', 'dist', 'coverage']);
+  const appDateien = (o = ''): string[] => (readdirSync(join(wurzel, o), { withFileTypes: true }) as { name: string; isDirectory(): boolean }[]).flatMap((e) => {
+    const pfad = o ? `${o}/${e.name}` : e.name;
+    if (e.isDirectory()) return e.name.startsWith('.') || AUSSEN.has(e.name) ? [] : appDateien(pfad);
+    return /\.[jt]sx?$/.test(e.name) ? [pfad] : [];
+  });
+  const lies = (d: string): string => readFileSync(join(wurzel, d), 'utf8');
+
+  test('die App macht einen gefangenen Fehler nur an den bekannten Stellen selbst zu Text', () => {
+    const dateien = appDateien();
+    expect(dateien).toEqual(expect.arrayContaining(['lib/quantenS.ts', 'lib/quantengeld.ts', 'lib/useQuantenSAutomatik.ts', 'app/quanten-token.tsx', 'app/quantengeld.tsx', 'app/quantenschutz.tsx', 'components/QuantenSAutomatik.tsx', 'components/QuantenschutzKarte.tsx', 'app/(tabs)/wallet.tsx', 'contexts/WalletContext.tsx', 'hooks/use-tresor-senden.ts', 'src/domain/registerV8.ts']));
+    const stellen = dateien.flatMap((d) => rohGelesen(lies(d)).map((z) => `${d}|${z}`));
     expect(stellen.sort()).toEqual([
+      // Vergleich mit einer eigenen Meldung oder Zuordnung zu einem festen Text;
+      // der Text des Fehlers erscheint nicht.
+      "app/onboarding.tsx|: e?.message === wallet.WALLET_VORHANDEN",
+      "app/onboarding.tsx|e?.message === wallet.EINGABE_UNGUELTIG",
+      "app/onboarding.tsx|setError(e?.message === wallet.WALLET_VORHANDEN ? t('onboarding.walletVorhanden') : t('common.failedTryAgain'));",
       "app/quanten-token.tsx|if (e instanceof Error && e.message === SCHLUESSEL_WEG) setStelleWeg(true);",
-      "lib/ibmQuantum.ts|const m = j?.errors?.[0]?.message ?? j?.message ?? j?.error;",
+      "app/schluessel-wiederherstellen.tsx|const m = err?.message;",
+      "app/zwilling.tsx|const m = String(e?.message ?? '');",
+      "contexts/WalletContext.tsx|err instanceof Error && err.message === localWallet.ADRESSE_UNLESBAR",
+      "lib/globalErrorHandler.ts|if (typeof e?.stack === 'string' && WALLETCONNECT_PFAD.test(e.stack)) return true;",
+      "lib/globalErrorHandler.ts|return error instanceof TypeError && e?.message === BEKANNTE_MELDUNG && jetzt < aufbauBis;",
       "lib/ibmQuantum.ts|if (e instanceof IbmFehler && /^Geräte: HTTP 40[13]$/.test(e.message)) continue;",
-      "lib/quantenS.ts|if (e instanceof QuantenSFehler) return e.message;",
-      "lib/quantenS.ts|if (typeof f?.shortMessage === 'string') {",
-      "lib/quantenS.ts|return typeof f.code === 'string' && WERT_ABGEWIESEN.has(f.code) ? 'Wert hat nicht die erwartete Form' : knotenText(f.shortMessage, max);",
-      "lib/quantenS.ts|return typeof f?.message === 'string' ? knotenText(f.message, max) : '';",
-      "lib/quantenS.ts|throw new QuantenSFehler(e.message, art);",
       "lib/quantenSPraepIbm.ts|if (/^Anmeldung bei IBM: HTTP 4\\d\\d$/.test(String((e as Error)?.message ?? ''))) {",
       "lib/quantenSPraepIbm.ts|const t = String((e as Error)?.message ?? '');",
+      "lib/quantenSStelle.ts|if (optionen?.neuAnlegen !== true || !(e instanceof Error) || e.message !== SCHLUESSEL_WEG) throw e;",
+      ...Array(3).fill("lib/signer.ts|const text = String((e as any)?.message ?? e ?? '');"),
+      "lib/signer.ts|if (istAbgelehnt(e) || (e as any)?.message === WALLET_ANTWORTET_NICHT) throw e;",
+      "lib/ueberweisung.ts|const text = [roh?.shortMessage, roh?.message, JSON.stringify(roh?.info ?? '')]",
+      "lib/walletconnect.ts|if (istAbgelehnt(e) || (e as any)?.message === WALLET_ANTWORTET_NICHT) throw e;",
+      // Der Grund des Knotens (apiPost gibt seine Antwort ungeprueft weiter) geht
+      // als neuer Fehler weiter; die Seite zeigt ihn mit fehlerMeldung.
+      "app/(tabs)/identity.tsx|if (!result.success) throw new Error(result.message || t('identity.registrationFailed'));",
+      "app/(tabs)/trade.tsx|if (!d.success) throw new Error(d.message || t('trade.addFailed'));",
+      "app/(tabs)/trade.tsx|if (!d.success) throw new Error(d.message || t('trade.removeFailed'));",
+      "app/(tabs)/trade.tsx|if (!d.success) throw new Error(d.message || t('trade.swapFailed'));",
+      "app/(tabs)/trade.tsx|if (!d.success) throw new Error(d.message || t('wallet.faucetFailed'));",
+      "app/(tabs)/wallet.tsx|if (!d.success) throw new Error(d.message || t('wallet.faucetFailed'));",
+      // Kein Fehler: die EIP-712-Nachricht der Registrierung.
+      "lib/identity.ts|signer.signTypedData(td.domain, td.types, td.message as unknown as Record<string, unknown>),",
+      // Eigene Fehler (QuantenSFehler) und fehlerMeldung selbst; IBM kuerzt selbst.
+      "lib/ibmQuantum.ts|const m = j?.errors?.[0]?.message ?? j?.message ?? j?.error;",
+      "lib/quantenS.ts|if (e instanceof QuantenSFehler) return e.message;",
+      "lib/quantenS.ts|if (typeof f?.message !== 'string') return '';",
+      "lib/quantenS.ts|if (typeof f?.shortMessage === 'string') {",
+      "lib/quantenS.ts|return NENNT_EINTRAG.test(f.message) ? 'sicherer Speicher: Zugriff gescheitert' : knotenText(f.message, max);",
+      "lib/quantenS.ts|const grund = f.code === 'UNKNOWN_ERROR' ? f.error?.message : undefined;",
+      // Vergleicht nur, zeigt nichts: hat Knoten oder Wallet klar abgelehnt?
+      "lib/ueberweisung.ts|if (f?.code === 'INSUFFICIENT_FUNDS') return klarerGrund(f.info?.error?.message);",
+      "lib/ueberweisung.ts|return f?.code === 'UNKNOWN_ERROR' && klarerGrund(f.error?.message);",
+      "lib/ueberweisung.ts|return [4100, 4200, 4902, -32700, -32600, -32601, -32602].includes(f.code) || klarerGrund(f.message);",
+      "lib/quantenS.ts|return knotenText(typeof grund === 'string' && grund ? grund : f.shortMessage, max);",
+      "lib/quantenS.ts|throw new QuantenSFehler(e.message, art);",
       "lib/quantenSStelle.ts|return { art, text: `Validator ${g.j}: ${g.fehler.message}` };",
       "lib/quantenSStelle.ts|letzter = e.message;",
-      "lib/quantenSStelle.ts|if (optionen?.neuAnlegen !== true || !(e instanceof Error) || e.message !== SCHLUESSEL_WEG) throw e;",
       "lib/quantenSStelle.ts|fehler(`Oeffnung: Validator ${x} gibt sie nicht: ${runde.map((g) => g.message).join('; ')}`, sammelArt(runde));",
+    ].sort());
+  });
+
+  test('eine Seite kuerzt nur dort auf 200 Zeichen, wo keine Meldung der Wallet ankommt', () => {
+    const stellen = appDateien().filter((d) => /\.tsx$/.test(d)).flatMap((d) => [...lies(d).matchAll(/fehlerMeldung\((\w+)\)/g)].map((m) => `${d}|${m[1]}`));
+    expect(stellen.sort()).toEqual([
+      'app/(tabs)/identity.tsx|e', // Loeschen beim Coordinator
+      'app/biometric-capture.tsx|e', // Buergschaft beim Coordinator
+      'app/biometric-capture.tsx|proveResult', // Antwort des Knotens
+      'app/biometric-capture.tsx|r', // Antwort des Knotens
+      'app/coordinator-binden.tsx|e', // Abfrage beim Coordinator
+      'app/quanten-ausgabe.tsx|e',
+      'app/quanten-ausgabe.tsx|e',
+      'app/quanten-token.tsx|e',
+      'app/quantengeld.tsx|e',
+      'app/quantengeld.tsx|e',
+      'app/quantenschutz.tsx|e', // Fehler der Wallet faengt zusageHinterlegen
+      'components/Kasse.tsx|e', // Zahlungslink und Speicher im Geraet
+    ].sort());
+  });
+
+  test('jede Seite, die eine Ueberweisung aus der Wallet sendet, zeigt den Fehler mit sendeFehlerText', () => {
+    const seiten = appDateien().filter((d) => /\.tsx$/.test(d) && /\.sendTransaction\(|await auszahlen\(/.test(lies(d)));
+    expect(seiten.sort()).toEqual(['app/(tabs)/wallet.tsx', 'app/tresor.tsx', 'app/unternehmen.tsx']);
+    // Vom Senden bis zum ersten catch und dessen erster Zeile.
+    for (const d of seiten) expect([d, /(?:\.sendTransaction\(|await auszahlen\()[\s\S]*?\} catch \(e: \w+\) \{\n([^\n]*)/.exec(lies(d))?.[1]]).toEqual([d, expect.stringContaining('sendeFehlerText(e, t)')]);
+  });
+
+  /** Die Zeile ohne jeden Aufruf knotenText(...) samt Inhalt. */
+  const ohneKnotenText = (z: string): string => {
+    for (let i = z.indexOf('knotenText('); i >= 0; i = z.indexOf('knotenText(')) {
+      let j = i + 'knotenText('.length;
+      for (let tiefe = 1; j < z.length && tiefe > 0; j++) tiefe += z[j] === '(' ? 1 : z[j] === ')' ? -1 : 0;
+      z = z.slice(0, i) + z.slice(j);
+    }
+    return z;
+  };
+  /**
+   * Die Zeilen, die ein Textfeld aus der Antwort eines Dienstes ausserhalb von
+   * knotenText lesen: r.error, r['error'], { error } = r. Nur nachgesehen, ob es
+   * Text ist (typeof r.error, && r.error ?), zaehlt nicht. Nicht gefunden wird ein
+   * Feld mit anderem Namen und eine Antwort, die als Ganzes weitergeht.
+   */
+  const dienstGelesen = (text: string): string[] => {
+    const feld = '(?:error|detail|reason|trust_reasons|challenge_type|challenge_passed)';
+    const muster = [new RegExp(`\\.${feld}\\b(?!\\()`), new RegExp(`\\[\\s*['"\`]${feld}['"\`]\\s*\\]`), new RegExp(`\\{${INNEN}\\b${feld}\\b${INNEN}\\}[\\s}]*=(?![=>])`)];
+    const rest = (z: string) => ohneKnotenText(z).replace(/typeof [\w$?.]+/g, '').replace(/&&\s*[\w$?.]+\s*\?(?!\.)/g, '?');
+    // const {, error, } = r ueber mehrere Zeilen: als eine Zeile gemeldet.
+    const mehrzeilig = [...text.matchAll(new RegExp(`\\{${INNEN}\\b${feld}\\b${INNEN}\\}[\\s}]*=(?![=>])[^\\n]*`, 'g'))].map((m) => m[0]).filter((m) => m.includes('\n')).map((m) => m.replace(/\s+/g, ' '));
+    return [...text.split('\n').map((z) => z.trim()).filter((z) => !/^(\/\/|\*|\/\*)/.test(z) && !z.includes('console.error') && muster.some((r) => r.test(rest(z)))), ...mehrzeilig];
+  };
+
+  test('der Suchtest fuer Antworten erkennt die ueblichen Schreibweisen', () => {
+    for (const z of [
+      'zeige(r.error);', 'zeige(r?.detail);', "zeige(r['error']);", 'const { error } = r;', 'const { ok, detail: d } = await res.json();', 'const { a: { b }, error } = r;', 'const { error, a: { b } } = r;', 'const { a: { error } } = r;', 'zeige(r.reason);', "zeige(r.trust_reasons.join('; '));", 'zeige(v.challenge_type);',
+      'zeige(knotenText(r.detail), r.error);', "zeige(typeof r.error === 'string' ? r.error : '');", "zeige(typeof r.error === 'string' && r.error ? r.error.slice(0, 200) : '');",
+    ]) expect([z, dienstGelesen(`  ${z}`)]).toEqual([z, [z]]);
+    expect(dienstGelesen('  const {\n    ok,\n    error,\n  } = await res.json();\n')).toEqual(['{ ok, error, } = await res.json();']);
+    expect(dienstGelesen('  const x = {\n    ok,\n    error,\n  };\n')).toEqual([]);
+    for (const z of [
+      'zeige(knotenText(r.error));', 'zeige(knotenText(String(r.votes[0].error), 60));', "zeige(typeof r?.error === 'string' ? knotenText(r.error, 300) : '');", "zeige(typeof r?.error === 'string' && r.error ? knotenText(r.error) : '');",
+      '// r.error', 'console.error(r);', 'zeige(r.errors);', 'if (r.ok) return { error: null };',
+    ]) expect([z, dienstGelesen(`  ${z}`)]).toEqual([z, []]);
+  });
+
+  test('Text eines Dienstes geht nur begrenzt in eine Meldung', () => {
+    // Jede Zeile, die das Feld einer Antwort liest, begrenzt es mit knotenText
+    // oder steht hier.
+    const stellen = appDateien().flatMap((d) => dienstGelesen(lies(d)).map((z) => `${d}|${z}`));
+    expect(stellen.sort()).toEqual([
+      // Nur ob es das Feld gibt oder welcher feste Wert es ist.
+      "app/biometric-capture.tsx|{result?.votes?.[0]?.error ? (",
+      'app/biometric-capture.tsx|test-harness debugging" posture as result.votes[0].error',
+      "components/Verlauf.tsx|<Text style={S.leer}>{fehler ? t('history.error') : t('history.empty')}</Text>",
+      "lib/biometricIdentity.ts|if (body?.detail === 'zwilling_nicht_aktiv') {",
+      "lib/biometricIdentity.ts|const gruende = Array.isArray(r.trust_reasons) ? knotenText(r.trust_reasons.join('; ')) : '';",
+      "lib/biometricIdentity.ts|if (!body?.nonce || !body?.challenge_type) return null;",
+      // Waehlt einen festen Text (challengeInstruction); angezeigt wird es nicht.
+      "lib/biometricIdentity.ts|return { nonce: body.nonce, challengeType: body.challenge_type, flashSequence };",
+      // Diese oder die naechsten Zeilen begrenzen es (knotenText, vomKnoten, IBM selbst).
+      "lib/quantenS.ts|const grund = f.code === 'UNKNOWN_ERROR' ? f.error?.message : undefined;",
+      // Vergleicht nur, zeigt nichts (knotenLehntAb).
+      "lib/ueberweisung.ts|if (f?.code === 'INSUFFICIENT_FUNDS') return klarerGrund(f.info?.error?.message);",
+      "lib/ueberweisung.ts|return f?.code === 'UNKNOWN_ERROR' && klarerGrund(f.error?.message);",
+      "lib/ibmQuantum.ts|const m = j?.errors?.[0]?.message ?? j?.message ?? j?.error;",
+      "lib/pq.ts|if (typeof j?.error === 'string') t = j.error;",
+      "lib/prueferRegister.ts|const t = typeof j?.error === 'string' ? j.error : typeof j?.detail === 'string' ? j.detail : '';",
+      "lib/quantenSStelleNachweis.ts|const grund = (j as { error?: unknown } | null)?.error;",
+      "lib/quantengeld.ts|const t = typeof j?.error === 'string' ? j.error : typeof j?.detail === 'string' ? j.detail : '';",
     ].sort());
   });
 });

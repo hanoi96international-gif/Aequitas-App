@@ -14,6 +14,7 @@ import { V7_CONTRACT } from './config';
 import { ensureDeviceAuthentication } from './geraetesperre';
 import { geraetLesen, geraetLoeschen, geraetSchreiben } from './geraetSpeicher';
 import { signierChainId } from './ketteLive';
+import { fehlerMeldung } from './quantenS';
 import { withTimeout, type AequitasSigner } from './signer';
 
 // 120 s: schliesst ggf. einen Netzwechsel in der Wallet ein (signer.ts, walletWechseln).
@@ -101,7 +102,7 @@ async function ensureDeviceSecret(neuAnlegen: boolean): Promise<string> {
   };
   const vorhanden = await SecureStore.getItemAsync(DEVICE_SECRET_KEY, opts);
   if (vorhanden) return vorhanden;
-  if (!neuAnlegen && (await geraetLesen(DEVICE_SECRET_BIO_MERK)) !== null) throw new Error(GEHEIMNIS_WEG);
+  if (!neuAnlegen && (await geraetLesen(DEVICE_SECRET_BIO_MERK)) !== null) throw new GeheimnisWegFehler();
   // Das Lesen eines ungueltig gewordenen Eintrags fragt nichts; vor dem
   // Anlegen ist die Geraetesperre also immer abgefragt.
   if (speicherFragt) await ensureDeviceAuthentication(IDENTITAET_FRAGE);
@@ -125,6 +126,13 @@ async function ensureDeviceSecret(neuAnlegen: boolean): Promise<string> {
  * Identitaet zeigt dann eine Rueckfrage, bevor sie ein neues anlegen laesst.
  */
 export const GEHEIMNIS_WEG = 'Geraetegeheimnis nicht mehr lesbar (etwa nach einer Aenderung der Biometrie)';
+
+/** Eigene Klasse, damit die Seite diesen Fehler nicht am Text erkennt: Text eines Knotens darf die Rueckfrage nie ausloesen. */
+export class GeheimnisWegFehler extends Error {
+  constructor() {
+    super(GEHEIMNIS_WEG);
+  }
+}
 
 /** true nur, wenn der Merker DEVICE_SECRET_BIO_MERK genau "1" ist; false auch,
  *  wenn er sich nicht lesen laesst. */
@@ -264,7 +272,7 @@ export async function registrierungsVorpruefung(
     try {
       status = await getStatus();
     } catch (e: any) {
-      grund = new Error(`Knoten nicht erreichbar (${e?.message ?? 'unbekannt'}) — Registrierung nicht unterschrieben`);
+      grund = new Error(`Knoten nicht erreichbar (${fehlerMeldung(e) || 'unbekannt'}) — Registrierung nicht unterschrieben`);
       continue;
     }
     const vertrag = registerVertrag(status);

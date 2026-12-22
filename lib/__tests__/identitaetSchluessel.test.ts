@@ -73,7 +73,7 @@ jest.mock('../wallet', () => ({ signMessage: jest.fn(), signTypedData: jest.fn()
 
 import * as Crypto from 'expo-crypto';
 import * as SecureStore from 'expo-secure-store';
-import { GEHEIMNIS_WEG, getDeviceIdentity, identityFromBioHash } from '../identity';
+import { GEHEIMNIS_WEG, GeheimnisWegFehler, getDeviceIdentity, identityFromBioHash } from '../identity';
 
 const NAME = 'aequitas_device_identity_v1';
 // Unter iOS schreibt geraetSchreiben unter dem Namen mit der Endung ".geraet".
@@ -315,7 +315,7 @@ describe('Geheimnis mit Biometrie-Pflicht ungueltig geworden (Nr. 111, Teil 2)',
 
   it('Missbrauch: kein stilles neues Geheimnis: GEHEIMNIS_WEG, nichts geschrieben oder geloescht, der Merker bleibt', async () => {
     ungueltig();
-    await expect(getDeviceIdentity()).rejects.toThrow(new Error(GEHEIMNIS_WEG));
+    await expect(getDeviceIdentity()).rejects.toBeInstanceOf(GeheimnisWegFehler);
     expect(schritte()).toEqual(['lesen:' + NAME]);
     nichtsVeraendert();
     expect(Crypto.getRandomBytesAsync).not.toHaveBeenCalled();

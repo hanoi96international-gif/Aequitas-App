@@ -19,6 +19,7 @@ import {
   type PricePoint,
 } from '@/lib/api';
 import { withTimeout } from '@/lib/signer';
+import { WALLET_MELDUNG_MAX, fehlerMeldung } from '@/lib/quantenS';
 import { AUFTRAG_FORM, achtStellen, liquiditaetAbNachricht, liquiditaetNachricht, mindestAchtStellen, tauschNachricht } from '@/lib/auftrag';
 import { theme, purpleTint, purpleTintBorder, tealTint, tealTintBorder, neonTint, neonTintBorder, goldTint, goldTintBorder } from '@/constants/aequitas-theme';
 import PriceChart from '@/components/PriceChart';
@@ -170,7 +171,7 @@ export default function Trade() {
         loadPool();
       }, 2000);
     } catch (e: any) {
-      setStatus('✗ ' + (e?.message ?? t('trade.swapError')));
+      setStatus('✗ ' + (fehlerMeldung(e, WALLET_MELDUNG_MAX) || t('trade.swapError')));
     } finally {
       setBusy(false);
     }
@@ -189,7 +190,7 @@ export default function Trade() {
       setFaucetStatus(t('wallet.faucetSent'));
       setTimeout(refreshBalance, 2000);
     } catch (e: any) {
-      setFaucetStatus('✗ ' + (e?.message ?? t('wallet.faucetError')));
+      setFaucetStatus('✗ ' + (fehlerMeldung(e, WALLET_MELDUNG_MAX) || t('wallet.faucetError')));
     } finally {
       setFaucetBusy(false);
     }
@@ -250,7 +251,7 @@ export default function Trade() {
         loadLPPosition();
       }, 2000);
     } catch (e: any) {
-      setAddStatus('✗ ' + (e?.message ?? t('trade.addError')));
+      setAddStatus('✗ ' + (fehlerMeldung(e, WALLET_MELDUNG_MAX) || t('trade.addError')));
     } finally {
       setAddBusy(false);
     }
@@ -279,7 +280,7 @@ export default function Trade() {
         loadLPPosition();
       }, 2000);
     } catch (e: any) {
-      setRemoveStatus('✗ ' + (e?.message ?? t('trade.removeError')));
+      setRemoveStatus('✗ ' + (fehlerMeldung(e, WALLET_MELDUNG_MAX) || t('trade.removeError')));
     } finally {
       setRemoveBusy(false);
     }

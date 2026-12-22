@@ -164,6 +164,7 @@ const en: Translations = {
     errUnknown: 'The transfer failed.',
     err_abgebrochen: 'Cancelled – nothing was sent.',
     err_zeitueberschreitung: 'No answer from the wallet. Nothing was sent – please try again.',
+    err_sendenUnklar: 'No reliable answer. The transfer may still go through. Check your balance before you send it again, otherwise you may pay twice.',
     err_guthaben: 'Your balance does not cover the amount plus the fee.',
     err_nonce: 'This transfer arrived twice or out of order. Please wait a moment and send again.',
     err_beschaeftigt: 'The network is busy right now. Please try again in a few seconds.',

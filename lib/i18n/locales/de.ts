@@ -164,6 +164,7 @@ const de: Translations = {
     errUnknown: 'Die Überweisung ist fehlgeschlagen.',
     err_abgebrochen: 'Abgebrochen – es wurde nichts gesendet.',
     err_zeitueberschreitung: 'Keine Antwort von der Wallet. Es wurde nichts gesendet – bitte erneut versuchen.',
+    err_sendenUnklar: 'Keine sichere Antwort. Die Überweisung kann trotzdem ankommen. Prüfe erst dein Guthaben, bevor du sie erneut sendest, sonst zahlst du vielleicht doppelt.',
     err_guthaben: 'Das Guthaben reicht für Betrag und Gebühr nicht aus.',
     err_nonce: 'Diese Überweisung kam doppelt oder in falscher Reihenfolge an. Bitte kurz warten und erneut senden.',
     err_beschaeftigt: 'Das Netzwerk ist gerade ausgelastet. Bitte in ein paar Sekunden erneut versuchen.',

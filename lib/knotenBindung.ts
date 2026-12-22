@@ -18,6 +18,7 @@
 // Unterschrift bewegt kein Geld.
 import { ethers } from 'ethers';
 import { API_BASE } from './config';
+import { WALLET_MELDUNG_MAX, fehlerMeldung, knotenText } from './quantenS';
 import type { AequitasSigner } from './signer';
 
 export interface Knotenbindung {
@@ -136,7 +137,7 @@ async function meldungAus(antwort: Response): Promise<string> {
   let meldung = `HTTP ${antwort.status}`;
   try {
     const j = await antwort.json();
-    if (j && typeof j.error === 'string') meldung = j.error.slice(0, 200);
+    if (j && typeof j.error === 'string') meldung = knotenText(j.error);
   } catch {
     /* Meldung bleibt der Statuscode */
   }
@@ -170,7 +171,7 @@ async function ketteBinden(
       return { kette: 'fehlgeschlagen', ketteMeldung: 'signature is not from this wallet' };
     }
   } catch (e: any) {
-    return { kette: 'fehlgeschlagen', ketteMeldung: String(e?.message ?? e).slice(0, 200) };
+    return { kette: 'fehlgeschlagen', ketteMeldung: fehlerMeldung(e, WALLET_MELDUNG_MAX) };
   }
   try {
     const antwort = await fetchFn(`${API_BASE}/validator-bindung`, {
@@ -186,7 +187,7 @@ async function ketteBinden(
     });
     if (!antwort.ok) return { kette: 'fehlgeschlagen', ketteMeldung: await meldungAus(antwort) };
   } catch (e: any) {
-    return { kette: 'fehlgeschlagen', ketteMeldung: String(e?.message ?? e).slice(0, 200) };
+    return { kette: 'fehlgeschlagen', ketteMeldung: fehlerMeldung(e, WALLET_MELDUNG_MAX) };
   }
   return { kette: 'eingetragen' };
 }

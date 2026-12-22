@@ -24,6 +24,7 @@ import {
 } from './attestation';
 import { COORDINATOR_BASE, COORDINATOR_FALLBACKS } from './config';
 import type { AequitasSigner } from './signer';
+import { fehlerMeldung, knotenText } from './quantenS';
 import { istTresorUnterzeichner, type TresorUnterzeichner } from './tresor';
 import { submitLivenessRenewal, submitProofOfLife, type LivenessRenewal, type ProofOfLife } from './api';
 import { LEBENSNACHWEIS_FAELLIG_NACH_TAGE, type LebensnachweisKette } from './lebensnachweis';
@@ -665,6 +666,18 @@ export interface VouchResult {
   trust_reasons: string[];
 }
 
+/** Die Zeile zur Kopfbewegung fuer die Anzeige; die Felder kommen vom Vergleichsdienst. */
+export function aufgabeZeile(v: RegisterVote): string {
+  const delta = typeof v.challenge_measured_delta === 'number' ? v.challenge_measured_delta.toFixed(1) : '';
+  return `challenge=${knotenText(String(v.challenge_type), 60)} passed=${knotenText(String(v.challenge_passed), 60)} delta=${delta}°`;
+}
+
+/** Die Zeile zu einer Buergschaft fuer die Anzeige; die Felder kommen vom Coordinator. */
+export function vertrauensZeile(r: VouchResult): string {
+  const gruende = Array.isArray(r.trust_reasons) ? knotenText(r.trust_reasons.join('; ')) : '';
+  return `trust_score=${typeof r.trust_score === 'number' ? r.trust_score.toFixed(2) : ''}${gruende ? ` | ${gruende}` : ''}`;
+}
+
 /** Records a social vouch (see aequitas-biometric-beta/matching-service/
  * app/trust.py's own docstring) -- purely informational, same posture as
  * every other beta signal here: the returned trust_score/status is shown
@@ -1088,7 +1101,7 @@ export function ketteAntwortDeuten(
 } {
   if (r?.ok) return { kette: r.schon_erneuert ? 'schon_erneuert' : 'angenommen' };
   if (typeof r?.frueh_ab === 'number' && r.frueh_ab > 0) return { kette: 'zu_frueh', frueh_ab: r.frueh_ab };
-  return { kette: 'abgelehnt', kette_fehler: r?.error ?? null };
+  return { kette: 'abgelehnt', kette_fehler: typeof r?.error === 'string' ? knotenText(r.error, 300) : null };
 }
 
 export async function erneuernBiometric(
@@ -1148,7 +1161,7 @@ export async function erneuernBiometric(
       // The attestation stays valid for 15 minutes on the chain side; the
       // person is told to try again, not that they failed.
       ergebnis.kette = 'nicht_erreichbar';
-      ergebnis.kette_fehler = e instanceof Error ? e.message : String(e);
+      ergebnis.kette_fehler = fehlerMeldung(e);
     }
   }
   return ergebnis;
@@ -1229,7 +1242,7 @@ export function ketteLebensnachweisDeuten(
       : {};
     return { kette: r.schon_nachgewiesen === true ? 'schon_nachgewiesen' : 'angenommen', ...ab };
   }
-  return { kette: 'abgelehnt', kette_fehler: typeof r?.error === 'string' ? r.error.slice(0, 300) : null };
+  return { kette: 'abgelehnt', kette_fehler: typeof r?.error === 'string' ? knotenText(r.error, 300) : null };
 }
 
 export async function lebensnachweisBiometric(
@@ -1372,7 +1385,7 @@ export async function lebensnachweisAnKette(
   } catch (e) {
     // Die Bescheinigung bleibt eine Weile gueltig; der Mensch soll es gleich
     // noch einmal senden, nicht hoeren, er sei gescheitert.
-    return { kette: 'nicht_erreichbar', kette_fehler: e instanceof Error ? e.message : String(e), naechster_ab: null };
+    return { kette: 'nicht_erreichbar', kette_fehler: fehlerMeldung(e), naechster_ab: null };
   }
 }
 
@@ -1491,7 +1504,7 @@ export async function zwillingAnfrageAnlegen(walletB: string, gesichter: number)
       merkeZwillingStatus('zwilling_nicht_aktiv');
       throw new ZwillingNichtAktiv();
     }
-    const grund = typeof body?.detail === 'string' ? body.detail.slice(0, 60) : `HTTP ${status}`;
+    const grund = typeof body?.detail === 'string' ? knotenText(body.detail, 60) : `HTTP ${status}`;
     throw new Error(`zwilling_anfrage: ${grund}`);
   }
   const s = body?.gueltig_sekunden;

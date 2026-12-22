@@ -20,6 +20,7 @@ import { QrScanner } from '@/components/QrScanner';
 import { coordinatorCandidates, zwillingZustimmen } from '@/lib/biometricIdentity';
 import { walletGruppiert, zustimmungMeldungKey, zwillingQrLesen, ZWILLING_GRUPPE_MAX, type ZwillingQr } from '@/lib/zwilling';
 import { withTimeout } from '@/lib/signer';
+import { WALLET_MELDUNG_MAX, fehlerMeldung } from '@/lib/quantenS';
 import { theme } from '@/constants/aequitas-theme';
 
 const SIGN_TIMEOUT_MS = 90_000;
@@ -53,7 +54,7 @@ export default function ZwillingBestaetigen() {
       const r = await withTimeout(zwillingZustimmen(qr, address, signer, { zugestimmt: eingewilligt }), SIGN_TIMEOUT_MS, t('trade.signTimeout'));
       setErgebnis({ ok: r.status === 'zugestimmt', text: t(`identity.${zustimmungMeldungKey(r.status)}`), status: r.status });
     } catch (e: any) {
-      setErgebnis({ ok: false, text: e?.message ?? t('identity.zwZustimmungFehler'), status: 'fehler' });
+      setErgebnis({ ok: false, text: fehlerMeldung(e, WALLET_MELDUNG_MAX) || t('identity.zwZustimmungFehler'), status: 'fehler' });
     } finally {
       setLaeuft(false);
     }

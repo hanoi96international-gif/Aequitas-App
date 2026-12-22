@@ -21,6 +21,7 @@
 // werden nur in Form gebracht und angezeigt; gezaehlt wird in der Kette.
 import { ethers } from 'ethers';
 import { API_BASE } from './config';
+import { fehlerMeldung, knotenText } from './quantenS';
 import { coordinatorAdresse, coordinatorFreigabeNachricht, holeBesitznachweis, COORDINATOR_BINDUNG_CHAIN_ID } from './coordinatorBindung';
 import type { AequitasSigner } from './signer';
 import { prueferPQTeil, verifierSatz, type PrueferPQTeil } from './tresor';
@@ -61,7 +62,7 @@ async function fehlerText(r: Response): Promise<string> {
   try {
     const j = await r.json();
     const t = typeof j?.error === 'string' ? j.error : typeof j?.detail === 'string' ? j.detail : '';
-    if (t) return t.slice(0, 200);
+    if (t) return knotenText(t);
   } catch {
     /* Statuscode reicht */
   }
@@ -169,7 +170,7 @@ export async function abstimmen(
     if (text.length > 4096) return { ok: false, fehler: 'stimme_ungueltig' };
     stimme = JSON.parse(text);
   } catch (e: any) {
-    return { ok: false, fehler: 'coordinator', meldung: String(e?.message ?? e).slice(0, 200) };
+    return { ok: false, fehler: 'coordinator', meldung: fehlerMeldung(e) };
   }
   const b = stimme?.bescheinigung;
   if (
@@ -214,7 +215,7 @@ export async function abstimmen(
       noetig: typeof j?.noetig === 'number' ? j.noetig : undefined,
     };
   } catch (e: any) {
-    return { ok: false, fehler: 'abgelehnt', meldung: String(e?.message ?? e).slice(0, 200) };
+    return { ok: false, fehler: 'abgelehnt', meldung: fehlerMeldung(e) };
   }
 }
 
@@ -238,6 +239,6 @@ export async function bewerben(
     if (!r.ok) return { ok: false, fehler: 'abgelehnt', meldung: await fehlerText(r) };
     return { ok: true };
   } catch (e: any) {
-    return { ok: false, fehler: 'abgelehnt', meldung: String(e?.message ?? e).slice(0, 200) };
+    return { ok: false, fehler: 'abgelehnt', meldung: fehlerMeldung(e) };
   }
 }

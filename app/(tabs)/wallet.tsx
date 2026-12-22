@@ -7,11 +7,10 @@ import * as Clipboard from 'expo-clipboard';
 import QRCode from 'react-native-qrcode-svg';
 import { useWallet } from '@/contexts/WalletContext';
 import { useLanguage } from '@/contexts/LanguageContext';
-import type { TranslationKey } from '@/contexts/LanguageContext';
 import { formatBalance, formatWeiToAEQ, isValidAddress, parseAEQToWei, shortWallet } from '@/lib/format';
 import { getWirtschaftKonto, getWirtschaftRegeln, postFaucet } from '@/lib/api';
 import { anteilProzent, leseRegeln, nettoMonat, zweiStellen, type WirtschaftRegeln } from '@/lib/fairerAnteil';
-import { betragText, fehlerArt, freierRest, gebuehrFuer, hoechstbetrag, imGleichgewicht, type WirtschaftKonto } from '@/lib/ueberweisung';
+import { betragText, freierRest, gebuehrFuer, hoechstbetrag, imGleichgewicht, sendeFehlerText, type WirtschaftKonto } from '@/lib/ueberweisung';
 import { leseZahlungsziel } from '@/lib/zahlungslink';
 import { leseQr as leseBuergschaftsQr } from '@/lib/altersbuergschaft';
 import { aufgabeAusLink } from '@/lib/anmelden';
@@ -19,6 +18,7 @@ import { tresorAdresseGelesen, tresorStand, type TresorStand } from '@/lib/treso
 import { pruefeSenden, SENDE_FEHLER_TEXT, tresorFehler } from '@/lib/tresorSenden';
 import { empfangsAdresse, gesamt, sendeQuelle, tokenFachLaden, tokenTeil, wert, type TokenFach, type TresorFach } from '@/lib/walletFaecher';
 import { standardUmgebung, zustandAnzeigen } from '@/lib/quantenSInhaberin';
+import { WALLET_MELDUNG_MAX, fehlerMeldung } from '@/lib/quantenS';
 import { holeQuantenWStand } from '@/lib/quantenW';
 import { fetchMitFrist, FRIST_MS } from '@/lib/frist';
 import { useTresorSenden } from '@/hooks/use-tresor-senden';
@@ -163,15 +163,6 @@ export default function Wallet() {
   const frei = freierRest(mensch);
   const gg = imGleichgewicht(mensch) || imGleichgewicht(quellKonto);
   const zuWenig = betragGueltig && quellGuthaben !== null && betragZahl + gebuehr > quellGuthaben + 1e-9;
-
-  function fehlerText(e: unknown): string {
-    const art = fehlerArt(e);
-    if (art === 'unbekannt') {
-      const m = (e as { shortMessage?: string; message?: string } | null);
-      return t('wallet.errUnknown') + (m?.shortMessage || m?.message ? ' (' + String(m?.shortMessage || m?.message).slice(0, 120) + ')' : '');
-    }
-    return t(('wallet.err_' + art) as TranslationKey);
-  }
 
   function onScan(data: string) {
     setScannerOffen(false);
@@ -320,7 +311,7 @@ export default function Wallet() {
         ladeKonto();
       }, 3000);
     } catch (e: unknown) {
-      setSendStatus('✗ ' + fehlerText(e));
+      setSendStatus('✗ ' + sendeFehlerText(e, t));
     } finally {
       sendet.current = false;
       setSendBusy(false);
@@ -340,7 +331,7 @@ export default function Wallet() {
       setFaucetStatus(t('wallet.faucetSent'));
       setTimeout(refreshBalance, 2000);
     } catch (e: any) {
-      setFaucetStatus('✗ ' + (e?.message ?? t('wallet.faucetError')));
+      setFaucetStatus('✗ ' + (fehlerMeldung(e, WALLET_MELDUNG_MAX) || t('wallet.faucetError')));
     } finally {
       setFaucetBusy(false);
     }

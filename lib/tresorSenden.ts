@@ -5,6 +5,7 @@
 // hat. Werte vom Knoten sind feindlich: Was nicht passt, wird nicht gesendet.
 import type { TranslationKey } from '@/contexts/LanguageContext';
 import { isValidAddress, parseAEQToWei } from './format';
+import { knotenText } from './quantenS';
 import { fehlerArt, gebuehrFuer, type WirtschaftKonto } from './ueberweisung';
 
 /** Hoechstens 10^30 Wei, wie die Kette (pqWeiStellen) und lib/tresor.ts. */
@@ -105,7 +106,7 @@ export function tresorFehler(r: { meldung?: string; grund?: string }): { key: Tr
  * "offen_gebucht", bekommt er nicht deren Text.
  */
 function ablehnung(text: string | undefined): { key: TranslationKey; grund?: string } {
-  const grund = String(text ?? '').slice(0, 120);
+  const grund = knotenText(String(text ?? ''), 120);
   const art = fehlerArt({ message: grund });
   if (art !== 'unbekannt' && art !== 'abgebrochen' && art !== 'zeitueberschreitung' && art !== 'netz') {
     return { key: ('wallet.err_' + art) as TranslationKey };

@@ -8,6 +8,7 @@ jest.mock('../ketteLive', () => ({
   }),
 }));
 
+import { sendeFehlerText } from '../ueberweisung';
 import { DOMAENE_FALSCHE_KETTE, NETZ_NICHT_FREIGEGEBEN, sitzungsKetten, withTimeout, walletConnectSigner } from '../signer';
 
 const AEQUITAS_CAIP = 'eip155:1926';
@@ -33,7 +34,8 @@ describe('withTimeout', () => {
     jest.useFakeTimers();
     const neverResolves = new Promise(() => {});
     const raced = withTimeout(neverResolves, 5000, 'timed out');
-    const assertion = expect(raced).rejects.toThrow('timed out');
+    // Der Code sagt fehlerArt, dass offen ist, ob gesendet wurde (in jeder Sprache).
+    const assertion = expect(raced).rejects.toMatchObject({ message: 'timed out', code: 'TIMEOUT' });
     jest.advanceTimersByTime(5000);
     await assertion;
     jest.useRealTimers();
@@ -466,6 +468,63 @@ describe('walletConnectSigner: Chain-ID live vom Knoten', () => {
     const signer = walletConnectSigner('0xABC', request, () => [NEU], undefined, umschalten);
     await signer.sendTransaction({ to: '0xDEF', value: 1n });
     expect(umschalten).toHaveBeenCalledWith(19260930);
+  });
+});
+
+// Nr. 158: Ob die fremde Wallet gesendet hat, weiss die App nur nach einer
+// klaren Ablehnung. Sonst sagt die Seite, dass die Ueberweisung angekommen sein kann.
+describe('walletConnectSigner: Fehler beim Senden', () => {
+  const t = (k: string) => k;
+  const mitCode = (code: number, message: string) => Object.assign(new Error(message), { code });
+  const anzeige = async (fehler: unknown) => {
+    const signer = walletConnectSigner('0xABC', jest.fn().mockRejectedValue(fehler), MIT_AEQUITAS);
+    return signer.sendTransaction({ to: '0xDEF', value: 1n }).then(() => 'gesendet', (e) => sendeFehlerText(e, t));
+  };
+
+  it.each<[string, unknown, string]>([
+    ['Person lehnt ab (4001)', mitCode(4001, 'nein'), 'wallet.err_abgebrochen'],
+    ['Person lehnt ab (nur Text)', new Error('User rejected the request.'), 'wallet.err_abgebrochen'],
+    ['Person lehnt ab (WalletConnect 5000)', mitCode(5000, 'User rejected.'), 'wallet.err_abgebrochen'],
+    ['Knoten der Wallet lehnt ab', mitCode(-32000, 'insufficient funds'), 'wallet.err_guthaben'],
+    ['Anfrage nicht erlaubt', mitCode(4100, 'nicht erlaubt'), 'wallet.errUnknown (nicht erlaubt)'],
+    ['Anfrage unbekannt', mitCode(4200, 'kenne ich nicht'), 'wallet.errUnknown (kenne ich nicht)'],
+    ['Kette unbekannt', mitCode(4902, 'ein neuer Grund'), 'wallet.errUnknown (ein neuer Grund)'],
+    ['Anfrage ungueltig', mitCode(-32602, 'ein neuer Grund'), 'wallet.errUnknown (ein neuer Grund)'],
+    ['Anfrage unlesbar', mitCode(-32700, 'ein neuer Grund'), 'wallet.errUnknown (ein neuer Grund)'],
+    ['keine Anfrage', mitCode(-32600, 'ein neuer Grund'), 'wallet.errUnknown (ein neuer Grund)'],
+    ['Methode unbekannt', mitCode(-32601, 'ein neuer Grund'), 'wallet.errUnknown (ein neuer Grund)'],
+    ['fremdes Netz', new Error('Invalid chainId'), 'wallet.errUnknown (Invalid chainId)'],
+    ['Netz unbekannt', new Error('Unrecognized chain'), 'wallet.errUnknown (Unrecognized chain)'],
+  ])('klar abgelehnt: %s', async (_name, fehler, text) => {
+    expect(await anzeige(fehler)).toBe(text);
+  });
+
+  it.each<[string, unknown]>([
+    ['Verbindung zur Wallet weg', new Error('WebSocket connection closed')],
+    ['Anfrage abgelaufen', mitCode(8000, 'Request expired. Please try again.')],
+    ['innerer Fehler der Wallet', mitCode(-32603, 'Internal JSON-RPC error.')],
+    ['schon bekannt', mitCode(-32000, 'already known')],
+    ['Nonce verbraucht', mitCode(-32000, 'nonce too low')],
+    ['getrennt (4900)', mitCode(4900, 'Disconnected')],
+    ['von der Kette getrennt (4901)', mitCode(4901, 'Chain disconnected')],
+    ['getrennt (4900), mit einem bekannten Grund', mitCode(4900, 'insufficient funds')],
+    ['getrennt (4901), mit einem bekannten Grund', mitCode(4901, 'server busy')],
+    ['getrennt (4900), mit dem Text eines Abbruchs', mitCode(4900, 'user rejected')],
+    ['Missbrauch: "user denied" vom Knoten der Wallet (-32603)', mitCode(-32603, 'user denied')],
+    ['Missbrauch: "user rejected" vom Knoten der Wallet (-32000)', mitCode(-32000, 'User rejected the request.')],
+    ['Netzfehler der Wallet', mitCode(-32000, 'failed to fetch')],
+    ['neuer Grund', mitCode(-32000, 'ein neuer Grund')],
+    ['gebucht, nicht gesichert', mitCode(-32000, 'transfer applied but not durable: insufficient funds')],
+    ['Grund ohne Code', new Error('insufficient funds')],
+    ['gar kein Fehler', undefined],
+  ])('unklar: %s', async (_name, fehler) => {
+    expect((await anzeige(fehler)).startsWith('wallet.err_sendenUnklar')).toBe(true);
+  });
+
+  it('eine Unterschrift sendet nichts: ihr Fehler bleibt, wie er ist', async () => {
+    const fehler = new Error('WebSocket connection closed');
+    const signer = walletConnectSigner('0xABC', jest.fn().mockRejectedValue(fehler), MIT_AEQUITAS);
+    await expect(signer.signTypedData(V8_DOMAIN, { Register: [{ name: 'nonce', type: 'uint256' }] }, { nonce: 0n })).rejects.toBe(fehler);
   });
 });
 

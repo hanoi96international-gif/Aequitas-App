@@ -22,6 +22,7 @@
 import { ethers } from 'ethers';
 import { istAequitasChainId } from './kette';
 import { leseBegrenzt } from './ketteLive';
+import { knotenText } from './quantenS';
 import type { AequitasSigner } from './signer';
 
 export const AUSSAGE = 'Mit Aequitas anmelden: ein Mensch, ein Konto. Die Seite sieht diese Adresse.';
@@ -190,7 +191,7 @@ export async function anmelden(
       d = null;
     }
     if (res.ok && d?.ok === true) return { ok: true };
-    const grund = typeof d?.fehler === 'string' ? d.fehler.slice(0, 200) : typeof d?.error === 'string' ? d.error.slice(0, 200) : `HTTP ${res.status}`;
+    const grund = typeof d?.fehler === 'string' ? knotenText(d.fehler) : typeof d?.error === 'string' ? knotenText(d.error) : `HTTP ${res.status}`;
     return { ok: false, grund: 'abgelehnt', text: grund };
   } catch {
     return { ok: false, grund: 'netz' };

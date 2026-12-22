@@ -164,6 +164,7 @@ const it: Translations = {
     errUnknown: 'Il trasferimento non è riuscito.',
     err_abgebrochen: 'Annullato: non è stato inviato nulla.',
     err_zeitueberschreitung: 'Nessuna risposta dal wallet. Non è stato inviato nulla, riprova.',
+    err_sendenUnklar: 'Nessuna risposta certa. Il trasferimento può arrivare comunque. Controlla il saldo prima di inviarlo di nuovo, altrimenti potresti pagare due volte.',
     err_guthaben: 'Il saldo non copre l\'importo più la commissione.',
     err_nonce: 'Questo trasferimento è arrivato due volte o nell’ordine sbagliato. Attendi un momento e invialo di nuovo.',
     err_beschaeftigt: 'La rete è occupata in questo momento. Riprova tra qualche secondo.',

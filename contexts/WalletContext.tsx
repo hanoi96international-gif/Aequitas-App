@@ -3,6 +3,7 @@ import { AppState } from 'react-native';
 import * as localWallet from '../lib/wallet';
 import { localWalletSigner, withTimeout, type AequitasSigner } from '../lib/signer';
 import { tresorVergessen } from '../lib/tresor';
+import { WALLET_MELDUNG_MAX, fehlerMeldung } from '../lib/quantenS';
 import { appKit, resetWalletConnectStorage, useWalletConnect } from '../lib/walletconnect';
 import { getBalance, getStatus, type BalanceResponse, type ChainStatus } from '../lib/api';
 import { useLanguage } from './LanguageContext';
@@ -162,7 +163,7 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
     } catch (e: any) {
       if (gen !== setupGenRef.current) return;
       setNetworkStatus('error');
-      setNetworkError(e?.message ?? t('identity.logUnknownError'));
+      setNetworkError(fehlerMeldung(e, WALLET_MELDUNG_MAX) || t('identity.logUnknownError'));
     } finally {
       if (gen === setupGenRef.current) setupLaeuftRef.current = false;
     }
