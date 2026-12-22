@@ -86,9 +86,11 @@ async function abfrage<T>(f: () => Promise<T>): Promise<T> {
 }
 
 /**
- * So lange wartet eine Anfrage an einen Knoten (Vorgabe von ethers: 300 s):
- * laenger, als ein Knoten auf den Leiter wartet (20 s), und kuerzer, als eine
- * Seite auf das Senden wartet (60 s).
+ * So lange wartet eine einzelne Anfrage an einen Knoten (Vorgabe von ethers:
+ * 300 s): laenger, als ein Knoten auf den Leiter wartet (20 s), und kuerzer, als
+ * die Wallet-Seite (60 s) und der Tresor (120 s) auf das ganze Senden warten. Vor
+ * dem Einreichen laufen mehrere Anfragen; die Auszahlung eines Unternehmens hat
+ * nur diese Frist.
  */
 export const RPC_FRIST_MS = 45_000;
 

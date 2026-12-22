@@ -86,14 +86,16 @@ export function fehlerArt(e: unknown): FehlerArt {
     .filter((x) => typeof x === 'string')
     .join(' ')
     .toLowerCase();
-  // Ein Text als Code kommt von ethers und beschreibt eine Antwort des Knotens,
-  // auch ACTION_REJECTED. Ob die Person abgelehnt hat, sagt nur ihre Wallet.
-  if (code === 4001 || (typeof code !== 'string' && /user rejected|user denied|abgelehnt vom nutzer/.test(text))) return 'abgebrochen';
+  // Ob die Person abgelehnt hat, sagt nur ihre Wallet. Ein Text als Code kommt von
+  // ethers (auch ACTION_REJECTED), eine Zahl von -32768 bis -32000 aus JSON-RPC:
+  // Beides kann die Antwort eines Knotens sein, dann zaehlt sein Text nicht.
+  const vomKnoten = typeof code === 'string' || (typeof code === 'number' && code >= -32768 && code <= -32000);
+  if (code === 4001 || (!vomKnoten && /user rejected|user denied|abgelehnt vom nutzer/.test(text))) return 'abgebrochen';
   if (code === 'TIMEOUT' || /zeit.?ueberschreitung|zeitüberschreitung|timeout|timed out/.test(text)) return 'zeitueberschreitung';
   if (code === 'INSUFFICIENT_FUNDS' || /insufficient|nicht genug|guthaben reicht/.test(text)) return 'guthaben';
   if (/free address|freie adresse/.test(text)) return 'freieAdresseVoll';
   if (/nonce too low|nonce too high|nonce has already been used|nonce.*verbraucht/.test(text)) return 'nonce';
-  if (/server busy|beschaeftigt|-32005|try again/.test(text)) return 'beschaeftigt';
+  if (/server busy|beschaeftigt|-32005|try again|retry (shortly|later)/.test(text)) return 'beschaeftigt';
   if (/nur lesend|does not accept|nimmt keine|read.?only/.test(text)) return 'nichtAngenommen';
   if (code === 'NETWORK_ERROR' || code === 'SERVER_ERROR' || /network|failed to fetch|econn|socket/.test(text)) return 'netz';
   return 'unbekannt';
@@ -117,7 +119,7 @@ export class SendenUnklar extends Error {
  * known", "nonce too low", "nonce already reserved").
  */
 const KLARE_ABLEHNUNG =
-  /insufficient (balance|funds)|free address|wealth cap|self-transfer not allowed|invalid transfer amount|nonce too high|server busy|rate limited|does not accept|nimmt (gerade nichts an|keine)|EIP-155|(missing|invalid) params/i;
+  /insufficient (balance|funds)|free address|wealth cap|self-transfer not allowed|invalid transfer amount|nonce too high|nonce unknown|server busy|rate limited|does not accept|has not produced a block|MB of disk left|nimmt (gerade nichts an|keine)|zahlt nur das Protokoll|EIP-155|(missing|invalid) params/i;
 /** Steht das dabei, zaehlt auch ein bekannter Grund nicht. */
 const NICHT_KLAR = /not durable|outcome unknown|forward|weiterleiten/i;
 const klarerGrund = (text: unknown): boolean => typeof text === 'string' && KLARE_ABLEHNUNG.test(text) && !NICHT_KLAR.test(text);
@@ -140,10 +142,12 @@ export function knotenLehntAb(e: unknown): boolean {
  * Hat eine fremde Wallet eth_sendTransaction klar abgelehnt? Klar ist: Die Person
  * hat abgelehnt; die Wallet erlaubt oder kennt die Anfrage oder die Kette nicht
  * (4100, 4200, 4902, -32700 bis -32600 ohne -32603); oder sie nennt einen Grund aus
- * KLARE_ABLEHNUNG. Alles andere ist es nicht, auch nicht "getrennt" (4900, 4901).
+ * KLARE_ABLEHNUNG. Alles andere ist es nicht, "getrennt" (4900, 4901) auch dann
+ * nicht, wenn ein solcher Grund dabeisteht.
  */
 export function walletLehntAb(e: unknown): boolean {
   const f = e as { code?: unknown; message?: unknown } | null | undefined;
+  if (f?.code === 4900 || f?.code === 4901) return false;
   if (fehlerArt(e) === 'abgebrochen') return true;
   if (typeof f?.code !== 'number') return false;
   return [4100, 4200, 4902, -32700, -32600, -32601, -32602].includes(f.code) || klarerGrund(f.message);

@@ -63,12 +63,18 @@ describe('Fehlerarten', () => {
     [{ message: 'User rejected the request.' }, 'abgebrochen'],
     // Diesen Code setzt ethers, wenn ein Knoten "user denied" schreibt.
     [{ code: 'ACTION_REJECTED', message: 'user rejected action' }, 'unbekannt'],
+    // JSON-RPC: Der Text kann vom Knoten der Wallet kommen.
+    [{ code: -32768, message: 'user denied' }, 'unbekannt'],
+    [{ code: -32000, message: 'user denied' }, 'unbekannt'],
+    [{ code: -31999, message: 'user denied' }, 'abgebrochen'],
+    [{ code: -32769, message: 'user denied' }, 'abgebrochen'],
     [{ message: 'Zeitüberschreitung — keine Antwort' }, 'zeitueberschreitung'],
     [{ message: '超时 — 钱包没有响应。请重试。', code: 'TIMEOUT' }, 'zeitueberschreitung'],
     [{ code: 'INSUFFICIENT_FUNDS', message: 'insufficient funds' }, 'guthaben'],
     [{ message: 'could not coalesce error', info: { error: { message: 'nonce too low: 3 (next allowed 5)' } } }, 'nonce'],
     [{ message: 'recipient is a free address and may hold at most 1000 AEQ' }, 'freieAdresseVoll'],
     [{ message: 'server busy: earlier transfers of this sender are still being written' }, 'beschaeftigt'],
+    [{ message: 'this validator has not produced a block for 95s and cannot include new transactions; retry shortly or send to another validator' }, 'beschaeftigt'],
     [{ code: 'NETWORK_ERROR', message: 'network error' }, 'netz'],
     [{ message: 'etwas Unerwartetes' }, 'unbekannt'],
   ])('%j -> %s', (e, art) => {
