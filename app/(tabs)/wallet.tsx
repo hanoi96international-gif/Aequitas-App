@@ -7,11 +7,10 @@ import * as Clipboard from 'expo-clipboard';
 import QRCode from 'react-native-qrcode-svg';
 import { useWallet } from '@/contexts/WalletContext';
 import { useLanguage } from '@/contexts/LanguageContext';
-import type { TranslationKey } from '@/contexts/LanguageContext';
 import { formatBalance, formatWeiToAEQ, isValidAddress, parseAEQToWei, shortWallet } from '@/lib/format';
 import { getWirtschaftKonto, getWirtschaftRegeln, postFaucet } from '@/lib/api';
 import { anteilProzent, leseRegeln, nettoMonat, zweiStellen, type WirtschaftRegeln } from '@/lib/fairerAnteil';
-import { betragText, fehlerArt, freierRest, gebuehrFuer, hoechstbetrag, imGleichgewicht, type WirtschaftKonto } from '@/lib/ueberweisung';
+import { betragText, freierRest, gebuehrFuer, hoechstbetrag, imGleichgewicht, sendeFehlerText, type WirtschaftKonto } from '@/lib/ueberweisung';
 import { leseZahlungsziel } from '@/lib/zahlungslink';
 import { leseQr as leseBuergschaftsQr } from '@/lib/altersbuergschaft';
 import { aufgabeAusLink } from '@/lib/anmelden';
@@ -165,15 +164,6 @@ export default function Wallet() {
   const gg = imGleichgewicht(mensch) || imGleichgewicht(quellKonto);
   const zuWenig = betragGueltig && quellGuthaben !== null && betragZahl + gebuehr > quellGuthaben + 1e-9;
 
-  function fehlerText(e: unknown): string {
-    const art = fehlerArt(e);
-    if (art === 'unbekannt') {
-      const m = fehlerMeldung(e, WALLET_MELDUNG_MAX);
-      return t('wallet.errUnknown') + (m ? ' (' + m + ')' : '');
-    }
-    return t(('wallet.err_' + art) as TranslationKey);
-  }
-
   function onScan(data: string) {
     setScannerOffen(false);
     // Altersbuergschaft (lib/altersbuergschaft.ts): kein Zahlungsziel.
@@ -321,7 +311,7 @@ export default function Wallet() {
         ladeKonto();
       }, 3000);
     } catch (e: unknown) {
-      setSendStatus('✗ ' + fehlerText(e));
+      setSendStatus('✗ ' + sendeFehlerText(e, t));
     } finally {
       sendet.current = false;
       setSendBusy(false);

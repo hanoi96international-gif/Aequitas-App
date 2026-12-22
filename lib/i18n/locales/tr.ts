@@ -164,6 +164,7 @@ const tr: Translations = {
     errUnknown: 'Transfer başarısız oldu.',
     err_abgebrochen: 'İptal edildi — hiçbir şey gönderilmedi.',
     err_zeitueberschreitung: 'Cüzdandan yanıt yok. Hiçbir şey gönderilmedi — lütfen tekrar dene.',
+    err_sendenUnklar: 'Kesin bir yanıt yok. Transfer yine de ulaşmış olabilir. Tekrar göndermeden önce bakiyeni kontrol et, yoksa iki kez ödeyebilirsin.',
     err_guthaben: 'Bakiyen tutar ile ücreti karşılamıyor.',
     err_nonce: 'Bu transfer iki kez ya da yanlış sırayla geldi. Biraz bekleyip yeniden gönder.',
     err_beschaeftigt: 'Ağ şu anda yoğun. Birkaç saniye sonra tekrar dene.',

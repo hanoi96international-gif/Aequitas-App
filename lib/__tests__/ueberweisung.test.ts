@@ -1,4 +1,6 @@
-import { fehlerArt, freierRest, gebuehrFuer, hoechstbetrag, imGleichgewicht, type WirtschaftKonto } from '../ueberweisung';
+import { ethers } from 'ethers';
+import { fehlerArt, freierRest, gebuehrFuer, hoechstbetrag, imGleichgewicht, sendeFehlerText, type WirtschaftKonto } from '../ueberweisung';
+import { withTimeout } from '../signer';
 
 const mensch = (rest: number): WirtschaftKonto => ({ art: 'mensch', guthaben: 0, aktiv: true, gebuehrenfrei_rest_monat: rest });
 
@@ -59,6 +61,7 @@ describe('Fehlerarten', () => {
   it.each([
     [{ code: 'ACTION_REJECTED', message: 'user rejected action' }, 'abgebrochen'],
     [{ message: 'Zeitüberschreitung — keine Antwort' }, 'zeitueberschreitung'],
+    [{ message: '超时 — 钱包没有响应。请重试。', code: 'TIMEOUT' }, 'zeitueberschreitung'],
     [{ code: 'INSUFFICIENT_FUNDS', message: 'insufficient funds' }, 'guthaben'],
     [{ message: 'could not coalesce error', info: { error: { message: 'nonce too low: 3 (next allowed 5)' } } }, 'nonce'],
     [{ message: 'recipient is a free address and may hold at most 1000 AEQ' }, 'freieAdresseVoll'],
@@ -67,5 +70,37 @@ describe('Fehlerarten', () => {
     [{ message: 'etwas Unerwartetes' }, 'unbekannt'],
   ])('%j -> %s', (e, art) => {
     expect(fehlerArt(e)).toBe(art);
+  });
+});
+
+describe('Text einer gescheiterten Ueberweisung', () => {
+  const t = (k: string) => k;
+  /** So baut ethers den Fehler, wenn es die Ablehnung des Knotens nicht kennt. */
+  const vomKnoten = (message: string) => ethers.makeError('could not coalesce error', 'UNKNOWN_ERROR', { error: { code: -32000, message }, payload: { method: 'eth_sendRawTransaction', params: ['0x02'], id: 1, jsonrpc: '2.0' } } as any);
+
+  it.each([
+    ['server busy: earlier transfers of this sender are still being written', 'wallet.err_beschaeftigt'],
+    ['this node does not accept transfers', 'wallet.err_nichtAngenommen'],
+    ['recipient is a free address and may hold at most 1000 AEQ', 'wallet.err_freieAdresseVoll'],
+    ['ein neuer Grund', 'wallet.errUnknown (ein neuer Grund)'],
+  ])('der Grund des Knotens bleibt: %s', (grund, text) => {
+    expect(sendeFehlerText(vomKnoten(grund), t)).toBe(text);
+  });
+
+  it('Missbrauch: der Grund des Knotens steht begrenzt und in einer Zeile da', () => {
+    const text = sendeFehlerText(vomKnoten('nein\n\u202e' + 'x'.repeat(5000)), t);
+    expect(text).toBe(`wallet.errUnknown (nein  ${'x'.repeat(394)})`);
+  });
+
+  it('nach einer Zeitueberschreitung heisst es nie, es sei nichts gesendet', async () => {
+    const haengt = await withTimeout(new Promise(() => {}), 1, 'Tiempo agotado').catch((e) => e);
+    for (const e of [haengt, ethers.makeError('request timeout', 'TIMEOUT', { reason: 'x' } as any), new Error('Zeitüberschreitung')]) {
+      expect(sendeFehlerText(e, t)).toBe('wallet.err_sendenUnklar');
+    }
+  });
+
+  it('ohne Meldung nur der eigene Text', () => {
+    expect(sendeFehlerText(undefined, t)).toBe('wallet.errUnknown');
+    expect(sendeFehlerText({ code: 'ACTION_REJECTED' }, t)).toBe('wallet.err_abgebrochen');
   });
 });

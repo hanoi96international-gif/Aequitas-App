@@ -13,7 +13,7 @@ import { ethers } from 'ethers';
 import { _setApiCandidatesForTest, postUnternehmen, requestProof, submitProofOfLife } from '../api';
 import { buergen } from '../altersbuergschaft';
 import { anmelden } from '../anmelden';
-import { _setCoordinatorCandidatesForTest, _verwirfCoordinatorKlebrigkeitFuerTest, ketteAntwortDeuten, ketteLebensnachweisDeuten, zwillingAnfrageAnlegen } from '../biometricIdentity';
+import { _setCoordinatorCandidatesForTest, _verwirfCoordinatorKlebrigkeitFuerTest, aufgabeZeile, ketteAntwortDeuten, ketteLebensnachweisDeuten, vertrauensZeile, zwillingAnfrageAnlegen } from '../biometricIdentity';
 import { dienstPQEintragen } from '../dienstPQ';
 import { kettenbindungsNachricht, knotenBinden, knotenNachweisNachricht } from '../knotenBindung';
 import { abstimmen as mitbestimmen, type Frage } from '../mitbestimmung';
@@ -142,6 +142,8 @@ describe('Nr. 158: Text des Knotens', () => {
     const w = await knotenBinden(zweite, b, netz(gut, gut), () => JETZT);
     expect(w).toMatchObject({ ok: true, kette: 'fehlgeschlagen' });
     sauber(w.ketteMeldung, WALLET_MELDUNG_MAX);
+    // Eine lange Meldung der Wallet bleibt bis 400 Zeichen zu lesen.
+    expect(w.ketteMeldung).toHaveLength(WALLET_MELDUNG_MAX);
   });
 
   test('als Pruefer bewerben', async () => {
@@ -185,6 +187,18 @@ describe('Nr. 158: Text des Coordinators und einer Seite', () => {
       if (!r.ok) sauber(r.text);
     }
   });
+});
+
+test('Nr. 158: Angaben der Vergleichsdienste und des Coordinators in den Testzeilen der Aufnahme', () => {
+  const vote = { challenge_checked: true, challenge_type: 'turn_left', challenge_passed: true, challenge_measured_delta: 12.34 } as any;
+  expect(aufgabeZeile(vote)).toBe('challenge=turn_left passed=true delta=12.3°');
+  const boese = aufgabeZeile({ ...vote, challenge_type: BOESE, challenge_passed: BOESE, challenge_measured_delta: BOESE } as any);
+  expect(boese).toBe(`challenge=${ANFANG}${'x'.repeat(60 - ANFANG.length)} passed=${ANFANG}${'x'.repeat(60 - ANFANG.length)} delta=°`);
+  expect(vertrauensZeile({ status: 'recorded', trust_score: 0.456, trust_reasons: ['a', 'b'] })).toBe('trust_score=0.46 | a; b');
+  expect(vertrauensZeile({ status: 'recorded', trust_score: 1, trust_reasons: [] })).toBe('trust_score=1.00');
+  expect(vertrauensZeile({ status: 'recorded', trust_score: 1, trust_reasons: [BOESE, BOESE] })).toBe(`trust_score=1.00 | ${ANFANG}${'x'.repeat(200 - ANFANG.length)}`);
+  // Falsche Form: die Seite stuerzt nicht ab.
+  expect(vertrauensZeile({ status: 'recorded', trust_score: BOESE, trust_reasons: BOESE } as any)).toBe('trust_score=');
 });
 
 test('Nr. 158: Text der Wallet-App steht begrenzt hinter der eigenen Meldung', async () => {

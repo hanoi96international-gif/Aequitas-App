@@ -33,7 +33,8 @@ describe('withTimeout', () => {
     jest.useFakeTimers();
     const neverResolves = new Promise(() => {});
     const raced = withTimeout(neverResolves, 5000, 'timed out');
-    const assertion = expect(raced).rejects.toThrow('timed out');
+    // Der Code sagt fehlerArt, dass offen ist, ob gesendet wurde (in jeder Sprache).
+    const assertion = expect(raced).rejects.toMatchObject({ message: 'timed out', code: 'TIMEOUT' });
     jest.advanceTimersByTime(5000);
     await assertion;
     jest.useRealTimers();

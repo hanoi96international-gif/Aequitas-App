@@ -22,7 +22,7 @@ import { formatWeiToAEQ, parseAEQToWei } from '@/lib/format';
 import { withTimeout } from '@/lib/signer';
 import { tresorAdresse, tresorEinrichten, tresorStand, type TresorStand } from '@/lib/tresor';
 import { pruefeSenden, SENDE_FEHLER_TEXT, tresorFehler } from '@/lib/tresorSenden';
-import { betragText, type WirtschaftKonto } from '@/lib/ueberweisung';
+import { betragText, sendeFehlerText, type WirtschaftKonto } from '@/lib/ueberweisung';
 import { getBalance, getWirtschaftKonto } from '@/lib/api';
 import { umzugStand } from '@/lib/umzug';
 import { WALLET_MELDUNG_MAX, fehlerMeldung } from '@/lib/quantenS';
@@ -141,7 +141,7 @@ export default function Tresor() {
             setMeldung({ ok: true, text: t('tresor.fertig') });
             setTimeout(laden, 3000);
           } catch (e: any) {
-            fehler(fehlerMeldung(e, WALLET_MELDUNG_MAX));
+            setMeldung({ ok: false, text: sendeFehlerText(e, t) });
           } finally {
             setLaeuft(false);
           }
@@ -292,8 +292,9 @@ export default function Tresor() {
               placeholder={t('tresor.betrag')}
               placeholderTextColor={theme.muted}
               keyboardType="decimal-pad"
+              testID="tresor-einzahlen-betrag"
             />
-            <TouchableOpacity style={[S.knopf, (laeuft || !signer) && S.aus]} disabled={laeuft || !signer} onPress={hineinLegen} accessibilityRole="button">
+            <TouchableOpacity style={[S.knopf, (laeuft || !signer) && S.aus]} disabled={laeuft || !signer} onPress={hineinLegen} accessibilityRole="button" testID="tresor-einzahlen">
               <Text style={S.knopfText}>{t('tresor.einzahlenKnopf')}</Text>
             </TouchableOpacity>
 

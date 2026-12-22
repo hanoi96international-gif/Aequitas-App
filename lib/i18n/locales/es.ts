@@ -164,6 +164,7 @@ const es: Translations = {
     errUnknown: 'La transferencia ha fallado.',
     err_abgebrochen: 'Cancelado: no se ha enviado nada.',
     err_zeitueberschreitung: 'La wallet no responde. No se ha enviado nada; inténtalo de nuevo.',
+    err_sendenUnklar: 'No hay una respuesta segura. La transferencia puede llegar de todos modos. Comprueba tu saldo antes de volver a enviarla; si no, podrías pagar dos veces.',
     err_guthaben: 'Tu saldo no cubre el importe más la comisión.',
     err_nonce: 'Esta transferencia llegó dos veces o en orden incorrecto. Espera un momento y vuelve a enviarla.',
     err_beschaeftigt: 'La red está ocupada en este momento. Inténtalo de nuevo en unos segundos.',

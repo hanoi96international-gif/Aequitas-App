@@ -8,6 +8,7 @@ import { useWallet } from '@/contexts/WalletContext';
 import { theme } from '@/constants/aequitas-theme';
 import { getWirtschaftKonto, postUnternehmen } from '@/lib/api';
 import { withTimeout } from '@/lib/signer';
+import { sendeFehlerText } from '@/lib/ueberweisung';
 import { WALLET_MELDUNG_MAX, fehlerMeldung } from '@/lib/quantenS';
 import { Kasse } from '@/components/Kasse';
 import {
@@ -127,7 +128,7 @@ function Auszahlen({ firma, setFehler }: { firma: GespeichertesUnternehmen; setF
       setOk(t('firma.auszahlenOk'));
       setBetrag('');
     } catch (e: any) {
-      setFehler(t('firma.fehler').replace('{meldung}', fehlerMeldung(e, WALLET_MELDUNG_MAX)));
+      setFehler(sendeFehlerText(e, t));
     } finally {
       setSendet(false);
     }

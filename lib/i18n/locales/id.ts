@@ -164,6 +164,7 @@ const id: Translations = {
     errUnknown: 'Transfer gagal.',
     err_abgebrochen: 'Dibatalkan — tidak ada yang terkirim.',
     err_zeitueberschreitung: 'Dompet tidak menjawab. Tidak ada yang terkirim — coba lagi.',
+    err_sendenUnklar: 'Tidak ada jawaban pasti. Transfer mungkin tetap terkirim. Periksa saldomu sebelum mengirim lagi, kalau tidak kamu bisa membayar dua kali.',
     err_guthaben: 'Saldomu tidak cukup untuk jumlah ditambah biaya.',
     err_nonce: 'Transfer ini datang dua kali atau urutannya salah. Tunggu sebentar lalu kirim lagi.',
     err_beschaeftigt: 'Jaringan sedang sibuk. Coba lagi dalam beberapa detik.',

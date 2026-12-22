@@ -398,6 +398,15 @@ describe('N1 der Nachpruefung von #226: Meldung eines gefangenen Fehlers', () =>
     for (const m of ['Could not Authenticate the user: canceled', 'User has no key', 'Fehler im Schluesselbund: x']) expect(fehlerMeldung(new Error(m))).toBe(m);
   });
 
+  test('Nr. 158: kennt ethers die Ablehnung des Knotens nicht, gilt dessen Text, begrenzt', () => {
+    const { ethers } = require('ethers');
+    const e = (error: unknown) => ethers.makeError('could not coalesce error', 'UNKNOWN_ERROR', { error, payload: { params: [MARKE] } } as any);
+    expect(fehlerMeldung(e({ code: -32000, message: 'server busy\n\u202e' + 'x'.repeat(5000) }))).toBe('server busy  ' + 'x'.repeat(187));
+    for (const ohne of [{ code: 1 }, { message: '' }, { message: 5 }, null, undefined]) expect(fehlerMeldung(e(ohne))).toBe('could not coalesce error');
+    // Nur bei diesem Code: sonst sagt die Kurzfassung, was war.
+    expect(fehlerMeldung({ shortMessage: 'insufficient funds', code: 'INSUFFICIENT_FUNDS', error: { message: 'anderes' } })).toBe('insufficient funds');
+  });
+
   test('anderes bleibt lesbar, in einer Zeile und hoechstens 200 Zeichen', () => {
     expect(fehlerMeldung(new TypeError('Network request failed'))).toBe('Network request failed');
     expect(fehlerMeldung(new Error('a\nb\u202e' + 'c'.repeat(300)))).toBe('a b ' + 'c'.repeat(196));
@@ -477,7 +486,6 @@ describe('N1 der Nachpruefung von #226: Meldung eines gefangenen Fehlers', () =>
     expect(stellen.sort()).toEqual([
       // Vergleich mit einer eigenen Meldung oder Zuordnung zu einem festen Text;
       // der Text des Fehlers erscheint nicht.
-      "app/(tabs)/identity.tsx|if (e?.message === GEHEIMNIS_WEG) {",
       "app/onboarding.tsx|: e?.message === wallet.WALLET_VORHANDEN",
       "app/onboarding.tsx|e?.message === wallet.EINGABE_UNGUELTIG",
       "app/onboarding.tsx|setError(e?.message === wallet.WALLET_VORHANDEN ? t('onboarding.walletVorhanden') : t('common.failedTryAgain'));",
@@ -495,7 +503,8 @@ describe('N1 der Nachpruefung von #226: Meldung eines gefangenen Fehlers', () =>
       "lib/signer.ts|if (istAbgelehnt(e) || (e as any)?.message === WALLET_ANTWORTET_NICHT) throw e;",
       "lib/ueberweisung.ts|const text = [roh?.shortMessage, roh?.message, JSON.stringify(roh?.info ?? '')]",
       "lib/walletconnect.ts|if (istAbgelehnt(e) || (e as any)?.message === WALLET_ANTWORTET_NICHT) throw e;",
-      // Geht als neuer Fehler weiter; die Seite zeigt ihn mit fehlerMeldung.
+      // Der Grund des Knotens (apiPost gibt seine Antwort ungeprueft weiter) geht
+      // als neuer Fehler weiter; die Seite zeigt ihn mit fehlerMeldung.
       "app/(tabs)/identity.tsx|if (!result.success) throw new Error(result.message || t('identity.registrationFailed'));",
       "app/(tabs)/trade.tsx|if (!d.success) throw new Error(d.message || t('trade.addFailed'));",
       "app/(tabs)/trade.tsx|if (!d.success) throw new Error(d.message || t('trade.removeFailed'));",
@@ -510,7 +519,8 @@ describe('N1 der Nachpruefung von #226: Meldung eines gefangenen Fehlers', () =>
       "lib/quantenS.ts|if (typeof f?.message !== 'string') return '';",
       "lib/quantenS.ts|if (typeof f?.shortMessage === 'string') {",
       "lib/quantenS.ts|return NENNT_EINTRAG.test(f.message) ? 'sicherer Speicher: Zugriff gescheitert' : knotenText(f.message, max);",
-      "lib/quantenS.ts|return typeof f.code === 'string' && WERT_ABGEWIESEN.has(f.code) ? 'Wert hat nicht die erwartete Form' : knotenText(f.shortMessage, max);",
+      "lib/quantenS.ts|const grund = f.code === 'UNKNOWN_ERROR' ? f.error?.message : undefined;",
+      "lib/quantenS.ts|return knotenText(typeof grund === 'string' && grund ? grund : f.shortMessage, max);",
       "lib/quantenS.ts|throw new QuantenSFehler(e.message, art);",
       "lib/quantenSStelle.ts|return { art, text: `Validator ${g.j}: ${g.fehler.message}` };",
       "lib/quantenSStelle.ts|letzter = e.message;",
@@ -518,21 +528,80 @@ describe('N1 der Nachpruefung von #226: Meldung eines gefangenen Fehlers', () =>
     ].sort());
   });
 
-  test('Text eines Dienstes (error, detail) geht nur begrenzt in eine Meldung', () => {
+  test('eine Seite kuerzt nur dort auf 200 Zeichen, wo keine Meldung der Wallet ankommt', () => {
+    const stellen = appDateien().filter((d) => /\.tsx$/.test(d)).flatMap((d) => [...lies(d).matchAll(/fehlerMeldung\((\w+)\)/g)].map((m) => `${d}|${m[1]}`));
+    expect(stellen.sort()).toEqual([
+      'app/(tabs)/identity.tsx|e', // Loeschen beim Coordinator
+      'app/biometric-capture.tsx|e', // Buergschaft beim Coordinator
+      'app/biometric-capture.tsx|proveResult', // Antwort des Knotens
+      'app/biometric-capture.tsx|r', // Antwort des Knotens
+      'app/coordinator-binden.tsx|e', // Abfrage beim Coordinator
+      'app/quanten-ausgabe.tsx|e',
+      'app/quanten-ausgabe.tsx|e',
+      'app/quanten-token.tsx|e',
+      'app/quantengeld.tsx|e',
+      'app/quantengeld.tsx|e',
+      'app/quantenschutz.tsx|e', // Fehler der Wallet faengt zusageHinterlegen
+      'components/Kasse.tsx|e', // Zahlungslink und Speicher im Geraet
+    ].sort());
+  });
+
+  test('jede Seite, die eine Ueberweisung aus der Wallet sendet, zeigt den Fehler mit sendeFehlerText', () => {
+    const seiten = appDateien().filter((d) => /\.tsx$/.test(d) && /\.sendTransaction\(|await auszahlen\(/.test(lies(d)));
+    expect(seiten.sort()).toEqual(['app/(tabs)/wallet.tsx', 'app/tresor.tsx', 'app/unternehmen.tsx']);
+    // Vom Senden bis zum ersten catch und dessen erster Zeile.
+    for (const d of seiten) expect([d, /(?:\.sendTransaction\(|await auszahlen\()[\s\S]*?\} catch \(e: \w+\) \{\n([^\n]*)/.exec(lies(d))?.[1]]).toEqual([d, expect.stringContaining('sendeFehlerText(e, t)')]);
+  });
+
+  /** Die Zeile ohne jeden Aufruf knotenText(...) samt Inhalt. */
+  const ohneKnotenText = (z: string): string => {
+    for (let i = z.indexOf('knotenText('); i >= 0; i = z.indexOf('knotenText(')) {
+      let j = i + 'knotenText('.length;
+      for (let tiefe = 1; j < z.length && tiefe > 0; j++) tiefe += z[j] === '(' ? 1 : z[j] === ')' ? -1 : 0;
+      z = z.slice(0, i) + z.slice(j);
+    }
+    return z;
+  };
+  /**
+   * Die Zeilen, die ein Textfeld aus der Antwort eines Dienstes ausserhalb von
+   * knotenText lesen: r.error, r['error'], { error } = r. Nur nachgesehen, ob es
+   * Text ist (typeof r.error, && r.error ?), zaehlt nicht. Nicht gefunden wird ein
+   * Feld mit anderem Namen und eine Antwort, die als Ganzes weitergeht.
+   */
+  const dienstGelesen = (text: string): string[] => {
+    const feld = '(?:error|detail|reason|trust_reasons|challenge_type|challenge_passed)';
+    const muster = [new RegExp(`\\.${feld}\\b(?!\\()`), new RegExp(`\\[\\s*['"\`]${feld}['"\`]\\s*\\]`), new RegExp(`\\{[^{}]*\\b${feld}\\b[^{}]*\\}\\s*=(?![=>])`)];
+    const rest = (z: string) => ohneKnotenText(z).replace(/typeof [\w$?.]+/g, '').replace(/&&\s*[\w$?.]+\s*\?(?!\.)/g, '?');
+    return text.split('\n').map((z) => z.trim()).filter((z) => !/^(\/\/|\*|\/\*)/.test(z) && !z.includes('console.error') && muster.some((r) => r.test(rest(z))));
+  };
+
+  test('der Suchtest fuer Antworten erkennt die ueblichen Schreibweisen', () => {
+    for (const z of [
+      'zeige(r.error);', 'zeige(r?.detail);', "zeige(r['error']);", 'const { error } = r;', 'const { ok, detail: d } = await res.json();', 'zeige(r.reason);', "zeige(r.trust_reasons.join('; '));", 'zeige(v.challenge_type);',
+      'zeige(knotenText(r.detail), r.error);', "zeige(typeof r.error === 'string' ? r.error : '');", "zeige(typeof r.error === 'string' && r.error ? r.error.slice(0, 200) : '');",
+    ]) expect([z, dienstGelesen(`  ${z}`)]).toEqual([z, [z]]);
+    for (const z of [
+      'zeige(knotenText(r.error));', 'zeige(knotenText(String(r.votes[0].error), 60));', "zeige(typeof r?.error === 'string' ? knotenText(r.error, 300) : '');", "zeige(typeof r?.error === 'string' && r.error ? knotenText(r.error) : '');",
+      '// r.error', 'console.error(r);', 'zeige(r.errors);', 'if (r.ok) return { error: null };',
+    ]) expect([z, dienstGelesen(`  ${z}`)]).toEqual([z, []]);
+  });
+
+  test('Text eines Dienstes geht nur begrenzt in eine Meldung', () => {
     // Jede Zeile, die das Feld einer Antwort liest, begrenzt es mit knotenText
     // oder steht hier.
-    const liest = /\??\.(error|detail)\b(?!\()/;
-    const stellen = appDateien().flatMap((d) => lies(d).split('\n').map((z) => z.trim())
-      .filter((z) => liest.test(z) && !/^(\/\/|\*|\/\*)/.test(z) && !z.includes('console.error') && !z.includes('knotenText('))
-      .map((z) => `${d}|${z}`));
+    const stellen = appDateien().flatMap((d) => dienstGelesen(lies(d)).map((z) => `${d}|${z}`));
     expect(stellen.sort()).toEqual([
       // Nur ob es das Feld gibt oder welcher feste Wert es ist.
       "app/biometric-capture.tsx|{result?.votes?.[0]?.error ? (",
       'app/biometric-capture.tsx|test-harness debugging" posture as result.votes[0].error',
       "components/Verlauf.tsx|<Text style={S.leer}>{fehler ? t('history.error') : t('history.empty')}</Text>",
-      "lib/altersbuergschaft.ts|} else if (typeof d?.detail === 'string') {",
       "lib/biometricIdentity.ts|if (body?.detail === 'zwilling_nicht_aktiv') {",
-      // Die naechsten Zeilen begrenzen es (knotenText, vomKnoten, IBM selbst).
+      "lib/biometricIdentity.ts|const gruende = Array.isArray(r.trust_reasons) ? knotenText(r.trust_reasons.join('; ')) : '';",
+      "lib/biometricIdentity.ts|if (!body?.nonce || !body?.challenge_type) return null;",
+      // Waehlt einen festen Text (challengeInstruction); angezeigt wird es nicht.
+      "lib/biometricIdentity.ts|return { nonce: body.nonce, challengeType: body.challenge_type, flashSequence };",
+      // Diese oder die naechsten Zeilen begrenzen es (knotenText, vomKnoten, IBM selbst).
+      "lib/quantenS.ts|const grund = f.code === 'UNKNOWN_ERROR' ? f.error?.message : undefined;",
       "lib/ibmQuantum.ts|const m = j?.errors?.[0]?.message ?? j?.message ?? j?.error;",
       "lib/pq.ts|if (typeof j?.error === 'string') t = j.error;",
       "lib/prueferRegister.ts|const t = typeof j?.error === 'string' ? j.error : typeof j?.detail === 'string' ? j.detail : '';",

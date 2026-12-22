@@ -168,6 +168,8 @@ export interface Translations {
     errUnknown: string;
     err_abgebrochen: string;
     err_zeitueberschreitung: string;
+    /** Zeitueberschreitung beim Senden aus der Wallet: Es ist offen, ob gesendet wurde. */
+    err_sendenUnklar: string;
     err_guthaben: string;
     err_nonce: string;
     err_beschaeftigt: string;

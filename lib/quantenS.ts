@@ -195,17 +195,21 @@ const NENNT_EINTRAG = /under keychain|^Schluesselbund: /;
  * Meldung, JSON.parse zitiert die Eingabe. Weist ethers einen Wert ab
  * (WERT_ABGEWIESEN), steht darum ein fester Text da, ebenso fuer JSON.parse. Von
  * den uebrigen Fehlern von ethers (Netz, Wallet) gilt nur die Kurzfassung
- * (shortMessage). Nennt eine Meldung einen Eintrag im sicheren Speicher, steht
- * ein fester Text da. Jede andere geht durch knotenText: hoechstens max Zeichen
- * in einer Zeile, der Inhalt bleibt. '' heisst: Es gibt keine Meldung.
+ * (shortMessage); kennt ethers die Ablehnung des Knotens nicht (UNKNOWN_ERROR),
+ * sagt die Kurzfassung nichts, und es gilt der Text des Knotens. Nennt eine
+ * Meldung einen Eintrag im sicheren Speicher, steht ein fester Text da. Jeder andere
+ * Text geht durch knotenText: hoechstens max Zeichen in einer Zeile, der Inhalt
+ * bleibt. '' heisst: Es gibt keine Meldung.
  */
 export function fehlerMeldung(e: unknown, max = 200): string {
   if (e instanceof QuantenSFehler) return e.message;
   if (e instanceof SyntaxError) return 'Daten nicht lesbar';
   if (typeof e === 'string') return knotenText(e, max);
-  const f = e as { message?: unknown; shortMessage?: unknown; code?: unknown } | null | undefined;
+  const f = e as { message?: unknown; shortMessage?: unknown; code?: unknown; error?: { message?: unknown } | null } | null | undefined;
   if (typeof f?.shortMessage === 'string') {
-    return typeof f.code === 'string' && WERT_ABGEWIESEN.has(f.code) ? 'Wert hat nicht die erwartete Form' : knotenText(f.shortMessage, max);
+    if (typeof f.code === 'string' && WERT_ABGEWIESEN.has(f.code)) return 'Wert hat nicht die erwartete Form';
+    const grund = f.code === 'UNKNOWN_ERROR' ? f.error?.message : undefined;
+    return knotenText(typeof grund === 'string' && grund ? grund : f.shortMessage, max);
   }
   if (typeof f?.message !== 'string') return '';
   return NENNT_EINTRAG.test(f.message) ? 'sicherer Speicher: Zugriff gescheitert' : knotenText(f.message, max);

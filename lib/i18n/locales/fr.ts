@@ -164,6 +164,7 @@ const fr: Translations = {
     errUnknown: 'Le virement a échoué.',
     err_abgebrochen: 'Annulé : rien n’a été envoyé.',
     err_zeitueberschreitung: 'Pas de réponse du wallet. Rien n’a été envoyé, réessaie.',
+    err_sendenUnklar: 'Pas de réponse sûre. Le virement peut quand même aboutir. Vérifie ton solde avant de le renvoyer, sinon tu risques de payer deux fois.',
     err_guthaben: 'Ton solde ne couvre pas le montant plus les frais.',
     err_nonce: 'Ce virement est arrivé deux fois ou dans le mauvais ordre. Patiente un instant et renvoie-le.',
     err_beschaeftigt: 'Le réseau est très sollicité. Réessaie dans quelques secondes.',

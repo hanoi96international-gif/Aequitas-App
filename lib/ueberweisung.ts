@@ -14,6 +14,9 @@
 // keine eigene Uhr dafuer, ein verschobener Stichtag braucht kein Update.
 // Fehlt das Feld (alter Knoten, keine Auskunft), bleibt es bei der Gebuehr.
 
+import type { TranslationKey } from '@/contexts/LanguageContext';
+import { WALLET_MELDUNG_MAX, fehlerMeldung } from './quantenS';
+
 export const GEBUEHR_BPS = 10; // 0,1 %
 const MIKRO = 1_000_000;
 
@@ -84,7 +87,7 @@ export function fehlerArt(e: unknown): FehlerArt {
     .join(' ')
     .toLowerCase();
   if (code === 'ACTION_REJECTED' || code === 4001 || /user rejected|user denied|abgelehnt vom nutzer/.test(text)) return 'abgebrochen';
-  if (/zeit.?ueberschreitung|zeitüberschreitung|timeout|timed out/.test(text)) return 'zeitueberschreitung';
+  if (code === 'TIMEOUT' || /zeit.?ueberschreitung|zeitüberschreitung|timeout|timed out/.test(text)) return 'zeitueberschreitung';
   if (code === 'INSUFFICIENT_FUNDS' || /insufficient|nicht genug|guthaben reicht/.test(text)) return 'guthaben';
   if (/free address|freie adresse/.test(text)) return 'freieAdresseVoll';
   if (/nonce too low|nonce too high|nonce has already been used|nonce.*verbraucht/.test(text)) return 'nonce';
@@ -92,6 +95,20 @@ export function fehlerArt(e: unknown): FehlerArt {
   if (/nur lesend|does not accept|nimmt keine|read.?only/.test(text)) return 'nichtAngenommen';
   if (code === 'NETWORK_ERROR' || code === 'SERVER_ERROR' || /network|failed to fetch|econn|socket/.test(text)) return 'netz';
   return 'unbekannt';
+}
+
+/**
+ * Was die Seite zeigt, wenn eine Ueberweisung aus der Wallet scheitert: zu einer
+ * bekannten Art ihren Text, sonst die Meldung (fehlerMeldung). Nach einer
+ * Zeitueberschreitung ist offen, ob gesendet wurde: withTimeout haelt die Wallet
+ * nicht auf, und der Knoten kann angenommen haben, ohne dass die Antwort ankam.
+ */
+export function sendeFehlerText(e: unknown, t: (key: TranslationKey) => string): string {
+  const art = fehlerArt(e);
+  if (art === 'zeitueberschreitung') return t('wallet.err_sendenUnklar');
+  if (art !== 'unbekannt') return t(('wallet.err_' + art) as TranslationKey);
+  const m = fehlerMeldung(e, WALLET_MELDUNG_MAX);
+  return t('wallet.errUnknown') + (m ? ' (' + m + ')' : '');
 }
 
 /** Betrag exakt, ohne Abkuerzung ("1500.5", nicht "1.50K") -- fuer Bestaetigung und Gebuehr. */

@@ -26,6 +26,8 @@ import {
   getOrCreateDeviceId,
   bildserieFuerUpload,
   voucherFor,
+  aufgabeZeile,
+  vertrauensZeile,
   nachziehenBiometric,
   erneuernBiometric,
   type ErneuernResult,
@@ -2412,8 +2414,7 @@ export default function BiometricCapture() {
                     as the error line above: not translated, Phase 0 only. */}
                 {result?.votes?.[0]?.challenge_checked ? (
                   <Text style={S.resultDebugText}>
-                    challenge={result.votes[0].challenge_type} passed={String(result.votes[0].challenge_passed)}
-                    {' '}delta={result.votes[0].challenge_measured_delta?.toFixed(1)}°
+                    {aufgabeZeile(result.votes[0])}
                   </Text>
                 ) : null}
               </>
@@ -2536,8 +2537,7 @@ export default function BiometricCapture() {
                       English explanations of a heuristic, not user copy. */}
                   {vouchResult.status === 'recorded' ? (
                     <Text style={S.resultDebugText}>
-                      trust_score={vouchResult.trust_score.toFixed(2)}
-                      {vouchResult.trust_reasons.length ? ` | ${knotenText(vouchResult.trust_reasons.join('; '))}` : ''}
+                      {vertrauensZeile(vouchResult)}
                     </Text>
                   ) : null}
                 </>

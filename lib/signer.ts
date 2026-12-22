@@ -376,11 +376,13 @@ export function walletConnectSigner(
  * transition to force a reconnect. Without this, a stalled response looks to
  * the user like "I confirmed and nothing happened" with zero feedback.
  * Racing every signer call against a timeout turns that silent hang into a
- * visible, retryable error instead.
+ * visible, retryable error instead. It does not stop the call: a transfer the
+ * wallet still confirms later goes out (code TIMEOUT, see sendeFehlerText in
+ * ueberweisung.ts).
  */
 export function withTimeout<T>(promise: Promise<T>, ms: number, timeoutMessage: string): Promise<T> {
   return new Promise((resolve, reject) => {
-    const timer = setTimeout(() => reject(new Error(timeoutMessage)), ms);
+    const timer = setTimeout(() => reject(Object.assign(new Error(timeoutMessage), { code: 'TIMEOUT' })), ms);
     promise.then(
       (v) => { clearTimeout(timer); resolve(v); },
       (e) => { clearTimeout(timer); reject(e); }

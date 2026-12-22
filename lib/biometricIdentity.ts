@@ -666,6 +666,18 @@ export interface VouchResult {
   trust_reasons: string[];
 }
 
+/** Die Zeile zur Kopfbewegung fuer die Anzeige; die Felder kommen vom Vergleichsdienst. */
+export function aufgabeZeile(v: RegisterVote): string {
+  const delta = typeof v.challenge_measured_delta === 'number' ? v.challenge_measured_delta.toFixed(1) : '';
+  return `challenge=${knotenText(String(v.challenge_type), 60)} passed=${knotenText(String(v.challenge_passed), 60)} delta=${delta}°`;
+}
+
+/** Die Zeile zu einer Buergschaft fuer die Anzeige; die Felder kommen vom Coordinator. */
+export function vertrauensZeile(r: VouchResult): string {
+  const gruende = Array.isArray(r.trust_reasons) ? knotenText(r.trust_reasons.join('; ')) : '';
+  return `trust_score=${typeof r.trust_score === 'number' ? r.trust_score.toFixed(2) : ''}${gruende ? ` | ${gruende}` : ''}`;
+}
+
 /** Records a social vouch (see aequitas-biometric-beta/matching-service/
  * app/trust.py's own docstring) -- purely informational, same posture as
  * every other beta signal here: the returned trust_score/status is shown

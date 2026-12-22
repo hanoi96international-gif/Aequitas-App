@@ -164,6 +164,7 @@ const zh: Translations = {
     errUnknown: '转账失败。',
     err_abgebrochen: '已取消——没有发送任何内容。',
     err_zeitueberschreitung: '钱包没有响应。没有发送任何内容——请重试。',
+    err_sendenUnklar: '没有收到可靠的答复。转账仍可能成功。再次发送前请先检查余额，否则可能会重复付款。',
     err_guthaben: '余额不足以支付金额和手续费。',
     err_nonce: '这笔转账重复到达或顺序错误。请稍候再发送。',
     err_beschaeftigt: '网络当前繁忙。请几秒后重试。',
