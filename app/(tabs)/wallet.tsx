@@ -19,6 +19,7 @@ import { tresorAdresseGelesen, tresorStand, type TresorStand } from '@/lib/treso
 import { pruefeSenden, SENDE_FEHLER_TEXT, tresorFehler } from '@/lib/tresorSenden';
 import { empfangsAdresse, gesamt, sendeQuelle, tokenFachLaden, tokenTeil, wert, type TokenFach, type TresorFach } from '@/lib/walletFaecher';
 import { standardUmgebung, zustandAnzeigen } from '@/lib/quantenSInhaberin';
+import { WALLET_MELDUNG_MAX, fehlerMeldung } from '@/lib/quantenS';
 import { holeQuantenWStand } from '@/lib/quantenW';
 import { fetchMitFrist, FRIST_MS } from '@/lib/frist';
 import { useTresorSenden } from '@/hooks/use-tresor-senden';
@@ -167,8 +168,8 @@ export default function Wallet() {
   function fehlerText(e: unknown): string {
     const art = fehlerArt(e);
     if (art === 'unbekannt') {
-      const m = (e as { shortMessage?: string; message?: string } | null);
-      return t('wallet.errUnknown') + (m?.shortMessage || m?.message ? ' (' + String(m?.shortMessage || m?.message).slice(0, 120) + ')' : '');
+      const m = fehlerMeldung(e, WALLET_MELDUNG_MAX);
+      return t('wallet.errUnknown') + (m ? ' (' + m + ')' : '');
     }
     return t(('wallet.err_' + art) as TranslationKey);
   }
@@ -340,7 +341,7 @@ export default function Wallet() {
       setFaucetStatus(t('wallet.faucetSent'));
       setTimeout(refreshBalance, 2000);
     } catch (e: any) {
-      setFaucetStatus('✗ ' + (e?.message ?? t('wallet.faucetError')));
+      setFaucetStatus('✗ ' + (fehlerMeldung(e, WALLET_MELDUNG_MAX) || t('wallet.faucetError')));
     } finally {
       setFaucetBusy(false);
     }

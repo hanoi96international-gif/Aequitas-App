@@ -1,5 +1,6 @@
 import { API_BASE, API_FALLBACKS } from './config';
 import { fetchMitFrist } from './frist';
+import { knotenText } from './quantenS';
 
 // ---------------------------------------------------------------------------
 // Which node. API_BASE first, then API_FALLBACKS. The choice is STICKY for a
@@ -327,7 +328,7 @@ export async function submitProofOfLife(nachweis: ProofOfLife): Promise<ProofOfL
     throw new Error(`Request failed (HTTP ${res.status})`);
   }
   if (res.status >= 500) {
-    throw new Error(typeof d?.error === 'string' ? d.error.slice(0, 300) : `Request failed (HTTP ${res.status})`);
+    throw new Error(typeof d?.error === 'string' ? knotenText(d.error, 300) : `Request failed (HTTP ${res.status})`);
   }
   return d;
 }
@@ -508,7 +509,7 @@ export async function requestProof(params: {
   });
   if (!r.ok) {
     const e = await r.json().catch(() => ({}));
-    throw new Error(e.error || r.statusText);
+    throw new Error(typeof e?.error === 'string' && e.error ? knotenText(e.error, 300) : r.statusText);
   }
   // Ab hier ist die Registrierung an DIESEN Knoten gebunden -- er ist der
   // einzige, der weiss, dass dieser Nullifier durch die Gesichtspruefung kam.
@@ -586,5 +587,5 @@ export async function postUnternehmen(
 ): Promise<{ ok: boolean; fehler?: string }> {
   const d = await apiPost<{ ok?: boolean; error?: string }>('/unternehmen/' + auftrag, body);
   if (d?.ok) return { ok: true };
-  return { ok: false, fehler: typeof d?.error === 'string' ? d.error.slice(0, 300) : 'unbekannter Fehler' };
+  return { ok: false, fehler: typeof d?.error === 'string' ? knotenText(d.error, 300) : 'unbekannter Fehler' };
 }

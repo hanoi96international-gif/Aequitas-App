@@ -183,6 +183,11 @@ export const WALLET_MELDUNG_MAX = 400;
 // Kurzfassung wiederholen (getBigInt: "Cannot convert ... to a BigInt").
 const WERT_ABGEWIESEN = new Set(['INVALID_ARGUMENT', 'MISSING_ARGUMENT', 'UNEXPECTED_ARGUMENT', 'VALUE_MISMATCH', 'BAD_DATA', 'NUMERIC_FAULT', 'BUFFER_OVERRUN']);
 
+// Ein Fehler des sicheren Speichers nennt den Namen des Eintrags (Android:
+// "... for key 'NAME' under keychain 'NAME'", lib/geraetSpeicher.ts:
+// "Schluesselbund: NAME nicht geloescht").
+const NENNT_EINTRAG = /under keychain|^Schluesselbund: /;
+
 /**
  * Die Meldung eines gefangenen Fehlers fuer die Anzeige oder einen Bericht.
  * Die eigenen Fehler (QuantenSFehler) behalten ihre Meldung. Jeder andere kann
@@ -190,8 +195,9 @@ const WERT_ABGEWIESEN = new Set(['INVALID_ARGUMENT', 'MISSING_ARGUMENT', 'UNEXPE
  * Meldung, JSON.parse zitiert die Eingabe. Weist ethers einen Wert ab
  * (WERT_ABGEWIESEN), steht darum ein fester Text da, ebenso fuer JSON.parse. Von
  * den uebrigen Fehlern von ethers (Netz, Wallet) gilt nur die Kurzfassung
- * (shortMessage). Sie und jede andere Meldung gehen durch knotenText: hoechstens
- * max Zeichen in einer Zeile, der Inhalt bleibt.
+ * (shortMessage). Nennt eine Meldung einen Eintrag im sicheren Speicher, steht
+ * ein fester Text da. Jede andere geht durch knotenText: hoechstens max Zeichen
+ * in einer Zeile, der Inhalt bleibt. '' heisst: Es gibt keine Meldung.
  */
 export function fehlerMeldung(e: unknown, max = 200): string {
   if (e instanceof QuantenSFehler) return e.message;
@@ -201,7 +207,8 @@ export function fehlerMeldung(e: unknown, max = 200): string {
   if (typeof f?.shortMessage === 'string') {
     return typeof f.code === 'string' && WERT_ABGEWIESEN.has(f.code) ? 'Wert hat nicht die erwartete Form' : knotenText(f.shortMessage, max);
   }
-  return typeof f?.message === 'string' ? knotenText(f.message, max) : '';
+  if (typeof f?.message !== 'string') return '';
+  return NENNT_EINTRAG.test(f.message) ? 'sicherer Speicher: Zugriff gescheitert' : knotenText(f.message, max);
 }
 
 /**

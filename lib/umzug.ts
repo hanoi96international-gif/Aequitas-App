@@ -21,6 +21,7 @@
 import * as Crypto from 'expo-crypto';
 import { ethers } from 'ethers';
 import { API_BASE } from './config';
+import { fehlerMeldung, knotenText } from './quantenS';
 import type { AequitasSigner } from './signer';
 import { istTresorUnterzeichner, type TresorUnterzeichner } from './tresor';
 
@@ -167,12 +168,12 @@ async function senden(pfad: string, body: unknown, fetchFn: typeof fetch): Promi
       /* Statuscode reicht */
     }
     if (!r.ok) {
-      const t = typeof j?.error === 'string' ? j.error : `HTTP ${r.status}`;
-      return { ok: false, meldung: t.slice(0, 200) };
+      const t = typeof j?.error === 'string' ? knotenText(j.error) : `HTTP ${r.status}`;
+      return { ok: false, meldung: t };
     }
     return { ok: true, roh: j };
   } catch (e: any) {
-    return { ok: false, meldung: String(e?.message ?? e).slice(0, 200) };
+    return { ok: false, meldung: fehlerMeldung(e) };
   }
 }
 

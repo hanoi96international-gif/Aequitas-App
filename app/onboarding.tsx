@@ -44,8 +44,8 @@ export default function Onboarding() {
       setMnemonic(wallet.generateMnemonic());
       setConfirmed(false);
       setStep('reveal');
-    } catch (e: any) {
-      setError(e?.message ?? t('onboarding.walletCreateError'));
+    } catch {
+      setError(t('onboarding.walletCreateError'));
     }
   }
 

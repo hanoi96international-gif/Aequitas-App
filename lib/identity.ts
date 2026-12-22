@@ -14,6 +14,7 @@ import { V7_CONTRACT } from './config';
 import { ensureDeviceAuthentication } from './geraetesperre';
 import { geraetLesen, geraetLoeschen, geraetSchreiben } from './geraetSpeicher';
 import { signierChainId } from './ketteLive';
+import { fehlerMeldung } from './quantenS';
 import { withTimeout, type AequitasSigner } from './signer';
 
 // 120 s: schliesst ggf. einen Netzwechsel in der Wallet ein (signer.ts, walletWechseln).
@@ -264,7 +265,7 @@ export async function registrierungsVorpruefung(
     try {
       status = await getStatus();
     } catch (e: any) {
-      grund = new Error(`Knoten nicht erreichbar (${e?.message ?? 'unbekannt'}) — Registrierung nicht unterschrieben`);
+      grund = new Error(`Knoten nicht erreichbar (${fehlerMeldung(e) || 'unbekannt'}) — Registrierung nicht unterschrieben`);
       continue;
     }
     const vertrag = registerVertrag(status);

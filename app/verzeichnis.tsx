@@ -7,6 +7,7 @@ import { useWallet } from '@/contexts/WalletContext';
 import { theme } from '@/constants/aequitas-theme';
 import { getUnternehmen, postUnternehmen } from '@/lib/api';
 import { withTimeout } from '@/lib/signer';
+import { WALLET_MELDUNG_MAX, fehlerMeldung } from '@/lib/quantenS';
 import { buergschaftNachricht, suchen, verzeichnisLesen, webseiteBestaetigt, type VerzeichnisEintrag } from '@/lib/unternehmen';
 
 // "Wo kann ich AEQ ausgeben?" -- das Register der Unternehmen mit dem, was
@@ -43,7 +44,7 @@ export default function VerzeichnisSeite() {
       const r = await postUnternehmen('buergschaft', { unternehmen: e.adresse, mensch: m, zeit, sig });
       setMeldung((x) => ({ ...x, [e.adresse]: r.ok ? t('verzeichnis.buergenOk') : t('firma.fehler').replace('{meldung}', r.fehler ?? '') }));
     } catch (err: any) {
-      setMeldung((x) => ({ ...x, [e.adresse]: t('firma.fehler').replace('{meldung}', String(err?.message ?? err).slice(0, 200)) }));
+      setMeldung((x) => ({ ...x, [e.adresse]: t('firma.fehler').replace('{meldung}', fehlerMeldung(err, WALLET_MELDUNG_MAX)) }));
     }
   }
 

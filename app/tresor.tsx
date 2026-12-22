@@ -25,6 +25,7 @@ import { pruefeSenden, SENDE_FEHLER_TEXT, tresorFehler } from '@/lib/tresorSende
 import { betragText, type WirtschaftKonto } from '@/lib/ueberweisung';
 import { getBalance, getWirtschaftKonto } from '@/lib/api';
 import { umzugStand } from '@/lib/umzug';
+import { WALLET_MELDUNG_MAX, fehlerMeldung } from '@/lib/quantenS';
 
 /** Wo das Menschsein steht und ob der Umzug in den Tresor moeglich ist. */
 interface MenschStand {
@@ -114,7 +115,7 @@ export default function Tresor() {
         laden();
       }
     } catch (e: any) {
-      fehler(e?.message ?? '');
+      fehler(fehlerMeldung(e, WALLET_MELDUNG_MAX));
     } finally {
       setLaeuft(false);
     }
@@ -140,7 +141,7 @@ export default function Tresor() {
             setMeldung({ ok: true, text: t('tresor.fertig') });
             setTimeout(laden, 3000);
           } catch (e: any) {
-            fehler(e?.message ?? '');
+            fehler(fehlerMeldung(e, WALLET_MELDUNG_MAX));
           } finally {
             setLaeuft(false);
           }

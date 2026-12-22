@@ -5,6 +5,7 @@ import { useLanguage } from '@/contexts/LanguageContext';
 import { theme } from '@/constants/aequitas-theme';
 import { getVerlauf, getWirtschaftKonto } from '@/lib/api';
 import { signierChainId } from '@/lib/ketteLive';
+import { fehlerMeldung } from '@/lib/quantenS';
 import { csv, tagesliste, zahlungEingegangen, zahlungslink, type KassenEintrag } from '@/lib/unternehmen';
 
 // Kasse: Betrag eingeben, Zahlungscode (EIP-681) zeigen, auf den Eingang warten.
@@ -66,7 +67,7 @@ export function Kasse({ adresse, setFehler }: { adresse: string; setFehler: (s: 
     try {
       chainId = await signierChainId();
     } catch (e: any) {
-      setFehler(t('firma.fehler').replace('{meldung}', String(e?.message ?? e).slice(0, 200)));
+      setFehler(t('firma.fehler').replace('{meldung}', fehlerMeldung(e)));
       return;
     }
     let l: string;

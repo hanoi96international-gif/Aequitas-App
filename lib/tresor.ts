@@ -25,6 +25,7 @@ import { eigeneAblage } from './eigeneAblage';
 import { fetchMitFrist, FRIST_MS } from './frist';
 import { geraetLesen, geraetLoeschen, geraetSchreiben } from './geraetSpeicher';
 import { pqSeed, pqStand } from './pq';
+import { knotenText } from './quantenS';
 import { ensureDeviceAuthentication } from './geraetesperre';
 
 /** Jede Anfrage des Tresors hat eine Frist (lib/frist.ts, 20 s): Ein Knoten,
@@ -522,8 +523,8 @@ export async function ausTresorSenden(
   // Ist die Nonce beim naechsten Senden gleich, schadet der Eintrag nicht.
   // Der Text des Knotens geht in grund, nie in meldung: Schreibt der Knoten
   // etwa "offen_gebucht", ist das trotzdem nur seine Ablehnung.
-  const t = typeof j?.error === 'string' ? j.error : `HTTP ${r.status}`;
-  return { ok: false, meldung: 'abgelehnt', grund: t.slice(0, 200) };
+  const t = typeof j?.error === 'string' ? knotenText(j.error) : `HTTP ${r.status}`;
+  return { ok: false, meldung: 'abgelehnt', grund: t };
 }
 
 // ------------------------------------------------------------ Pruefer-Stimme

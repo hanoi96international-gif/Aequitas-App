@@ -13,6 +13,7 @@ import { useLanguage } from '@/contexts/LanguageContext';
 import { useWallet } from '@/contexts/WalletContext';
 import { theme } from '@/constants/aequitas-theme';
 import { withTimeout } from '@/lib/signer';
+import { WALLET_MELDUNG_MAX, fehlerMeldung } from '@/lib/quantenS';
 import {
   antragEinreichen,
   codeNormal,
@@ -106,7 +107,7 @@ export default function Umzug() {
         setMeldung({ ok: false, text: k ? t(k) : t('umzug.fehler').replace('{grund}', r.meldung ?? '') });
       }
     } catch (e: any) {
-      setMeldung({ ok: false, text: t('umzug.fehler').replace('{grund}', e?.message ?? '') });
+      setMeldung({ ok: false, text: t('umzug.fehler').replace('{grund}', fehlerMeldung(e, WALLET_MELDUNG_MAX)) });
     } finally {
       setLaeuft(false);
     }

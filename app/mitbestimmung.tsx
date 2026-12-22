@@ -7,6 +7,7 @@ import { useWallet } from '@/contexts/WalletContext';
 import { theme } from '@/constants/aequitas-theme';
 import { getMitbestimmung, postMitbestimmung } from '@/lib/api';
 import { withTimeout } from '@/lib/signer';
+import { WALLET_MELDUNG_MAX, fehlerMeldung } from '@/lib/quantenS';
 import {
   abstimmen, anteile, frageStellen, istAktiv, standLesen, unterstuetzen,
   TAGE_MAX, TAGE_MIN, TEXT_MAX, TITEL_MAX, WAHL_ENTHALTUNG, WAHL_JA, WAHL_NEIN,
@@ -71,7 +72,7 @@ export default function MitbestimmungSeite() {
       setMeldung((m) => ({ ...m, [schluessel]: e.ok ? okText : fehlerText(e) }));
       if (e.ok) await laden(0);
     } catch (err: any) {
-      setMeldung((m) => ({ ...m, [schluessel]: t('mitbestimmung.fehler').replace('{grund}', String(err?.message ?? err).slice(0, 200)) }));
+      setMeldung((m) => ({ ...m, [schluessel]: t('mitbestimmung.fehler').replace('{grund}', fehlerMeldung(err, WALLET_MELDUNG_MAX)) }));
     } finally {
       setBeschaeftigt(null);
     }

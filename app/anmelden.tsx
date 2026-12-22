@@ -7,6 +7,7 @@ import { useWallet } from '@/contexts/WalletContext';
 import { theme } from '@/constants/aequitas-theme';
 import { signierChainId } from '@/lib/ketteLive';
 import { withTimeout } from '@/lib/signer';
+import { WALLET_MELDUNG_MAX, fehlerMeldung } from '@/lib/quantenS';
 import { anmelden, aufgabeAusParametern, domain, type AnmeldeErgebnis } from '@/lib/anmelden';
 
 // „Mit Aequitas anmelden“ v1 (lib/anmelden.ts). Kommt ueber den Link
@@ -33,7 +34,7 @@ export default function AnmeldenSeite() {
       const chainId = await signierChainId();
       setErgebnis(await withTimeout(anmelden(signer, aufgabe, chainId), 90_000, t('trade.signTimeout')));
     } catch (e: any) {
-      setErgebnis({ ok: false, grund: 'netz', text: String(e?.message ?? e).slice(0, 200) });
+      setErgebnis({ ok: false, grund: 'netz', text: fehlerMeldung(e, WALLET_MELDUNG_MAX) || undefined });
     } finally {
       setLaeuft(false);
     }

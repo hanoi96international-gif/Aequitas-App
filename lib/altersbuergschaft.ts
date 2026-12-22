@@ -13,6 +13,7 @@
 import * as Crypto from 'expo-crypto';
 import { fetchMitFrist } from './frist';
 import { geraetLesen, geraetSchreiben } from './geraetSpeicher';
+import { knotenText } from './quantenS';
 import { coordinatorCandidates } from './biometricIdentity';
 
 export const BUERGEN_NOETIG = 2;
@@ -75,7 +76,7 @@ export async function buergen(
         ok = true;
         best = Math.max(best, Number(d.buergen) || 0);
       } else if (typeof d?.detail === 'string') {
-        grund = d.detail.slice(0, 60);
+        grund = knotenText(d.detail, 60);
       }
     } catch {
       grund = grund ?? 'netz';

@@ -14,6 +14,7 @@ import {
   type NachweisFehler,
 } from '@/lib/coordinatorBindung';
 import { withTimeout } from '@/lib/signer';
+import { WALLET_MELDUNG_MAX, fehlerMeldung } from '@/lib/quantenS';
 import { theme } from '@/constants/aequitas-theme';
 
 // Pruefer: den Schluessel des eigenen Coordinators mit der Wallet freigeben
@@ -63,7 +64,7 @@ export default function CoordinatorBinden() {
       if (r.ok) setNachweis(r.nachweis);
       else setErgebnis({ ok: false, text: nachweisFehlerText(r.fehler, r.meldung) });
     } catch (e: any) {
-      setErgebnis({ ok: false, text: e?.message ?? t('node.pruefFehlerErreichbar').replace('{meldung}', '') });
+      setErgebnis({ ok: false, text: fehlerMeldung(e) || t('node.pruefFehlerErreichbar').replace('{meldung}', '') });
     } finally {
       setLaeuft(false);
     }
@@ -81,7 +82,7 @@ export default function CoordinatorBinden() {
       else if (r.fehler === 'unterschrift_ungueltig') setErgebnis({ ok: false, text: t('node.bindProofInvalid') });
       else setErgebnis({ ok: false, text: t('node.pruefFehlerAbgelehnt').replace('{meldung}', r.meldung ?? '') });
     } catch (e: any) {
-      setErgebnis({ ok: false, text: e?.message ?? t('node.pruefFehlerAbgelehnt').replace('{meldung}', '') });
+      setErgebnis({ ok: false, text: fehlerMeldung(e, WALLET_MELDUNG_MAX) || t('node.pruefFehlerAbgelehnt').replace('{meldung}', '') });
     } finally {
       setLaeuft(false);
     }

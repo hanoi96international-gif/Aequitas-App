@@ -15,6 +15,7 @@ import { useLanguage } from '@/contexts/LanguageContext';
 import { useWallet } from '@/contexts/WalletContext';
 import { theme } from '@/constants/aequitas-theme';
 import { withTimeout } from '@/lib/signer';
+import { WALLET_MELDUNG_MAX, fehlerMeldung } from '@/lib/quantenS';
 import { umzugGrundSchluessel, umzugStand, widerrufen, type UmzugStand } from '@/lib/umzug';
 
 function datum(s: number): string {
@@ -82,7 +83,7 @@ export function UmzugHinweis() {
               setMeldung(r.ok ? t('umzug.warnWiderrufenOk') : k ? t(k) : t('umzug.fehler').replace('{grund}', r.meldung ?? ''));
               laden();
             } catch (e: any) {
-              setMeldung(t('umzug.fehler').replace('{grund}', e?.message ?? ''));
+              setMeldung(t('umzug.fehler').replace('{grund}', fehlerMeldung(e, WALLET_MELDUNG_MAX)));
             } finally {
               setLaeuft(false);
             }

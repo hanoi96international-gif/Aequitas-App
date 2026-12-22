@@ -7,6 +7,7 @@ import { useWallet } from '@/contexts/WalletContext';
 import { theme } from '@/constants/aequitas-theme';
 import { BUERGEN_NOETIG, buergen, leseQr } from '@/lib/altersbuergschaft';
 import { withTimeout } from '@/lib/signer';
+import { WALLET_MELDUNG_MAX, fehlerMeldung } from '@/lib/quantenS';
 
 // Fuer das Alter eines Menschen buergen (lib/altersbuergschaft.ts).
 // Erreicht ueber den QR-Scanner im Wallet-Tab. Unterschrieben wird erst nach
@@ -37,7 +38,7 @@ export default function AlterBuergen() {
           : { ok: false, text: t('buergen.fehler').replace('{grund}', r.grund ?? '') },
       );
     } catch (e: any) {
-      setErgebnis({ ok: false, text: t('buergen.fehler').replace('{grund}', String(e?.message ?? e).slice(0, 120)) });
+      setErgebnis({ ok: false, text: t('buergen.fehler').replace('{grund}', fehlerMeldung(e, WALLET_MELDUNG_MAX)) });
     } finally {
       setLaeuft(false);
     }

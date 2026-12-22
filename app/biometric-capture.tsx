@@ -68,6 +68,7 @@ import { withTimeout } from '@/lib/signer';
 import { lebensnachweisMeldung } from '@/lib/lebensnachweis';
 import { umzugErgebnisMerken } from '@/lib/umzug';
 import { tresorUnterzeichnerFuer } from '@/lib/tresor';
+import { WALLET_MELDUNG_MAX, fehlerMeldung, knotenText } from '@/lib/quantenS';
 import { AufnahmeDateien } from '@/lib/aufnahmeDateien';
 import {
   zwillingAblauf,
@@ -1212,10 +1213,10 @@ export default function BiometricCapture() {
         setKettenFertig(true);
         refreshBalance().catch(() => undefined);
       } else {
-        setSubmitError(r.message || t('identity.registrationFailed'));
+        setSubmitError(fehlerMeldung(r) || t('identity.registrationFailed'));
       }
     } catch (e: any) {
-      setSubmitError(e?.message ?? t('identity.registrationFailed'));
+      setSubmitError(fehlerMeldung(e, WALLET_MELDUNG_MAX) || t('identity.registrationFailed'));
     } finally {
       setKettenLaeuft(false);
       setStep('result');
@@ -1251,7 +1252,7 @@ export default function BiometricCapture() {
       setVouchResult(res);
     } catch (e: any) {
       console.error('[biometric-capture] vouch failed', e);
-      setVouchError(e?.message ?? t('identity.biometricVouchResultFailed'));
+      setVouchError(fehlerMeldung(e) || t('identity.biometricVouchResultFailed'));
     } finally {
       setVouching(false);
     }
@@ -1968,7 +1969,7 @@ export default function BiometricCapture() {
           grantClassSignature: res.grant_class_signature ?? null,
         });
         if (!proveResult.success) {
-          setSubmitError(proveResult.message || t('identity.registrationFailed'));
+          setSubmitError(fehlerMeldung(proveResult) || t('identity.registrationFailed'));
         } else {
           await vergissKettenschritt();
           setOffen(null);
@@ -1986,7 +1987,7 @@ export default function BiometricCapture() {
       } else if (e instanceof NachziehenNeedsChallenge) {
         setSubmitError(t('identity.nachziehenResultNoChallenge'));
       } else {
-        setSubmitError(e?.message ?? t('identity.biometricResultFailed'));
+        setSubmitError(fehlerMeldung(e, WALLET_MELDUNG_MAX) || t('identity.biometricResultFailed'));
       }
       setStep('result');
     }
@@ -2399,7 +2400,7 @@ export default function BiometricCapture() {
                     screen that's unreachable outside BIOMETRIC_ENABLED test
                     builds, not user-facing copy. */}
                 {result?.votes?.[0]?.error ? (
-                  <Text style={S.resultDebugText}>{result.votes[0].error}</Text>
+                  <Text style={S.resultDebugText}>{knotenText(String(result.votes[0].error))}</Text>
                 ) : null}
                 {/* User question ("funktioniert das mit dem nach rechts
                     gucken auch richtig?"): challenge_passed/measured_delta
@@ -2536,7 +2537,7 @@ export default function BiometricCapture() {
                   {vouchResult.status === 'recorded' ? (
                     <Text style={S.resultDebugText}>
                       trust_score={vouchResult.trust_score.toFixed(2)}
-                      {vouchResult.trust_reasons.length ? ` | ${vouchResult.trust_reasons.join('; ')}` : ''}
+                      {vouchResult.trust_reasons.length ? ` | ${knotenText(vouchResult.trust_reasons.join('; '))}` : ''}
                     </Text>
                   ) : null}
                 </>

@@ -1,6 +1,7 @@
 import { ethers } from 'ethers';
 import { caipAusHex, chainCaip, chainIdHex, domaeneTraegt } from './kette';
 import { signierChainId } from './ketteLive';
+import { WALLET_MELDUNG_MAX, fehlerMeldung } from './quantenS';
 import * as wallet from './wallet';
 
 // Die Aequitas-Kette hat zwei CAIP-Kennungen: eip155:1926 bis zum Stichtag
@@ -96,7 +97,7 @@ export const WALLET_ANTWORTET_NICHT =
 
 /** Kurzer, sicherer Auszug einer Wallet-Fehlermeldung fuer die Anzeige. */
 function walletMeldung(e: unknown): string {
-  const text = String((e as any)?.message ?? e ?? '').replace(/\s+/g, ' ').trim();
+  const text = fehlerMeldung(e, WALLET_MELDUNG_MAX).replace(/\s+/g, ' ').trim();
   return text.length > 160 ? text.slice(0, 160) + '…' : text;
 }
 

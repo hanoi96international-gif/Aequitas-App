@@ -6,6 +6,7 @@ import { useLanguage } from '@/contexts/LanguageContext';
 import { useWallet } from '@/contexts/WalletContext';
 import { ausParametern, knotenBinden, kontrollzahl } from '@/lib/knotenBindung';
 import { withTimeout } from '@/lib/signer';
+import { WALLET_MELDUNG_MAX, fehlerMeldung } from '@/lib/quantenS';
 import { theme } from '@/constants/aequitas-theme';
 
 // Bestaetigung "diesen Knoten mit meiner Wallet verbinden".
@@ -54,7 +55,7 @@ export default function KnotenBinden() {
         setErgebnis({ ok: false, text: t('node.bindRefused').replace('{meldung}', r.meldung ?? '') });
       }
     } catch (e: any) {
-      setErgebnis({ ok: false, text: e?.message ?? t('node.bindRefused').replace('{meldung}', '') });
+      setErgebnis({ ok: false, text: fehlerMeldung(e, WALLET_MELDUNG_MAX) || t('node.bindRefused').replace('{meldung}', '') });
     } finally {
       setLaeuft(false);
     }

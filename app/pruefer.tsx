@@ -9,6 +9,7 @@ import { coordinatorAdresse } from '@/lib/coordinatorBindung';
 import { abstimmen, bewerben, holeRegisterStand, type PrueferArt, type RegisterStand, type StimmErgebnis } from '@/lib/prueferRegister';
 import { dienstPQEintragen } from '@/lib/dienstPQ';
 import { withTimeout } from '@/lib/signer';
+import { WALLET_MELDUNG_MAX, fehlerMeldung } from '@/lib/quantenS';
 import { theme } from '@/constants/aequitas-theme';
 
 // Pruefer-Register (lib/prueferRegister.ts): bewerben, zustimmen, Entzug
@@ -85,7 +86,7 @@ export default function Pruefer() {
       setMeldung(ergebnisText(r));
       await laden();
     } catch (e: any) {
-      setMeldung({ ok: false, text: e?.message ?? '' });
+      setMeldung({ ok: false, text: fehlerMeldung(e, WALLET_MELDUNG_MAX) || t('common.failedTryAgain') });
     } finally {
       setLaeuft(null);
     }
@@ -120,7 +121,7 @@ export default function Pruefer() {
         setMeldung({ ok: false, text: t('node.dienstPQFehler').replace('{fehler}', [r.fehler, r.meldung].filter(Boolean).join(': ')) });
       }
     } catch (e: any) {
-      setMeldung({ ok: false, text: e?.message ?? '' });
+      setMeldung({ ok: false, text: fehlerMeldung(e, WALLET_MELDUNG_MAX) || t('common.failedTryAgain') });
     } finally {
       setLaeuft(null);
     }
@@ -135,7 +136,7 @@ export default function Pruefer() {
       setMeldung(r.ok ? { ok: true, text: t('node.regBeworben') } : ergebnisText(r));
       await laden();
     } catch (e: any) {
-      setMeldung({ ok: false, text: e?.message ?? '' });
+      setMeldung({ ok: false, text: fehlerMeldung(e, WALLET_MELDUNG_MAX) || t('common.failedTryAgain') });
     } finally {
       setLaeuft(null);
     }
