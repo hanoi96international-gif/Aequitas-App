@@ -863,7 +863,7 @@ describe('Nr. 140 Teil 1: feste Codes der Lesefehler', () => {
         // Nr. 140 N2: nur als Typ, die gesammelten Gruende der Validatoren.
         'lib/quantenSStelle.ts|export function sammelArt(gruende: readonly QuantenSFehler[]): QuantenSArt {',
         'lib/quantenSStelle.ts|async function oeffnungEinmal(u: Umgebung, api: string, K: string, b: number): Promise<string | QuantenSFehler> {',
-        'lib/quantenSStelle.ts|const gruende: QuantenSFehler[] = [];',
+        'lib/quantenSStelle.ts|fehler: QuantenSFehler;',
       ].sort(),
     );
 
