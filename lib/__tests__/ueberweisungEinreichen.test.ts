@@ -117,6 +117,8 @@ describe('Was die Seite nach dem Einreichen sagt', () => {
     ['Commit mit offenem Ausgang', fehler('Transfer failed: commit failed, outcome unknown (not rolled back): server busy', -32603)],
     ['Nonce schon reserviert', fehler('nonce already reserved: tx=7 expected=8', -32603)],
     ['Folger leitet nicht weiter, mit dem Text einer Ablehnung', fehler('could not forward: server busy', -32005)],
+    ['Folger leitet nicht weiter, deutsch, mit dem Text einer Ablehnung', fehler('konnte nicht weiterleiten: server busy', -32005)],
+    ['Ablehnung, die ein Folger bis Nr. 162 auch nach dem Weiterleiten sendet', fehler('this validator has not produced a block for 90s and cannot include new transactions; retry later', -32003)],
     ['neuer Grund', fehler('ein neuer Grund')],
     ['Missbrauch: "user rejected" vom Knoten ist kein Abbruch der Person', fehler('user rejected')],
     ['Missbrauch: "user denied" vom Knoten (ethers macht daraus ACTION_REJECTED)', fehler('user denied')],
@@ -138,6 +140,10 @@ describe('Was die Seite nach dem Einreichen sagt', () => {
     ['an sich selbst', fehler('Transfer failed: self-transfer not allowed', -32603), 'wallet.errUnknown (Transfer failed: self-transfer not allowed)'],
     ['Betrag ungueltig', fehler('Transfer failed: invalid transfer amount: 0', -32603), 'wallet.errUnknown (Transfer failed: invalid transfer amount: 0)'],
     ['Kette falsch', fehler('transaction must be replay-protected with chain id 1926 (EIP-155)'), 'wallet.errUnknown (transaction must be replay-protected with chain id 1926 (EIP-155))'],
+    ['Kontostand nicht lesbar', fehler('nonce unknown: account state not readable, retry later', -32603), 'wallet.errUnknown (nonce unknown: account state not readable, retry later)'],
+    ['Topf des Protokolls', fehler('Transfer failed: transfers to the variant-W pools are not accepted (notes via /api/quanten-w/praegen)', -32603), 'wallet.errUnknown (Transfer failed: transfers to the variant-W pools are not accepted (notes via /api/quanten-w/praegen))'],
+    ['Topf des Quantengelds', fehler('Transfer failed: transfers to the quantum money pool 0x1 are only accepted as note registrations (/api/quanten/praegen)', -32603), 'wallet.errUnknown (Transfer failed: transfers to the quantum money pool 0x1 are only accepted as note registrations (/api/quanten/praegen))'],
+    ['Commit gescheitert, nichts gebucht', fehler('Transfer failed: commit failed, nothing committed (state mutation rolled back): eof', -32603), 'wallet.errUnknown (Transfer failed: commit failed, nothing committed (state mutation rolled back): eof)'],
     ['Anfrage ungueltig', fehler('invalid params', -32602), 'wallet.errUnknown (invalid params)'],
   ])('klar abgelehnt: %s', async (_name, a, text) => {
     expect(await aufbau({ [A]: beimEinreichen(a) }).anzeige()).toBe(text);

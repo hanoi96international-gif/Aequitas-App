@@ -110,14 +110,15 @@ export class SendenUnklar extends Error {
 }
 
 /**
- * Gruende, aus denen ein Knoten eine Ueberweisung ablehnt, bevor er bucht. Nur
- * sie sind eine klare Ablehnung. Jeder andere Text ist es nicht: Der Knoten kann
+ * Gruende, aus denen ein Knoten eine Ueberweisung ablehnt, bevor er bucht oder
+ * nachdem er alles zurueckgenommen hat ("nothing committed"). Nur sie sind eine
+ * klare Ablehnung. Jeder andere Text ist es nicht: Der Knoten kann
  * trotz eines Fehlers gebucht haben ("transfer applied but not durable",
  * "outcome unknown"), oder die Meldung meint diese Ueberweisung selbst ("already
  * known", "nonce too low", "nonce already reserved").
  */
 const KLARE_ABLEHNUNG =
-  /insufficient (balance|funds)|free address|wealth cap|self-transfer not allowed|invalid transfer amount|nonce too high|server busy|rate limited|does not accept|nimmt (gerade nichts an|keine)|EIP-155|(missing|invalid) params/i;
+  /insufficient (balance|funds)|free address|wealth cap|self-transfer not allowed|invalid transfer amount|nonce too high|server busy|rate limited|does not accept|nimmt (gerade nichts an|keine)|EIP-155|(missing|invalid) params|account state not readable|transfers to .* are (not accepted|only accepted as)|nothing committed/i;
 /** Steht das dabei, zaehlt auch ein bekannter Grund nicht. */
 const NICHT_KLAR = /not durable|outcome unknown|forward|weiterleiten/i;
 const klarerGrund = (text: unknown): boolean => typeof text === 'string' && KLARE_ABLEHNUNG.test(text) && !NICHT_KLAR.test(text);
