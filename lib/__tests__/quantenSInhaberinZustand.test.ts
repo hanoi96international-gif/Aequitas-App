@@ -808,6 +808,7 @@ describe('Nr. 140 Teil 1: feste Codes der Lesefehler', () => {
         // Nr. 140 Teil 2e: die Annahmestelle in Weg A.
         'lib/quantenSStelle.ts|type QuantenSArt,',
         'lib/quantenSStelle.ts|function fehler(text: string, art: QuantenSArt): never {',
+        'lib/quantenSStelle.ts|export function sammelArt(gruende: readonly QuantenSFehler[]): QuantenSArt {',
         // Nr. 140 Teil 2f: die Formfehler aus lib/quantenS.ts; mitArt gibt
         // einem Fehler ohne Art die Art, die der Aufrufer nennt.
         'lib/quantenS.ts|function fehler(text: string, art?: QuantenSArt): never {',
@@ -841,6 +842,7 @@ describe('Nr. 140 Teil 1: feste Codes der Lesefehler', () => {
         'lib/quantenSStelleWegB.ts|throw new QuantenSFehler(text, art);',
         'lib/quantenSHuelle.ts|throw new QuantenSFehler(text, art);',
         'lib/quantenSStelle.ts|throw new QuantenSFehler(text, art);',
+        "lib/quantenSStelle.ts|else gruende.push(new QuantenSFehler(`Blaetter von Validator ${j} ergeben nicht die Wurzel`, 'pruefung'));",
         'lib/quantenS.ts|throw new QuantenSFehler(text, art);',
         'lib/quantenS.ts|throw new QuantenSFehler(e.message, art);',
       ].sort(),
@@ -857,6 +859,10 @@ describe('Nr. 140 Teil 1: feste Codes der Lesefehler', () => {
         'lib/quantenSInhaberin.ts|export class ZustandVerloren extends QuantenSFehler {}',
         'lib/quantenSAusgeber.ts|export class AbweisungFehler extends QuantenSFehler {',
         'lib/quantenSAutomatik.ts|export class WalletGesperrt extends QuantenSFehler {',
+        // Nr. 140 N2: nur als Typ, die gesammelten Gruende der Validatoren.
+        'lib/quantenSStelle.ts|export function sammelArt(gruende: readonly QuantenSFehler[]): QuantenSArt {',
+        'lib/quantenSStelle.ts|async function oeffnungEinmal(u: Umgebung, api: string, K: string, b: number): Promise<string | QuantenSFehler> {',
+        'lib/quantenSStelle.ts|const gruende: QuantenSFehler[] = [];',
       ].sort(),
     );
 
@@ -1003,7 +1009,10 @@ describe('Nr. 140 Teil 1: feste Codes der Lesefehler', () => {
       for (const m of q.matchAll(/(?<![A-Za-z0-9_.])fehler\(/g)) {
         if (imKommentar(q, m.index!) || /function\s+$/.test(q.slice(Math.max(0, m.index! - 10), m.index!))) continue;
         const a = argumente(q, m.index! + m[0].length);
-        if (!(a.length === 2 && fest.test(a[0]) && arten.some((c) => a[1] === `'${c}'`))) verstoesse.push(`${datei}|${zeileBei(q, m.index!)}`);
+        // Nr. 140 N2: Eine Sammelmeldung ueber mehrere Validatoren nimmt ihre
+        // Art aus deren Gruenden, nur in der Annahmestelle und nur ueber sammelArt.
+        const gesammelt = datei === 'lib/quantenSStelle.ts' && (a[1] === 'sammelArt(gruende)' || a[1] === 'sammelArt(runde)');
+        if (!(a.length === 2 && fest.test(a[0]) && (gesammelt || arten.some((c) => a[1] === `'${c}'`)))) verstoesse.push(`${datei}|${zeileBei(q, m.index!)}`);
         paare.push(`${datei}|${a[0]}|${a[1]}`);
       }
     }
@@ -1210,7 +1219,16 @@ describe('Nr. 140 Teil 1: feste Codes der Lesefehler', () => {
         "lib/quantenSStelle.ts|'Stand: Wurzel oder Proben'|'antwort'",
         "lib/quantenSStelle.ts|'Stand: Bindung oder Wahl'|'antwort'",
         "lib/quantenSStelle.ts|'Validatoren: Adresse'|'eingabe'",
-        "lib/quantenSStelle.ts|`Validator ${fehlend.join(', ')}: Abschnitt nicht erreichbar, und kein anderer nannte passende Blaetter`|'netz'",
+        // Nr. 140 N2: die Gruende der einzelnen Validatoren und die Sammelmeldungen darueber.
+        "lib/quantenSStelle.ts|'Paket: unter dieser Adresse kein Dienst der Validatoren (HTTP 404)'|'eingabe'",
+        "lib/quantenSStelle.ts|'Paket: keine Antwort'|'antwort'",
+        "lib/quantenSStelle.ts|`aus Anteilen: ${pakete.length} Pakete, verlangt ${t}`|sammelArt(gruende)",
+        "lib/quantenSStelle.ts|'Blaetter: unter dieser Adresse kein Dienst der Validatoren (HTTP 404)'|'eingabe'",
+        "lib/quantenSStelle.ts|'Blaetter: Form'|'antwort'",
+        "lib/quantenSStelle.ts|'unter dieser Adresse kein Dienst der Validatoren (HTTP 404)'|'eingabe'",
+        "lib/quantenSStelle.ts|'Antwort ohne Oeffnung'|'antwort'",
+        "lib/quantenSStelle.ts|`Validator ${fehlend.join(', ')}: kein Abschnitt, und kein anderer nannte passende Blaetter (${gruende[0].message})`|sammelArt(gruende)",
+        "lib/quantenSStelle.ts|`Oeffnung: Validator ${x} gibt sie nicht: ${ch.message}`|sammelArt(runde)",
         "lib/quantenSStelle.ts|'die Blaetter ergeben nicht die Wurzel auf der Kette'|'pruefung'",
         "lib/quantenSStelle.ts|'Oeffnung: der Validator gibt sie nicht heraus (Bindung und Wahl noch nicht final?)'|'kette'",
         "lib/quantenSStelle.ts|'Stichprobe und Salze passen nicht zur Bindung der Ausgabe'|'pruefung'",
