@@ -110,7 +110,7 @@ async function vorpruefen(u: Umgebung, schluessel: string, vorlageRoh: string) {
   if (st.anmeldung != null) fehler('es gibt schon eine offene Anmeldung', 'kette');
   const stellen = st.stellen;
   if (!Array.isArray(stellen) || stellen.length !== 2 || stellen[b] !== ich) fehler(`die Vorlage ist für Stelle ${b}, das ist nicht dieses Konto`, 'pruefung');
-  if (st.v !== vl.validatoren.length) fehler(`die Kette nennt v = ${String(st.v)}, die Vorlage ${vl.validatoren.length} Gelosten`, 'pruefung');
+  if (st.v !== vl.validatoren.length) fehler(`die Kette nennt v = ${typeof st.v === 'number' ? st.v : '(keine Zahl)'}, die Vorlage ${vl.validatoren.length} Gelosten`, 'pruefung');
   const n = st.n;
   if (typeof n !== 'number' || !Number.isInteger(n) || n < 2 || vl.x.length !== n) fehler('Vorlage: x passt nicht zu n auf der Kette', 'pruefung');
   const inhaber = st.inhaber;
@@ -350,34 +350,40 @@ export function gelosteApi(x: number): string {
   return `https://geloste-${x}.weg-b.invalid/api`;
 }
 
-/** Ein fetch, das die gesicherten Antworten wie die Validator-Dienste liefert; alles andere geht ans echte Netz. */
+/**
+ * Ein fetch, das die gesicherten Antworten wie die Validator-Dienste liefert;
+ * alles andere geht ans echte Netz. Was fehlt, wirft einen QuantenSFehler
+ * (holeJson gibt ihn unverändert weiter), kein HTTP 404: Das hieße in Weg A,
+ * die eingegebene Adresse sei falsch, und in Weg B gibt niemand eine ein.
+ */
 function adapter(echt: typeof fetch, antworten: (Antwort | null)[], alleBlaetter: string[] | null): typeof fetch {
-  const antwort = (status: number, o: unknown) =>
-    ({ ok: status === 200, status, text: async () => (o === null ? '' : JSON.stringify(o)) }) as unknown as Response;
+  const antwort = (o: unknown) => ({ ok: true, status: 200, text: async () => JSON.stringify(o) }) as unknown as Response;
+  // Eine Anfrage, auf die keine gesicherte Antwort passt: nur bei einem beschädigten Stand im Gerät.
+  const unpassend = () => fehler('gesicherte Antworten passen nicht zur Anfrage', 'geraet');
   return (async (eingabe: RequestInfo | URL, init?: RequestInit) => {
     const url = String(eingabe);
     const t = HOST.exec(url);
     if (!url.includes('.weg-b.invalid')) return echt(eingabe, init);
-    if (!t) return antwort(404, null);
-    const x = Number(t[1]);
-    const a = antworten[x - 1];
-    if (!a) return antwort(404, null);
+    if (!t) return unpassend();
+    const a = antworten[Number(t[1]) - 1];
+    if (!a) return fehler('ihre Antwort fehlt noch -- erst sammeln', 'reihenfolge');
     const q = new URLSearchParams(t[3]);
-    if (q.get('k') !== a.k) return antwort(404, null);
+    if (q.get('k') !== a.k) return unpassend();
     switch (t[2]) {
       case 'fuer-inhaberin':
-        return antwort(200, a.abschnitt);
+        return antwort(a.abschnitt);
       case 'oeffnung':
-        return q.get('b') === String(a.b) ? antwort(200, { oeffnung: a.oeffnung }) : antwort(404, null);
+        return q.get('b') === String(a.b) ? antwort({ oeffnung: a.oeffnung }) : unpassend();
       case 'anteil-oeffnung': {
+        if (q.get('b') !== String(a.b)) return unpassend();
         const p = a.pakete[q.get('x') ?? ''];
-        return q.get('b') === String(a.b) && p ? antwort(200, { paket: p }) : antwort(404, null);
+        return p ? antwort({ paket: p }) : fehler('ihre Antwort enthält kein Paket für die fehlende Geloste', 'antwort');
       }
       case 'blaetter':
         // R9: alle Blätter aus dem Paket des Ausgebers (annehmenAlsStelle prüft sie an der Wurzel).
-        return alleBlaetter ? antwort(200, { blaetter: alleBlaetter }) : antwort(404, null);
+        return alleBlaetter ? antwort({ blaetter: alleBlaetter }) : unpassend();
       default:
-        return antwort(404, null);
+        return unpassend();
     }
   }) as typeof fetch;
 }

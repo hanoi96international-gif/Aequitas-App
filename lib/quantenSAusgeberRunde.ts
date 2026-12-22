@@ -334,7 +334,7 @@ export function antwortLesen(nutzlast: Uint8Array | string, max = ANTWORT_SPEICH
   }
   if (!o || typeof o !== 'object' || Array.isArray(o)) fehler('Antwort: Form');
   const a = o as Record<string, unknown>;
-  for (const k of Object.keys(a)) if (!ANTWORT_PFLICHT.includes(k) && !ANTWORT_WAHL.includes(k)) fehler(`Antwort: Feld ${k}`);
+  for (const k of Object.keys(a)) if (!ANTWORT_PFLICHT.includes(k) && !ANTWORT_WAHL.includes(k)) fehler('Antwort: unbekanntes Feld');
   for (const k of ANTWORT_PFLICHT) if (!(k in a)) fehler(`Antwort: ${k} fehlt`);
   for (const k of ['k', 'fuer_inhaberin', 'validator', 'sig']) if (typeof a[k] !== 'string') fehler(`Antwort: ${k}`);
   for (const k of ['x', 'von', 'bis']) if (!ganz(a[k])) fehler(`Antwort: ${k}`);

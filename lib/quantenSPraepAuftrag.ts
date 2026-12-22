@@ -104,7 +104,7 @@ export function auftragLesen(nutzlast: Uint8Array): AbschnittAuftrag {
   }
   if (!o || typeof o !== 'object' || Array.isArray(o)) fehler('Auftrag: Form');
   const a = o as Record<string, unknown>;
-  for (const k of Object.keys(a)) if (!PFLICHT.includes(k) && !WAHL.includes(k)) fehler(`Auftrag: Feld ${k}`);
+  for (const k of Object.keys(a)) if (!PFLICHT.includes(k) && !WAHL.includes(k)) fehler('Auftrag: unbekanntes Feld');
   for (const k of PFLICHT) if (!(k in a)) fehler(`Auftrag: ${k} fehlt`);
   for (const k of ['k', 'basen', 'inhaberin', 'inhaberin_schluessel', 'praeger', 'praeger_sig']) if (typeof a[k] !== 'string') fehler(`Auftrag: ${k}`);
   for (const k of ['n', 't', 'tol', 'x', 'zeit']) if (!ganz(a[k])) fehler(`Auftrag: ${k}`);

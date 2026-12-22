@@ -140,7 +140,11 @@ export function anmeldenNachricht(wallet: string, K: string, b: string, xBits: s
   return `${DOM_ANMELDEN}|chain:${CHAIN_ID}|${wallet.toLowerCase()}|${K}|${b}|${sha256Hex(utf8(xBits))}|${sha256Hex(utf8(probe.join(',')))}|${fehl}`;
 }
 
-/** quantenSOeffnungLesen (v2): die Werte des Abschnitts x fuer Stelle b und das Salz. */
+/**
+ * quantenSOeffnungLesen (v2): die Werte des Abschnitts x fuer Stelle b und das
+ * Salz. Die Meldungen sind feste Texte: Feldnamen und Werte waehlt der
+ * Validator, und die Meldung erreicht die Seite.
+ */
 export function oeffnungLesen(schluesselHex: string, chiffratHex: string, K: string, b: number, x: number, von: number, bis: number): { werte: Map<number, bigint>; salz: string } {
   if (chiffratHex.length === 0 || chiffratHex.length > ABSCHNITT_MAX) fehler('Oeffnung: Form', 'antwort');
   const roh = mitArt('antwort', () => eciesOeffnen(schluesselHex, chiffratHex));
@@ -160,7 +164,7 @@ export function oeffnungLesen(schluesselHex: string, chiffratHex: string, K: str
   const werte = new Map<number, bigint>();
   for (const [si, wh] of Object.entries(inhalt.werte)) {
     const i = Number(si);
-    if (!/^(0|[1-9][0-9]*)$/.test(si) || i < von || i >= bis || typeof wh !== 'string' || !/^[0-9a-f]{1,33}$/.test(wh)) fehler(`Oeffnung: Stelle ${si}`, 'antwort');
+    if (!/^(0|[1-9][0-9]*)$/.test(si) || i < von || i >= bis || typeof wh !== 'string' || !/^[0-9a-f]{1,33}$/.test(wh)) fehler('Oeffnung: Stelle oder Wert', 'antwort');
     werte.set(i, BigInt('0x' + wh));
   }
   return { werte, salz: inhalt.salz };
@@ -170,17 +174,35 @@ export function oeffnungLesen(schluesselHex: string, chiffratHex: string, K: str
 
 /**
  * Die Art einer Meldung, die Fehler mehrerer Validatoren zusammenfasst (Nr. 140,
- * N2 der Pruefung von #223). netz zuerst: Antwortet einer gerade nicht, kann ein
- * spaeterer Versuch helfen. Sonst hilft er nicht, und es gilt die erste der
- * uebrigen Arten in dieser Reihenfolge: eingabe (eine falsche Adresse kann die
- * Person berichtigen), kette, pruefung, antwort. Ein Grund ohne Art zaehlt als
- * antwort. Die Art waehlt nur den Text der Seite.
+ * N2 der Pruefung von #223): die erste dieser Arten, die unter den Gruenden
+ * vorkommt. netz (einer antwortet gerade nicht, ein spaeterer Versuch kann
+ * helfen), reihenfolge (nur Weg B: eine Antwort fehlt noch, erst sammeln),
+ * eingabe (eine falsche Adresse kann die Person berichtigen), kette (HTTP 409,
+ * auch vor der Finalitaet), pruefung. Jeder andere Grund und einer ohne Art
+ * zaehlt als antwort. Die Art waehlt nur den Text der Seite.
  */
 export function sammelArt(gruende: readonly QuantenSFehler[]): QuantenSArt {
-  for (const art of ['netz', 'eingabe', 'kette', 'pruefung'] as const) {
+  for (const art of ['netz', 'reihenfolge', 'eingabe', 'kette', 'pruefung'] as const) {
     if (gruende.some((g) => g.art === art)) return art;
   }
   return 'antwort';
+}
+
+/** Woran es bei Validator j (seine Nummer, ab 1) lag. */
+interface Grund {
+  j: number;
+  fehler: QuantenSFehler;
+}
+
+/**
+ * Art und Text zu mindestens einem Grund: der Text ist der erste Grund, der die
+ * Art bestimmt, mit der Nummer seines Validators. So nennt die Meldung genau
+ * das, wozu der Text der Seite raet.
+ */
+function sammelGrund(gruende: readonly Grund[]): { art: QuantenSArt; text: string } {
+  const art = sammelArt(gruende.map((g) => g.fehler));
+  const g = gruende.find((x) => x.fehler.art === art) ?? gruende[0];
+  return { art, text: `Validator ${g.j}: ${g.fehler.message}` };
 }
 
 // ------------------------------------------------------------ Oeffnung aus t Anteilen (R9)
@@ -194,7 +216,7 @@ export interface AnteilPaket {
 /**
  * quantenSAnteilOeffnungLesen: das Paket, das Praeparator x dem Validator j fuer
  * diese Stelle b mitgab. Streng wie im Knoten: genau diese Felder, Stellen im
- * Abschnitt, Anteile in F_P.
+ * Abschnitt, Anteile in F_P. Die Meldungen enthalten keinen Text aus dem Paket.
  */
 export function anteilPaketLesen(schluesselHex: string, chiffratHex: string, K: string, b: number, x: number, j: number, von: number, bis: number): AnteilPaket {
   if (chiffratHex.length === 0 || chiffratHex.length > PAKET_MAX || !/^[0-9a-f]+$/.test(chiffratHex)) fehler('Paket: Form oder Groesse', 'antwort');
@@ -216,7 +238,7 @@ export function anteilPaketLesen(schluesselHex: string, chiffratHex: string, K: 
   const anteile = new Map<number, bigint>();
   for (const [si, yh] of Object.entries(inhalt.anteile)) {
     const i = Number(si);
-    if (!/^(0|[1-9][0-9]*)$/.test(si) || i < von || i >= bis || typeof yh !== 'string' || !/^[0-9a-f]{1,32}$/.test(yh)) fehler(`Paket: Stelle ${si}`, 'antwort');
+    if (!/^(0|[1-9][0-9]*)$/.test(si) || i < von || i >= bis || typeof yh !== 'string' || !/^[0-9a-f]{1,32}$/.test(yh)) fehler('Paket: Stelle oder Anteil', 'antwort');
     const y = BigInt('0x' + yh);
     if (y >= P) fehler(`Paket: Anteil an Stelle ${i}`, 'antwort');
     anteile.set(i, y);
@@ -305,7 +327,7 @@ export async function ausAnteilenLaden(
   const v = validatoren.length;
   if (t < 1 || v - 1 < t) fehler(`aus Anteilen: ${v - 1} andere Validatoren, Schwelle ${t}`, 'eingabe');
   const pakete: AnteilPaket[] = [];
-  const gruende: QuantenSFehler[] = [];
+  const gruende: Grund[] = [];
   for (let j = 1; j <= v; j++) {
     if (j === x) continue;
     try {
@@ -316,10 +338,11 @@ export async function ausAnteilenLaden(
       pakete.push(anteilPaketLesen(schluesselHex, c, K, b, x, j, von, bis));
     } catch (e) {
       if (!(e instanceof QuantenSFehler)) throw e;
-      gruende.push(e);
+      gruende.push({ j, fehler: e });
     }
   }
-  if (pakete.length < t) fehler(`aus Anteilen: ${pakete.length} Pakete, verlangt ${t}`, sammelArt(gruende));
+  // Gefragt sind mindestens t Validatoren; jeder ohne Paket hat einen Grund.
+  if (pakete.length < t) fehler(`aus Anteilen: ${pakete.length} Pakete, verlangt ${t} (${sammelGrund(gruende).text})`, sammelGrund(gruende).art);
   const grenze = 1n << BigInt(SALZ_BITS + 2);
   return ausAnteilenZusammensetzen(pakete, t, (werte) => {
     if (werte.size === 0) fehler('aus Anteilen: keine Stelle', 'pruefung');
@@ -347,7 +370,7 @@ async function alleBlaetterHolen(u: Umgebung, api: string, K: string, n: number)
 export function urteilLesen(nach: KettenStand | null, fehl: number, letzter: boolean): 'eingeloest' | 'abgewiesen' | 'tot' | 'frist' {
   if (nach != null && nach.tot === true && nach.urteil != null) {
     if (nach.urteil === 'eingeloest' || nach.urteil === 'tot') return nach.urteil;
-    fehler(`Urteil der Kette unbekannt: ${String(nach.urteil)}`, 'antwort');
+    fehler('Urteil der Kette unbekannt', 'antwort');
   }
   if (nach == null || nach.tot === true) {
     if (letzter) fehler('der Token ist beendet, aber die Kette nennt kein Urteil (eingeloest oder tot ist offen)', 'kette');
@@ -355,7 +378,7 @@ export function urteilLesen(nach: KettenStand | null, fehl: number, letzter: boo
   }
   if (zahl(nach.fehl) === fehl + 1) return 'abgewiesen';
   if (zahl(nach.fehl) === fehl) return 'frist';
-  fehler(`Stand nach der Vorlage unlesbar (fehl ${String(nach.fehl)})`, 'antwort');
+  fehler('Stand nach der Vorlage unlesbar (fehl)', 'antwort');
 }
 
 /** quantenSOeffnungLaden: jede Stelle gegen ihr Blatt, Stellen-Bit = b; Basis und Wert. */
@@ -562,7 +585,7 @@ export async function annehmenAlsStelle(
   if (adressen.some((a) => !ADRESSE.test(a)) || new Set(adressen).size !== adressen.length) fehler('Validatoren: Adresse', 'eingabe');
   let blaetter: string[] = new Array(n).fill('');
   const fehlend: number[] = [];
-  const gruende: QuantenSFehler[] = [];
+  const gruende: Grund[] = [];
   for (let x = 1; x <= v; x++) {
     let ab;
     try {
@@ -571,7 +594,7 @@ export async function annehmenAlsStelle(
       // R9: kein Abschnitt -- ein anderer Validator nennt alle Blaetter.
       if (!(e instanceof QuantenSFehler)) throw e;
       fehlend.push(x);
-      gruende.push(e);
+      gruende.push({ j: x, fehler: e });
       continue;
     }
     abschnittPruefen(ab, K, n, v, x, adressen[x - 1]);
@@ -587,7 +610,7 @@ export async function annehmenAlsStelle(
         alle = await alleBlaetterHolen(u, validatoren[j - 1].api, K, n);
       } catch (e) {
         if (!(e instanceof QuantenSFehler)) throw e;
-        gruende.push(e);
+        gruende.push({ j, fehler: e });
         continue;
       }
       const kandidat = [...blaetter];
@@ -596,10 +619,10 @@ export async function annehmenAlsStelle(
         for (let i = a.von; i < a.bis; i++) kandidat[i] = alle[i];
       }
       if (mitArt('antwort', () => merkleWurzel(kandidat)) === wurzel) voll = kandidat;
-      else gruende.push(new QuantenSFehler(`Blaetter von Validator ${j} ergeben nicht die Wurzel`, 'pruefung'));
+      else gruende.push({ j, fehler: new QuantenSFehler('Blaetter ergeben nicht die Wurzel', 'pruefung') });
     }
-    // gruende[0] gehoert zu fehlend[0]; seine Meldung (abschnittHolen) enthaelt keinen Text des Validators.
-    if (!voll) fehler(`Validator ${fehlend.join(', ')}: kein Abschnitt, und kein anderer nannte passende Blaetter (${gruende[0].message})`, sammelArt(gruende));
+    // Die Meldungen der Gruende (abschnittHolen, alleBlaetterHolen) enthalten keinen Text des Validators.
+    if (!voll) fehler(`Validator ${fehlend.join(', ')}: kein Abschnitt, und kein anderer nannte passende Blaetter (${sammelGrund(gruende).text})`, sammelGrund(gruende).art);
     blaetter = voll;
   }
   if (mitArt('antwort', () => merkleWurzel(blaetter)) !== wurzel) fehler('die Blaetter ergeben nicht die Wurzel auf der Kette', 'pruefung');
@@ -618,7 +641,9 @@ export async function annehmenAlsStelle(
         o = oeffnungLesen(schluesselHex, ch, K, b, x, a.von, a.bis);
         break;
       }
-      // R9: der Praeparator gibt sie nicht -- aus t Paketen der anderen.
+      // R9: der Praeparator gibt sie nicht -- aus t Paketen der anderen. runde
+      // haelt nur die Gruende dieses Versuchs, hoechstens zwei: Was frueher
+      // scheiterte, zaehlt am Ende nicht mehr.
       const runde = [ch];
       if (v - 1 >= t) {
         try {
@@ -629,10 +654,12 @@ export async function annehmenAlsStelle(
           runde.push(e);
         }
       }
-      if (u.jetzt() >= ende) {
+      // reihenfolge (nur Weg B): die Antwort fehlt im Geraet. Die gesicherten
+      // Antworten aendern sich beim Warten nicht, also sofort melden.
+      if (u.jetzt() >= ende || ch.art === 'reihenfolge') {
         // HTTP 409: der Validator antwortet, gibt sie aber (noch) nicht heraus.
         if (ch.art === 'kette') fehler('Oeffnung: der Validator gibt sie nicht heraus (Bindung und Wahl noch nicht final?)', 'kette');
-        fehler(`Oeffnung: Validator ${x} gibt sie nicht: ${ch.message}`, sammelArt(runde));
+        fehler(`Oeffnung: Validator ${x} gibt sie nicht: ${runde.map((g) => g.message).join('; ')}`, sammelArt(runde));
       }
       await u.warten(NACHFRAGEN_MS);
     }
