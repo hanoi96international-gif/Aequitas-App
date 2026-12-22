@@ -116,10 +116,14 @@ export class SendenUnklar extends Error {
  * sie sind eine klare Ablehnung. Jeder andere Text ist es nicht: Der Knoten kann
  * trotz eines Fehlers gebucht haben ("transfer applied but not durable",
  * "outcome unknown"), oder die Meldung meint diese Ueberweisung selbst ("already
- * known", "nonce too low", "nonce already reserved").
+ * known", "nonce too low", "nonce already reserved", "nonce unknown"). Auch
+ * "has not produced a block" und "MB of disk left" fehlen hier mit Absicht: So
+ * antwortet auch ein Folgeknoten, der an den Leiter weiterleiten wollte und keine
+ * Antwort bekam, und der Leiter kann da schon gebucht haben. Bei "server busy" und
+ * "rate limited" loest das der Knoten (docs/OFFEN.md im Haupt-Repo, Nr. 162).
  */
 const KLARE_ABLEHNUNG =
-  /insufficient (balance|funds)|free address|wealth cap|self-transfer not allowed|invalid transfer amount|nonce too high|nonce unknown|server busy|rate limited|does not accept|has not produced a block|MB of disk left|nimmt (gerade nichts an|keine)|zahlt nur das Protokoll|EIP-155|(missing|invalid) params/i;
+  /insufficient (balance|funds)|free address|wealth cap|self-transfer not allowed|invalid transfer amount|nonce too high|server busy|rate limited|does not accept|nimmt (gerade nichts an|keine)|zahlt nur das Protokoll|EIP-155|(missing|invalid) params/i;
 /** Steht das dabei, zaehlt auch ein bekannter Grund nicht. */
 const NICHT_KLAR = /not durable|outcome unknown|forward|weiterleiten/i;
 const klarerGrund = (text: unknown): boolean => typeof text === 'string' && KLARE_ABLEHNUNG.test(text) && !NICHT_KLAR.test(text);
