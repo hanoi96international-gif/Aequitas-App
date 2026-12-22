@@ -563,6 +563,9 @@ export interface Bestellung {
  * annehmen: quantenSInhaberinAnnehmen. Die Abschnitte kommen direkt von den
  * Validatoren (abholen) oder aus einem Paket; die Validatoren (Adressen in der
  * Reihenfolge der Abschnitte) nennt die App selbst. Wirft bei jeder Abweichung.
+ * Ein Formfehler von K und Validatoren hat die Art eingabe, auch wenn der
+ * Aufrufer sie aus dem Zustand im Geraet nimmt (paketAbholen; dort erscheint
+ * nur die Meldung, in der Liste der abgewiesenen Pakete).
  */
 export function annehmen(o: {
   schluessel: string;

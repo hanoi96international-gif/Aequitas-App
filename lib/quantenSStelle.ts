@@ -109,7 +109,12 @@ export function probeTeilHash(K: string, b: number, j: number, salzHex: string, 
   );
 }
 
-/** quantenSProbeV2Pruefen: aus Stichprobe und Salzen die Bindung (hex). */
+/**
+ * quantenSProbeV2Pruefen: aus Stichprobe und Salzen die Bindung (hex). Ein
+ * Formfehler hat die Art eingabe, auch in annehmenAlsStelle, wo beide von den
+ * Validatoren kommen; dort sind Salze, Stellen und ihre Zahl vorher geprueft
+ * (oeffnungLesen, anteilPaketLesen, oeffnungLaden).
+ */
 export function probeV2Pruefen(K: string, b: number, n: number, v: number, probe: number[], salze: string[]): string {
   if (b !== 0 && b !== 1) fehler('Stichprobe v2: Stelle', 'eingabe');
   if (v < 1 || n < v || n > N_MAX || salze.length !== v) fehler('Stichprobe v2: ein Salz je Abschnitt', 'eingabe');

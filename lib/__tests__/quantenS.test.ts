@@ -201,7 +201,7 @@ describe('quantenS: annehmen gegen die Kette', () => {
     const a = ab[i];
     a.sig = unterschreiben(
       V.abschnitte[i].validator_schluessel_nur_test,
-      antwortNachricht(V.k, a.x, a.von, a.bis, hashListe(a.blaetter), a.fuer_inhaberin, a.buendel_hash, a.buendel_sig_hash, a.teile, a.zaehlung),
+      antwortNachricht(V.k, a.x, a.von, a.bis, hashListe(a.blaetter), a.fuer_inhaberin, a.buendel_hash, a.buendel_sig_hash, a.teile, a.zaehlung, a.basen_hash),
     );
     return ab;
   };
@@ -277,6 +277,9 @@ describe('quantenS: annehmen gegen die Kette', () => {
     expect(fehlerVon(() => lauf({ abschnitte: neuUnterschrieben(1, (a) => (a.zaehlung![1] = [a.zaehlung![1][0], 2])) }))).toEqual(erwartet('pruefung', 'BEFUND: nach den Zaehlungen der Validatoren bestuende die ehrliche Vorlage an Stelle 1 nicht'));
     expect(fehlerVon(() => lauf({ abschnitte: neuUnterschrieben(0, (a) => (a.fuer_inhaberin = V.falsch_fuer_inhaberin)) }))).toEqual(erwartet('pruefung', 'nicht fuer diesen Schluessel'));
     expect(fehlerVon(() => lauf({ validatoren: [validatoren[1], validatoren[0]] }))).toEqual(erwartet('pruefung', 'Abschnitt 1 ist nicht von Validator 1 unterschrieben'));
+    // Die Bestellung nennt die Basen im Klartext; der Validator unterschreibt
+    // den Hash eines Chiffrats, das die Inhaberin ihm nie schickte.
+    expect(fehlerVon(() => lauf({ abschnitte: neuUnterschrieben(0, (a) => (a.basen_hash = '11'.repeat(32))) }))).toEqual(erwartet('pruefung', 'BEFUND: Validator 1 hat nicht in den eigenen Basen praepariert (Chiffrat getauscht)'));
     // antwort: der Stand oder ein Abschnitt hat nicht die erwartete Form,
     // auch ein Blatt oder Teil-Hash, den der Validator so unterschrieben hat.
     // Das Blatt prueft erst merkleWurzel (mit mitArt); die Teil-Hashes prueft

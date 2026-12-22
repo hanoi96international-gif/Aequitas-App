@@ -285,6 +285,8 @@ describe('Nr. 140 Teil 2d: Arten der Fehler der Hülle', () => {
   });
 
   test('öffnen: ein Brief oder eine Hülle in falscher Form ist antwort', () => {
+    // Gültiges Hex, aber kürzer als ein Chiffrat: der Formfehler kommt aus eciesOeffnen.
+    expect(artVon(() => oeffnen(B, '04', JETZT))).toEqual({ art: 'antwort', meldung: 'Chiffrat: zu kurz' });
     for (const brief of ['zz', 'a', '', 'AB', 'ab'.repeat(INHALT_MAX + 1), 5, null]) {
       expect([brief, artVon(() => oeffnen(B, brief as string, JETZT))]).toEqual([brief, { art: 'antwort', meldung: 'Brief: Form' }]);
     }
