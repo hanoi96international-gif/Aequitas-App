@@ -490,6 +490,9 @@ describe('walletConnectSigner: Fehler beim Senden', () => {
     ['Anfrage unbekannt', mitCode(4200, 'kenne ich nicht'), 'wallet.errUnknown (kenne ich nicht)'],
     ['Kette unbekannt', mitCode(4902, 'ein neuer Grund'), 'wallet.errUnknown (ein neuer Grund)'],
     ['Anfrage ungueltig', mitCode(-32602, 'ein neuer Grund'), 'wallet.errUnknown (ein neuer Grund)'],
+    ['Anfrage unlesbar', mitCode(-32700, 'ein neuer Grund'), 'wallet.errUnknown (ein neuer Grund)'],
+    ['keine Anfrage', mitCode(-32600, 'ein neuer Grund'), 'wallet.errUnknown (ein neuer Grund)'],
+    ['Methode unbekannt', mitCode(-32601, 'ein neuer Grund'), 'wallet.errUnknown (ein neuer Grund)'],
     ['fremdes Netz', new Error('Invalid chainId'), 'wallet.errUnknown (Invalid chainId)'],
     ['Netz unbekannt', new Error('Unrecognized chain'), 'wallet.errUnknown (Unrecognized chain)'],
   ])('klar abgelehnt: %s', async (_name, fehler, text) => {

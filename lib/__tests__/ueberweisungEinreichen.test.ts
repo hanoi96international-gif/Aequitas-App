@@ -128,10 +128,12 @@ describe('Was die Seite nach dem Einreichen sagt', () => {
 
   it.each<[string, Antwort, string]>([
     ['zu wenig Guthaben', fehler('insufficient funds'), 'wallet.err_guthaben'],
+    ['zu wenig Guthaben, Text des Knotens', fehler('Transfer failed: insufficient balance (have 1.000000 after demurrage, need 2.000000)', -32603), 'wallet.err_guthaben'],
     ['Nonce zu hoch', fehler('nonce too high: 9 (next allowed 7)'), 'wallet.err_nonce'],
     ['beschaeftigt', fehler('server busy: earlier transfers of this sender are still being written, try again shortly', -32005), 'wallet.err_beschaeftigt'],
     ['freie Adresse voll', fehler('recipient is a free address and may hold at most 1000 AEQ'), 'wallet.err_freieAdresseVoll'],
     ['nimmt keine an', fehler('this node does not accept transfers'), 'wallet.err_nichtAngenommen'],
+    ['nur lesend', fehler('dieser Knoten nimmt keine Ueberweisungen an (ANNAHME_ROLLE=nur_lesend) -- er traegt Lesungen und Registrierung weiter'), 'wallet.err_nichtAngenommen'],
     ['nimmt gerade nichts an', fehler('dieser Knoten nimmt gerade nichts an'), 'wallet.errUnknown (dieser Knoten nimmt gerade nichts an)'],
     ['zu viele Anfragen', fehler('rate limited: too many requests, try again shortly', -32005), 'wallet.err_beschaeftigt'],
     ['Vermoegensgrenze', fehler('Transfer failed: recipient would exceed the wealth cap of 1 AEQ', -32603), 'wallet.errUnknown (Transfer failed: recipient would exceed the wealth cap of 1 AEQ)'],
@@ -139,6 +141,7 @@ describe('Was die Seite nach dem Einreichen sagt', () => {
     ['Betrag ungueltig', fehler('Transfer failed: invalid transfer amount: 0', -32603), 'wallet.errUnknown (Transfer failed: invalid transfer amount: 0)'],
     ['Kette falsch', fehler('transaction must be replay-protected with chain id 1926 (EIP-155)'), 'wallet.errUnknown (transaction must be replay-protected with chain id 1926 (EIP-155))'],
     ['Anfrage ungueltig', fehler('invalid params', -32602), 'wallet.errUnknown (invalid params)'],
+    ['Anfrage ohne Angaben', fehler('Missing params', -32602), 'wallet.errUnknown (Missing params)'],
   ])('klar abgelehnt: %s', async (_name, a, text) => {
     expect(await aufbau({ [A]: beimEinreichen(a) }).anzeige()).toBe(text);
   });
