@@ -1278,7 +1278,7 @@ export interface Translations {
     phraseFalsch: string;
     /** Die Wallet hat hier schon einen anderen Tresor (TRESOR_ANDERER in lib/tresor.ts). */
     anderer: string;
-    /** Einrichten abgewiesen, weil ein frueheres noch auf das Geraet wartet (TRESOR_WARTET in lib/tresor.ts). */
+    /** Einrichten abgewiesen, weil ein frueheres oder ein Entfernen noch auf das Geraet wartet (TRESOR_WARTET in lib/tresor.ts). */
     einrichtenWartet: string;
     /** Oeffnet das Einrichten, obwohl die Tresor-Adresse bekannt ist, und der Hinweis dort. */
     neuKnopf: string;

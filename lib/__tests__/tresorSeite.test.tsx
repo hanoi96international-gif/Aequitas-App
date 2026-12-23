@@ -1108,19 +1108,33 @@ describe('Tresor-Seite: Senden', () => {
   it.each([
     ['unklar', { ok: false, meldung: 'unklar' }, 'wallet.unklar'],
     ['frueher gebucht', { ok: false, meldung: 'offen_gebucht', erledigt: async () => undefined }, 'tresor.offenGebucht'],
-  ])('wechselt die Wallet, bleibt stehen, was aus dem Senden wurde: %s', async (_name, ergebnis, key) => {
-    mockSenden.mockResolvedValue(ergebnis);
+    ['gebucht', GEBUCHT, 'tresor.fertig'],
+    ['keine Antwort bis zur Frist der Seite', null, 'wallet.unklar'],
+  ])('wechselt die Wallet, bleibt stehen, was aus dem Senden wurde, mit der Adresse des Tresors davor: %s', async (_name, ergebnis, key) => {
+    mockSenden.mockImplementation(() => (ergebnis ? Promise.resolve(ergebnis) : new Promise(() => {})));
     const r = await seite();
     const { lauf } = await senden(r);
     await act(async () => {
+      if (!ergebnis) jest.advanceTimersByTime(165_000);
       await lauf;
     });
     await fertig();
+    const DAVOR = '0x2222…2222: ';
     expect(text(r)).toContain(key);
-    mockSigner = { ...WALLET_A, address: '0x' + '22'.repeat(20) };
-    await act(async () => r.update(<Tresor />));
-    await fertig();
+    expect(text(r)).not.toContain(DAVOR);
+    const wechsle = async (address: string, tresor: any) => {
+      mockAdresse.mockImplementation(async () => tresor);
+      mockSigner = { ...WALLET_A, address };
+      await act(async () => r.update(<Tresor />));
+      await fertig();
+    };
+    await wechsle('0x' + '33'.repeat(20), '0x' + '44'.repeat(20));
+    expect(text(r)).toContain(DAVOR + key);
+    await wechsle('0x' + '55'.repeat(20), null);
+    expect(text(r)).toContain(DAVOR + key);
+    await wechsle(WALLET_A.address, TRESOR);
     expect(text(r)).toContain(key);
+    expect(text(r)).not.toContain(DAVOR);
   });
 
   it('Seite geschlossen, dann kommt die Bestaetigung: erledigt() nie', async () => {
@@ -1250,6 +1264,7 @@ describe('Tresor-Seite: Einzahlen', () => {
     offen = null;
     jest.restoreAllMocks();
     mockSigner = WALLET_A;
+    mockAdresse.mockImplementation(async () => TRESOR);
   });
 
   it.each([
@@ -1257,8 +1272,9 @@ describe('Tresor-Seite: Einzahlen', () => {
     ['beschaeftigt', vomKnoten('server busy'), 'wallet.err_beschaeftigt'],
     ['unbekannter Grund', vomKnoten('ein neuer Grund'), 'wallet.errUnknown (ein neuer Grund)'],
     ['Zeitueberschreitung', Object.assign(new Error('x'), { code: 'TIMEOUT' }), 'wallet.err_sendenUnklar'],
-  ])('%s', async (_name, fehler, erwartet) => {
-    const sendTransaction = jest.fn(async () => { throw fehler; });
+    ['gelungen', null, 'tresor.fertig'],
+  ])('%s; nach einem Wechsel des Tresors steht seine Adresse davor', async (_name, fehler, erwartet) => {
+    const sendTransaction = jest.fn(async () => { if (fehler) throw fehler; });
     mockSigner = { ...WALLET_A, sendTransaction } as any;
     const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
     const r = await seite();
@@ -1268,5 +1284,11 @@ describe('Tresor-Seite: Einzahlen', () => {
     expect(sendTransaction).toHaveBeenCalledWith({ to: TRESOR, value: 1_500_000_000_000_000_000n });
     expect(text(r)).toContain(erwartet);
     expect(text(r)).not.toContain('could not coalesce');
+    expect(text(r)).not.toContain('0x2222…2222: ');
+    mockAdresse.mockImplementation(async () => '0x' + '44'.repeat(20));
+    mockSigner = { ...WALLET_A, address: '0x' + '33'.repeat(20) };
+    await act(async () => r.update(<Tresor />));
+    await fertig();
+    expect(text(r)).toContain('0x2222…2222: ' + erwartet);
   });
 });

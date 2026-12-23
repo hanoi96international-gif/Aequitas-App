@@ -37,6 +37,7 @@ import { pruefeSenden, SENDE_FEHLER_TEXT, tresorFehler } from '@/lib/tresorSende
 import { betragText, sendeFehlerText, type WirtschaftKonto } from '@/lib/ueberweisung';
 import { getBalance, getWirtschaftKonto } from '@/lib/api';
 import { umzugStand } from '@/lib/umzug';
+import { kurzeAdresse } from '@/lib/validatorNamen';
 import { WALLET_MELDUNG_MAX, fehlerMeldung } from '@/lib/quantenS';
 
 /** Wo das Menschsein steht und ob der Umzug in den Tresor moeglich ist. */
@@ -78,8 +79,10 @@ export default function Tresor() {
   // entfernt: Die Meldung gilt dem Entfernen des Tresors. Sie steht noch da, wenn
   // die Person das Einrichten oeffnet oder verlaesst, aber nicht unter einer
   // anderen Wallet. Bei den uebrigen ist es umgekehrt: Was aus einem Senden
-  // wurde, soll die Person auch nach einem Wechsel noch lesen koennen.
-  const [meldung, setMeldung] = useState<{ ok: boolean; text: string; entfernt?: boolean } | null>(null);
+  // wurde, soll die Person auch nach einem Wechsel noch lesen koennen. tresor:
+  // die Adresse, um die es beim Senden oder Einzahlen ging. Zeigt die Seite
+  // inzwischen einen anderen Tresor oder keinen, steht sie vor der Meldung.
+  const [meldung, setMeldung] = useState<{ ok: boolean; text: string; entfernt?: boolean; tresor?: string } | null>(null);
   const [mensch, setMensch] = useState<MenschStand | null>(null);
   // Das Einrichten mit der Seed-Phrase, obwohl die Tresor-Adresse bekannt ist:
   // Die Person hat es geoeffnet, oder der Schluessel des angezeigten Tresors
@@ -326,10 +329,10 @@ export default function Tresor() {
           try {
             await withTimeout(signer.sendTransaction({ to: adresse, value: wei }), TIMEOUT_MS, t('trade.signTimeout'));
             setEinzahlen('');
-            setMeldung({ ok: true, text: t('tresor.fertig') });
+            setMeldung({ ok: true, text: t('tresor.fertig'), tresor: adresse });
             setTimeout(laden, 3000);
           } catch (e: any) {
-            setMeldung({ ok: false, text: sendeFehlerText(e, t) });
+            setMeldung({ ok: false, text: sendeFehlerText(e, t), tresor: adresse });
           } finally {
             setLaeuft(false);
           }
@@ -361,16 +364,16 @@ export default function Tresor() {
               await senden(p.an, p.wei, von, (r) => {
                 if (r === 'unklar') {
                   // Eingereicht sein kann die Ueberweisung trotzdem.
-                  setMeldung({ ok: false, text: t('wallet.unklar') });
+                  setMeldung({ ok: false, text: t('wallet.unklar'), tresor: von });
                 } else if (r.ok) {
                   setAn('');
                   setBetrag('');
-                  setMeldung({ ok: true, text: t('tresor.fertig') });
+                  setMeldung({ ok: true, text: t('tresor.fertig'), tresor: von });
                   setTimeout(laden, 3000);
                 } else {
                   if (r.meldung === 'kein_tresor' && walletJetzt.current === wallet) setNeuEinrichten(true);
                   const f = tresorFehler(r);
-                  setMeldung({ ok: false, text: t(f.key, f.grund !== undefined ? { grund: f.grund } : undefined) });
+                  setMeldung({ ok: false, text: t(f.key, f.grund !== undefined ? { grund: f.grund } : undefined), tresor: von });
                   // Ein frueheres Senden ist oder kann gebucht sein: Guthaben
                   // neu laden, damit die Person es pruefen kann.
                   if (r.meldung === 'offen_gebucht' || r.meldung === 'offen_unklar') laden();
@@ -541,7 +544,11 @@ export default function Tresor() {
         )}
 
         {laeuft ? <ActivityIndicator color={theme.accent} style={S.abstand} /> : null}
-        {meldung ? <Text style={meldung.ok ? S.gut : S.fehler}>{meldung.text}</Text> : null}
+        {meldung ? (
+          <Text style={meldung.ok ? S.gut : S.fehler}>
+            {meldung.tresor && meldung.tresor !== adresse ? `${kurzeAdresse(meldung.tresor)}: ${meldung.text}` : meldung.text}
+          </Text>
+        ) : null}
       </ScrollView>
     </SafeAreaView>
   );
