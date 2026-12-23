@@ -1,19 +1,20 @@
 // Zeigt eine eben erzeugte Phrase zum Aufschreiben: die Warnung, die Woerter
-// mit Nummern, das Kopieren und das Haekchen "gesichert" (app/onboarding.tsx, app/tresor.tsx).
+// mit Nummern, das Kopieren und das Haekchen "gesichert" (app/onboarding.tsx,
+// app/tresor.tsx, app/unternehmen.tsx).
 // Die Komponente speichert die Phrase nicht; nur kopieren() haelt sie im
 // Speicher, bis die Zwischenablage geleert ist oder die Versuche oder ihre Zeit um sind.
 import React from 'react';
 import { Alert, AppState, Platform, StyleSheet, Text, TouchableOpacity, View, type NativeEventSubscription } from 'react-native';
-import * as Clipboard from 'expo-clipboard';
+import * as PhrasenSchutz from 'phrasen-schutz';
 import { useLanguage } from '@/contexts/LanguageContext';
 import { theme } from '@/constants/aequitas-theme';
 import { withTimeout } from '@/lib/signer';
 
-/** So lange bleibt eine kopierte Phrase in der Zwischenablage, solange die App vorn ist. */
+/** So lange bleibt eine kopierte Phrase in der Zwischenablage, auf Android nur, wenn die App dann vorn ist. */
 export const ZWISCHENABLAGE_MS = 45_000;
 /** So oft versucht kopieren() das Leeren danach hoechstens. */
 export const LEER_VERSUCHE = 10;
-/** Antwortet das System so lange nicht, gilt ein Versuch als gescheitert. Genug Zeit fuer die Frage von iOS, ob die App einfuegen darf. */
+/** Antwortet das System so lange nicht, gilt ein Versuch als gescheitert. */
 export const LEER_VERSUCH_MS = 60_000;
 /** So lange nach dem ersten Versuch wartet es hoechstens auf einen, der gelingt. */
 export const LEER_HOECHSTENS_MS = 3_600_000;
@@ -25,24 +26,25 @@ let beenden: (() => void) | null = null;
 let kopieNr = 0;
 
 /**
- * Kopiert die Phrase und leert die Zwischenablage nach ZWISCHENABLAGE_MS, wenn
- * dann noch genau sie darin steht: Andere Apps koennen die Zwischenablage
- * lesen, und was die Person inzwischen kopiert hat, bleibt.
+ * Kopiert die Phrase fuer ZWISCHENABLAGE_MS (modules/phrasen-schutz). iOS
+ * loescht sie dann selbst. Android kann das nicht; dort leert die App die
+ * Zwischenablage, wenn noch genau die Phrase darin steht: Andere Apps koennen
+ * sie lesen, und was die Person inzwischen kopiert hat, bleibt.
  *
  * Im Hintergrund stehen die Uhren der App still, und Android gibt die
- * Zwischenablage nur der App mit Fokus; sonst ist sie leer zu lesen. Darum
- * versucht kopieren() es nach der Frist bei jeder Rueckkehr der App wieder, bis
- * es etwas gelesen hat. Android meldet eine Rueckkehr meist zweimal (aktiv, dann
- * Fokus): LEER_VERSUCHE sind dort etwa halb so viele Rueckkehren.
+ * Zwischenablage nur der App mit Fokus. Darum versucht kopieren() es nach der
+ * Frist bei jeder Rueckkehr der App wieder, bis es etwas gelesen hat. Android
+ * meldet eine Rueckkehr meist zweimal (aktiv, dann Fokus): LEER_VERSUCHE sind
+ * etwa halb so viele Rueckkehren.
  */
 async function kopieren(phrase: string): Promise<void> {
-  await Clipboard.setStringAsync(phrase);
+  await PhrasenSchutz.kopieren(phrase, ZWISCHENABLAGE_MS);
+  if (Platform.OS !== 'android') return;
   beenden?.();
   const nr = ++kopieNr;
   let versuche = 0;
   let liest = false;
   let nochmal = false;
-  let warWeg = false;
   const hoerer: NativeEventSubscription[] = [];
   const uhren: ReturnType<typeof setTimeout>[] = [];
   const nach = (ms: number, tu: () => void) => void uhren.push(setTimeout(tu, ms));
@@ -52,36 +54,22 @@ async function kopieren(phrase: string): Promise<void> {
     if (kopieNr === nr) beenden = null;
   };
   const leeren = async () => {
-    // Immer nur ein Versuch zugleich: Zwei koennten beide die Phrase lesen, und
-    // der zweite leerte, was die Person dazwischen kopiert hat.
+    // Immer nur ein Versuch zugleich; kommt dabei der Fokus, folgt gleich noch einer.
     nochmal = liest;
     if (liest) return;
     liest = true;
-    // Eine spaete Antwort nach LEER_VERSUCH_MS zaehlt nicht mehr.
-    warWeg = AppState.currentState !== 'active';
-    const da = await withTimeout(Clipboard.getStringAsync(), LEER_VERSUCH_MS, 'zwischenablage').catch(() => null);
+    const was = await withTimeout(PhrasenSchutz.leerenWennNoch(phrase), LEER_VERSUCH_MS, 'zwischenablage').catch(() => 'unlesbar');
     // Inzwischen neu kopiert: Dann gilt deren Frist.
     if (kopieNr !== nr) return;
-    // iOS kennt die Regel mit dem Fokus nicht: Was vorn leer zu lesen ist, ist
-    // leer, oder die Person hat das Lesen abgelehnt. Sie wird nicht noch einmal
-    // gefragt. Die Frage selbst macht die App hoechstens inaktiv.
-    const leerGilt = Platform.OS === 'ios' && !warWeg;
-    const fertig =
-      da === phrase
-        ? await withTimeout(Clipboard.setStringAsync(''), LEER_VERSUCH_MS, 'zwischenablage').then(() => true, () => false)
-        : da !== null && (da !== '' || leerGilt);
     liest = false;
-    if (fertig || ++versuche >= LEER_VERSUCHE) ende();
+    if (was !== 'unlesbar' || ++versuche >= LEER_VERSUCHE) ende();
     else if (nochmal) void leeren();
   };
   nach(ZWISCHENABLAGE_MS, () => {
     hoerer.push(
-      AppState.addEventListener('change', (stand) => {
-        if (stand === 'background') warWeg = true;
-        if (stand === 'active') void leeren();
-      })
+      AppState.addEventListener('change', (stand) => void (stand === 'active' && leeren())),
+      AppState.addEventListener('focus', () => void leeren())
     );
-    if (Platform.OS === 'android') hoerer.push(AppState.addEventListener('focus', () => void leeren()));
     nach(LEER_HOECHSTENS_MS, () => nach(LEER_NACHFRIST_MS, ende));
     void leeren();
   });

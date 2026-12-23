@@ -57,6 +57,7 @@
     "expo-web-browser": "~15.0.11",
     "fflate": "0.8.3",
     "mediapipe-hand-detector": "file:./modules/mediapipe-hand-detector",
+    "phrasen-schutz": "file:./modules/phrasen-schutz",
     "react": "19.1.0",
     "react-dom": "19.1.0",
     "react-native": "0.81.5",

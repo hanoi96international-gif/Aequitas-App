@@ -11,6 +11,7 @@ import { withTimeout } from '@/lib/signer';
 import { sendeFehlerText } from '@/lib/ueberweisung';
 import { WALLET_MELDUNG_MAX, fehlerMeldung } from '@/lib/quantenS';
 import { Kasse } from '@/components/Kasse';
+import PhraseSichern from '@/components/PhraseSichern';
 import {
   ausPhrase,
   auszahlen,
@@ -298,14 +299,14 @@ function Anmelden(props: {
         ) : (
           <>
             <Text style={S.sub}>{t('firma.phraseTitel')}</Text>
-            <Text style={S.phrase} selectable>
-              {neu.phrase}
-            </Text>
-            <Text style={S.warnung}>{t('firma.phraseHinweis')}</Text>
-            <TouchableOpacity style={S.checkRow} onPress={() => setAufgeschrieben((v) => !v)}>
-              <View style={[S.checkbox, aufgeschrieben && S.checkboxAn]}>{aufgeschrieben ? <Text style={S.btnText}>✓</Text> : null}</View>
-              <Text style={S.body}>{t('firma.phraseBestaetigt')}</Text>
-            </TouchableOpacity>
+            <PhraseSichern
+              phrase={neu.phrase}
+              warnung={t('firma.phraseHinweis')}
+              bestaetigung={t('firma.phraseBestaetigt')}
+              gesichert={aufgeschrieben}
+              onGesichert={() => setAufgeschrieben((v) => !v)}
+              testID="firma-phrase-bestaetigt"
+            />
             <TouchableOpacity style={[S.btn, (!aufgeschrieben || laeuft) && { opacity: 0.5 }]} onPress={eroeffnen} disabled={!aufgeschrieben || laeuft || !signer}>
               {laeuft ? <ActivityIndicator color="#fff" /> : <Text style={S.btnText}>{t('firma.eroeffnenBtn')}</Text>}
             </TouchableOpacity>
@@ -333,7 +334,6 @@ const S = StyleSheet.create({
   body: { color: theme.muted, fontSize: 13, lineHeight: 19, marginBottom: 8, flexShrink: 1 },
   klein: { color: theme.muted, fontSize: 11.5, lineHeight: 16, marginTop: 6 },
   mono: { color: theme.muted, fontSize: 11, fontFamily: theme.fontMono, marginBottom: 8 },
-  phrase: { color: theme.text, fontSize: 15, fontFamily: theme.fontMono, lineHeight: 24, backgroundColor: theme.bg, borderRadius: 8, padding: 12 },
   warnung: { color: theme.gold, fontSize: 12, lineHeight: 18, marginTop: 10 },
   ok: { color: theme.neon, fontSize: 13, lineHeight: 19, marginTop: 10 },
   fehler: { color: '#ff6b6b', fontSize: 13, lineHeight: 19 },
@@ -353,7 +353,4 @@ const S = StyleSheet.create({
   zeile: { flexDirection: 'row', justifyContent: 'space-between', paddingVertical: 6, borderBottomWidth: 1, borderBottomColor: theme.border },
   ein: { color: theme.neon, fontSize: 13, fontWeight: '700' },
   aus: { color: theme.text, fontSize: 13 },
-  checkRow: { flexDirection: 'row', alignItems: 'center', gap: 10, marginTop: 12 },
-  checkbox: { width: 22, height: 22, borderRadius: 6, borderWidth: 1, borderColor: theme.border, alignItems: 'center', justifyContent: 'center' },
-  checkboxAn: { backgroundColor: theme.accent, borderColor: theme.accent },
 });

@@ -6,13 +6,15 @@
  * steht das Unternehmen danach in der Liste. Nur im Gutfall laeuft fertig()
  * und liest die Liste neu. Scheitert die Abfrage, ist das Konto kein
  * Unternehmen oder scheitert schon das Schreiben des Schluessels, liest beim
- * Druecken niemand die Liste.
+ * Druecken niemand die Liste. Beim Anmelden zeigt PhraseSichern die neue
+ * Phrase, nie als markierbaren Text.
  */
 import React from 'react';
 const TestRenderer: any = require('react-test-renderer');
 const { act } = TestRenderer;
 
 const mockAblage = new Map<string, string>();
+let mockSigner: any = null;
 jest.mock('expo-secure-store', () => ({
   canUseBiometricAuthentication: jest.fn(() => false),
   getItemAsync: jest.fn(async (k: string) => mockAblage.get(k) ?? null),
@@ -32,14 +34,16 @@ jest.mock('expo-local-authentication', () => ({
 jest.mock('expo-router', () => ({ router: { push: jest.fn(), back: jest.fn() } }));
 jest.mock('react-native-safe-area-context', () => ({ SafeAreaView: ({ children }: any) => children }));
 jest.mock('@/contexts/LanguageContext', () => ({ useLanguage: () => ({ t: (k: string) => k, lang: 'de' }) }));
-jest.mock('@/contexts/WalletContext', () => ({ useWallet: () => ({ address: null, signer: null }) }));
+jest.mock('@/contexts/WalletContext', () => ({ useWallet: () => ({ address: mockSigner?.address ?? null, signer: mockSigner }) }));
 jest.mock('@/lib/signer', () => ({ withTimeout: (p: Promise<any>) => p }));
 jest.mock('@/lib/api', () => ({ getWirtschaftKonto: jest.fn(), postUnternehmen: jest.fn() }));
 jest.mock('@/components/Kasse', () => ({ Kasse: () => null }));
+jest.mock('phrasen-schutz', () => ({ kopieren: jest.fn(async () => undefined), leerenWennNoch: jest.fn(async () => 'geleert') }));
 
 import * as SecureStore from 'expo-secure-store';
 import { getWirtschaftKonto } from '@/lib/api';
 import Unternehmen from '../../app/unternehmen';
+import PhraseSichern from '../../components/PhraseSichern';
 
 const PHRASE = 'test test test test test test test test test test test junk';
 
@@ -124,5 +128,35 @@ describe('Unternehmen wiederherstellen: Meldung', () => {
     expect(text).toContain('common.failedTryAgain');
     expect(text).not.toContain('firma.phraseFalsch');
     expect(listeBeimDruecken).toBe(0);
+  });
+});
+
+// Die neue Phrase zeigt PhraseSichern: Kopieren nur ueber den Knopf, der die
+// Kopie schuetzt. Als markierbarer Text landete sie ohne Kennzeichen und ohne
+// Ablauf in der Zwischenablage.
+describe('Unternehmen anmelden: die neue Phrase', () => {
+  it('Missbrauch: kein markierbarer Text; eroeffnen geht erst nach dem Haekchen', async () => {
+    mockAblage.clear();
+    mockSigner = { address: '0x' + '11'.repeat(20), signMessage: jest.fn() };
+    let r: any;
+    await act(async () => {
+      r = TestRenderer.create(<Unternehmen />);
+    });
+    await act(async () => new Promise<void>((ok) => setImmediate(ok)));
+    const knopf = (text: string) => r.root.findAll((n: any) => typeof n.type !== 'string' && n.props?.onPress && n.findAll((m: any) => m.type === 'Text' && m.props.children === text).length > 0)[0];
+    await act(async () => {
+      r.root.findAll((n: any) => n.props?.placeholder === 'firma.name' && n.props.onChangeText)[0].props.onChangeText('Laden');
+    });
+    await act(async () => knopf('firma.weiter').props.onPress());
+    expect(r.root.findAllByType(PhraseSichern)).toHaveLength(1);
+    const { phrase, warnung } = r.root.findByType(PhraseSichern).props;
+    expect(phrase.split(' ')).toHaveLength(12);
+    expect(warnung).toBe('firma.phraseHinweis');
+    expect(r.root.findAll((n: any) => n.props?.selectable === true)).toHaveLength(0);
+    expect(knopf('firma.eroeffnenBtn').props.disabled).toBe(true);
+    await act(async () => r.root.findAll((n: any) => n.props?.testID === 'firma-phrase-bestaetigt' && n.props.onPress)[0].props.onPress());
+    expect(knopf('firma.eroeffnenBtn').props.disabled).toBe(false);
+    act(() => r.unmount());
+    mockSigner = null;
   });
 });

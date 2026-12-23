@@ -1,0 +1,8 @@
+{
+  "name": "phrasen-schutz",
+  "version": "1.0.0",
+  "description": "Local Expo module: copies a secret so that the system neither previews nor syncs it, and clears it again.",
+  "main": "src/index.ts",
+  "license": "UNLICENSED",
+  "private": true
+}
