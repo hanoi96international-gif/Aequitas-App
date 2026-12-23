@@ -9,7 +9,19 @@ const { act } = TestRenderer;
 
 let mockStatus: any = null;
 
-jest.mock('expo-linear-gradient', () => ({ LinearGradient: 'LinearGradient' }));
+let mockBild: ((breite: string) => void) | null = null;
+
+/** Meldet mockBild die Breite des Balkens nach jedem fertigen Bild (Commit). */
+jest.mock('expo-linear-gradient', () => {
+  const { createElement, useLayoutEffect } = require('react');
+  return {
+    LinearGradient: (props: any) => {
+      const breite = [props.style].flat()[1]?.width;
+      useLayoutEffect(() => { if (breite !== undefined) mockBild?.(breite); });
+      return createElement('Verlauf', props);
+    },
+  };
+});
 jest.mock('react-native-safe-area-context', () => ({ SafeAreaView: 'SafeAreaView' }));
 jest.mock('@/contexts/LanguageContext', () => ({ useLanguage: () => ({ t: (k: string) => k }) }));
 jest.mock('@/contexts/WalletContext', () => ({
@@ -60,7 +72,7 @@ const neben = (r: any, beschriftung: string, um = 1) => {
 const uhr = (r: any) => neben(r, 'home.ubiNextPayout');
 const summe = (r: any) => neben(r, 'home.metricCommunityPools', -1);
 const balken = (r: any) => {
-  const breiten = r.root.findAllByType('LinearGradient').map((x: any) => [x.props.style].flat()[1]?.width).filter((b: any) => b !== undefined);
+  const breiten = r.root.findAllByType('Verlauf').map((x: any) => [x.props.style].flat()[1]?.width).filter((b: any) => b !== undefined);
   expect(breiten).toHaveLength(1);
   return breiten[0];
 };
@@ -72,7 +84,7 @@ const KARTEN = {
 const TOEPFE = Object.keys(KARTEN) as (keyof typeof KARTEN)[];
 const karte = (r: any, topf: keyof typeof KARTEN) => neben(r, KARTEN[topf], 2);
 
-beforeEach(() => jest.useFakeTimers());
+beforeEach(() => { jest.useFakeTimers(); mockBild = null; });
 afterEach(() => {
   while (offen.length) act(() => offen.pop().unmount());
   jest.useRealTimers();
@@ -124,17 +136,46 @@ describe('Startseite: Auszahlungstermin', () => {
     expect([uhr(r), balken(r)]).toEqual(['24:00:00', '0.0%']);
   });
 
-  it('der Knoten nennt 0: die Auszahlung ist faellig', async () => {
+  it('der Knoten nennt 0: die Auszahlung ist faellig, solange er antwortet', async () => {
     const r = await zeichne({ ...GUT, ubi_next_payout_secs: 0 });
+    for (let i = 0; i < 9; i++) {
+      expect([uhr(r), balken(r)]).toEqual(['00:00:00', '100.0%']);
+      await laufen(10);
+      await neuerStatus(r, { ...GUT, ubi_next_payout_secs: 0 });
+    }
     expect([uhr(r), balken(r)]).toEqual(['00:00:00', '100.0%']);
+  });
+
+  it('antwortet der Knoten nicht mehr, steht nach Ablauf und 60 s "—"', async () => {
+    const r = await zeichne({ ...GUT, ubi_next_payout_secs: 5 }, 5);
+    expect([uhr(r), balken(r)]).toEqual(['00:00:00', '100.0%']);
+    await laufen(59);
+    expect([uhr(r), balken(r)]).toEqual(['00:00:00', '100.0%']);
+    await laufen(1);
+    expect([uhr(r), balken(r)]).toEqual(['—', '0.0%']);
+    await laufen(600);
+    expect([uhr(r), balken(r)]).toEqual(['—', '0.0%']);
+  });
+
+  it('nach "—" kommt ein Termin: kein Bild mit vollem Balken dazwischen', async () => {
+    const r = await zeichne({ ...GUT, ubi_next_payout_secs: 1 });
+    await neuerStatus(r, { ...GUT, ubi_next_payout_secs: null });
+    expect([uhr(r), balken(r)]).toEqual(['—', '0.0%']);
+    const bilder: string[] = [];
+    mockBild = (breite) => bilder.push(breite);
+    await neuerStatus(r, { ...GUT, ubi_next_payout_secs: 86400 });
+    expect(uhr(r)).toBe('24:00:00');
+    expect(bilder.length).toBeGreaterThan(0);
+    expect(new Set(bilder)).toEqual(new Set(['0.0%']));
   });
 });
 
 describe('Werte aus /api/status', () => {
   it('topfSumme und topfText nehmen nur Betraege', () => {
-    expect(topfSumme(['1.5', 2, '0.0000'])).toBe(3.5);
-    expect([topfText('0.0000'), topfText(2)]).toEqual(['0.0000 AEQ', '2 AEQ']);
-    for (const kaputt of [null, undefined, '', ' ', 'abc', '1,5', '1.5x', ' 1', '0x10', '1e3', '-1', -1, NaN, Infinity, 'Infinity', '9'.repeat(16), {}, [], ['1'], true]) {
+    expect(topfSumme(['1.5', '2', '0.0000'])).toBe(3.5);
+    const grenze = `${'9'.repeat(15)}.${'1'.repeat(18)}`;
+    expect(['0.0000', '2', grenze].map(topfText)).toEqual(['0.0000 AEQ', '2 AEQ', `${grenze} AEQ`]);
+    for (const kaputt of [null, undefined, '', ' ', 'abc', '1,5', '1.5x', ' 1', '0x10', '1e3', '-1', 2, 1e-7, NaN, 'Infinity', '9'.repeat(16), `1.${'1'.repeat(19)}`, '1.', {}, [], ['1'], true]) {
       expect([kaputt, topfSumme(['1.5', kaputt]), topfText(kaputt)]).toEqual([kaputt, null, '—']);
     }
   });

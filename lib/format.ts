@@ -14,10 +14,10 @@ export function formatBalance(v: number | string | null | undefined): string {
   return n.toLocaleString('en-US', { maximumFractionDigits: 2 });
 }
 
-/** Betrag eines Topfs aus /api/status: eine Dezimalzahl ab 0, sonst null. */
+/** Betrag eines Topfs aus /api/status: eine Dezimalzahl ab 0 als Text (so
+ *  schickt ihn der Knoten), sonst null. */
 function topfBetrag(topf: unknown): number | null {
-  const text = typeof topf === 'number' ? String(topf) : topf;
-  return typeof text === 'string' && /^\d{1,15}(\.\d{1,18})?$/.test(text) ? Number(text) : null;
+  return typeof topf === 'string' && /^\d{1,15}(\.\d{1,18})?$/.test(topf) ? Number(topf) : null;
 }
 
 /** Ein Topf fuer die Anzeige: "—", wenn der Knoten ihn nicht lesen konnte (null)

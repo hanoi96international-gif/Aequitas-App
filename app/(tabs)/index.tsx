@@ -32,11 +32,14 @@ function blockAge(ts: number): string {
   return Math.floor(diff / 3600) + 'h';
 }
 
+/** So lange zeigt die Uhr nach Ablauf 00:00:00 (Auszahlung faellig), ohne dass
+ *  der Knoten antwortet. Die App fragt alle 10 s. */
+const UBI_FAELLIG_SEK = 60;
+
 export default function Home() {
   const { status, refreshBalance } = useWallet();
   const { t } = useLanguage();
   const [refreshing, setRefreshing] = useState(false);
-  const [ubiLeft, setUbiLeft] = useState<number | null>(null); // null: noch nie gelesen
   const [blocks, setBlocks] = useState<CanonicalBlock[]>([]);
   const [namen, setNamen] = useState<ValidatorNamen>(LEER);
 
@@ -78,12 +81,17 @@ export default function Home() {
   const offline = useAbfrage(loadBlocks, 10_000);
 
   const termin = terminSekunden(status?.ubi_next_payout_secs);
-  useEffect(() => {
+  const [ubiLeft, setUbiLeft] = useState(termin ?? 0); // unter 0: seit so vielen Sekunden faellig
+  // Jede Antwort des Knotens stellt die Uhr, noch waehrend dieser Zeichnung:
+  // Ein Effekt stellte sie erst nach einem Bild mit dem alten Wert.
+  const [gestelltNach, setGestelltNach] = useState(status);
+  if (status !== gestelltNach) {
+    setGestelltNach(status);
     if (termin != null) setUbiLeft(termin);
-  }, [termin]);
+  }
 
   useEffect(() => {
-    const t = setInterval(() => setUbiLeft((s) => (s == null ? null : Math.max(0, s - 1))), 1000);
+    const t = setInterval(() => setUbiLeft((s) => Math.max(-UBI_FAELLIG_SEK, s - 1)), 1000);
     return () => clearInterval(t);
   }, []);
 
@@ -94,9 +102,11 @@ export default function Home() {
   }
 
   const phase = status?.phase ?? 0;
-  // Ohne neuen Termin laeuft die Uhr vom letzten weiter. Ist der vorbei, ist der
-  // naechste nicht bekannt.
-  const ubiRest = termin == null && ubiLeft === 0 ? null : ubiLeft;
+  // Zwischen zwei Antworten laeuft die Uhr weiter, auch wenn der Knoten keinen
+  // gueltigen Termin schickt oder gar nicht antwortet. Ist der letzte bekannte
+  // Termin vorbei (oder gab es noch keinen), ist der naechste nicht bekannt: ohne
+  // gueltigen Termin sofort, ohne Antwort nach UBI_FAELLIG_SEK.
+  const ubiRest = ubiLeft <= (termin == null ? 0 : -UBI_FAELLIG_SEK) ? null : ubiLeft;
   const ubiPct = ubiRest == null ? 0 : Math.min(100, Math.max(0, ((86400 - ubiRest) / 86400) * 100));
   const validators = new Set(blocks.map((b) => b.proposer.toLowerCase())).size;
   const gini = typeof status?.gini === 'number' ? status.gini : null;
