@@ -16,8 +16,10 @@
 // ohne Bildschirmsperre gibt ihn ohne Frage heraus (seedLaden). Er
 // entsteht beim Anlegen oder Import einer Wallet mit ihrer Seed-Phrase
 // (contexts/WalletContext.tsx) oder wenn die Person die Phrase auf der
-// Tresor-Seite eingibt (beides tresorEinrichten), und gilt fuer das ganze
-// Geraet. Entfernt die Person die lokale Wallet, loescht die App ihn
+// Tresor-Seite eingibt (beides tresorEinrichten). Fuer eine Wallet, zu der es
+// keine Phrase gibt (Import mit dem privaten Schluessel), kann er aus einer
+// eigenen Tresor-Phrase kommen (tresorEinrichtenEigen). Der Seed gilt fuer das
+// ganze Geraet. Entfernt die Person die lokale Wallet, loescht die App ihn
 // (tresorVergessen).
 import * as SecureStore from 'expo-secure-store';
 import { ml_dsa65 } from '@noble/post-quantum/ml-dsa.js';
@@ -53,7 +55,7 @@ const CHAIN = 1926;
 const DOMAENE_ADRESSE = 'aequitas-pq-adresse-v1';
 const SEED_SCHLUESSEL = 'aequitas_pq_seed_v1';
 /** Steht hier "1", liegt der Seed mit Biometrie-Pflicht im sicheren Speicher
- *  (tresorEinrichten); nur dann fragt seedLaden nicht vorher die Geraetesperre ab. */
+ *  (einrichten); nur dann fragt seedLaden nicht vorher die Geraetesperre ab. */
 const SEED_BIO_MERK = 'aequitas_pq_seed_bio_v1';
 const ADRESSE_MERK = 'aequitas_pq_tresor_';
 /**
@@ -72,13 +74,13 @@ const SPUR = 'aequitas.tresor.spur.';
 /** Ein Senden ohne sichere Antwort je Tresor-Adresse (ausTresorSenden). */
 const OFFEN_MERK = 'aequitas_pq_offen_';
 
-/** Zaehlt die Aufrufe von tresorVergessen; daran erkennt tresorEinrichten, dass die Wallet inzwischen entfernt wurde. */
+/** Zaehlt die Aufrufe von tresorVergessen; daran erkennt einrichten, dass die Wallet inzwischen entfernt wurde. */
 let vergessen = 0;
 
-/** Ob ein Einrichten noch auf das Geraet wartet: Dann beginnt kein zweites (tresorEinrichten). */
+/** Ob ein Einrichten noch auf das Geraet wartet: Dann beginnt kein zweites (einrichten). */
 let einrichtenLaeuft = false;
 
-/** Text des Fehlers, mit dem tresorEinrichten ein zweites Einrichten abweist; die Tresor-Seite zeigt dafuer 'tresor.einrichtenWartet'. */
+/** Text des Fehlers, mit dem einrichten ein zweites Einrichten abweist; die Tresor-Seite zeigt dafuer 'tresor.einrichtenWartet'. */
 export const TRESOR_WARTET = 'tresor_einrichten_wartet';
 
 /** Name der Spur fuer diese Wallet: SPUR und 32 Hex-Zeichen aus dem Hash der Wallet. */
@@ -112,9 +114,77 @@ export function tresorTxHash(nachricht: string): string {
   return ethers.sha256(ethers.toUtf8Bytes(nachricht));
 }
 
+/** Was eine Phrase ergibt (tresorZuPhrase). */
+export interface TresorPhrase {
+  /** Adresse des Tresors zu dieser Phrase. */
+  adresse: string;
+  /** Die Phrase ist die der Wallet selbst; sonst kann sie eine eigene Tresor-Phrase sein. */
+  vonWallet: boolean;
+}
+
+/** Der Tresor zu einer Phrase und ob sie die der Wallet ist; null, wenn sie ungueltig ist. Speichert nichts. */
+export function tresorZuPhrase(phrase: string, wallet: string): TresorPhrase | null {
+  try {
+    const w = ethers.Wallet.fromPhrase(phrase.trim().toLowerCase());
+    return {
+      adresse: tresorAdresseAusSchluessel(tresorSchluessel(pqSeed(phrase)).publicKey),
+      vonWallet: w.address.toLowerCase() === wallet.toLowerCase(),
+    };
+  } catch {
+    return null;
+  }
+}
+
 /**
- * Seed aus der Phrase sicher ablegen -- nur, wenn die Phrase genau diese
- * Wallet ergibt. Gibt die Tresor-Adresse zurueck (oder null).
+ * Richtet den Tresor mit der Seed-Phrase der Wallet ein (einrichten) -- nur,
+ * wenn die Phrase genau diese Wallet ergibt. Gibt die Tresor-Adresse zurueck,
+ * oder null und schreibt nichts. Hat die Wallet schon einen Tresor mit eigener
+ * Phrase, wirft die Funktion TRESOR_ANDERER.
+ */
+export async function tresorEinrichten(phrase: string, wallet: string): Promise<string | null> {
+  const p = tresorZuPhrase(phrase, wallet);
+  return p?.vonWallet ? einrichten(phrase, wallet, p.adresse, false) : null;
+}
+
+/**
+ * Richtet den Tresor dieser Wallet mit einer eigenen Tresor-Phrase ein
+ * (einrichten), die nicht zur Wallet gehoeren muss. gezeigt ist die
+ * Tresor-Adresse, die die Person gesehen und bestaetigt hat: Ergibt die Phrase
+ * eine andere oder ist sie ungueltig, gibt die Funktion null zurueck und
+ * schreibt nichts. neu = true steht fuer eine eben erzeugte Phrase, neu = false
+ * fuer eine, die die Person eingibt. Einen anderen Tresor der Wallet ersetzt
+ * sie nie (TRESOR_ANDERER).
+ */
+export async function tresorEinrichtenEigen(phrase: string, wallet: string, gezeigt: string, neu: boolean): Promise<string | null> {
+  const p = tresorZuPhrase(phrase, wallet);
+  return p && p.adresse === gezeigt.toLowerCase() ? einrichten(phrase, wallet, p.adresse, neu) : null;
+}
+
+/** Text des Fehlers beim Einrichten: Die Wallet hat auf diesem Geraet einen anderen Tresor oder kann einen haben (keinAnderer). */
+export const TRESOR_ANDERER = 'tresor_anderer';
+
+/**
+ * Wirft TRESOR_ANDERER, wenn fuer die Wallet eine andere Tresor-Adresse gemerkt
+ * ist: Das Einrichten ersetzte sie sonst, und das Guthaben des bisherigen
+ * Tresors verschwaende aus der App. Kennt das Geraet die Adresse nicht mehr
+ * (kein lesbarer Eintrag, aber die Spur steht), wirft die Funktion nur mit
+ * neu = true: Eine eben erzeugte Phrase ist nie die des bisherigen Tresors.
+ * Laesst sich der Speicher nicht lesen, wirft sie dessen Fehler. Gibt sonst
+ * zurueck, ob fuer die Wallet ein Eintrag gemerkt ist.
+ */
+async function keinAnderer(wallet: string, adresse: string, neu: boolean): Promise<boolean> {
+  const bekannt = await geraetLesen(ADRESSE_MERK + wallet.toLowerCase());
+  if (bekannt === adresse) return true;
+  if (bekannt !== null && (neu || ADRESSE.test(bekannt))) throw new Error(TRESOR_ANDERER);
+  if (neu && (await eigeneAblage().lesen(spurName(wallet))) !== null) throw new Error(TRESOR_ANDERER);
+  return bekannt !== null;
+}
+
+/**
+ * Legt den Seed der Phrase sicher ab und merkt adresse als Tresor dieser
+ * Wallet; gibt adresse zurueck. Die Aufrufer haben die Phrase geprueft. Einen
+ * anderen Tresor der Wallet ersetzt die Funktion nicht (keinAnderer, vor jedem
+ * Schreiben).
  *
  * Kann das Geraet Biometrie, liegt der Seed mit Biometrie-Pflicht, sonst ohne.
  * Der Merker SEED_BIO_MERK haelt fest, welcher Fall gilt (seedLaden): Erst
@@ -145,25 +215,18 @@ export function tresorTxHash(nachricht: string): string {
  * einmal: Scheitert einer der Schritte, bleibt keine Adresse ohne ihren Seed.
  *
  * Solange ein Einrichten auf das Geraet wartet, wirft jedes weitere
- * (TRESOR_WARTET), bevor es etwas aendert: Das erste ueberschriebe sonst spaeter den Seed des zweiten
- * oder loeschte ihn beim Aufraeumen. Der Seed gilt fuer das ganze Geraet.
+ * (TRESOR_WARTET), bevor es etwas aendert: Das erste ueberschriebe sonst
+ * spaeter den Seed des zweiten oder loeschte ihn beim Aufraeumen. Der Seed gilt
+ * fuer das ganze Geraet.
  */
-export async function tresorEinrichten(phrase: string, wallet: string): Promise<string | null> {
-  let w: ethers.HDNodeWallet;
-  try {
-    w = ethers.Wallet.fromPhrase(phrase.trim().toLowerCase());
-  } catch {
-    return null;
-  }
-  if (w.address.toLowerCase() !== wallet.toLowerCase()) return null;
-  const seed = pqSeed(phrase);
-  const adresse = tresorAdresseAusSchluessel(tresorSchluessel(seed).publicKey);
+async function einrichten(phrase: string, wallet: string, adresse: string, neu: boolean): Promise<string> {
   if (einrichtenLaeuft) throw new Error(TRESOR_WARTET);
   einrichtenLaeuft = true;
   const vorher = vergessen;
   try {
+    const gemerkt = await keinAnderer(wallet, adresse, neu);
     let gescheitert: { grund: unknown } | null = null;
-    await tresorAblegen(seed, adresse, wallet).catch((grund: unknown) => {
+    await tresorAblegen(pqSeed(phrase), adresse, wallet, gemerkt).catch((grund: unknown) => {
       gescheitert = { grund };
     });
     if (vergessen !== vorher) {
@@ -178,12 +241,11 @@ export async function tresorEinrichten(phrase: string, wallet: string): Promise<
   }
 }
 
-/** Legt Seed, Merker, Spur und Adresse ab, in der Reihenfolge, die tresorEinrichten beschreibt. */
-async function tresorAblegen(seed: Uint8Array, adresse: string, wallet: string): Promise<void> {
+/** Legt Seed, Merker, Spur und Adresse ab, in der Reihenfolge, die einrichten beschreibt. gemerkt: Fuer die Wallet steht schon ein Eintrag da (keinAnderer). */
+async function tresorAblegen(seed: Uint8Array, adresse: string, wallet: string, gemerkt: boolean): Promise<void> {
   const kannBio = SecureStore.canUseBiometricAuthentication();
   const merk = ADRESSE_MERK + wallet.toLowerCase();
-  // Ein unlesbarer Eintrag gilt als vorhanden.
-  if ((await geraetLesen(merk).catch(() => '')) !== null) {
+  if (gemerkt) {
     await eigeneAblage().schreiben(spurName(wallet), '1');
     await geraetLoeschen(merk);
   }
@@ -282,10 +344,10 @@ export async function tresorAdresse(wallet: string): Promise<string | null> {
  * Geraetesperre ab (ensureDeviceAuthentication, Biometrie oder Code), ausser
  * der Merker SEED_BIO_MERK sagt, dass der Seed mit Biometrie-Pflicht liegt,
  * und das Geraet Biometrie kann; dann fragt der sichere Speicher selbst. Einen
- * Eintrag ohne Pflicht daneben gibt es dann nicht: tresorEinrichten loescht
+ * Eintrag ohne Pflicht daneben gibt es dann nicht: einrichten loescht
  * jeden alten Seed, bevor es schreibt und den Merker setzt. Fehlt
  * der Merker, ist er unlesbar oder hat einen anderen Wert, fragt sie ebenfalls
- * vorher: etwa fuer einen Seed, den tresorEinrichten ohne Biometrie abgelegt
+ * vorher: etwa fuer einen Seed, den einrichten ohne Biometrie abgelegt
  * hat, bevor die Person Biometrie einrichtete, und fuer einen Seed aus einer
  * Version vor dem Merker (mit Biometrie-Pflicht fragt das Geraet dann
  * zweimal). Bricht die Person ab oder scheitert die Abfrage, wirft die
