@@ -174,8 +174,8 @@ export function tresorZuPhrase(phrase: string, wallet: string): TresorPhrase | n
  * wenn die Phrase genau diese Wallet ergibt. Gibt die Tresor-Adresse zurueck,
  * oder null und schreibt nichts. Weiss das Geraet von einem Tresor der Wallet
  * mit eigener Phrase, wirft die Funktion TRESOR_ANDERER. Seit marke
- * (tresorMarke, sonst seit dem Aufruf) darf die Person die Wallet nicht
- * entfernt haben.
+ * (tresorMarke, sonst seit dem Aufruf) darf die Person weder eine Wallet noch
+ * einen Tresor entfernt haben.
  */
 export async function tresorEinrichten(phrase: string, wallet: string, marke = tresorMarke()): Promise<string | null> {
   const p = mitSeed(phrase, wallet);
@@ -471,23 +471,24 @@ async function seedLoeschen(): Promise<void> {
 /**
  * Beim Entfernen der lokalen Wallet (WalletContext, disconnectWallet) und beim
  * Entfernen des Tresors auf seiner Seite (app/tresor.tsx): loescht
- * erst den Seed des Tresors (seedLoeschen), dann seinen Merker
- * (SEED_BIO_MERK), dann die gemerkte Tresor-Adresse dieser Wallet und zuletzt
- * ihre Spur in der eigenen Ablage (SPUR). Den Seed
+ * erst den Seed des Tresors (seedLoeschen), dann die gemerkte Tresor-Adresse
+ * dieser Wallet, dann den Merker des Seeds (SEED_BIO_MERK) und zuletzt die Spur
+ * der Wallet in der eigenen Ablage (SPUR). Den Seed
  * loescht die Funktion auch dann, wenn ihn zuletzt eine andere Wallet
  * eingerichtet hat (etwa eine per WalletConnect verbundene); diese richtet
  * ihren Tresor mit dessen Phrase neu ein. Den Merker eines offenen Sendens
  * (ausTresorSenden) loescht sie nicht: Er haelt nur eine Nonce, kein
  * Geheimnis, und richtet die Person die Wallet und ihren Tresor wieder ein,
  * zahlt das naechste Senden so nicht doppelt. Wirft, wenn ein Loeschen
- * scheitert. Bleibt der Seed liegen, bleibt auch alles andere, und der Tresor
- * geht weiter. Ist der Seed weg und scheitert nur der Merker, loescht die
- * Funktion die Adresse trotzdem und laesst die Spur stehen: Der Tresor heisst
- * dann "nicht lesbar" (tresorAdresseGelesen), und die App zeigt keine Adresse
- * zum Empfangen, deren Seed fehlt. Scheitert das Loeschen der Adresse, steht
- * sie weiter da. Auch unter iOS, wo expo-secure-store das nicht meldet, sieht sie
- * bei den drei Eintraegen im sicheren Speicher danach nach (seedLoeschen,
- * geraetLoeschen). Der Kontext ruft sie nach dem Loeschen der Wallet noch
+ * scheitert; was danach kaeme, bleibt stehen. Bleibt der Seed liegen, geht der
+ * Tresor weiter. Klemmt oder scheitert nach der Adresse der Merker oder die
+ * Spur, heisst der Tresor "nicht lesbar" (tresorAdresseGelesen), und die App
+ * zeigt keine Adresse zum Empfangen, deren Seed fehlt. Sie zeigt sie weiter,
+ * wenn der Seed weg ist, aber schon das Nachsehen danach oder das Loeschen der
+ * Adresse scheitert oder die App dazwischen endet; der naechste Versuch raeumt
+ * auf. Auch unter iOS, wo expo-secure-store ein gescheitertes Loeschen nicht
+ * meldet, sieht sie bei den drei Eintraegen im sicheren Speicher danach nach
+ * (seedLoeschen, geraetLoeschen). Der Kontext ruft sie nach dem Loeschen der Wallet noch
  * einmal: Ein Einrichten, das dazwischen begann, hinterlaesst so nichts. Beim
  * Trennen von WalletConnect ruft der Kontext die Funktion nicht auf; Seed,
  * Adresse und Spur bleiben dann, bis die Person den Tresor auf seiner Seite
@@ -496,13 +497,10 @@ async function seedLoeschen(): Promise<void> {
 export async function tresorVergessen(wallet: string | null): Promise<void> {
   vergessen++;
   await seedLoeschen();
-  const merker = await geraetLoeschen(SEED_BIO_MERK).then(() => null, (grund: unknown) => ({ grund }));
   const w = String(wallet ?? '').trim().toLowerCase();
-  if (w) {
-    await geraetLoeschen(ADRESSE_MERK + w);
-    if (!merker) await eigeneAblage().loeschen(spurName(w));
-  }
-  if (merker) throw merker.grund;
+  if (w) await geraetLoeschen(ADRESSE_MERK + w);
+  await geraetLoeschen(SEED_BIO_MERK);
+  if (w) await eigeneAblage().loeschen(spurName(w));
 }
 
 export interface TresorStand {

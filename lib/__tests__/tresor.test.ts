@@ -1408,4 +1408,23 @@ describe('Seed auf dem Geraet: Geraetesperre und Wallet entfernen', () => {
     expect([...SecureStore.__speicher.keys()]).toEqual([]);
     expect(await tresorAdresseGelesen(WALLET)).toBeNull();
   });
+
+  it('Missbrauch: haengt das Loeschen des Merkers, ist die Adresse schon weg und der Tresor "nicht lesbar"', async () => {
+    SecureStore.canUseBiometricAuthentication.mockImplementation(() => true);
+    await tresorEinrichten(PHRASE, WALLET);
+    let weiter: () => void = () => {};
+    const haengt = new Promise<void>((los) => (weiter = los));
+    SecureStore.deleteItemAsync.mockImplementation(async (k: string) => {
+      if (k.startsWith(MERK_NAME)) await haengt;
+      SecureStore.__speicher.delete(k);
+    });
+    const weg = tresorVergessen(WALLET);
+    for (let i = 0; i < 20; i++) await new Promise((los) => setImmediate(los));
+    expect(SecureStore.__speicher.has(SEED_NAME)).toBe(false);
+    expect([...SecureStore.__speicher.keys()].some((k: string) => k.startsWith(MERK_NAME))).toBe(true);
+    await expect(tresorAdresseGelesen(WALLET)).rejects.toThrow('tresor_adresse_unlesbar');
+    weiter();
+    await weg;
+    expect(await tresorAdresseGelesen(WALLET)).toBeNull();
+  });
 });

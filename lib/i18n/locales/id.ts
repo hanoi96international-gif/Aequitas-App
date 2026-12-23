@@ -1251,7 +1251,7 @@ const id: Translations = {
     entfernenKnopf: "Hapus brankas dari ponsel ini",
     entfernenText: "Aplikasi melupakan brankas ini dan menghapus kuncinya dari ponsel ini. Saldo tetap di brankas, tetapi kamu hanya bisa mengaksesnya lagi dengan frasa brankas ini. Biasanya itu frasa seed dompet ini. Jika dompet lain juga punya brankas di sini, dompet itu juga perlu frasanya lagi. Apakah kamu punya frasanya?",
     entfernenMensch: "Status manusiamu ada di brankas ini: tanpa frasanya kamu tidak bisa lagi membuat bukti hidup dengannya dan tidak bisa mengakses pendapatan dasar yang masuk ke sini.",
-    entfernenMenschUnklar: "Jika status manusiamu ada di brankas ini, tanpa frasanya kamu tidak bisa lagi membuat bukti hidup dengannya dan tidak bisa mengakses pendapatan dasar yang masuk ke sini.",
+    entfernenMenschUnklar: "Jika status manusiamu ada di brankas ini atau akan pindah ke sini, tanpa frasanya kamu tidak bisa lagi membuat bukti hidup dengannya dan tidak bisa mengakses pendapatan dasar yang masuk ke sini.",
     entfernenHalb: "Penghapusan belum selesai. Kunci brankas ini mungkin sudah terhapus. Jangan masukkan apa pun sebelum kamu menyiapkannya lagi dengan frasanya, atau coba hapus sekali lagi.",
     einrichtenEntfernt: "Sementara itu dompet atau brankas telah dihapus. Brankas belum disiapkan. Coba lagi.",
     unlesbar: "Ponsel ini saat ini tidak dapat membaca apakah dompet ini punya brankas di sini dan yang mana.",

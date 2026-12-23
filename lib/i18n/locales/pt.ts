@@ -1251,7 +1251,7 @@ const pt: Translations = {
     entfernenKnopf: "Remover o cofre deste telefone",
     entfernenText: "O app esquece este cofre e apaga a chave dele deste telefone. O saldo continua no cofre, mas você só terá acesso de novo com a frase deste cofre. Normalmente é a frase de recuperação desta carteira. Se outra carteira também tiver um cofre aqui, ela também precisará da frase dela de novo. Você tem a frase?",
     entfernenMensch: "O seu estatuto de pessoa está neste cofre: sem a frase dele, você não poderá mais fazer a prova de vida com ele nem acessar o rendimento básico que chega aqui.",
-    entfernenMenschUnklar: "Se o seu estatuto de pessoa estiver neste cofre, sem a frase dele você não poderá mais fazer a prova de vida com ele nem acessar o rendimento básico que chega aqui.",
+    entfernenMenschUnklar: "Se o seu estatuto de pessoa estiver neste cofre ou for transferido para cá, sem a frase dele você não poderá mais fazer a prova de vida com ele nem acessar o rendimento básico que chega aqui.",
     entfernenHalb: "A remoção não terminou. A chave deste cofre pode já ter sido apagada. Não coloque nada nele antes de configurá-lo de novo com a frase dele, ou tente remover outra vez.",
     einrichtenEntfernt: "Enquanto isso, a carteira ou o cofre foi removido. O cofre não está configurado. Tente novamente.",
     unlesbar: "Este telefone não consegue ler agora se esta carteira tem um cofre aqui e qual.",

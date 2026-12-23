@@ -1251,7 +1251,7 @@ const es: Translations = {
     entfernenKnopf: "Eliminar la caja fuerte de este teléfono",
     entfernenText: "La app olvida esta caja fuerte y borra su clave de este teléfono. El saldo sigue en la caja fuerte, pero solo podrás volver a acceder con la frase de esta caja fuerte. Normalmente es la frase semilla de esta billetera. Si otra billetera también tiene aquí una caja fuerte, después también necesitará su frase de nuevo. ¿Tienes la frase?",
     entfernenMensch: "Tu condición de persona está en esta caja fuerte: sin su frase ya no podrás hacer con ella la prueba de vida ni acceder a la renta básica que llega aquí.",
-    entfernenMenschUnklar: "Si tu condición de persona está en esta caja fuerte, sin su frase ya no podrás hacer con ella la prueba de vida ni acceder a la renta básica que llega aquí.",
+    entfernenMenschUnklar: "Si tu condición de persona está en esta caja fuerte o va a trasladarse aquí, sin su frase ya no podrás hacer con ella la prueba de vida ni acceder a la renta básica que llega aquí.",
     entfernenHalb: "La eliminación no ha terminado. Puede que la clave de esta caja fuerte ya esté borrada. No metas nada en ella antes de configurarla de nuevo con su frase, o intenta eliminarla otra vez.",
     einrichtenEntfernt: "Mientras tanto se eliminó la billetera o la caja fuerte. La caja fuerte no está configurada. Inténtalo de nuevo.",
     unlesbar: "Este teléfono no puede leer ahora si esta billetera tiene aquí una caja fuerte ni cuál es.",

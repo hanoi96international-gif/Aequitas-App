@@ -1251,7 +1251,7 @@ const it: Translations = {
     entfernenKnopf: "Rimuovi la cassaforte da questo telefono",
     entfernenText: "L'app dimentica questa cassaforte e cancella la sua chiave da questo telefono. Il saldo resta nella cassaforte, ma potrai accedervi di nuovo solo con la frase di questa cassaforte. Di solito è la frase seme di questo wallet. Se anche un altro wallet ha qui una cassaforte, dopo anche lui avrà bisogno di nuovo della sua frase. Hai la frase?",
     entfernenMensch: "Il tuo status di persona è in questa cassaforte: senza la sua frase non potrai più fare con essa la prova di vita né accedere al reddito di base che arriva qui.",
-    entfernenMenschUnklar: "Se il tuo status di persona è in questa cassaforte, senza la sua frase non potrai più fare con essa la prova di vita né accedere al reddito di base che arriva qui.",
+    entfernenMenschUnklar: "Se il tuo status di persona è in questa cassaforte o sta per esservi trasferito, senza la sua frase non potrai più fare con essa la prova di vita né accedere al reddito di base che arriva qui.",
     entfernenHalb: "La rimozione non è terminata. La chiave di questa cassaforte potrebbe essere già cancellata. Non metterci nulla prima di averla configurata di nuovo con la sua frase, oppure riprova a rimuoverla.",
     einrichtenEntfernt: "Nel frattempo il wallet o la cassaforte è stato rimosso. La cassaforte non è configurata. Riprova.",
     unlesbar: "Questo telefono non riesce a leggere ora se questo wallet ha qui una cassaforte e quale.",

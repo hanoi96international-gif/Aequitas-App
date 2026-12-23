@@ -1251,7 +1251,7 @@ const fr: Translations = {
     entfernenKnopf: "Supprimer le coffre de ce téléphone",
     entfernenText: "L'application oublie ce coffre et supprime sa clé de ce téléphone. Le solde reste dans le coffre, mais tu n'y accéderas de nouveau qu'avec la phrase de ce coffre. En général, c'est la phrase de récupération de ce portefeuille. Si un autre portefeuille a aussi un coffre ici, il aura également besoin de sa phrase à nouveau. As-tu la phrase ?",
     entfernenMensch: "Ton statut d'humain est dans ce coffre : sans sa phrase, tu ne pourras plus faire de preuve de vie avec lui ni accéder au revenu de base qui arrive ici.",
-    entfernenMenschUnklar: "Si ton statut d'humain est dans ce coffre, sans sa phrase tu ne pourras plus faire de preuve de vie avec lui ni accéder au revenu de base qui arrive ici.",
+    entfernenMenschUnklar: "Si ton statut d'humain est dans ce coffre ou doit y être transféré, sans sa phrase tu ne pourras plus faire de preuve de vie avec lui ni accéder au revenu de base qui arrive ici.",
     entfernenHalb: "La suppression n'est pas terminée. La clé de ce coffre est peut-être déjà supprimée. N'y dépose rien avant de l'avoir configuré à nouveau avec sa phrase, ou essaie encore de le supprimer.",
     einrichtenEntfernt: "Entre-temps, le portefeuille ou le coffre a été supprimé. Le coffre n'est pas configuré. Réessaie.",
     unlesbar: "Ce téléphone ne peut pas lire pour l'instant si ce portefeuille a un coffre ici, ni lequel.",

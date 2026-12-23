@@ -1251,7 +1251,7 @@ const de: Translations = {
     entfernenKnopf: "Tresor von diesem Telefon entfernen",
     entfernenText: "Die App vergisst diesen Tresor und löscht seinen Schlüssel von diesem Telefon. Das Guthaben bleibt im Tresor, aber du kommst nur mit der Phrase dieses Tresors wieder heran. Meist ist das die Seed-Phrase dieser Wallet. Hat hier noch eine andere Wallet einen Tresor, braucht auch sie danach ihre Phrase neu. Hast du die Phrase?",
     entfernenMensch: "Dein Menschsein liegt in diesem Tresor: Ohne seine Phrase kannst du damit keinen Lebensnachweis mehr machen und kommst nicht an das Grundeinkommen, das hier ankommt.",
-    entfernenMenschUnklar: "Liegt dein Menschsein in diesem Tresor, kannst du ohne seine Phrase damit keinen Lebensnachweis mehr machen und kommst nicht an das Grundeinkommen, das hier ankommt.",
+    entfernenMenschUnklar: "Liegt dein Menschsein in diesem Tresor oder soll es hierher umziehen, kannst du ohne seine Phrase damit keinen Lebensnachweis mehr machen und kommst nicht an das Grundeinkommen, das hier ankommt.",
     entfernenHalb: "Das Entfernen ist nicht fertig geworden. Der Schlüssel dieses Tresors kann schon gelöscht sein. Lege nichts hinein, bevor du ihn mit seiner Phrase neu eingerichtet hast, oder versuche das Entfernen noch einmal.",
     einrichtenEntfernt: "Währenddessen wurde die Wallet oder der Tresor entfernt. Der Tresor ist nicht eingerichtet. Versuche es noch einmal.",
     unlesbar: "Ob diese Wallet hier einen Tresor hat und welchen, lässt sich auf diesem Telefon gerade nicht lesen.",

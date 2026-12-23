@@ -1251,7 +1251,7 @@ const tr: Translations = {
     entfernenKnopf: "Kasayı bu telefondan kaldır",
     entfernenText: "Uygulama bu kasayı unutur ve anahtarını bu telefondan siler. Bakiye kasada kalır, ancak ona yalnızca bu kasanın ifadesiyle yeniden erişebilirsin. Bu genellikle bu cüzdanın kurtarma ifadesidir. Burada başka bir cüzdanın da kasası varsa, sonrasında onun için de kendi ifadesi yeniden gerekir. İfade sende var mı?",
     entfernenMensch: "İnsan statün bu kasada: İfadesi olmadan bu kasayla artık yaşam kanıtı yapamaz ve buraya gelen temel gelire erişemezsin.",
-    entfernenMenschUnklar: "İnsan statün bu kasadaysa, ifadesi olmadan bu kasayla artık yaşam kanıtı yapamaz ve buraya gelen temel gelire erişemezsin.",
+    entfernenMenschUnklar: "İnsan statün bu kasadaysa veya buraya taşınacaksa, ifadesi olmadan bu kasayla artık yaşam kanıtı yapamaz ve buraya gelen temel gelire erişemezsin.",
     entfernenHalb: "Kaldırma tamamlanmadı. Bu kasanın anahtarı zaten silinmiş olabilir. Kasayı ifadesiyle yeniden kurmadan içine bir şey koyma ya da kaldırmayı yeniden dene.",
     einrichtenEntfernt: "Bu sırada cüzdan veya kasa kaldırıldı. Kasa kurulmadı. Lütfen tekrar dene.",
     unlesbar: "Bu telefon, bu cüzdanın burada bir kasası olup olmadığını ve hangisi olduğunu şu an okuyamıyor.",

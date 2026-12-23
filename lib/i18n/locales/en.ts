@@ -1251,7 +1251,7 @@ const en: Translations = {
     entfernenKnopf: "Remove vault from this phone",
     entfernenText: "The app forgets this vault and deletes its key from this phone. The balance stays in the vault, but you can only reach it again with this vault's phrase. Usually that is the seed phrase of this wallet. If another wallet also has a vault here, it will need its phrase again too. Do you have the phrase?",
     entfernenMensch: "Your humanity is in this vault: without its phrase you can no longer make a proof of life with it, and you cannot reach the basic income that arrives here.",
-    entfernenMenschUnklar: "If your humanity is in this vault, without its phrase you can no longer make a proof of life with it, and you cannot reach the basic income that arrives here.",
+    entfernenMenschUnklar: "If your humanity is in this vault or is about to move here, without its phrase you can no longer make a proof of life with it, and you cannot reach the basic income that arrives here.",
     entfernenHalb: "Removing did not finish. The key of this vault may already be deleted. Do not put anything into it before you have set it up again with its phrase, or try removing it again.",
     einrichtenEntfernt: "The wallet or the vault was removed in the meantime. The vault is not set up. Please try again.",
     unlesbar: "This phone can't read right now whether this wallet has a vault here and which one.",
