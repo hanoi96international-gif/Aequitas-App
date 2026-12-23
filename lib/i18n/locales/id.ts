@@ -1284,7 +1284,7 @@ const id: Translations = {
     offenUnklar: "Belum jelas apakah transfer sebelumnya dari brankasmu sudah tercatat. Agar tidak membayar dua kali, transfer ini tidak dikirim. Periksa saldo di brankasmu. Kirim lagi hanya jika transfer sebelumnya tidak terpotong.",
     menschTitel: "Status manusiamu di brankas",
     menschText: "Status manusiamu dan pendapatan dasarmu bisa pindah ke brankas. Sebelum itu, brankas dihitung sebagai alamat biasa dan paling banyak menyimpan 250 AEQ. Untuk pindah, kamu menunjukkan wajah sekali; dengan kode pemulihan langsung, kalau tidak setelah 14 hari. Saldomu tetap di dompet – pindahkan sendiri ke brankas setelahnya. Pindah diperlukan begitu kamu ingin menyimpan lebih dari 250 AEQ di brankas atau mengirim lebih dari itu sekaligus.",
-    einzahlenVoll: "Brankasmu paling banyak menyimpan 250 AEQ selama status manusiamu belum pindah ke sana. Setorkan lebih sedikit atau pindahkan dulu status manusiamu.",
+    einzahlenVoll: "Brankasmu paling banyak menyimpan 250 AEQ selama status manusiamu belum pindah ke sana. Setorkan lebih sedikit. Jika kamu terdaftar sebagai manusia, kamu juga bisa memindahkan status manusiamu dulu.",
     menschKnopf: "Pindahkan status manusia ke brankas",
     menschDa: "Status manusiamu ada di brankas. Pendapatan dasarmu masuk ke sini.",
     menschFertig: "Selesai: status manusiamu sekarang ada di brankas. Segera buat kode pemulihan baru untuk brankas.",

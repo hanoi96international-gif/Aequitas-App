@@ -1284,7 +1284,7 @@ const de: Translations = {
     offenUnklar: "Bei einer früheren Überweisung aus deinem Tresor ist unklar, ob sie gebucht ist. Damit nichts doppelt gezahlt wird, wurde diese nicht gesendet. Prüfe dein Guthaben im Tresor. Sende sie erneut nur, wenn die frühere nicht abgebucht ist.",
     menschTitel: "Menschsein im Tresor",
     menschText: "Dein Menschsein und dein Grundeinkommen können in den Tresor umziehen. Solange das nicht geschehen ist, gilt der Tresor als gewöhnliche Adresse und hält höchstens 250 AEQ. Für den Umzug zeigst du einmal dein Gesicht; mit deinem Wiederherstellungscode geht es sofort, sonst nach 14 Tagen. Dein Guthaben bleibt in der Wallet – leg es danach selbst in den Tresor. Nötig ist der Umzug, sobald du mehr als 250 AEQ im Tresor halten oder auf einmal daraus senden willst.",
-    einzahlenVoll: "Dein Tresor hält höchstens 250 AEQ, solange dein Menschsein nicht dorthin umgezogen ist. Zahl weniger ein oder zieh zuerst dein Menschsein um.",
+    einzahlenVoll: "Dein Tresor hält höchstens 250 AEQ, solange dein Menschsein nicht dorthin umgezogen ist. Zahl weniger ein. Bist du als Mensch registriert, kannst du auch zuerst dein Menschsein umziehen.",
     menschKnopf: "Menschsein in den Tresor umziehen",
     menschDa: "Dein Menschsein liegt im Tresor. Hier kommt dein Grundeinkommen an.",
     menschFertig: "Erledigt: Dein Menschsein liegt jetzt im Tresor. Lege gleich einen neuen Wiederherstellungscode für den Tresor an.",

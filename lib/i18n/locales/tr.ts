@@ -1284,7 +1284,7 @@ const tr: Translations = {
     offenUnklar: "Kasandan yapılan önceki bir transferin işlenip işlenmediği belli değil. İki kez ödeme yapılmasın diye bu transfer gönderilmedi. Kasadaki bakiyeni kontrol et. Yalnızca önceki transfer düşülmemişse tekrar gönder.",
     menschTitel: "Kasadaki insan statün",
     menschText: "İnsan statün ve temel gelirin kasaya taşınabilir. O zamana kadar kasa sıradan bir adres sayılır ve en fazla 250 AEQ tutar. Taşımak için bir kez yüzünü gösterirsin; kurtarma koduyla hemen, yoksa 14 gün sonra. Bakiyen cüzdanda kalır – sonra kendin kasaya aktar. Kasada 250 AEQ'dan fazla tutmak ya da tek seferde daha fazlasını göndermek istediğinde taşıma gerekir.",
-    einzahlenVoll: "İnsan statün kasaya taşınmadığı sürece kasan en fazla 250 AEQ tutar. Daha az yatır ya da önce insan statünü taşı.",
+    einzahlenVoll: "İnsan statün kasaya taşınmadığı sürece kasan en fazla 250 AEQ tutar. Daha az yatır. İnsan olarak kayıtlıysan önce insan statünü de taşıyabilirsin.",
     menschKnopf: "İnsan statünü kasaya taşı",
     menschDa: "İnsan statün kasada. Temel gelirin buraya gelir.",
     menschFertig: "Tamam: İnsan statün artık kasada. Hemen kasa için yeni bir kurtarma kodu oluştur.",

@@ -1284,7 +1284,7 @@ const en: Translations = {
     offenUnklar: "It is unclear whether an earlier transfer from your vault went through. So that nothing is paid twice, this one was not sent. Check your balance in the vault. Send it again only if the earlier one was not deducted.",
     menschTitel: "Your humanity in the vault",
     menschText: "Your human status and your basic income can move into the vault. Until then the vault counts as an ordinary address and holds at most 250 AEQ. To move, you show your face once; with your recovery code it happens immediately, otherwise after 14 days. Your balance stays in the wallet – move it into the vault yourself afterwards. Moving is necessary as soon as you want to hold more than 250 AEQ in the vault or send more than that from it at once.",
-    einzahlenVoll: "Your vault holds at most 250 AEQ until your human status has moved into it. Deposit less, or move your human status first.",
+    einzahlenVoll: "Your vault holds at most 250 AEQ until your human status has moved into it. Deposit less. If you are registered as a person, you can also move your human status first.",
     menschKnopf: "Move humanity into the vault",
     menschDa: "Your humanity is in the vault. Your basic income arrives here.",
     menschFertig: "Done: your humanity is now in the vault. Create a new recovery code for the vault right away.",

@@ -1284,7 +1284,7 @@ const fr: Translations = {
     offenUnklar: "On ne sait pas si un virement précédent depuis ton coffre a été enregistré. Pour ne rien payer deux fois, celui-ci n'a pas été envoyé. Vérifie ton solde dans le coffre. Envoie-le à nouveau seulement si le précédent n'a pas été débité.",
     menschTitel: "Ton statut d'humain dans le coffre",
     menschText: "Ton statut de personne et ton revenu de base peuvent déménager dans le coffre. D’ici là, le coffre compte comme une adresse ordinaire et contient au plus 250 AEQ. Pour déménager, tu montres ton visage une fois ; avec ton code de récupération c’est immédiat, sinon après 14 jours. Ton solde reste dans le portefeuille – mets-le ensuite toi-même dans le coffre. Le déménagement est nécessaire dès que tu veux garder plus de 250 AEQ dans le coffre ou en envoyer davantage en une fois.",
-    einzahlenVoll: "Ton coffre contient au plus 250 AEQ tant que ton statut de personne n'y a pas déménagé. Verse moins, ou déménage d'abord ton statut de personne.",
+    einzahlenVoll: "Ton coffre contient au plus 250 AEQ tant que ton statut de personne n'y a pas déménagé. Verse moins. Si tu es inscrit comme personne, tu peux aussi déménager d'abord ton statut de personne.",
     menschKnopf: "Mettre mon statut d'humain dans le coffre",
     menschDa: "Ton statut d'humain est dans le coffre. Ton revenu de base arrive ici.",
     menschFertig: "C'est fait : ton statut d'humain est maintenant dans le coffre. Crée tout de suite un nouveau code de récupération pour le coffre.",

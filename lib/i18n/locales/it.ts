@@ -1284,7 +1284,7 @@ const it: Translations = {
     offenUnklar: "Non è chiaro se un trasferimento precedente dalla tua cassaforte sia stato registrato. Per non pagare due volte, questo non è stato inviato. Controlla il saldo nella cassaforte. Invialo di nuovo solo se il precedente non è stato addebitato.",
     menschTitel: "Il tuo status di persona nella cassaforte",
     menschText: "Il tuo status di persona e il tuo reddito di base possono trasferirsi nella cassaforte. Finché non accade, la cassaforte conta come indirizzo ordinario e contiene al massimo 250 AEQ. Per il trasferimento mostri il volto una volta; con il codice di recupero subito, altrimenti dopo 14 giorni. Il saldo resta nel wallet: spostalo tu nella cassaforte dopo. Il trasferimento è necessario appena vuoi tenere più di 250 AEQ nella cassaforte o inviarne di più in una volta.",
-    einzahlenVoll: "La tua cassaforte contiene al massimo 250 AEQ finché il tuo status di persona non vi si è trasferito. Versa di meno o trasferisci prima il tuo status di persona.",
+    einzahlenVoll: "La tua cassaforte contiene al massimo 250 AEQ finché il tuo status di persona non vi si è trasferito. Versa di meno. Se sei registrato come persona, puoi anche trasferire prima il tuo status di persona.",
     menschKnopf: "Spostare lo status di persona nella cassaforte",
     menschDa: "Il tuo status di persona è nella cassaforte. Qui arriva il tuo reddito di base.",
     menschFertig: "Fatto: il tuo status di persona è ora nella cassaforte. Crea subito un nuovo codice di recupero per la cassaforte.",

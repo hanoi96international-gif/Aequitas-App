@@ -66,9 +66,15 @@ function wallet(mode: string, address: string) {
 }
 function aufschub<T>() {
   let weiter!: (v: T) => void;
-  const p = new Promise<T>((r) => (weiter = r));
-  return { p, weiter };
+  let fehler!: (e: Error) => void;
+  const p = new Promise<T>((r, f) => {
+    weiter = r;
+    fehler = f;
+  });
+  return { p, weiter, fehler };
 }
+
+type Aufschub = ReturnType<typeof aufschub<string | null>>;
 
 const fertig = () => act(async () => new Promise<void>((weiter) => setImmediate(weiter)));
 const offen: any[] = [];
@@ -302,11 +308,8 @@ describe('Wallet-Tab, solange offen ist, ob es einen Tresor gibt', () => {
     expect(mockWallet.signer.sendTransaction).not.toHaveBeenCalled();
   });
 
-  it('Missbrauch: der Speicher antwortet nicht: nach FRIST_MS nicht lesbar, eine spaete Antwort zaehlt nicht', async () => {
-    const spaet = aufschub<string | null>();
-    mockWallet = wallet('local', ALT);
-    mockGelesen.mockImplementation(() => spaet.p);
-    const r = await tab();
+  // Laesst das Lesen des Speichers haengen, bis die Frist um ist; gibt die spaete Antwort zurueck.
+  async function bisZurFrist(r: any) {
     expect(mitId(r, 'konto-unlesbar')).toHaveLength(0);
     expect(texte(r)).not.toContain('wallet.sendenErstKonto');
     await act(async () => {
@@ -314,13 +317,48 @@ describe('Wallet-Tab, solange offen ist, ob es einen Tresor gibt', () => {
     });
     await fertig();
     expect(mitId(r, 'konto-unlesbar')).toHaveLength(1);
+    expect(mitId(r, 'konto-keiner')).toHaveLength(0);
     expect(texte(r)).toContain('wallet.sendenErstKonto');
+    expect(sendeKnopf(r).props.disabled).toBe(true);
+  }
+
+  it.each([
+    ['der Tresor', (a: Aufschub) => a.weiter(TRESOR), 'da'],
+    ['kein Tresor', (a: Aufschub) => a.weiter(null), 'keiner'],
+    ['ein Fehler', (a: Aufschub) => a.fehler(new Error('gesperrt')), 'unlesbar'],
+  ])('Missbrauch: der Speicher antwortet nicht: nach FRIST_MS nicht lesbar; danach gilt die spaete Antwort: %s', async (_, antworte, art) => {
+    const spaet = aufschub<string | null>();
+    mockWallet = wallet('local', ALT);
+    mockGelesen.mockImplementation(() => spaet.p);
+    const r = await tab();
+    await bisZurFrist(r);
     await act(async () => {
-      spaet.weiter(null);
+      antworte(spaet);
     });
     await fertig();
-    expect(mitId(r, 'konto-unlesbar')).toHaveLength(1);
-    expect(mitId(r, 'konto-keiner')).toHaveLength(0);
+    expect(mitId(r, 'konto-unlesbar')).toHaveLength(art === 'unlesbar' ? 1 : 0);
+    expect(mitId(r, 'konto-keiner')).toHaveLength(art === 'keiner' ? 1 : 0);
+    expect(sendeKnopf(r).props.disabled).toBe(art !== 'da');
+  });
+
+  it('Missbrauch: eine spaete Antwort fuer die vorige Wallet zaehlt nach einem Wechsel nicht', async () => {
+    const spaet = aufschub<string | null>();
+    mockWallet = wallet('local', ALT);
+    mockGelesen.mockImplementation(() => spaet.p);
+    const r = await tab();
+    await bisZurFrist(r);
+    mockWallet = wallet('local', ALT_B);
+    mockGelesen.mockImplementation(async () => null);
+    await act(async () => {
+      r.update(<Wallet />);
+    });
+    await fertig();
+    expect(mitId(r, 'konto-keiner')).toHaveLength(1);
+    await act(async () => {
+      spaet.weiter(TRESOR);
+    });
+    await fertig();
+    expect(mitId(r, 'konto-keiner')).toHaveLength(1);
     expect(sendeKnopf(r).props.disabled).toBe(true);
   });
 

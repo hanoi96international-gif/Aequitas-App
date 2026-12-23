@@ -73,19 +73,22 @@ export default function Wallet() {
   // Tresor-Adresse aus dem Speicher, Stand und Kontoauskunft vom Knoten. Nur
   // die zuletzt begonnene Ladung zaehlt. Ist der Speicher nicht lesbar oder
   // antwortet er nicht binnen FRIST_MS, ist offen, ob es einen Tresor gibt
-  // ('unlesbar'), nie 'keiner'.
+  // ('unlesbar'), nie 'keiner'. Kommt die Antwort danach doch noch, gilt sie,
+  // solange keine neuere Ladung begonnen hat.
   const ladeTresor = useCallback(async () => {
     const nr = ++ladeNr.current;
     if (!fuer) return;
-    let neu: TresorFach;
-    try {
-      const a = await withTimeout(tresorAdresseGelesen(fuer), FRIST_MS, 'frist');
-      neu = a ? { art: 'da', adresse: a } : { art: 'keiner' };
-    } catch {
-      neu = { art: 'unlesbar' };
-    }
-    const [stand, kt] = neu.art === 'da' ? await Promise.all([tresorStand(neu.adresse), getWirtschaftKonto(neu.adresse).catch(() => null)]) : [null, null];
-    if (nr === ladeNr.current) setFach({ fuer, tresor: neu, stand, konto: kt });
+    const zeige = async (neu: TresorFach) => {
+      const [stand, kt] = neu.art === 'da' ? await Promise.all([tresorStand(neu.adresse), getWirtschaftKonto(neu.adresse).catch(() => null)]) : [null, null];
+      if (nr === ladeNr.current) setFach({ fuer, tresor: neu, stand, konto: kt });
+    };
+    const lesen = tresorAdresseGelesen(fuer).then(
+      (a): TresorFach => (a ? { art: 'da', adresse: a } : { art: 'keiner' }),
+      (): TresorFach => ({ art: 'unlesbar' }),
+    );
+    const neu = await withTimeout(lesen, FRIST_MS, 'frist').catch(() => null);
+    await zeige(neu ?? { art: 'unlesbar' });
+    if (!neu) await zeige(await lesen);
   }, [fuer]);
   // Der Quanten-Token gehoert dem Geraet, nicht der Wallet (lib/walletFaecher.ts).
   // Ist der Zustand im Geraet nicht lesbar oder antwortet das Lesen nicht

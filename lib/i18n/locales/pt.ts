@@ -1284,7 +1284,7 @@ const pt: Translations = {
     offenUnklar: "Não está claro se uma transferência anterior do seu cofre foi registrada. Para não pagar duas vezes, esta não foi enviada. Confira o seu saldo no cofre. Envie-a de novo só se a anterior não tiver sido debitada.",
     menschTitel: "O teu estatuto de pessoa no cofre",
     menschText: "O teu estatuto de pessoa e o teu rendimento básico podem mudar para o cofre. Até lá, o cofre conta como endereço comum e tem no máximo 250 AEQ. Para mudar, mostras o rosto uma vez; com o código de recuperação é imediato, senão após 14 dias. O teu saldo fica na carteira – passa-o tu depois para o cofre. A mudança é necessária assim que quiseres ter mais de 250 AEQ no cofre ou enviar mais do que isso de uma vez.",
-    einzahlenVoll: "O teu cofre tem no máximo 250 AEQ enquanto o teu estatuto de pessoa não tiver mudado para lá. Deposita menos ou muda primeiro o teu estatuto de pessoa.",
+    einzahlenVoll: "O teu cofre tem no máximo 250 AEQ enquanto o teu estatuto de pessoa não tiver mudado para lá. Deposita menos. Se estás registado como pessoa, também podes mudar primeiro o teu estatuto de pessoa.",
     menschKnopf: "Passar o estatuto de pessoa para o cofre",
     menschDa: "O teu estatuto de pessoa está no cofre. É aqui que chega o teu rendimento básico.",
     menschFertig: "Feito: o teu estatuto de pessoa está agora no cofre. Cria já um novo código de recuperação para o cofre.",
