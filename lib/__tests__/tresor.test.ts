@@ -74,6 +74,11 @@ function antwort(status: number, body: unknown) {
   return { ok: status >= 200 && status < 300, status, json: async () => body } as any;
 }
 
+// Enger als die 120 s aus jest.config.js: Kein Test rechnet hier lange, und
+// bliebe ein Einrichten oder Entfernen haengen, warteten viele Tests bis zur
+// Grenze.
+jest.setTimeout(10_000);
+
 // Jeder Test beginnt mit leerem sicherem Speicher (kein offenes Senden).
 beforeEach(() => {
   require('expo-secure-store').__speicher.clear();
@@ -1605,5 +1610,29 @@ describe('Seed auf dem Geraet: Geraetesperre und Wallet entfernen', () => {
     scheitern();
     await expect(weg).rejects.toThrow('Could not delete');
     expect(await tresorEinrichten(PHRASE, WALLET)).toBe(adresse);
+  });
+
+  it('Missbrauch: antwortet die Ablage auf das Lesen der fehlenden Spur erst nach der Frist, bleibt nach dem Entfernen keine Spur stehen', async () => {
+    const ablage = require('../eigeneAblage').eigeneAblage();
+    const AsyncStorage = require('@react-native-async-storage/async-storage').default;
+    await tresorEinrichten(PHRASE, WALLET);
+    const [name] = await ablage.namen('aequitas.tresor.spur.');
+    await ablage.loeschen(name);
+    let antworte = () => {};
+    AsyncStorage.getItem.mockImplementationOnce(() => new Promise((ja) => (antworte = () => ja(null))));
+    jest.useFakeTimers({ doNotFake: ['nextTick', 'setImmediate', 'queueMicrotask'] });
+    try {
+      const weg = tresorVergessen(WALLET);
+      await ruhe();
+      expect(SecureStore.__speicher.has(SEED_NAME)).toBe(true);
+      jest.advanceTimersByTime(5_000);
+      await weg;
+    } finally {
+      jest.useRealTimers();
+    }
+    antworte();
+    await ruhe();
+    expect(await ablage.namen('aequitas.tresor.spur.')).toEqual([]);
+    expect(await tresorAdresseGelesen(WALLET)).toBeNull();
   });
 });

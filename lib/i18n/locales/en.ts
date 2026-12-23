@@ -1243,7 +1243,7 @@ const en: Translations = {
     einrichtenKnopf: "Set up vault",
     phraseFalsch: "This seed phrase does not belong to this wallet.",
     anderer: "This wallet already has a different vault on this phone. The app does not replace it. If you want to replace it, remove it from this phone first.",
-    einrichtenWartet: "Your phone is still waiting for you to confirm a vault. Answer the prompt. If you do not see one, restart the app and try again.",
+    einrichtenWartet: "Your phone has not finished setting up or removing a vault yet. If you see a prompt, answer it. Otherwise restart the app and try again.",
     neuKnopf: "Set up vault again",
     neuHinweis: "Did you change your fingerprint or face, or is the vault missing when you send? Enter your seed phrase again. Address and balance stay the same. The phrase is not stored.",
     fremdText: "Another wallet may also have, or have had, a vault on this phone. The phone holds only one vault key. Afterwards the other wallet can only send from its vault again once you re-enter its phrase there. This also applies if you cancel the setup afterwards. Its balance stays. Do you have its phrase?",

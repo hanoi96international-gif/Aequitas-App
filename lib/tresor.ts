@@ -552,15 +552,19 @@ export async function tresorVergessen(wallet: string | null): Promise<void> {
  * Traegt vor dem Loeschen der Adresse a ihren Hash in die Spur ein, wenn er
  * dort nicht steht. Wirft nie und wartet hoechstens SCHRITT_FRIST_MS
  * (geraetSolange): Eine Ablage, die nicht antwortet, haelt das Loeschen des
- * Seeds nicht auf.
+ * Seeds nicht auf. Kommt ihre Antwort danach, schreibt die Funktion nichts mehr:
+ * Sonst bliebe eine Spur ohne Tresor stehen. Wirkt ein schon begonnenes
+ * Schreiben erst dann, kann das doch geschehen (wie bei spurNachtragen).
  */
 async function spurSichern(wallet: string, a: string): Promise<void> {
   if (!ADRESSE.test(a)) return;
   const name = spurName(wallet);
+  let vorbei = false;
   await geraetSolange(ADRESSE_MERK + wallet, a, async () => {
     const ablage = eigeneAblage();
-    if ((await ablage.lesen(name)) !== spurWert(a)) await ablage.schreiben(name, spurWert(a));
+    if ((await ablage.lesen(name)) !== spurWert(a) && !vorbei) await ablage.schreiben(name, spurWert(a));
   }).catch(() => {});
+  vorbei = true;
 }
 
 export interface TresorStand {

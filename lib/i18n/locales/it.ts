@@ -1243,7 +1243,7 @@ const it: Translations = {
     einrichtenKnopf: "Configura cassaforte",
     phraseFalsch: "Questa frase seme non appartiene a questo wallet.",
     anderer: "Questo wallet ha già un'altra cassaforte su questo telefono. L'app non la sostituisce. Se vuoi sostituirla, rimuovila prima da questo telefono.",
-    einrichtenWartet: "Il telefono aspetta ancora la tua conferma per una cassaforte. Rispondi alla richiesta. Se non la vedi, riavvia l’app e riprova.",
+    einrichtenWartet: "Il telefono non ha ancora finito di configurare o rimuovere una cassaforte. Se vedi una richiesta, rispondi. Altrimenti riavvia l’app e riprova.",
     neuKnopf: "Configura di nuovo la cassaforte",
     neuHinweis: "Hai cambiato impronta o volto, oppure la cassaforte manca quando invii? Inserisci di nuovo la tua frase seme. Indirizzo e saldo restano uguali. La frase non viene salvata.",
     fremdText: "Forse anche un altro wallet ha o aveva una cassaforte su questo telefono. Il telefono conserva una sola chiave di cassaforte. Dopo, l'altro wallet potrà inviare di nuovo dalla sua cassaforte solo quando vi reinserirai la sua frase. Vale anche se poi annulli la configurazione. Il suo saldo resta. Hai la sua frase?",

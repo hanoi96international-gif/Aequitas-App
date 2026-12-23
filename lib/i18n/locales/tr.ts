@@ -1243,7 +1243,7 @@ const tr: Translations = {
     einrichtenKnopf: "Kasayı kur",
     phraseFalsch: "Bu kurtarma ifadesi bu cüzdana ait değil.",
     anderer: "Bu cüzdanın bu telefonda zaten başka bir kasası var. Uygulama onu değiştirmez. Değiştirmek istiyorsan önce onu bu telefondan kaldır.",
-    einrichtenWartet: "Telefonun hâlâ bir kasa için onayını bekliyor. İsteği yanıtla. Bir istek görmüyorsan uygulamayı yeniden başlat ve tekrar dene.",
+    einrichtenWartet: "Telefonun bir kasayı kurmayı veya kaldırmayı henüz bitirmedi. Bir istek görürsen yanıtla. Görmüyorsan uygulamayı yeniden başlat ve tekrar dene.",
     neuKnopf: "Kasayı yeniden kur",
     neuHinweis: "Parmak izini veya yüzünü mü değiştirdin, ya da gönderirken kasa eksik mi? Kurtarma ifadeni bir kez daha gir. Adres ve bakiye aynı kalır. İfade kaydedilmez.",
     fremdText: "Bu telefonda başka bir cüzdanın da kasası olabilir veya olmuş olabilir. Telefon yalnızca bir kasa anahtarı tutar. Bundan sonra diğer cüzdan, ancak orada ifadesini yeniden girdiğinde kasasından tekrar gönderebilir. Bu, sonradan kurulumu iptal edersen de geçerlidir. Bakiyesi kalır. Onun ifadesi sende var mı?",

@@ -1243,7 +1243,7 @@ const id: Translations = {
     einrichtenKnopf: "Siapkan brankas",
     phraseFalsch: "Frasa seed ini bukan milik dompet ini.",
     anderer: "Dompet ini sudah punya brankas lain di ponsel ini. Aplikasi tidak menggantinya. Jika ingin menggantinya, hapus dulu brankas itu dari ponsel ini.",
-    einrichtenWartet: "Ponselmu masih menunggu konfirmasimu untuk sebuah brankas. Jawab permintaannya. Jika tidak terlihat, mulai ulang aplikasi lalu coba lagi.",
+    einrichtenWartet: "Ponselmu belum selesai menyiapkan atau menghapus sebuah brankas. Jika ada permintaan, jawablah. Jika tidak, mulai ulang aplikasi lalu coba lagi.",
     neuKnopf: "Siapkan brankas lagi",
     neuHinweis: "Kamu mengganti sidik jari atau wajah, atau brankas tidak ada saat mengirim? Masukkan frasa seed-mu sekali lagi. Alamat dan saldo tetap sama. Frasanya tidak disimpan.",
     fremdText: "Dompet lain mungkin juga punya atau pernah punya brankas di ponsel ini. Ponsel hanya menyimpan satu kunci brankas. Setelah ini, dompet lain itu baru bisa mengirim dari brankasnya lagi jika kamu memasukkan ulang frasanya di sana. Ini juga berlaku jika kamu membatalkan penyiapan setelahnya. Saldonya tetap ada. Apakah kamu punya frasanya?",

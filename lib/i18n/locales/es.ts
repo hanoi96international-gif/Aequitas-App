@@ -1243,7 +1243,7 @@ const es: Translations = {
     einrichtenKnopf: "Configurar caja fuerte",
     phraseFalsch: "Esta frase semilla no pertenece a esta billetera.",
     anderer: "Esta billetera ya tiene otra caja fuerte en este teléfono. La app no la reemplaza. Si quieres reemplazarla, elimínala primero de este teléfono.",
-    einrichtenWartet: "Tu teléfono sigue esperando que confirmes una caja fuerte. Responde a la solicitud. Si no ves ninguna, reinicia la aplicación e inténtalo de nuevo.",
+    einrichtenWartet: "Tu teléfono aún no ha terminado de configurar o eliminar una caja fuerte. Si ves una solicitud, respóndela. Si no, reinicia la aplicación e inténtalo de nuevo.",
     neuKnopf: "Configurar la caja fuerte de nuevo",
     neuHinweis: "¿Has cambiado la huella o el rostro, o falta la caja fuerte al enviar? Introduce otra vez tu frase semilla. La dirección y el saldo no cambian. La frase no se guarda.",
     fremdText: "Es posible que otra billetera también tenga o haya tenido una caja fuerte en este teléfono. El teléfono guarda una sola clave de caja fuerte. Después, la otra billetera solo podrá volver a enviar desde la suya cuando introduzcas allí su frase de nuevo. Esto vale también si después cancelas la configuración. Su saldo se conserva. ¿Tienes su frase?",

@@ -633,11 +633,13 @@ describe('Tresor-Seite: Senden', () => {
       await act(async () => void mitId(r, 'tresor-phrase')[0].props.onChangeText('fremd ' + Array(11).fill('wort').join(' ')));
       await druecke(r, 'tresor-einrichten');
       expect(text(r)).toContain('tresor.phraseFalsch');
+      expect(text(r)).toContain('tresor.entfernenHalb');
       let vorher = mockAdresse.mock.calls.length;
       await act(async () => weg.gelingt());
       await fertig();
       expect(mockAdresse).toHaveBeenCalledTimes(vorher + 1);
       expect(text(r)).toContain('tresor.phraseFalsch');
+      expect(text(r)).not.toContain('tresor.entfernenHalb');
       expect(text(r)).not.toContain('tresor.fertig');
       await act(async () => r.unmount());
 
@@ -651,6 +653,36 @@ describe('Tresor-Seite: Senden', () => {
       expect(mockAdresse).toHaveBeenCalledTimes(vorher + 1);
       expect(text(r)).toContain('tresor.entfernenHalb');
       expect(text(r)).not.toContain('tresor.fertig');
+    });
+
+    it.each([
+      ['wartet noch auf das Entfernen', 'tresor_einrichten_wartet', 'tresor.einrichtenWartet'],
+      ['trifft einen anderen Tresor', 'tresor_anderer', 'tresor.anderer'],
+      ['findet inzwischen etwas entfernt', 'tresor_entfernt', 'tresor.einrichtenEntfernt'],
+      ['scheitert am Geraet', 'Keystore', 'tresor.fehler'],
+    ])('Missbrauch: nach einem unfertigen Entfernen bleibt die Warnung stehen, wenn das Einrichten %s, auch nach "Abbrechen"; ein gelungenes Einrichten nimmt sie weg', async (_name, grund, absage) => {
+      const { tresorEinrichten } = require('@/lib/tresor');
+      const r = await seite();
+      await nachDerFrist(r);
+      const versuche = async () => {
+        await act(async () => void mitId(r, 'tresor-phrase')[0].props.onChangeText(Array(12).fill('wort').join(' ')));
+        await druecke(r, 'tresor-einrichten');
+      };
+      for (let i = 0; i < 2; i++) {
+        tresorEinrichten.mockRejectedValueOnce(new Error(grund));
+        await versuche();
+        expect(text(r)).toContain(absage);
+        expect(text(r).split('tresor.entfernenHalb')).toHaveLength(2);
+      }
+      await druecke(r, 'tresor-neu-zurueck');
+      expect(text(r)).toContain(TRESOR);
+      expect(text(r)).toContain('tresor.entfernenHalb');
+      expect(text(r)).not.toContain(absage);
+      await druecke(r, 'tresor-neu');
+      tresorEinrichten.mockResolvedValueOnce(TRESOR);
+      await versuche();
+      expect(text(r)).not.toContain('tresor.entfernenHalb');
+      expect(text(r)).not.toContain(absage);
     });
 
     it('Missbrauch: endet das Loeschen spaet und haengt dann das Lesen, steht die alte Adresse auch nach "Abbrechen" nicht mehr da', async () => {
