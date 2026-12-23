@@ -1248,6 +1248,7 @@ const pt: Translations = {
     eigenWarnung: "⚠️  Anote estas 12 palavras e guarde-as em segurança offline. Elas valem só para o cofre com o endereço abaixo. Se você perder o telefone ou mudar a impressão digital ou o rosto, só com elas volta a ter acesso ao saldo. Qualquer pessoa com esta frase pode gastá-lo. A Aequitas não pode recuperá-la.",
     eigenGesichert: "Anotei a frase do cofre em segurança",
     eigenFrage: "Esta frase não pertence a esta carteira. Ela abre o cofre com o endereço acima. Só continue se você mesmo a criou: quem a conhece pode gastar tudo o que está neste cofre. Se alguém enviou a frase para você, cancele.",
+    eigenVerworfen: "A página descartou a nova frase do cofre: a carteira mudou ou já existe um cofre aqui. Deposite apenas num endereço que esta página mostre como o seu cofre.",
     anderer: "Esta carteira já tem outro cofre neste telefone. Digite a frase desse cofre. Se quiser trocar, primeiro remova-o deste telefone.",
     phraseUngueltig: "Estas palavras não formam uma frase válida. Verifique a ortografia e a ordem.",
     einrichtenWartet: "O seu telefone ainda não terminou de configurar ou remover um cofre. Se vir um pedido, responda. Caso contrário, reinicie o aplicativo e tente de novo.",

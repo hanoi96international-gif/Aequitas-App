@@ -1248,6 +1248,7 @@ const id: Translations = {
     eigenWarnung: "⚠️  Tulis 12 kata ini dan simpan dengan aman secara offline. Kata-kata ini hanya berlaku untuk brankas dengan alamat di bawah. Jika ponsel hilang atau kamu mengganti sidik jari atau wajah, hanya dengan kata-kata ini kamu bisa mengakses saldonya lagi. Siapa pun yang punya frasa ini bisa membelanjakannya. Aequitas tidak bisa memulihkannya.",
     eigenGesichert: "Aku sudah mencatat frasa brankas dengan aman",
     eigenFrage: "Frasa ini bukan milik dompet ini. Frasa ini membuka brankas dengan alamat di atas. Lanjutkan hanya jika kamu sendiri yang membuatnya: siapa pun yang mengetahuinya bisa membelanjakan semua isi brankas ini. Jika seseorang mengirimkan frasa ini kepadamu, batalkan.",
+    eigenVerworfen: "Halaman ini telah membuang frasa brankas yang baru: dompetnya berganti, atau sudah ada brankas di sini. Setor hanya ke alamat yang ditampilkan halaman ini sebagai brankasmu.",
     anderer: "Dompet ini sudah punya brankas lain di ponsel ini. Masukkan frasa brankas itu. Jika ingin mengganti, hapus dulu brankas itu dari ponsel ini.",
     phraseUngueltig: "Kata-kata ini tidak membentuk frasa yang sah. Periksa ejaan dan urutannya.",
     einrichtenWartet: "Ponselmu belum selesai menyiapkan atau menghapus sebuah brankas. Jika ada permintaan, jawablah. Jika tidak, mulai ulang aplikasi lalu coba lagi.",

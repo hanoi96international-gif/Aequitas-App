@@ -60,6 +60,8 @@ interface Meldung {
   entfernt?: boolean;
   tresor?: string;
   halb?: Meldung;
+  /** Statt text: Die Seite hat eine gezeigte neue Phrase verworfen (tresor.eigenVerworfen). */
+  verworfen?: boolean;
 }
 
 /** Die Warnung eines unfertigen Entfernens in m, sonst null. */
@@ -131,6 +133,8 @@ export default function Tresor() {
   // Die eben erzeugte eigene Tresor-Phrase und ihre Tresor-Adresse, solange die
   // Person sie sichert. Sie steht nur hier und faellt mit der Seite weg.
   const [eigen, setEigen] = useState<{ phrase: string; adresse: string } | null>(null);
+  const eigenJetzt = useRef(eigen);
+  eigenJetzt.current = eigen;
   const [gesichert, setGesichert] = useState(false);
   // Wechselt die Wallet, zeigt die Seite wieder deren Tresor; das Einrichten
   // nur, wenn ihre Tresor-Adresse fehlt. Der Tresor der vorigen steht nicht
@@ -155,19 +159,29 @@ export default function Tresor() {
     setKonto(null);
     setMensch(null);
   }, []);
+  // Verwirft eine gezeigte neue Phrase und sagt es: Die Person hat sie
+  // vielleicht schon aufgeschrieben und hielte sie fuer die ihres Tresors. Ist
+  // sie das (tresor ist ihre Adresse), sagt die Seite nichts. Was aus einer
+  // Ueberweisung wurde, bleibt stehen.
+  const verwirfEigen = useCallback((tresor?: string) => {
+    const e = eigenJetzt.current;
+    setEigen(null);
+    if (!e || e.adresse === tresor) return;
+    setMeldung((m) => (m?.tresor ? m : { ok: false, text: '', verworfen: true, halb: unfertig(m) ?? undefined }));
+  }, []);
   useEffect(() => {
     walletJetzt.current = signer?.address;
     wechselNr.current++;
     setNeuEinrichten(false);
-    setMeldung((m) => (m?.tresor ? ohneWarnung(m) : null));
+    setMeldung((m) => (m?.tresor || m?.verworfen ? ohneWarnung(m) : null));
     // Auch eine eingetippte Phrase galt der vorigen Wallet.
     setPhrase('');
-    setEigen(null);
+    verwirfEigen();
     zeige(null);
     return () => {
       walletJetzt.current = undefined;
     };
-  }, [signer?.address, zeige]);
+  }, [signer?.address, zeige, verwirfEigen]);
 
   // Senden aus dem Tresor mit Frist und Freigabe des offenen Sendens, erst
   // wenn die Seite das Ergebnis zeigt (hooks/use-tresor-senden.ts).
@@ -182,17 +196,17 @@ export default function Tresor() {
     const nr = ++ladeNr.current;
     const gilt = () => ladeNr.current === nr && walletJetzt.current === signer.address;
     const uhr = setTimeout(() => gilt() && zeige(null, true), LESE_FRIST_MS);
-    const gelesen = tresorAdresseGelesen(signer.address).then(
+    const antwort = tresorAdresseGelesen(signer.address).then(
       (a) => ({ a, fehlt: false }),
       () => ({ a: null, fehlt: true })
     );
-    gelesen.then(({ a, fehlt }) => {
+    antwort.then(({ a, fehlt }) => {
       clearTimeout(uhr);
       if (!gilt()) return;
       zeige(a, fehlt, true);
       if (!a) return;
       // Es gibt schon einen Tresor: Eine neue Phrase braucht die Person nicht.
-      setEigen(null);
+      verwirfEigen(a);
       tresorStand(a).then((s) => gilt() && setStand(s));
       // Fuer die Gebuehr in der Bestaetigung; ohne Auskunft die volle Gebuehr.
       getWirtschaftKonto(a).then((k) => gilt() && setKonto(k), () => gilt() && setKonto(null));
@@ -212,7 +226,7 @@ export default function Tresor() {
         });
       });
     });
-  }, [signer, zeige]);
+  }, [signer, zeige, verwirfEigen]);
   useFocusEffect(laden);
 
   const jetzt = Math.floor(Date.now() / 1000);
@@ -423,6 +437,19 @@ export default function Tresor() {
     }
   }
 
+  // Oeffnen zwei schnelle Druecke zwei Fragen, zahlt nur das erste Ja: Es gilt
+  // fuer alle Fragen bis dahin. Gibt true, wenn das Ja gilt.
+  const frageNr = useRef(0);
+  const bejahtBis = useRef(0);
+  function neueFrage(): () => boolean {
+    const nr = ++frageNr.current;
+    return () => {
+      if (nr <= bejahtBis.current) return false;
+      bejahtBis.current = frageNr.current;
+      return true;
+    };
+  }
+
   function hineinLegen() {
     if (!signer || !adresse) return;
     const wei = parseAEQToWei(einzahlen.replace(',', '.'));
@@ -431,11 +458,13 @@ export default function Tresor() {
       return;
     }
     const marke = tresorMarke();
+    const jaGilt = neueFrage();
     Alert.alert(t('tresor.einzahlen'), t('tresor.bestaetigen').replace('{betrag}', einzahlen).replace('{an}', adresse), [
       { text: t('common.cancel'), style: 'cancel' },
       {
         text: t('tresor.einzahlenKnopf'),
         onPress: async () => {
+          if (!jaGilt()) return;
           // Inzwischen hat die Person einen Tresor entfernt oder damit begonnen
           // (sein Schluessel kann weg sein, auch wenn die Adresse noch gemerkt
           // ist), oder die Seite zeigt diesen oder diese Wallet nicht mehr.
@@ -469,6 +498,7 @@ export default function Tresor() {
       melde({ ok: false, text: t(SENDE_FEHLER_TEXT[p.fehler]) });
       return;
     }
+    const jaGilt = neueFrage();
     Alert.alert(
       t('tresor.senden'),
       t('wallet.confirmSendDetail', { amount: formatWeiToAEQ(p.wei, 18), fee: betragText(p.gebuehr), total: betragText(p.betrag + p.gebuehr), address: p.an }),
@@ -477,6 +507,7 @@ export default function Tresor() {
         {
           text: t('tresor.sendenKnopf'),
           onPress: async () => {
+            if (!jaGilt()) return;
             // Die Frage nennt nicht, aus welchem Tresor: Zeigt die Seite
             // inzwischen eine andere Wallet, sendet das Ja nichts.
             if (walletJetzt.current !== wallet) return absage(t('common.failedTryAgain'));
@@ -717,7 +748,11 @@ export default function Tresor() {
         {laeuft ? <ActivityIndicator color={theme.accent} style={S.abstand} /> : null}
         {meldung ? (
           <Text style={meldung.ok ? S.gut : S.fehler}>
-            {meldung.tresor && meldung.tresor !== adresse ? `${kurzeAdresse(meldung.tresor)}: ${meldung.text}` : meldung.text}
+            {meldung.verworfen
+              ? t('tresor.eigenVerworfen')
+              : meldung.tresor && meldung.tresor !== adresse
+                ? `${kurzeAdresse(meldung.tresor)}: ${meldung.text}`
+                : meldung.text}
           </Text>
         ) : null}
         {meldung?.halb ? <Text style={S.fehler}>{meldung.halb.text}</Text> : null}

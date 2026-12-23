@@ -1248,6 +1248,7 @@ const tr: Translations = {
     eigenWarnung: "⚠️  Bu 12 kelimeyi yaz ve çevrimdışı güvenli bir yerde sakla. Yalnızca aşağıdaki adresteki kasa için geçerlidirler. Telefonu kaybedersen ya da parmak izini veya yüzünü değiştirirsen, bakiyeye yalnızca onlarla yeniden ulaşırsın. Bu ifadeye sahip olan herkes onu harcayabilir. Aequitas onu kurtaramaz.",
     eigenGesichert: "Kasa ifadesini güvenle yazdım",
     eigenFrage: "Bu ifade bu cüzdana ait değil. Yukarıdaki adresteki kasayı açar. Yalnızca onu kendin oluşturduysan devam et: onu bilen herkes bu kasadaki her şeyi harcayabilir. İfadeyi sana biri gönderdiyse iptal et.",
+    eigenVerworfen: "Sayfa yeni kasa ifadesini iptal etti: Cüzdan değişti ya da burada zaten bir kasa var. Yalnızca bu sayfanın kasan olarak gösterdiği bir adrese yatır.",
     anderer: "Bu cüzdanın bu telefonda zaten başka bir kasası var. O kasanın ifadesini gir. Değiştirmek istersen önce onu bu telefondan kaldır.",
     phraseUngueltig: "Bu kelimeler geçerli bir ifade oluşturmuyor. Yazımı ve sırayı kontrol et.",
     einrichtenWartet: "Telefonun bir kasayı kurmayı veya kaldırmayı henüz bitirmedi. Bir istek görürsen yanıtla. Görmüyorsan uygulamayı yeniden başlat ve tekrar dene.",

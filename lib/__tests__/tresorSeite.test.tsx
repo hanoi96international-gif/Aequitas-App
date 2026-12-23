@@ -562,7 +562,7 @@ describe('Tresor-Seite: Senden', () => {
     it.each([
       ['Wechsel der Wallet', (r: any) => wechsle(r, WALLET_B)],
       ['Schliessen der Seite', async () => act(() => offen.unmount())],
-    ])('Missbrauch: %s, waehrend das Geraet noch antwortet, ob eine andere Wallet einen Tresor hat: Es entsteht keiner', async (_name, geschieht) => {
+    ])('Missbrauch: %s, waehrend das Geraet noch antwortet, ob eine andere Wallet einen Tresor hat: Es entsteht keiner', async (name, geschieht) => {
       ohneTresor();
       const antwort = spaeter();
       mockAnderer.mockImplementation(() => antwort.p as any);
@@ -572,6 +572,7 @@ describe('Tresor-Seite: Senden', () => {
       await act(async () => antwort.schicke(false));
       await fertig();
       expect(tresorEinrichtenEigen).not.toHaveBeenCalled();
+      if (name === 'Wechsel der Wallet') expect(text(r)).toContain('tresor.eigenVerworfen');
     });
 
     it('gelingt das Einrichten nach einem Wechsel hin und zurueck, zeigt die Seite den Tresor', async () => {
@@ -660,6 +661,58 @@ describe('Tresor-Seite: Senden', () => {
       await fertig();
       expect(text(r)).not.toContain('wort12');
       expect(text(r)).toContain(TRESOR);
+      expect(text(r)).toContain('tresor.eigenVerworfen');
+    });
+
+    it('ist der gefundene Tresor der zur neuen Phrase, sagt die Seite nichts von einem Verwerfen', async () => {
+      ohneTresor();
+      const r = await seite();
+      await druecke(r, 'tresor-eigen');
+      mockAdresse.mockImplementation(async () => TRESOR_EIGEN);
+      await act(async () => mockFokus(false));
+      await act(async () => mockFokus(true));
+      await fertig();
+      expect(text(r)).not.toContain('wort12');
+      expect(text(r)).toContain(TRESOR_EIGEN);
+      expect(text(r)).not.toContain('tresor.eigenVerworfen');
+    });
+
+    it('faellt die Wallet kurz aus, sagt die Seite, dass sie die gezeigte Phrase verworfen hat, bis die Person weitermacht', async () => {
+      ohneTresor();
+      const r = await seite();
+      await wechsle(r, null);
+      expect(text(r)).not.toContain('tresor.eigenVerworfen');
+      await wechsle(r, WALLET_A);
+      await druecke(r, 'tresor-eigen');
+      await wechsle(r, null);
+      expect(text(r)).toContain('tresor.eigenVerworfen');
+      await wechsle(r, WALLET_A);
+      expect(text(r)).not.toContain('wort12');
+      expect(text(r)).toContain('tresor.eigenVerworfen');
+      await druecke(r, 'tresor-eigen');
+      expect(text(r)).toContain('wort12');
+      expect(text(r)).not.toContain('tresor.eigenVerworfen');
+    });
+
+    it('Missbrauch: Das Verwerfen verdeckt nicht, was aus einer Einzahlung wurde', async () => {
+      const zahlung = spaeter();
+      mockSigner = { ...WALLET_A, sendTransaction: () => zahlung.p } as any;
+      const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+      const r = await seite();
+      await act(async () => mitId(r, 'tresor-einzahlen-betrag')[0].props.onChangeText('1'));
+      await druecke(r, 'tresor-einzahlen');
+      await act(async () => void knopf('tresor.einzahlenKnopf')(alert.mock.calls[0] as any[]));
+      ohneTresor();
+      await wechsle(r, WALLET_B);
+      // Der Knopf ist gesperrt, solange die Einzahlung laeuft; hier zaehlt nur die Meldung.
+      await druecke(r, 'tresor-eigen');
+      await act(async () => zahlung.schicke(undefined));
+      await fertig();
+      expect(text(r)).toContain('0x2222…2222: tresor.fertig');
+      await wechsle(r, WALLET_A);
+      expect(text(r)).not.toContain('wort12');
+      expect(text(r)).toContain('0x2222…2222: tresor.fertig');
+      expect(text(r)).not.toContain('tresor.eigenVerworfen');
     });
 
     it('weist die Bibliothek die neue Phrase wegen eines anderen Tresors ab, verwirft die Seite sie', async () => {
@@ -1921,5 +1974,44 @@ describe('Tresor-Seite: Einzahlen', () => {
     await fertig();
     expect(sendTransaction).not.toHaveBeenCalled();
     expect(text(r)).toContain('common.failedTryAgain');
+  });
+
+  it.each([
+    ['Einzahlen', 'tresor-einzahlen', 'tresor.einzahlenKnopf', [0, 1]],
+    ['Einzahlen, die zweite Frage zuerst', 'tresor-einzahlen', 'tresor.einzahlenKnopf', [1, 0]],
+    ['Senden', 'tresor-senden', 'tresor.sendenKnopf', [0, 1]],
+    ['Senden, die zweite Frage zuerst', 'tresor-senden', 'tresor.sendenKnopf', [1, 0]],
+  ])('Missbrauch: Oeffnen zwei schnelle Druecke zwei Fragen, zahlt nur das erste Ja (%s)', async (_name, id, knopf, reihe) => {
+    const sendTransaction = jest.fn(async () => undefined);
+    mockSigner = { ...WALLET_A, sendTransaction } as any;
+    mockSenden.mockReset();
+    mockSenden.mockResolvedValue(GEBUCHT);
+    const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+    const r = await seite();
+    const fuelle = () =>
+      act(async () => {
+        mitId(r, 'tresor-einzahlen-betrag')[0].props.onChangeText('1');
+        mitId(r, 'tresor-an')[0].props.onChangeText(AN);
+        mitId(r, 'tresor-betrag')[0].props.onChangeText('1');
+      });
+    const ja = (nr: number) => act(async () => (alert.mock.calls[nr][2] as any[]).find((k) => k.text === knopf).onPress());
+    const gezahlt = () => sendTransaction.mock.calls.length + mockSenden.mock.calls.length;
+    await fuelle();
+    const druck = mitId(r, id)[0].props.onPress;
+    await act(async () => {
+      druck();
+      druck();
+    });
+    expect(alert).toHaveBeenCalledTimes(2);
+    for (const nr of reihe) await ja(nr);
+    await fertig();
+    expect(gezahlt()).toBe(1);
+    expect(text(r)).toContain('tresor.fertig');
+    // Eine neue Frage gilt wieder.
+    await fuelle();
+    await act(async () => mitId(r, id)[0].props.onPress());
+    await ja(2);
+    await fertig();
+    expect(gezahlt()).toBe(2);
   });
 });

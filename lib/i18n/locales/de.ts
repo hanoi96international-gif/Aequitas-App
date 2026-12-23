@@ -1248,6 +1248,7 @@ const de: Translations = {
     eigenWarnung: "⚠️  Schreibe diese 12 Wörter auf und bewahre sie sicher offline auf. Sie gelten nur für den Tresor mit der Adresse unten. Geht das Telefon verloren oder änderst du Fingerabdruck oder Gesicht, kommst du nur mit ihnen wieder an sein Guthaben. Jeder mit dieser Phrase kann es ausgeben. Aequitas kann sie nicht wiederherstellen.",
     eigenGesichert: "Ich habe die Tresor-Phrase sicher aufgeschrieben",
     eigenFrage: "Diese Phrase gehört nicht zu dieser Wallet. Sie öffnet den Tresor mit der Adresse oben. Mach nur weiter, wenn du sie selbst angelegt hast: Wer sie kennt, kann alles aus diesem Tresor ausgeben. Hat dir jemand die Phrase geschickt, brich ab.",
+    eigenVerworfen: "Die Seite hat die neue Tresor-Phrase verworfen: Die Wallet hat gewechselt, oder es gibt hier schon einen Tresor. Zahl nur auf eine Adresse ein, die diese Seite als deinen Tresor zeigt.",
     anderer: "Diese Wallet hat auf diesem Telefon schon einen anderen Tresor. Gib dessen Phrase ein. Willst du wechseln, entferne ihn zuerst von diesem Telefon.",
     phraseUngueltig: "Diese Wörter ergeben keine gültige Phrase. Prüfe Schreibweise und Reihenfolge.",
     einrichtenWartet: "Dein Telefon ist mit dem Einrichten oder Entfernen eines Tresors noch nicht fertig. Siehst du eine Abfrage, beantworte sie. Sonst starte die App neu und versuche es noch einmal.",

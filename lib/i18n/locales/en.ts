@@ -1248,6 +1248,7 @@ const en: Translations = {
     eigenWarnung: "⚠️  Write down these 12 words and keep them safe offline. They are only for the vault with the address below. If you lose the phone or change your fingerprint or face, they are the only way back to its balance. Anyone with this phrase can spend it. Aequitas cannot recover it.",
     eigenGesichert: "I have safely written down the vault phrase",
     eigenFrage: "This phrase does not belong to this wallet. It opens the vault with the address above. Only continue if you created it yourself: anyone who knows it can spend everything in this vault. If someone sent you the phrase, cancel.",
+    eigenVerworfen: "The page has discarded the new vault phrase: the wallet changed, or there is already a vault here. Only deposit to an address that this page shows as your vault.",
     anderer: "This wallet already has a different vault on this phone. Enter that vault's phrase. If you want to switch, first remove it from this phone.",
     phraseUngueltig: "These words do not form a valid phrase. Check spelling and order.",
     einrichtenWartet: "Your phone has not finished setting up or removing a vault yet. If you see a prompt, answer it. Otherwise restart the app and try again.",

@@ -1284,6 +1284,7 @@ export interface Translations {
     eigenGesichert: string;
     /** Frage unter der Tresor-Adresse, wenn eine eingegebene Phrase nicht zur Wallet gehoert. */
     eigenFrage: string;
+    eigenVerworfen: string;
     /** Die Wallet hat hier schon einen anderen Tresor (TRESOR_ANDERER in lib/tresor.ts). */
     anderer: string;
     phraseUngueltig: string;
