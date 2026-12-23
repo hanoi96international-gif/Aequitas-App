@@ -17,7 +17,7 @@ const mockLesen = jest.fn(async () => (mockLesbar ? mockAblage : ''));
 jest.mock('expo-clipboard', () => ({ setStringAsync: (t: string) => mockSchreiben(t), getStringAsync: () => mockLesen() }));
 jest.mock('@/contexts/LanguageContext', () => ({ useLanguage: () => ({ t: (k: string) => (k === 'onboarding.kopiertFrist' ? 'nach {s} s' : k) }) }));
 
-import PhraseSichern, { LEER_HOECHSTENS_MS, LEER_NACHFRIST_MS, LEER_VERSUCHE, ZWISCHENABLAGE_MS } from '../../components/PhraseSichern';
+import PhraseSichern, { LEER_HOECHSTENS_MS, LEER_NACHFRIST_MS, LEER_VERSUCHE, LEER_VERSUCH_MS, ZWISCHENABLAGE_MS } from '../../components/PhraseSichern';
 
 const PHRASE = Array.from({ length: 12 }, (_, i) => `wort${i + 1}`).join(' ');
 const onGesichert = jest.fn();
@@ -204,6 +204,70 @@ it('kommt der Fokus, waehrend die App noch leer liest, liest sie gleich noch ein
   await melde('focus');
   await act(async () => lies(''));
   expect(mockAblage).toBe('');
+  expect(hoerer).toHaveLength(0);
+});
+
+it.each(['Lesen', 'Leeren'])('Missbrauch: haengt das %s, gibt die App den Versuch auf und leert beim naechsten; die spaete Antwort leert nichts mehr', async (was) => {
+  expect(LEER_VERSUCH_MS).toBe(60_000);
+  Platform.OS = 'android';
+  await kopieren();
+  let spaet: () => void = () => {};
+  if (was === 'Lesen') mockLesen.mockImplementationOnce(() => new Promise<string>((gib) => (spaet = () => gib(PHRASE))));
+  else mockSchreiben.mockImplementationOnce(() => new Promise<undefined>((gib) => (spaet = () => gib(undefined))));
+  await warte(45_000 + 59_999);
+  await melde('change', 'active');
+  expect(mockAblage).toBe(PHRASE);
+  await warte(1);
+  expect(mockAblage).toBe('');
+  expect(hoerer).toHaveLength(0);
+  mockAblage = 'etwas anderes';
+  await act(async () => spaet());
+  await warte(1);
+  expect(mockAblage).toBe('etwas anderes');
+});
+
+it('haengt das Lesen und kommt keine Rueckkehr dazwischen, leert die naechste', async () => {
+  await kopieren();
+  mockLesen.mockImplementationOnce(() => new Promise<string>(() => {}));
+  await warte(45_000 + 60_000);
+  expect(mockAblage).toBe(PHRASE);
+  await melde('change', 'active');
+  expect(mockAblage).toBe('');
+});
+
+it('Missbrauch: geht die App auf iOS waehrend des Lesens in den Hintergrund, gilt ein leeres Ergebnis nicht', async () => {
+  Platform.OS = 'ios';
+  await kopieren();
+  for (const zurueck of [false, true]) {
+    let lies: (t: string) => void = () => {};
+    mockLesen.mockImplementationOnce(() => new Promise<string>((gib) => (lies = gib)));
+    if (!zurueck) await warte(45_000);
+    else await melde('change', 'active');
+    await melde('change', 'inactive');
+    await melde('change', 'background');
+    if (!zurueck) {
+      await act(async () => lies(''));
+      expect(mockAblage).toBe(PHRASE);
+    } else {
+      // Schon wieder vorn, bevor die leere Antwort kommt.
+      await melde('change', 'active');
+      await act(async () => lies(''));
+    }
+  }
+  expect(mockAblage).toBe('');
+  expect(hoerer).toHaveLength(0);
+});
+
+it('auf iOS gilt ein leeres Ergebnis nach der Rueckkehr wieder; die App fragt nicht weiter', async () => {
+  Platform.OS = 'ios';
+  mockLesbar = false;
+  await kopieren();
+  await melde('change', 'background');
+  await warte(45_000);
+  expect(hoerer).toHaveLength(1);
+  await melde('change', 'active');
+  await melde('change', 'active');
+  expect(mockLesen).toHaveBeenCalledTimes(2);
   expect(hoerer).toHaveLength(0);
 });
 

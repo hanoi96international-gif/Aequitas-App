@@ -7,11 +7,14 @@ import { Alert, AppState, Platform, StyleSheet, Text, TouchableOpacity, View, ty
 import * as Clipboard from 'expo-clipboard';
 import { useLanguage } from '@/contexts/LanguageContext';
 import { theme } from '@/constants/aequitas-theme';
+import { withTimeout } from '@/lib/signer';
 
 /** So lange bleibt eine kopierte Phrase in der Zwischenablage, solange die App vorn ist. */
 export const ZWISCHENABLAGE_MS = 45_000;
 /** So oft versucht kopieren() das Leeren danach hoechstens. */
 export const LEER_VERSUCHE = 10;
+/** Antwortet das System so lange nicht, gilt ein Versuch als gescheitert. Genug Zeit fuer die Frage von iOS, ob die App einfuegen darf. */
+export const LEER_VERSUCH_MS = 60_000;
 /** So lange nach dem ersten Versuch wartet es hoechstens auf einen, der gelingt. */
 export const LEER_HOECHSTENS_MS = 3_600_000;
 /** Ist diese Zeit bei der Rueckkehr der App schon um, bleibt noch so viel fuer den Fokus. */
@@ -39,6 +42,7 @@ async function kopieren(phrase: string): Promise<void> {
   let versuche = 0;
   let liest = false;
   let nochmal = false;
+  let warWeg = false;
   const hoerer: NativeEventSubscription[] = [];
   const uhren: ReturnType<typeof setTimeout>[] = [];
   const nach = (ms: number, tu: () => void) => void uhren.push(setTimeout(tu, ms));
@@ -53,22 +57,30 @@ async function kopieren(phrase: string): Promise<void> {
     nochmal = liest;
     if (liest) return;
     liest = true;
-    // iOS kennt die Regel mit dem Fokus nicht: Was vorn leer zu lesen ist, ist
-    // leer, oder die Person hat das Lesen abgelehnt. Sie wird nicht noch einmal gefragt.
-    const leerGilt = Platform.OS === 'ios' && AppState.currentState === 'active';
-    const da = await Clipboard.getStringAsync().catch(() => null);
+    // Eine spaete Antwort nach LEER_VERSUCH_MS zaehlt nicht mehr.
+    warWeg = AppState.currentState !== 'active';
+    const da = await withTimeout(Clipboard.getStringAsync(), LEER_VERSUCH_MS, 'zwischenablage').catch(() => null);
     // Inzwischen neu kopiert: Dann gilt deren Frist.
     if (kopieNr !== nr) return;
+    // iOS kennt die Regel mit dem Fokus nicht: Was vorn leer zu lesen ist, ist
+    // leer, oder die Person hat das Lesen abgelehnt. Sie wird nicht noch einmal
+    // gefragt. Die Frage selbst macht die App hoechstens inaktiv.
+    const leerGilt = Platform.OS === 'ios' && !warWeg;
     const fertig =
       da === phrase
-        ? await Clipboard.setStringAsync('').then(() => true, () => false)
+        ? await withTimeout(Clipboard.setStringAsync(''), LEER_VERSUCH_MS, 'zwischenablage').then(() => true, () => false)
         : da !== null && (da !== '' || leerGilt);
     liest = false;
     if (fertig || ++versuche >= LEER_VERSUCHE) ende();
     else if (nochmal) void leeren();
   };
   nach(ZWISCHENABLAGE_MS, () => {
-    hoerer.push(AppState.addEventListener('change', (stand) => void (stand === 'active' && leeren())));
+    hoerer.push(
+      AppState.addEventListener('change', (stand) => {
+        if (stand === 'background') warWeg = true;
+        if (stand === 'active') void leeren();
+      })
+    );
     if (Platform.OS === 'android') hoerer.push(AppState.addEventListener('focus', () => void leeren()));
     nach(LEER_HOECHSTENS_MS, () => nach(LEER_NACHFRIST_MS, ende));
     void leeren();
