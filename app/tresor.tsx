@@ -321,7 +321,11 @@ export default function Tresor() {
     const marke = tresorMarke();
     try {
       const passt = tresorZuPhrase(p, wallet)?.vonWallet === true;
-      if (passt && (await tresorAndererWallet(wallet)) && !(await fragen(t('tresor.fremdText'), t('tresor.fremdKnopf')))) return;
+      if (passt && (await tresorAndererWallet(wallet))) {
+        if (!hier() || !(await fragen(t('tresor.fremdText'), t('tresor.fremdKnopf')))) return;
+        // Das Ja galt der vorigen Wallet; es ersetzte sonst den Tresor der neuen.
+        if (!hier()) return absage(t('common.failedTryAgain'));
+      }
       const a = passt ? await tresorEinrichten(p, wallet, marke) : null;
       if (!hier()) return;
       if (!a) absage(t('tresor.phraseFalsch'));

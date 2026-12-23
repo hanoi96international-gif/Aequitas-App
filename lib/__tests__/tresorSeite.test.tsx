@@ -371,6 +371,36 @@ describe('Tresor-Seite: Senden', () => {
       expect(tresorEinrichten).toHaveBeenCalledTimes(1);
     });
 
+    it('Missbrauch: wechselt die Wallet, waehrend die Frage offen ist, ersetzt das Ja nicht deren Tresor', async () => {
+      mockAnderer.mockImplementation(async () => true);
+      const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+      const r = await neuMitPhrase();
+      await druecke(r, 'tresor-einrichten');
+      mockSigner = { address: '0x' + '33'.repeat(20) };
+      await act(async () => r.update(<Tresor />));
+      await fertig();
+      await act(async () => (alert.mock.calls[0] as any[])[2].find((k: any) => k.text === 'tresor.fremdKnopf').onPress());
+      await fertig();
+      expect(tresorEinrichten).not.toHaveBeenCalled();
+      expect(text(r)).toContain('common.failedTryAgain');
+      expect(mitId(r, 'tresor-neu')[0].props.disabled).toBe(false);
+    });
+
+    it('Missbrauch: wechselt die Wallet, bevor die Frage nach dem Tresor einer anderen da ist, fragt die Seite nicht', async () => {
+      const ablage = spaeter();
+      mockAnderer.mockImplementation(() => ablage.p as Promise<boolean>);
+      const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+      const r = await neuMitPhrase();
+      await druecke(r, 'tresor-einrichten');
+      mockSigner = { address: '0x' + '33'.repeat(20) };
+      await act(async () => r.update(<Tresor />));
+      await fertig();
+      await act(async () => ablage.schicke(true));
+      await fertig();
+      expect(alert).not.toHaveBeenCalled();
+      expect(tresorEinrichten).not.toHaveBeenCalled();
+    });
+
     it.each([
       ['der alte Schluessel ist schon geloescht', null, 0],
       ['nichts geloescht', TRESOR, 1],
@@ -416,6 +446,7 @@ describe('Tresor-Seite: Senden', () => {
       await fertig();
       expect(text(r)).not.toContain('tresor.fehler');
       expect(mitId(r, 'tresor-phrase')).toHaveLength(1);
+      expect(mitId(r, 'tresor-neu-zurueck')[0].props.disabled).toBe(false);
       expect(mockAdresse.mock.calls.length).toBe(gelesen);
       await druecke(r, 'tresor-neu-zurueck');
       expect(text(r)).toContain(andere);
