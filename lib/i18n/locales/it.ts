@@ -1249,6 +1249,7 @@ const it: Translations = {
     eigenGesichert: "Ho annotato la frase della cassaforte in modo sicuro",
     eigenFrage: "Questa frase non appartiene a questo wallet. Apre la cassaforte con l'indirizzo qui sopra. Continua solo se l'hai creata tu: chi la conosce può spendere tutto ciò che c'è in questa cassaforte. Se qualcuno ti ha inviato la frase, annulla.",
     eigenVerworfen: "La pagina ha scartato la nuova frase della cassaforte: il wallet è cambiato oppure qui c'è già una cassaforte. Versa solo su un indirizzo che questa pagina mostra come tua cassaforte.",
+    eigenBehalten: "Conserva le 12 parole di questa frase della cassaforte. La configurazione era già iniziata, quindi la cassaforte con questo indirizzo potrebbe esistere. Se la pagina non la mostra con lo stesso wallet, inserisci di nuovo lì le parole.",
     anderer: "Questo wallet ha già un'altra cassaforte su questo telefono. Inserisci la frase di quella cassaforte. Se vuoi cambiarla, prima rimuovila da questo telefono.",
     phraseUngueltig: "Queste parole non formano una frase valida. Controlla ortografia e ordine.",
     einrichtenWartet: "Il telefono non ha ancora finito di configurare o rimuovere una cassaforte. Se vedi una richiesta, rispondi. Altrimenti riavvia l’app e riprova.",

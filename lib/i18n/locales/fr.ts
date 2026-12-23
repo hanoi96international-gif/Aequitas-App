@@ -1249,6 +1249,7 @@ const fr: Translations = {
     eigenGesichert: "J'ai noté la phrase du coffre en lieu sûr",
     eigenFrage: "Cette phrase n'appartient pas à ce portefeuille. Elle ouvre le coffre à l'adresse ci-dessus. Ne continue que si tu l'as créée toi-même : quiconque la connaît peut dépenser tout le contenu de ce coffre. Si quelqu'un t'a envoyé la phrase, annule.",
     eigenVerworfen: "La page a abandonné la nouvelle phrase du coffre : le portefeuille a changé, ou il y a déjà un coffre ici. Ne dépose que sur une adresse que cette page affiche comme ton coffre.",
+    eigenBehalten: "Garde les 12 mots de cette phrase du coffre. La configuration avait déjà commencé, le coffre à cette adresse existe donc peut-être. Si la page ne l'affiche pas avec le même portefeuille, saisis-y de nouveau les mots.",
     anderer: "Ce portefeuille a déjà un autre coffre sur ce téléphone. Saisis la phrase de ce coffre. Pour en changer, retire-le d'abord de ce téléphone.",
     phraseUngueltig: "Ces mots ne forment pas une phrase valide. Vérifie l'orthographe et l'ordre.",
     einrichtenWartet: "Ton téléphone n'a pas encore fini de configurer ou de supprimer un coffre. Si tu vois une demande, réponds-y. Sinon, redémarre l'application et réessaie.",

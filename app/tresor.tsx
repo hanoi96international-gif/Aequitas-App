@@ -60,8 +60,6 @@ interface Meldung {
   entfernt?: boolean;
   tresor?: string;
   halb?: Meldung;
-  /** Statt text: Die Seite hat eine gezeigte neue Phrase verworfen (tresor.eigenVerworfen). */
-  verworfen?: boolean;
 }
 
 /** Die Warnung eines unfertigen Entfernens in m, sonst null. */
@@ -135,6 +133,13 @@ export default function Tresor() {
   const [eigen, setEigen] = useState<{ phrase: string; adresse: string } | null>(null);
   const eigenJetzt = useRef(eigen);
   eigenJetzt.current = eigen;
+  // Die Tresor-Adresse der neuen Phrase, mit der das Einrichten zuletzt begann:
+  // Ihr Tresor kann entstanden sein, auch wenn die Seite es nicht erfaehrt.
+  const begonnenMit = useRef<string | null>(null);
+  // Die Seite zeigt eine neue Phrase nicht mehr, die die Person vielleicht schon
+  // aufgeschrieben hat (verwirfEigen). Das steht da, bis die Person eine andere
+  // anlegt, ein Einrichten gelingt oder die Seite den Tresor dieser Adresse findet.
+  const [verworfen, setVerworfen] = useState<{ adresse: string; begonnen: boolean } | null>(null);
   const [gesichert, setGesichert] = useState(false);
   // Wechselt die Wallet, zeigt die Seite wieder deren Tresor; das Einrichten
   // nur, wenn ihre Tresor-Adresse fehlt. Der Tresor der vorigen steht nicht
@@ -159,21 +164,22 @@ export default function Tresor() {
     setKonto(null);
     setMensch(null);
   }, []);
-  // Verwirft eine gezeigte neue Phrase und sagt es: Die Person hat sie
-  // vielleicht schon aufgeschrieben und hielte sie fuer die ihres Tresors. Ist
-  // sie das (tresor ist ihre Adresse), sagt die Seite nichts. Was aus einer
-  // Ueberweisung wurde, bleibt stehen.
-  const verwirfEigen = useCallback((tresor?: string) => {
+  // Zeigt eine neue Phrase nicht mehr und sagt es: Die Person hielte sie sonst
+  // fuer die ihres Tresors. Hat das Einrichten mit ihr begonnen, soll sie die
+  // Woerter behalten. selbst: Die Person hat sie verworfen; dann sagt die Seite
+  // nur das zweite.
+  const verwirfEigen = useCallback((selbst = false) => {
     const e = eigenJetzt.current;
     setEigen(null);
-    if (!e || e.adresse === tresor) return;
-    setMeldung((m) => (m?.tresor ? m : { ok: false, text: '', verworfen: true, halb: unfertig(m) ?? undefined }));
+    if (!e) return;
+    const begonnen = e.adresse === begonnenMit.current;
+    if (begonnen || !selbst) setVerworfen({ adresse: e.adresse, begonnen });
   }, []);
   useEffect(() => {
     walletJetzt.current = signer?.address;
     wechselNr.current++;
     setNeuEinrichten(false);
-    setMeldung((m) => (m?.tresor || m?.verworfen ? ohneWarnung(m) : null));
+    setMeldung((m) => (m?.tresor ? ohneWarnung(m) : null));
     // Auch eine eingetippte Phrase galt der vorigen Wallet.
     setPhrase('');
     verwirfEigen();
@@ -206,7 +212,8 @@ export default function Tresor() {
       zeige(a, fehlt, true);
       if (!a) return;
       // Es gibt schon einen Tresor: Eine neue Phrase braucht die Person nicht.
-      verwirfEigen(a);
+      verwirfEigen();
+      setVerworfen((v) => (v?.adresse === a ? null : v));
       tresorStand(a).then((s) => gilt() && setStand(s));
       // Fuer die Gebuehr in der Bestaetigung; ohne Auskunft die volle Gebuehr.
       getWirtschaftKonto(a).then((k) => gilt() && setKonto(k), () => gilt() && setKonto(null));
@@ -360,10 +367,11 @@ export default function Tresor() {
     setMeldung(unfertig);
     setGesichert(false);
     setPhrase('');
-    if (!an || !signer) return setEigen(null);
+    if (!an || !signer) return verwirfEigen(true);
     try {
       const p = generateMnemonic();
       setEigen({ phrase: p, adresse: tresorZuPhrase(p, signer.address)!.adresse });
+      setVerworfen(null);
     } catch {
       absage(t('common.failedTryAgain'));
     }
@@ -407,6 +415,7 @@ export default function Tresor() {
       if (r && (await tresorAndererWallet(wallet)) && !(await frage(t('tresor.fremdText'), t('tresor.fremdKnopf')))) return;
       // Gewechselt oder geschlossen, waehrend das Geraet noch antwortete.
       if (!unveraendert()) return;
+      if (r && neu) begonnenMit.current = r.adresse;
       const a = !r ? null : r.vonWallet ? await tresorEinrichten(p, wallet, marke) : await tresorEinrichtenEigen(p, wallet, r.adresse, neu, marke);
       if (!hier()) return;
       if (!a) absage(t('tresor.phraseUngueltig'));
@@ -414,6 +423,7 @@ export default function Tresor() {
         setMeldung(null);
         setNeuEinrichten(false);
         setEigen(null);
+        setVerworfen(null);
         setGelesen(false);
         laden();
       }
@@ -437,15 +447,16 @@ export default function Tresor() {
     }
   }
 
-  // Oeffnen zwei schnelle Druecke zwei Fragen, zahlt nur das erste Ja: Es gilt
-  // fuer alle Fragen bis dahin. Gibt true, wenn das Ja gilt.
-  const frageNr = useRef(0);
-  const bejahtBis = useRef(0);
-  function neueFrage(): () => boolean {
-    const nr = ++frageNr.current;
+  // Oeffnen zwei schnelle Druecke zwei Fragen derselben Art, zahlt nur das
+  // erste Ja: Es gilt fuer alle Fragen dieser Art bis dahin. Gibt true, wenn das
+  // Ja gilt.
+  const zahlFragen = useRef({ einzahlen: { nr: 0, bejahtBis: 0 }, senden: { nr: 0, bejahtBis: 0 } });
+  function neueFrage(art: 'einzahlen' | 'senden'): () => boolean {
+    const f = zahlFragen.current[art];
+    const nr = ++f.nr;
     return () => {
-      if (nr <= bejahtBis.current) return false;
-      bejahtBis.current = frageNr.current;
+      if (nr <= f.bejahtBis) return false;
+      f.bejahtBis = f.nr;
       return true;
     };
   }
@@ -458,7 +469,7 @@ export default function Tresor() {
       return;
     }
     const marke = tresorMarke();
-    const jaGilt = neueFrage();
+    const jaGilt = neueFrage('einzahlen');
     Alert.alert(t('tresor.einzahlen'), t('tresor.bestaetigen').replace('{betrag}', einzahlen).replace('{an}', adresse), [
       { text: t('common.cancel'), style: 'cancel' },
       {
@@ -498,7 +509,7 @@ export default function Tresor() {
       melde({ ok: false, text: t(SENDE_FEHLER_TEXT[p.fehler]) });
       return;
     }
-    const jaGilt = neueFrage();
+    const jaGilt = neueFrage('senden');
     Alert.alert(
       t('tresor.senden'),
       t('wallet.confirmSendDetail', { amount: formatWeiToAEQ(p.wei, 18), fee: betragText(p.gebuehr), total: betragText(p.betrag + p.gebuehr), address: p.an }),
@@ -748,14 +759,15 @@ export default function Tresor() {
         {laeuft ? <ActivityIndicator color={theme.accent} style={S.abstand} /> : null}
         {meldung ? (
           <Text style={meldung.ok ? S.gut : S.fehler}>
-            {meldung.verworfen
-              ? t('tresor.eigenVerworfen')
-              : meldung.tresor && meldung.tresor !== adresse
-                ? `${kurzeAdresse(meldung.tresor)}: ${meldung.text}`
-                : meldung.text}
+            {meldung.tresor && meldung.tresor !== adresse ? `${kurzeAdresse(meldung.tresor)}: ${meldung.text}` : meldung.text}
           </Text>
         ) : null}
         {meldung?.halb ? <Text style={S.fehler}>{meldung.halb.text}</Text> : null}
+        {verworfen ? (
+          <Text style={S.fehler}>
+            {verworfen.begonnen ? `${kurzeAdresse(verworfen.adresse)}: ${t('tresor.eigenBehalten')}` : t('tresor.eigenVerworfen')}
+          </Text>
+        ) : null}
       </ScrollView>
     </SafeAreaView>
   );

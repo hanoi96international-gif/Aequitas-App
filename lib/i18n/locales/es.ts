@@ -1249,6 +1249,7 @@ const es: Translations = {
     eigenGesichert: "He anotado la frase de la caja fuerte de forma segura",
     eigenFrage: "Esta frase no pertenece a esta billetera. Abre la caja fuerte con la dirección de arriba. Continúa solo si la creaste tú: quien la conozca puede gastar todo lo que hay en esta caja fuerte. Si alguien te envió la frase, cancela.",
     eigenVerworfen: "La página ha descartado la nueva frase de la caja fuerte: la billetera ha cambiado o aquí ya hay una caja fuerte. Ingresa solo en una dirección que esta página muestre como tu caja fuerte.",
+    eigenBehalten: "Guarda las 12 palabras de esta frase de la caja fuerte. La configuración ya había empezado, así que la caja fuerte con esta dirección puede existir. Si la página no la muestra con la misma billetera, vuelve a introducir las palabras allí.",
     anderer: "Esta billetera ya tiene otra caja fuerte en este teléfono. Introduce la frase de esa caja fuerte. Si quieres cambiar, quítala primero de este teléfono.",
     phraseUngueltig: "Estas palabras no forman una frase válida. Comprueba la ortografía y el orden.",
     einrichtenWartet: "Tu teléfono aún no ha terminado de configurar o eliminar una caja fuerte. Si ves una solicitud, respóndela. Si no, reinicia la aplicación e inténtalo de nuevo.",

@@ -1249,6 +1249,7 @@ const en: Translations = {
     eigenGesichert: "I have safely written down the vault phrase",
     eigenFrage: "This phrase does not belong to this wallet. It opens the vault with the address above. Only continue if you created it yourself: anyone who knows it can spend everything in this vault. If someone sent you the phrase, cancel.",
     eigenVerworfen: "The page has discarded the new vault phrase: the wallet changed, or there is already a vault here. Only deposit to an address that this page shows as your vault.",
+    eigenBehalten: "Keep the 12 words of this vault phrase. Setup had already started, so the vault with this address may exist. If the page does not show it with the same wallet, enter the words there again.",
     anderer: "This wallet already has a different vault on this phone. Enter that vault's phrase. If you want to switch, first remove it from this phone.",
     phraseUngueltig: "These words do not form a valid phrase. Check spelling and order.",
     einrichtenWartet: "Your phone has not finished setting up or removing a vault yet. If you see a prompt, answer it. Otherwise restart the app and try again.",

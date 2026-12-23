@@ -1249,6 +1249,7 @@ const tr: Translations = {
     eigenGesichert: "Kasa ifadesini güvenle yazdım",
     eigenFrage: "Bu ifade bu cüzdana ait değil. Yukarıdaki adresteki kasayı açar. Yalnızca onu kendin oluşturduysan devam et: onu bilen herkes bu kasadaki her şeyi harcayabilir. İfadeyi sana biri gönderdiyse iptal et.",
     eigenVerworfen: "Sayfa yeni kasa ifadesini iptal etti: Cüzdan değişti ya da burada zaten bir kasa var. Yalnızca bu sayfanın kasan olarak gösterdiği bir adrese yatır.",
+    eigenBehalten: "Bu kasa ifadesinin 12 kelimesini sakla. Kurulum başlamıştı, bu yüzden bu adresteki kasa oluşmuş olabilir. Sayfa onu aynı cüzdanla göstermezse kelimeleri orada yeniden gir.",
     anderer: "Bu cüzdanın bu telefonda zaten başka bir kasası var. O kasanın ifadesini gir. Değiştirmek istersen önce onu bu telefondan kaldır.",
     phraseUngueltig: "Bu kelimeler geçerli bir ifade oluşturmuyor. Yazımı ve sırayı kontrol et.",
     einrichtenWartet: "Telefonun bir kasayı kurmayı veya kaldırmayı henüz bitirmedi. Bir istek görürsen yanıtla. Görmüyorsan uygulamayı yeniden başlat ve tekrar dene.",

@@ -66,9 +66,11 @@ jest.mock('@/lib/tresor', () => ({
   tresorStand: jest.fn(async () => ({ ab: 1, nonce: '0', guthaben: 10 })),
   tresorEinrichten: jest.fn(),
   tresorEinrichtenEigen: jest.fn(),
-  // "ungueltig ...": keine Phrase; "eigen ...": eine andere als die der Wallet.
+  // "ungueltig ...": keine Phrase; "eigen ...", "eigen2 ...": andere als die der Wallet.
   tresorZuPhrase: (phrase: string) =>
-    phrase.startsWith('ungueltig') ? null : { adresse: '0x' + (phrase.startsWith('eigen') ? '55' : '22').repeat(20), vonWallet: !phrase.startsWith('eigen') },
+    phrase.startsWith('ungueltig')
+      ? null
+      : { adresse: '0x' + (phrase.startsWith('eigen2') ? '66' : phrase.startsWith('eigen') ? '55' : '22').repeat(20), vonWallet: !phrase.startsWith('eigen') },
   tresorAndererWallet: () => mockAnderer(),
   ausTresorSenden: (...a: unknown[]) => mockSenden(...a),
 }));
@@ -712,7 +714,91 @@ describe('Tresor-Seite: Senden', () => {
       await wechsle(r, WALLET_A);
       expect(text(r)).not.toContain('wort12');
       expect(text(r)).toContain('0x2222…2222: tresor.fertig');
-      expect(text(r)).not.toContain('tresor.eigenVerworfen');
+      expect(text(r)).toContain('tresor.eigenVerworfen');
+    });
+
+    describe('hat das Einrichten mit der neuen Phrase begonnen, soll die Person sie behalten', () => {
+      const BEHALTEN = '0x5555…5555: tresor.eigenBehalten';
+      const anlegen = async (r: any) => {
+        for (const id of ['tresor-eigen', 'tresor-eigen-gesichert', 'tresor-eigen-einrichten']) await druecke(r, id);
+        await fertig();
+      };
+
+      it.each([
+        ['ein Wechsel der Wallet', WALLET_B],
+        ['ein kurzer Ausfall', null],
+      ])('Missbrauch: %s, waehrend das Geraet einrichtet, dann gelingt es', async (_name, andere) => {
+        ohneTresor();
+        const antwort = spaeter();
+        tresorEinrichtenEigen.mockImplementation(() => antwort.p);
+        const r = await seite();
+        await anlegen(r);
+        expect(tresorEinrichtenEigen).toHaveBeenCalledTimes(1);
+        await wechsle(r, andere);
+        expect(text(r)).not.toContain('wort12');
+        expect(text(r)).toContain(BEHALTEN);
+        await act(async () => antwort.schicke(TRESOR_EIGEN));
+        await fertig();
+        expect(text(r)).toContain(BEHALTEN);
+        expect(text(r)).not.toContain('tresor.eigenVerworfen');
+        // Zurueck bei ihrer Wallet steht der Tresor da.
+        mockAdresse.mockImplementation(async () => TRESOR_EIGEN);
+        await wechsle(r, WALLET_A);
+        expect(text(r)).toContain(TRESOR_EIGEN);
+        expect(text(r)).not.toContain('tresor.eigenBehalten');
+      });
+
+      it('ist die Person zurueck, bevor es endet, bleibt der Satz bis zum Ergebnis stehen', async () => {
+        ohneTresor();
+        const antwort = spaeter();
+        tresorEinrichtenEigen.mockImplementation(() => antwort.p);
+        const r = await seite();
+        await anlegen(r);
+        await wechsle(r, null);
+        await wechsle(r, WALLET_A);
+        expect(text(r)).toContain(BEHALTEN);
+        mockAdresse.mockImplementation(() => new Promise<any>(() => {}));
+        await act(async () => antwort.schicke(TRESOR_EIGEN));
+        await fertig();
+        expect(text(r)).not.toContain('tresor.eigenBehalten');
+      });
+
+      it.each([
+        ['wechselt danach die Wallet', (r: any) => wechsle(r, WALLET_B)],
+        ['geht die Person zurueck', (r: any) => druecke(r, 'tresor-eigen-zurueck')],
+      ])('Missbrauch: Es scheitert beim Merken der Adresse, und dann %s', async (_name, geschieht) => {
+        ohneTresor();
+        tresorEinrichtenEigen.mockRejectedValue(new Error('Schluesselbund'));
+        const r = await seite();
+        await anlegen(r);
+        expect(text(r)).toContain('wort12');
+        expect(text(r)).not.toContain('tresor.eigenBehalten');
+        await geschieht(r);
+        expect(text(r)).not.toContain('wort12');
+        expect(text(r)).toContain(BEHALTEN);
+        expect(text(r)).not.toContain('tresor.eigenVerworfen');
+        // Eine andere neue Phrase hat noch nicht begonnen.
+        mockErzeugen.mockReturnValueOnce(EIGENE.replace('eigen', 'eigen2'));
+        await druecke(r, 'tresor-eigen');
+        expect(text(r)).not.toContain('tresor.eigenBehalten');
+        await druecke(r, 'tresor-eigen-zurueck');
+        expect(text(r)).not.toContain('tresor.eigenBehalten');
+        expect(text(r)).not.toContain('tresor.eigenVerworfen');
+      });
+
+      it('eine eingegebene Phrase hat die Person schon: kein Satz dazu', async () => {
+        ohneTresor();
+        const antwort = spaeter();
+        tresorEinrichtenEigen.mockImplementation(() => antwort.p);
+        const r = await seite();
+        const alert = await eingeben(r);
+        await act(async () => void knopf('tresor.einrichtenKnopf')(alert.mock.calls[0] as any[]));
+        await fertig();
+        expect(tresorEinrichtenEigen).toHaveBeenCalledTimes(1);
+        await wechsle(r, WALLET_B);
+        expect(text(r)).not.toContain('tresor.eigenBehalten');
+        expect(text(r)).not.toContain('tresor.eigenVerworfen');
+      });
     });
 
     it('weist die Bibliothek die neue Phrase wegen eines anderen Tresors ab, verwirft die Seite sie', async () => {
@@ -1090,6 +1176,24 @@ describe('Tresor-Seite: Senden', () => {
       await bestaetige((await nocheinmal(r)) as any[]);
       expect(text(r)).toContain('tresor.fertig');
       expect(text(r)).not.toContain('tresor.entfernenHalb');
+    });
+
+    it('findet sich beim Anlegen einer neuen Phrase doch ein Tresor, bleibt die Warnung zum Entfernen stehen', async () => {
+      vergisst(() => Promise.reject(new Error('Keystore')));
+      const r = await seite();
+      const gefragt = await frage(r);
+      keinerDa();
+      await bestaetige(gefragt);
+      expect(text(r)).toContain('tresor.entfernenHalb');
+      await druecke(r, 'tresor-eigen');
+      expect(text(r)).toContain('wort12');
+      mockAdresse.mockImplementation(async () => TRESOR_B);
+      await act(async () => mockFokus(false));
+      await act(async () => mockFokus(true));
+      await fertig();
+      expect(text(r)).not.toContain('wort12');
+      expect(text(r)).toContain('tresor.eigenVerworfen');
+      expect(text(r)).toContain('tresor.entfernenHalb');
     });
 
     it('eine andere Meldung faellt beim Verlassen des Einrichtens weg', async () => {
@@ -2013,5 +2117,27 @@ describe('Tresor-Seite: Einzahlen', () => {
     await ja(2);
     await fertig();
     expect(gezahlt()).toBe(2);
+  });
+
+  it('stehen eine Frage zum Einzahlen und eine zum Senden zugleich da, gilt jedes Ja', async () => {
+    const sendTransaction = jest.fn(async () => undefined);
+    mockSigner = { ...WALLET_A, sendTransaction } as any;
+    mockSenden.mockReset();
+    mockSenden.mockResolvedValue(GEBUCHT);
+    const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+    const r = await seite();
+    await act(async () => {
+      mitId(r, 'tresor-einzahlen-betrag')[0].props.onChangeText('1');
+      mitId(r, 'tresor-an')[0].props.onChangeText(AN);
+      mitId(r, 'tresor-betrag')[0].props.onChangeText('1');
+    });
+    const druecke = ['tresor-einzahlen', 'tresor-senden'].map((id) => mitId(r, id)[0].props.onPress);
+    await act(async () => druecke.forEach((d) => d()));
+    for (const [nr, knopf] of [[0, 'tresor.einzahlenKnopf'], [1, 'tresor.sendenKnopf']] as const) {
+      await act(async () => (alert.mock.calls[nr][2] as any[]).find((k) => k.text === knopf).onPress());
+      await fertig();
+    }
+    expect(sendTransaction).toHaveBeenCalledTimes(1);
+    expect(mockSenden).toHaveBeenCalledTimes(1);
   });
 });
