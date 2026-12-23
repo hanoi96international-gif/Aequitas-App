@@ -123,7 +123,7 @@ describe('WalletContext: der Tresor kommt mit der Wallet', () => {
     expect(mockGeschrieben.indexOf(SCHLUESSEL_NAME)).toBeLessThan(mockGeschrieben.indexOf(SEED_NAME));
   });
 
-  // Erschiene die Wallet vorher, laese der Tab kurz "kein Tresor" und sendete klassisch.
+  // Erschiene die Wallet vorher, laese der Tab kurz "kein Tresor" und zeigte den Hinweis zum Einrichten.
   it.each([
     ['anlegen', () => kontext.createLocalWallet(PHRASE)],
     ['importieren', () => kontext.importLocalWallet(PHRASE)],

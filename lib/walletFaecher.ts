@@ -24,22 +24,20 @@ import type { QuantenWErgebnis } from './quantenW';
  */
 export type TresorFach = { art: 'laedt' } | { art: 'keiner' } | { art: 'unlesbar' } | { art: 'da'; adresse: string };
 
-/** 'keine': Der Tab sendet nicht, bis feststeht, ob es einen Tresor gibt. */
+/** 'keine': Der Tab sendet nicht, weil es keinen Tresor gibt oder offen ist, ob es ihn gibt. */
 export type Quelle = 'tresor' | 'klassisch' | 'keine';
 
 /**
- * Woraus die Wallet sendet. Eine Wallet in der App mit Tresor sendet nur aus
- * dem Tresor, auch wenn der Knoten gerade nicht antwortet: Dann scheitert das
- * Senden, die App weicht nie auf die alte Adresse aus. Klassisch senden
- * WalletConnect (die fremde Wallet haelt keinen ML-DSA-Schluessel) und eine
- * Wallet in der App, die sicher keinen Tresor hat. Solange das offen ist
- * ('laedt', 'unlesbar') oder es keine Wallet gibt, sendet der Tab nicht.
+ * Woraus die Wallet sendet. Eine Wallet in der App sendet nur aus dem Tresor,
+ * auch wenn der Knoten gerade nicht antwortet: Dann scheitert das Senden, die
+ * App weicht nie auf die alte Adresse aus. Hat sie keinen Tresor oder ist das
+ * offen ('laedt', 'unlesbar'), sendet der Tab nicht; ihr Guthaben geht nach dem
+ * Einrichten auf der Tresor-Seite hinein (app/tresor.tsx). Klassisch sendet nur
+ * WalletConnect: Die fremde Wallet haelt keinen ML-DSA-Schluessel.
  */
 export function sendeQuelle(modus: string | null | undefined, tresor: TresorFach): Quelle {
   if (modus === 'walletconnect') return 'klassisch';
-  if (modus !== 'local') return 'keine';
-  if (tresor.art === 'da') return 'tresor';
-  return tresor.art === 'keiner' ? 'klassisch' : 'keine';
+  return modus === 'local' && tresor.art === 'da' ? 'tresor' : 'keine';
 }
 
 /**

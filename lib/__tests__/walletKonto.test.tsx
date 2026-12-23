@@ -1,12 +1,14 @@
 /**
  * app/(tabs)/wallet.tsx, Fach Konto (Tresor): Eine Wallet in der App mit
  * Tresor sendet nur aus dem Tresor (ausTresorSenden mit von = Tresor) und
- * empfaengt dort. Missbrauchsfaelle: Antwortet der Knoten nicht, sendet der
+ * empfaengt dort. Ohne Tresor sendet sie nicht und bekommt den Hinweis zum
+ * Einrichten. Missbrauchsfaelle: Antwortet der Knoten nicht, sendet der
  * Tab nicht, auch nicht klassisch. Ist offen, ob es einen Tresor gibt (noch
- * nicht gelesen, Speicher nicht lesbar, nach einem Wechsel der Wallet), sendet
- * und empfaengt er nicht; eine spaete Antwort zur vorigen Wallet zaehlt
- * nicht. Ein zweites Bestaetigen, waehrend ein Senden laeuft, tut nichts.
- * Klassisch senden nur WalletConnect und eine Wallet ohne Tresor.
+ * nicht gelesen, Speicher nicht lesbar oder ohne Antwort binnen FRIST_MS, nach
+ * einem Wechsel der Wallet), sendet und empfaengt er nicht; eine spaete Antwort
+ * zur vorigen Wallet zaehlt nicht. Ohne Tresor rechnet er weder Hoechstbetrag
+ * noch Gebuehr aus. Ein zweites Bestaetigen, waehrend ein Senden laeuft, tut nichts.
+ * Klassisch sendet nur WalletConnect.
  *
  * Fach Token: Der Quanten-Token der App zaehlt zum Kontostand. Ist sein
  * Zustand im Geraet nicht lesbar oder sein Wert unbekannt, gibt es keine
@@ -64,9 +66,15 @@ function wallet(mode: string, address: string) {
 }
 function aufschub<T>() {
   let weiter!: (v: T) => void;
-  const p = new Promise<T>((r) => (weiter = r));
-  return { p, weiter };
+  let fehler!: (e: Error) => void;
+  const p = new Promise<T>((r, f) => {
+    weiter = r;
+    fehler = f;
+  });
+  return { p, weiter, fehler };
 }
+
+type Aufschub = ReturnType<typeof aufschub<string | null>>;
 
 const fertig = () => act(async () => new Promise<void>((weiter) => setImmediate(weiter)));
 const offen: any[] = [];
@@ -300,6 +308,60 @@ describe('Wallet-Tab, solange offen ist, ob es einen Tresor gibt', () => {
     expect(mockWallet.signer.sendTransaction).not.toHaveBeenCalled();
   });
 
+  // Laesst das Lesen des Speichers haengen, bis die Frist um ist; gibt die spaete Antwort zurueck.
+  async function bisZurFrist(r: any) {
+    expect(mitId(r, 'konto-unlesbar')).toHaveLength(0);
+    expect(texte(r)).not.toContain('wallet.sendenErstKonto');
+    await act(async () => {
+      jest.advanceTimersByTime(FRIST_MS);
+    });
+    await fertig();
+    expect(mitId(r, 'konto-unlesbar')).toHaveLength(1);
+    expect(mitId(r, 'konto-keiner')).toHaveLength(0);
+    expect(texte(r)).toContain('wallet.sendenErstKonto');
+    expect(sendeKnopf(r).props.disabled).toBe(true);
+  }
+
+  it.each([
+    ['der Tresor', (a: Aufschub) => a.weiter(TRESOR), 'da'],
+    ['kein Tresor', (a: Aufschub) => a.weiter(null), 'keiner'],
+    ['ein Fehler', (a: Aufschub) => a.fehler(new Error('gesperrt')), 'unlesbar'],
+  ])('Missbrauch: der Speicher antwortet nicht: nach FRIST_MS nicht lesbar; danach gilt die spaete Antwort: %s', async (_, antworte, art) => {
+    const spaet = aufschub<string | null>();
+    mockWallet = wallet('local', ALT);
+    mockGelesen.mockImplementation(() => spaet.p);
+    const r = await tab();
+    await bisZurFrist(r);
+    await act(async () => {
+      antworte(spaet);
+    });
+    await fertig();
+    expect(mitId(r, 'konto-unlesbar')).toHaveLength(art === 'unlesbar' ? 1 : 0);
+    expect(mitId(r, 'konto-keiner')).toHaveLength(art === 'keiner' ? 1 : 0);
+    expect(sendeKnopf(r).props.disabled).toBe(art !== 'da');
+  });
+
+  it('Missbrauch: eine spaete Antwort fuer die vorige Wallet zaehlt nach einem Wechsel nicht', async () => {
+    const spaet = aufschub<string | null>();
+    mockWallet = wallet('local', ALT);
+    mockGelesen.mockImplementation(() => spaet.p);
+    const r = await tab();
+    await bisZurFrist(r);
+    mockWallet = wallet('local', ALT_B);
+    mockGelesen.mockImplementation(async () => null);
+    await act(async () => {
+      r.update(<Wallet />);
+    });
+    await fertig();
+    expect(mitId(r, 'konto-keiner')).toHaveLength(1);
+    await act(async () => {
+      spaet.weiter(TRESOR);
+    });
+    await fertig();
+    expect(mitId(r, 'konto-keiner')).toHaveLength(1);
+    expect(sendeKnopf(r).props.disabled).toBe(true);
+  });
+
   it('Missbrauch: nach einem Wechsel der Wallet gilt der Tresor der vorigen nicht', async () => {
     mockWallet = wallet('local', ALT);
     mockGelesen.mockImplementation(async () => TRESOR);
@@ -334,28 +396,24 @@ describe('Wallet-Tab, solange offen ist, ob es einen Tresor gibt', () => {
     await fertig();
     expect(mitId(r, 'konto-keiner')).toHaveLength(1);
     await eingeben(r, AN, '1');
-    const los = await senden(r, alert);
-    expect(los.text).toBe('wallet.send');
-    await act(async () => {
-      await los.onPress();
-    });
+    expect(sendeKnopf(r).props.disabled).toBe(true);
+    expect(await senden(r, alert)).toBeNull();
     expect(mockSenden).not.toHaveBeenCalled();
-    expect(mockWallet.signer.sendTransaction).toHaveBeenCalledTimes(1);
+    expect(mockWallet.signer.sendTransaction).not.toHaveBeenCalled();
   });
 });
 
 describe('Wallet-Tab, klassisch', () => {
-  it('eine Wallet in der App ohne Tresor sendet klassisch und bekommt den Hinweis zum Einrichten', async () => {
+  it('Missbrauch: eine Wallet in der App ohne Tresor sendet nicht, auch nicht klassisch, und bekommt den Hinweis zum Einrichten', async () => {
     mockWallet = wallet('local', ALT);
     mockGelesen.mockImplementation(async () => null);
     const r = await tab();
     expect(mitId(r, 'konto-keiner')).toHaveLength(1);
+    expect(texte(r)).toContain('wallet.kontoEinrichten');
     await eingeben(r, AN, '1');
-    const los = await senden(r, alert);
-    await act(async () => {
-      await los.onPress();
-    });
-    expect(mockWallet.signer.sendTransaction).toHaveBeenCalledWith({ to: AN, value: 10n ** 18n });
+    expect(sendeKnopf(r).props.disabled).toBe(true);
+    expect(await senden(r, alert)).toBeNull();
+    expect(mockWallet.signer.sendTransaction).not.toHaveBeenCalled();
     expect(mockSenden).not.toHaveBeenCalled();
   });
 
@@ -370,12 +428,64 @@ describe('Wallet-Tab, klassisch', () => {
     await act(async () => {
       await los.onPress();
     });
-    expect(mockWallet.signer.sendTransaction).toHaveBeenCalledTimes(1);
+    expect(mockWallet.signer.sendTransaction.mock.calls).toEqual([[{ to: AN, value: 10n ** 18n }]]);
+  });
+
+  it('Missbrauch: ohne Tresor rechnet der Tab nicht mit der alten Adresse: kein ALLES, keine Gebuehr und Summe, dafuer der Hinweis', async () => {
+    mockWallet = wallet('local', ALT);
+    mockGelesen.mockImplementation(async () => null);
+    const r = await tab();
+    await eingeben(r, AN, '1');
+    expect(texte(r)).toContain('wallet.sendenErstKonto');
+    expect(mitId(r, 'wallet-alles')).toHaveLength(0);
+    expect(mitId(r, 'wallet-gebuehr')).toHaveLength(0);
+    expect(texte(r)).not.toContain('wallet.totalLabel');
+  });
+
+  it.each([
+    ['einem Tresor', 'local', '100'],
+    ['WalletConnect', 'walletconnect', '5'],
+  ] as const)('mit %s stehen ALLES, Gebuehr und Summe da, ohne den Hinweis', async (_name, mode, guthaben) => {
+    mockWallet = wallet(mode, ALT);
+    mockGelesen.mockImplementation(async () => TRESOR);
+    mockKonten.set(ALT, { aktiv: true, art: 'mensch', gleichgewicht: true });
+    mockKonten.set(TRESOR, { aktiv: true, art: 'mensch', gleichgewicht: true });
+    const r = await tab();
+    await act(async () => {
+      mitId(r, 'wallet-alles')[0].props.onPress();
+    });
+    expect(r.root.find((n: any) => n.props?.placeholder === 'wallet.amountPlaceholder' && n.props.onChangeText).props.value).toBe(guthaben);
+    expect(mitId(r, 'wallet-gebuehr')).toHaveLength(1);
+    expect(texte(r)).not.toContain('wallet.sendenErstKonto');
+  });
+
+  it('Missbrauch: Wechsel von WalletConnect zu einer Wallet ohne Tresor bei offener Rueckfrage: der lokale Schluessel unterschreibt nichts', async () => {
+    mockWallet = wallet('walletconnect', ALT);
+    const vorher = mockWallet;
+    mockGelesen.mockImplementation(async () => null);
+    const r = await tab();
+    await eingeben(r, AN, '1');
+    const los = await senden(r, alert);
+    expect(los).not.toBeNull();
+    mockWallet = wallet('local', ALT_B);
+    await act(async () => {
+      r.update(<Wallet />);
+    });
+    await fertig();
+    expect(mitId(r, 'konto-keiner')).toHaveLength(1);
+    expect(sendeKnopf(r).props.disabled).toBe(true);
+    expect(await senden(r, alert)).toBeNull();
+    // Das Ja gilt der Wallet, die gefragt wurde.
+    await act(async () => {
+      await los.onPress();
+    });
+    expect(vorher.signer.sendTransaction.mock.calls).toEqual([[{ to: AN, value: 10n ** 18n }]]);
+    expect(mockWallet.signer.sendTransaction).not.toHaveBeenCalled();
+    expect(mockSenden).not.toHaveBeenCalled();
   });
 
   it('Missbrauch: ein zweites Bestaetigen, waehrend ein klassisches Senden laeuft, sendet nicht noch einmal', async () => {
-    mockWallet = wallet('local', ALT);
-    mockGelesen.mockImplementation(async () => null);
+    mockWallet = wallet('walletconnect', ALT);
     const d = aufschub<string>();
     mockWallet.signer.sendTransaction.mockImplementation(() => d.p);
     const r = await tab();
