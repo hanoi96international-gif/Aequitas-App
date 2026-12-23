@@ -314,12 +314,16 @@ export default function Tresor() {
     setPhrase('');
     setLaeuft(true);
     setMeldung(unfertig);
+    // Hat die Wallet inzwischen gewechselt, bleibt deren Anzeige, wie sie ist:
+    // Was hier herauskam, gilt ihr nicht.
+    const hier = () => walletJetzt.current === wallet;
     // Vorher geholt: Entfernt die Person waehrenddessen eine Wallet oder einen Tresor, entsteht keiner.
     const marke = tresorMarke();
     try {
       const passt = tresorZuPhrase(p, wallet)?.vonWallet === true;
       if (passt && (await tresorAndererWallet(wallet)) && !(await fragen(t('tresor.fremdText'), t('tresor.fremdKnopf')))) return;
       const a = passt ? await tresorEinrichten(p, wallet, marke) : null;
+      if (!hier()) return;
       if (!a) absage(t('tresor.phraseFalsch'));
       else {
         setMeldung(null);
@@ -327,18 +331,16 @@ export default function Tresor() {
         laden();
       }
     } catch (e: any) {
+      if (!hier()) return;
       if (e?.message === TRESOR_WARTET) absage(t('tresor.einrichtenWartet'));
       else if (e?.message === TRESOR_ANDERER) absage(t('tresor.anderer'));
       else if (e?.message === TRESOR_ENTFERNT) absage(t('tresor.einrichtenEntfernt'));
       else absage(t('tresor.fehler').replace('{grund}', fehlerMeldung(e, WALLET_MELDUNG_MAX)));
       // Das Einrichten loescht den alten Schluessel, bevor es den neuen ablegt.
       // Bis die Seite neu gelesen hat, was noch da ist, zeigt sie keinen Tresor,
-      // in den die Person einzahlen koennte. Nach einem Wechsel der Wallet
-      // bleibt deren Anzeige.
-      if (walletJetzt.current === wallet) {
-        zeige(null, unlesbar);
-        laden();
-      }
+      // in den die Person einzahlen koennte.
+      zeige(null, unlesbar);
+      laden();
     } finally {
       setLaeuft(false);
     }

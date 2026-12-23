@@ -397,9 +397,12 @@ describe('Tresor-Seite: Senden', () => {
       }
     });
 
-    it('Missbrauch: Scheitert das Einrichten erst nach einem Wechsel der Wallet, bleibt deren Tresor stehen', async () => {
+    it.each([
+      ['scheitert', () => Promise.reject(new Error('Keystore'))],
+      ['gelingt', async () => TRESOR],
+    ] as const)('Missbrauch: %s das Einrichten erst nach einem Wechsel der Wallet, bleibt deren Anzeige, wie sie ist', async (_, ende) => {
       const ablegen = spaeter();
-      tresorEinrichten.mockImplementation(() => ablegen.p.then(() => Promise.reject(new Error('Keystore'))));
+      tresorEinrichten.mockImplementation(() => ablegen.p.then(ende));
       const r = await neuMitPhrase();
       await druecke(r, 'tresor-einrichten');
       const andere = '0x' + '44'.repeat(20);
@@ -407,12 +410,15 @@ describe('Tresor-Seite: Senden', () => {
       mockAdresse.mockImplementation(async () => andere);
       await act(async () => r.update(<Tresor />));
       await fertig();
+      await druecke(r, 'tresor-neu');
       const gelesen = mockAdresse.mock.calls.length;
       await act(async () => ablegen.schicke(null));
       await fertig();
-      expect(text(r)).toContain('tresor.fehler');
-      expect(text(r)).toContain(andere);
+      expect(text(r)).not.toContain('tresor.fehler');
+      expect(mitId(r, 'tresor-phrase')).toHaveLength(1);
       expect(mockAdresse.mock.calls.length).toBe(gelesen);
+      await druecke(r, 'tresor-neu-zurueck');
+      expect(text(r)).toContain(andere);
     });
 
     it('laesst sich nicht lesen, ob eine andere Wallet einen Tresor hat, richtet die Seite nichts ein', async () => {
