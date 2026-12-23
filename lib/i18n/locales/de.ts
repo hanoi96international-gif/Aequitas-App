@@ -1241,6 +1241,7 @@ const de: Translations = {
     einrichtenHinweis: "Einmal einrichten: Gib deine Seed-Phrase ein. Sie wird nur geprüft, daraus wird der Tresor-Schlüssel abgeleitet und sicher auf diesem Telefon abgelegt. Die Phrase selbst wird nicht gespeichert.",
     einrichtenKnopf: "Tresor einrichten",
     phraseFalsch: "Diese Seed-Phrase gehört nicht zu dieser Wallet.",
+    einrichtenWartet: "Dein Telefon wartet noch auf deine Bestätigung für einen Tresor. Beantworte die Abfrage. Siehst du keine, starte die App neu und versuche es noch einmal.",
     adresse: "Tresor-Adresse (antippen zum Kopieren)",
     guthaben: "Im Tresor",
     inaktiv: "Senden aus dem Tresor ab {datum}. Einzahlen geht schon jetzt.",

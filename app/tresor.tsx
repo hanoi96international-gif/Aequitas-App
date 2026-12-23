@@ -23,7 +23,7 @@ import { theme } from '@/constants/aequitas-theme';
 import { useTresorSenden } from '@/hooks/use-tresor-senden';
 import { formatWeiToAEQ, parseAEQToWei } from '@/lib/format';
 import { withTimeout } from '@/lib/signer';
-import { tresorAdresse, tresorEinrichten, tresorStand, type TresorStand } from '@/lib/tresor';
+import { TRESOR_WARTET, tresorAdresse, tresorEinrichten, tresorStand, type TresorStand } from '@/lib/tresor';
 import { pruefeSenden, SENDE_FEHLER_TEXT, tresorFehler } from '@/lib/tresorSenden';
 import { betragText, sendeFehlerText, type WirtschaftKonto } from '@/lib/ueberweisung';
 import { getBalance, getWirtschaftKonto } from '@/lib/api';
@@ -118,7 +118,8 @@ export default function Tresor() {
         laden();
       }
     } catch (e: any) {
-      fehler(fehlerMeldung(e, WALLET_MELDUNG_MAX));
+      if (e?.message === TRESOR_WARTET) setMeldung({ ok: false, text: t('tresor.einrichtenWartet') });
+      else fehler(fehlerMeldung(e, WALLET_MELDUNG_MAX));
     } finally {
       setLaeuft(false);
     }

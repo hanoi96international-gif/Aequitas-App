@@ -1241,6 +1241,7 @@ const id: Translations = {
     einrichtenHinweis: "Siapkan sekali: masukkan frasa seed-mu. Frasa hanya diperiksa; kunci brankas diturunkan darinya dan disimpan aman di ponsel ini. Frasanya sendiri tidak disimpan.",
     einrichtenKnopf: "Siapkan brankas",
     phraseFalsch: "Frasa seed ini bukan milik dompet ini.",
+    einrichtenWartet: "Ponselmu masih menunggu konfirmasimu untuk sebuah brankas. Jawab permintaannya. Jika tidak terlihat, mulai ulang aplikasi lalu coba lagi.",
     adresse: "Alamat brankas (ketuk untuk menyalin)",
     guthaben: "Di brankas",
     inaktiv: "Mengirim dari brankas mulai {datum}. Menyetor sudah bisa sekarang.",

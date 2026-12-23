@@ -1241,6 +1241,7 @@ const tr: Translations = {
     einrichtenHinweis: "Bir kez kur: kurtarma ifadeni gir. Yalnızca kontrol edilir; kasa anahtarı ondan türetilir ve bu telefonda güvenle saklanır. İfadenin kendisi kaydedilmez.",
     einrichtenKnopf: "Kasayı kur",
     phraseFalsch: "Bu kurtarma ifadesi bu cüzdana ait değil.",
+    einrichtenWartet: "Telefonun hâlâ bir kasa için onayını bekliyor. İsteği yanıtla. Bir istek görmüyorsan uygulamayı yeniden başlat ve tekrar dene.",
     adresse: "Kasa adresi (kopyalamak için dokun)",
     guthaben: "Kasada",
     inaktiv: "Kasadan gönderim {datum} tarihinden itibaren. Para yatırmak şimdiden mümkün.",

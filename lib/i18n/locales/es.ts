@@ -1241,6 +1241,7 @@ const es: Translations = {
     einrichtenHinweis: "Configúrala una vez: introduce tu frase semilla. Solo se comprueba; de ella se deriva la clave de la caja fuerte, que se guarda de forma segura en este teléfono. La frase no se guarda.",
     einrichtenKnopf: "Configurar caja fuerte",
     phraseFalsch: "Esta frase semilla no pertenece a esta billetera.",
+    einrichtenWartet: "Tu teléfono sigue esperando que confirmes una caja fuerte. Responde a la solicitud. Si no ves ninguna, reinicia la aplicación e inténtalo de nuevo.",
     adresse: "Dirección de la caja fuerte (toca para copiar)",
     guthaben: "En la caja fuerte",
     inaktiv: "Enviar desde la caja fuerte a partir del {datum}. Depositar ya es posible.",

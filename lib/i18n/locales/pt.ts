@@ -1241,6 +1241,7 @@ const pt: Translations = {
     einrichtenHinweis: "Configure uma vez: digite sua frase de recuperação. Ela só é verificada; dela se deriva a chave do cofre, guardada com segurança neste telefone. A frase não é guardada.",
     einrichtenKnopf: "Configurar cofre",
     phraseFalsch: "Esta frase de recuperação não pertence a esta carteira.",
+    einrichtenWartet: "O seu telefone ainda aguarda a sua confirmação para um cofre. Responda ao pedido. Se não vir nenhum, reinicie o aplicativo e tente de novo.",
     adresse: "Endereço do cofre (toque para copiar)",
     guthaben: "No cofre",
     inaktiv: "Envio do cofre a partir de {datum}. Depositar já funciona.",

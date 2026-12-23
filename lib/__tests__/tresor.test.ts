@@ -44,6 +44,7 @@ import { geraetLesen, geraetSchreiben } from '../geraetSpeicher';
 import { pqSeed } from '../pq';
 import { tresorFehler } from '../tresorSenden';
 import {
+  TRESOR_WARTET,
   ausTresorSenden,
   prueferPQNachricht,
   prueferPQTeil,
@@ -1219,6 +1220,35 @@ describe('Seed auf dem Geraet: Geraetesperre und Wallet entfernen', () => {
       nichtsLiegt();
     });
 
+    // Jeder Loeschschritt des Aufraeumens scheitert einmal: Adresse, Seed,
+    // Merker, noch einmal Adresse (je zwei Namen, der Seed einer), Spur.
+    it.each([1, 2, 3, 4, 5, 6, 7, 8])('Missbrauch: beim Aufraeumen scheitert Loeschen Nr. %i: nie eine Adresse ohne ihren Seed', async (nr) => {
+      const seed = anhalten(SecureStore.setItemAsync, SEED_NAME);
+      const fertig = tresorEinrichten(PHRASE, WALLET).catch((e) => e);
+      await seed.erreicht;
+      await tresorVergessen(WALLET);
+      const nachher = anhalten(SecureStore.setItemAsync, ADRESSE_NAME);
+      seed.weiter();
+      await nachher.erreicht;
+      // Erst ab hier zaehlen: Das Merken der Adresse loescht unter iOS noch den alten Namen.
+      let n = 0;
+      const scheitert = (f: jest.Mock) => {
+        const bisher = f.getMockImplementation()!;
+        f.mockImplementation(async (k: string) => {
+          if (++n === nr + 1) throw new Error('Keystore');
+          return bisher(k);
+        });
+      };
+      scheitert(SecureStore.deleteItemAsync);
+      scheitert(AsyncStorage.removeItem);
+      nachher.weiter();
+      expect(await fertig).toBeInstanceOf(Error);
+      expect(n).toBeGreaterThan(nr);
+      if (await geraetLesen('aequitas_pq_tresor_' + WALLET)) expect(SecureStore.__speicher.has(SEED_NAME)).toBe(true);
+      // Scheitert nur der erste Versuch bei der Adresse, raeumt der zweite alles auf.
+      if (nr <= 2) nichtsLiegt();
+    });
+
     it('Missbrauch: ein zweites Einrichten wirft, solange das erste wartet, und aendert nichts; danach geht es wieder, auch nach einem Fehler', async () => {
       const zweite = ethers.Wallet.createRandom();
       for (const grund of [undefined, new Error('Keystore')]) {
@@ -1226,7 +1256,7 @@ describe('Seed auf dem Geraet: Geraetesperre und Wallet entfernen', () => {
         const erstes = tresorEinrichten(PHRASE, WALLET).catch((e) => e);
         await halt.erreicht;
         const vorher = JSON.stringify([[...SecureStore.__speicher], [...mockAsyncAblage]]);
-        await expect(tresorEinrichten(zweite.mnemonic!.phrase, zweite.address)).rejects.toThrow('wartet noch');
+        await expect(tresorEinrichten(zweite.mnemonic!.phrase, zweite.address)).rejects.toThrow(TRESOR_WARTET);
         expect(JSON.stringify([[...SecureStore.__speicher], [...mockAsyncAblage]])).toBe(vorher);
         halt.weiter(grund);
         if (grund) expect(await erstes).toBe(grund);

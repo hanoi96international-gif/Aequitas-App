@@ -1241,6 +1241,7 @@ const en: Translations = {
     einrichtenHinweis: "Set up once: enter your seed phrase. It is only checked; the vault key is derived from it and stored securely on this phone. The phrase itself is not stored.",
     einrichtenKnopf: "Set up vault",
     phraseFalsch: "This seed phrase does not belong to this wallet.",
+    einrichtenWartet: "Your phone is still waiting for you to confirm a vault. Answer the prompt. If you do not see one, restart the app and try again.",
     adresse: "Vault address (tap to copy)",
     guthaben: "In the vault",
     inaktiv: "Sending from the vault from {datum}. Depositing works already.",

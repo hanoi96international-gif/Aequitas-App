@@ -78,6 +78,9 @@ let vergessen = 0;
 /** Ob ein Einrichten noch auf das Geraet wartet: Dann beginnt kein zweites (tresorEinrichten). */
 let einrichtenLaeuft = false;
 
+/** Text des Fehlers, mit dem tresorEinrichten ein zweites Einrichten abweist; die Tresor-Seite zeigt dafuer 'tresor.einrichtenWartet'. */
+export const TRESOR_WARTET = 'tresor_einrichten_wartet';
+
 /** Name der Spur fuer diese Wallet: SPUR und 32 Hex-Zeichen aus dem Hash der Wallet. */
 function spurName(wallet: string): string {
   return SPUR + ethers.id(wallet.trim().toLowerCase()).slice(2, 34);
@@ -138,9 +141,11 @@ export function tresorTxHash(nachricht: string): string {
  * Hat die Person inzwischen eine Wallet entfernt (tresorVergessen lief, etwa
  * waehrend das Geraet auf die Biometrie wartete), loescht die Funktion am Ende
  * wieder, was sie geschrieben hat, und wirft, auch wenn das Ablegen scheiterte.
+ * Dabei loescht sie die Adresse vor dem Seed und versucht es danach noch
+ * einmal: Scheitert einer der Schritte, bleibt keine Adresse ohne ihren Seed.
  *
- * Solange ein Einrichten auf das Geraet wartet, wirft jedes weitere, bevor es
- * etwas aendert: Das erste ueberschriebe sonst spaeter den Seed des zweiten
+ * Solange ein Einrichten auf das Geraet wartet, wirft jedes weitere
+ * (TRESOR_WARTET), bevor es etwas aendert: Das erste ueberschriebe sonst spaeter den Seed des zweiten
  * oder loeschte ihn beim Aufraeumen. Der Seed gilt fuer das ganze Geraet.
  */
 export async function tresorEinrichten(phrase: string, wallet: string): Promise<string | null> {
@@ -153,7 +158,7 @@ export async function tresorEinrichten(phrase: string, wallet: string): Promise<
   if (w.address.toLowerCase() !== wallet.toLowerCase()) return null;
   const seed = pqSeed(phrase);
   const adresse = tresorAdresseAusSchluessel(tresorSchluessel(seed).publicKey);
-  if (einrichtenLaeuft) throw new Error('Das Einrichten eines Tresors wartet noch auf das Geraet');
+  if (einrichtenLaeuft) throw new Error(TRESOR_WARTET);
   einrichtenLaeuft = true;
   const vorher = vergessen;
   try {
@@ -162,6 +167,7 @@ export async function tresorEinrichten(phrase: string, wallet: string): Promise<
       gescheitert = { grund };
     });
     if (vergessen !== vorher) {
+      await geraetLoeschen(ADRESSE_MERK + wallet.toLowerCase()).catch(() => {});
       await tresorVergessen(wallet);
       throw new Error('Wallet beim Einrichten des Tresors entfernt');
     }
