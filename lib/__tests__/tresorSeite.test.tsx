@@ -524,6 +524,180 @@ describe('Tresor-Seite: Senden', () => {
       expect(text(r)).toContain('common.failedTryAgain');
     });
 
+    const wechsle = async (r: any, wallet: any) => {
+      mockSigner = wallet;
+      await act(async () => r.update(<Tresor />));
+      await fertig();
+    };
+    const WALLET_B = { address: '0x' + '33'.repeat(20) };
+
+    it('Missbrauch: Eine eingetippte Phrase bleibt nach einem Wechsel der Wallet nicht stehen; sie wuerde sonst deren Tresor', async () => {
+      ohneTresor();
+      const r = await seite();
+      await act(async () => void mitId(r, 'tresor-phrase')[0].props.onChangeText(EIGENE));
+      await wechsle(r, WALLET_B);
+      expect(mitId(r, 'tresor-phrase')[0].props.value).toBe('');
+      expect(mitId(r, 'tresor-einrichten')[0].props.disabled).toBe(true);
+    });
+
+    it.each([
+      ['eingetippt', false],
+      ['neu', true],
+    ])('Missbrauch: Nach einem Wechsel hin und zurueck gilt das Ja zu einer frueheren Frage nicht mehr (%s)', async (_name, neu) => {
+      ohneTresor();
+      mockAnderer.mockImplementation(async () => neu);
+      const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+      const r = await seite();
+      if (neu) for (const id of ['tresor-eigen', 'tresor-eigen-gesichert', 'tresor-eigen-einrichten']) await druecke(r, id);
+      else await eingeben(r);
+      await fertig();
+      await wechsle(r, WALLET_B);
+      await wechsle(r, WALLET_A);
+      await act(async () => knopf(neu ? 'tresor.fremdKnopf' : 'tresor.einrichtenKnopf')(alert.mock.calls[0] as any[]));
+      await fertig();
+      expect(tresorEinrichtenEigen).not.toHaveBeenCalled();
+      expect(text(r)).toContain('common.failedTryAgain');
+    });
+
+    it.each([
+      ['Wechsel der Wallet', (r: any) => wechsle(r, WALLET_B)],
+      ['Schliessen der Seite', async () => act(() => offen.unmount())],
+    ])('Missbrauch: %s, waehrend das Geraet noch antwortet, ob eine andere Wallet einen Tresor hat: Es entsteht keiner', async (_name, geschieht) => {
+      ohneTresor();
+      const antwort = spaeter();
+      mockAnderer.mockImplementation(() => antwort.p as any);
+      const r = await seite();
+      for (const id of ['tresor-eigen', 'tresor-eigen-gesichert', 'tresor-eigen-einrichten']) await druecke(r, id);
+      await geschieht(r);
+      await act(async () => antwort.schicke(false));
+      await fertig();
+      expect(tresorEinrichtenEigen).not.toHaveBeenCalled();
+    });
+
+    it('gelingt das Einrichten nach einem Wechsel hin und zurueck, zeigt die Seite den Tresor', async () => {
+      ohneTresor();
+      const antwort = spaeter();
+      tresorEinrichtenEigen.mockImplementation(() => antwort.p);
+      const r = await seite();
+      for (const id of ['tresor-eigen', 'tresor-eigen-gesichert', 'tresor-eigen-einrichten']) await druecke(r, id);
+      await wechsle(r, WALLET_B);
+      await wechsle(r, WALLET_A);
+      expect(text(r)).not.toContain(TRESOR_EIGEN);
+      mockAdresse.mockImplementation(async () => TRESOR_EIGEN);
+      await act(async () => antwort.schicke(TRESOR_EIGEN));
+      await fertig();
+      expect(text(r)).toContain(TRESOR_EIGEN);
+    });
+
+    it('Missbrauch: Zwei Druecke vor dem naechsten Zeichnen stellen eine Frage', async () => {
+      ohneTresor();
+      const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+      const r = await seite();
+      await act(async () => void mitId(r, 'tresor-phrase')[0].props.onChangeText(EIGENE));
+      const druck = mitId(r, 'tresor-einrichten')[0].props.onPress;
+      await act(async () => {
+        druck();
+        druck();
+      });
+      await fertig();
+      expect(alert).toHaveBeenCalledTimes(1);
+      // Abgebrochen: Der naechste Versuch fragt wieder.
+      await act(async () => knopf('common.cancel')(alert.mock.calls[0] as any[]));
+      await eingeben(r);
+      expect(alert).toHaveBeenCalledTimes(2);
+    });
+
+    it('Missbrauch: Entfernt die Person einen Tresor, waehrend die Frage offen ist, gilt die Marke von vorher', async () => {
+      ohneTresor();
+      const r = await seite();
+      const alert = await eingeben(r);
+      mockMarke = 8;
+      await act(async () => knopf('tresor.einrichtenKnopf')(alert.mock.calls[0] as any[]));
+      await fertig();
+      mockMarke = 7;
+      expect(tresorEinrichtenEigen.mock.calls).toEqual([[EIGENE, WALLET_A.address, TRESOR_EIGEN, false, 7]]);
+    });
+
+    it('bietet eine neue Phrase erst an, wenn das Geraet geantwortet hat, auch nach dem Einrichten', async () => {
+      const erste = spaeter();
+      mockAdresse.mockImplementation(() => erste.p as any);
+      const r = await seite();
+      expect(mitId(r, 'tresor-phrase')).toHaveLength(1);
+      expect(mitId(r, 'tresor-eigen')).toHaveLength(0);
+      await act(async () => erste.schicke(null));
+      await fertig();
+      expect(mitId(r, 'tresor-eigen').length).toBeGreaterThan(0);
+      const zweite = spaeter();
+      mockAdresse.mockImplementation(() => zweite.p as any);
+      tresorEinrichten.mockResolvedValue(TRESOR);
+      await eingeben(r, Array(12).fill('wort').join(' '));
+      expect(tresorEinrichten).toHaveBeenCalledTimes(1);
+      expect(mitId(r, 'tresor-eigen')).toHaveLength(0);
+      await act(async () => zweite.schicke(TRESOR));
+      await fertig();
+      expect(mitId(r, 'tresor-einzahlen').length).toBeGreaterThan(0);
+    });
+
+    it('findet die Seite doch einen Tresor, verwirft sie die neue Phrase', async () => {
+      ohneTresor();
+      const r = await seite();
+      await druecke(r, 'tresor-eigen');
+      mockAdresse.mockImplementation(async () => TRESOR);
+      await act(async () => mockFokus(false));
+      await act(async () => mockFokus(true));
+      await fertig();
+      expect(text(r)).not.toContain('wort12');
+      expect(text(r)).toContain(TRESOR);
+    });
+
+    it('weist die Bibliothek die neue Phrase wegen eines anderen Tresors ab, verwirft die Seite sie', async () => {
+      ohneTresor();
+      tresorEinrichtenEigen.mockRejectedValue(new Error('tresor_anderer'));
+      const r = await seite();
+      for (const id of ['tresor-eigen', 'tresor-eigen-gesichert', 'tresor-eigen-einrichten']) await druecke(r, id);
+      await fertig();
+      expect(text(r)).not.toContain('wort12');
+      expect(text(r)).toContain('tresor.anderer');
+    });
+
+    it('solange das Einrichten laeuft, sind Einrichten und Zurueck gesperrt', async () => {
+      ohneTresor();
+      const antwort = spaeter();
+      tresorEinrichtenEigen.mockImplementation(() => antwort.p);
+      const r = await seite();
+      const gesperrt = () => ['tresor-eigen-einrichten', 'tresor-eigen-zurueck'].map((id) => mitId(r, id)[0].props.disabled);
+      for (const id of ['tresor-eigen', 'tresor-eigen-gesichert']) await druecke(r, id);
+      expect(gesperrt()).toEqual([false, false]);
+      await druecke(r, 'tresor-eigen-einrichten');
+      expect(gesperrt()).toEqual([true, true]);
+      await act(async () => antwort.schicke(null));
+      await fertig();
+      expect(gesperrt()).toEqual([false, false]);
+    });
+
+    it('das Anlegen leert die Eingabe', async () => {
+      ohneTresor();
+      const r = await seite();
+      await act(async () => void mitId(r, 'tresor-phrase')[0].props.onChangeText('wort wort'));
+      await druecke(r, 'tresor-eigen');
+      await druecke(r, 'tresor-eigen-zurueck');
+      expect(mitId(r, 'tresor-phrase')[0].props.value).toBe('');
+    });
+
+    it('Missbrauch: Die Phrase steht in keinem Log, auch wenn das Einrichten scheitert', async () => {
+      ohneTresor();
+      const logs = (['log', 'info', 'debug', 'warn', 'error'] as const).map((k) => jest.spyOn(console, k).mockImplementation(() => {}));
+      tresorEinrichtenEigen.mockRejectedValueOnce(new Error('kaputt')).mockResolvedValueOnce(TRESOR_EIGEN);
+      const r = await seite();
+      for (const id of ['tresor-eigen', 'tresor-eigen-gesichert', 'tresor-eigen-einrichten', 'tresor-eigen-einrichten']) {
+        await druecke(r, id);
+        await fertig();
+      }
+      expect(tresorEinrichtenEigen).toHaveBeenCalledTimes(2);
+      const geloggt = logs.flatMap((l) => l.mock.calls.map((c) => c.map(String).join(' '))).join('\n');
+      for (const wort of EIGENE.split(' ')) expect(geloggt).not.toContain(wort);
+    });
+
     it('die eigene Phrase des gemerkten Tresors gilt ohne Frage', async () => {
       mockAdresse.mockImplementation(async () => TRESOR_EIGEN);
       tresorEinrichtenEigen.mockResolvedValue(TRESOR_EIGEN);
@@ -744,6 +918,18 @@ describe('Tresor-Seite: Senden', () => {
       expect(tresorVergessen).not.toHaveBeenCalled();
       expect(text(r)).toContain(TRESOR);
       expect(mitId(r, 'tresor-entfernen')[0].props.disabled).toBe(false);
+    });
+
+    it('Missbrauch: Zwei Druecke vor dem naechsten Zeichnen stellen eine Frage', async () => {
+      const r = await seite();
+      const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+      const druck = mitId(r, 'tresor-entfernen')[0].props.onPress;
+      await act(async () => {
+        druck();
+        druck();
+      });
+      await fertig();
+      expect(alert).toHaveBeenCalledTimes(1);
     });
 
     const DORT = '0x' + 'ab'.repeat(20);

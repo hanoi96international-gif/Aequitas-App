@@ -96,13 +96,22 @@ export default function Tresor() {
   const [adresse, setAdresse] = useState<string | null>(null);
   // Ob die Wallet hier einen Tresor hat und welchen, laesst sich nicht lesen.
   const [unlesbar, setUnlesbar] = useState(false);
+  // Das Geraet hat geantwortet, welchen Tresor die Wallet hier hat (oder keinen).
+  const [gelesen, setGelesen] = useState(false);
   const [stand, setStand] = useState<TresorStand | null>(null);
   const [konto, setKonto] = useState<WirtschaftKonto | null>(null);
   const [phrase, setPhrase] = useState('');
   const [einzahlen, setEinzahlen] = useState('');
   const [an, setAn] = useState('');
   const [betrag, setBetrag] = useState('');
-  const [laeuft, setLaeuft] = useState(false);
+  const [laeuft, zeigeLaeuft] = useState(false);
+  // Dasselbe sofort, nicht erst nach dem naechsten Zeichnen: Sonst begaennen
+  // zwei schnelle Druecke zwei Vorgaenge.
+  const laeuftJetzt = useRef(false);
+  const setLaeuft = useCallback((an: boolean) => {
+    laeuftJetzt.current = an;
+    zeigeLaeuft(an);
+  }, []);
   // entfernt: Die Meldung gilt dem Entfernen des Tresors. Sie steht noch da, wenn
   // die Person das Einrichten oeffnet oder verlaesst. tresor: die Adresse, um
   // die es beim Senden oder Einzahlen ging. Nur eine solche Meldung bleibt nach
@@ -129,12 +138,16 @@ export default function Tresor() {
   // Ist die Seite geschlossen, steht hier keine Wallet: Dann erscheint keine
   // Frage zum Entfernen mehr, und ein Ja loescht nichts.
   const walletJetzt = useRef<string | undefined>(undefined);
-  // Zeigt den Tresor a oder keinen; fehlt: nicht lesbar. Stand, Konto und
+  // Zaehlt die Wechsel der Wallet: Auch hin und zurueck ist ein Wechsel.
+  const wechselNr = useRef(0);
+  // Zeigt den Tresor a oder keinen; fehlt: nicht lesbar; antwort: Das sagt das
+  // Geraet, sonst liest die Seite noch. Stand, Konto und
   // Menschsein eines anderen Tresors faellt dabei weg. adresseJetzt ist die
   // gezeigte Adresse, auch fuer einen Dialog, der noch offen steht.
   const adresseJetzt = useRef<string | null>(null);
-  const zeige = useCallback((a: string | null, fehlt = false) => {
+  const zeige = useCallback((a: string | null, fehlt = false, antwort = false) => {
     setUnlesbar(fehlt);
+    setGelesen(antwort);
     if (a === adresseJetzt.current) return;
     adresseJetzt.current = a;
     setAdresse(a);
@@ -144,8 +157,11 @@ export default function Tresor() {
   }, []);
   useEffect(() => {
     walletJetzt.current = signer?.address;
+    wechselNr.current++;
     setNeuEinrichten(false);
     setMeldung((m) => (m?.tresor ? ohneWarnung(m) : null));
+    // Auch eine eingetippte Phrase galt der vorigen Wallet.
+    setPhrase('');
     setEigen(null);
     zeige(null);
     return () => {
@@ -173,8 +189,10 @@ export default function Tresor() {
     gelesen.then(({ a, fehlt }) => {
       clearTimeout(uhr);
       if (!gilt()) return;
-      zeige(a, fehlt);
+      zeige(a, fehlt, true);
       if (!a) return;
+      // Es gibt schon einen Tresor: Eine neue Phrase braucht die Person nicht.
+      setEigen(null);
       tresorStand(a).then((s) => gilt() && setStand(s));
       // Fuer die Gebuehr in der Bestaetigung; ohne Auskunft die volle Gebuehr.
       getWirtschaftKonto(a).then((k) => gilt() && setKonto(k), () => gilt() && setKonto(null));
@@ -224,11 +242,11 @@ export default function Tresor() {
    * Fragt mit text; true nur, wenn die Person knopf drueckt. Solange die Frage
    * offen ist, sperrt die Seite ihre Knoepfe nicht: Kann Android den Dialog
    * nicht zeigen, antwortet er nie, und die Person muss es noch einmal
-   * versuchen koennen.
+   * versuchen koennen. Frei werden sie erst nach dem Druck, der gefragt hat:
+   * Ein zweiter im selben Moment stellt keine zweite Frage.
    */
   async function fragen(text: string, knopf: string): Promise<boolean> {
-    setLaeuft(false);
-    const ja = await new Promise<boolean>((antwort) => {
+    const antwortet = new Promise<boolean>((antwort) => {
       Alert.alert(
         t('tresor.titel'),
         text,
@@ -239,6 +257,9 @@ export default function Tresor() {
         { onDismiss: () => antwort(false) }
       );
     });
+    await null;
+    setLaeuft(false);
+    const ja = await antwortet;
     if (ja) setLaeuft(true);
     return ja;
   }
@@ -252,7 +273,7 @@ export default function Tresor() {
    * Tresor, und der Seed gilt fuer das ganze Geraet.
    */
   async function entfernen() {
-    if (!signer) return;
+    if (!signer || laeuftJetzt.current) return;
     const wallet = signer.address;
     setLaeuft(true);
     setMeldung(unfertig);
@@ -341,19 +362,23 @@ export default function Tresor() {
    * gemerkte. Einen anderen gemerkten Tresor ersetzt sie nicht (TRESOR_ANDERER).
    */
   async function einrichten(p: string, neu: boolean) {
-    if (!signer) return;
+    if (!signer || laeuftJetzt.current) return;
     const wallet = signer.address;
+    const nr = wechselNr.current;
     setPhrase('');
     setLaeuft(true);
     setMeldung(unfertig);
     // Hat die Wallet inzwischen gewechselt, bleibt deren Anzeige, wie sie ist:
     // Was hier herauskam, gilt ihr nicht.
     const hier = () => walletJetzt.current === wallet;
+    // Seit dem Druck nicht gewechselt, auch nicht hin und zurueck: Danach zeigt
+    // die Seite die Phrase nicht mehr.
+    const unveraendert = () => hier() && wechselNr.current === nr;
     // Ein Ja, das erst nach einem Wechsel kommt, galt der vorigen Wallet; es
     // ersetzte sonst den Tresor der neuen.
     const frage = async (text: string, knopf: string) => {
-      if (!hier() || !(await fragen(text, knopf))) return false;
-      if (hier()) return true;
+      if (!unveraendert() || !(await fragen(text, knopf))) return false;
+      if (unveraendert()) return true;
       absage(t('common.failedTryAgain'));
       return false;
     };
@@ -366,6 +391,8 @@ export default function Tresor() {
         if (!(await frage(`${r.adresse}\n\n${t('tresor.eigenFrage')}`, t('tresor.einrichtenKnopf')))) return;
       }
       if (r && (await tresorAndererWallet(wallet)) && !(await frage(t('tresor.fremdText'), t('tresor.fremdKnopf')))) return;
+      // Gewechselt oder geschlossen, waehrend das Geraet noch antwortete.
+      if (!unveraendert()) return;
       const a = !r ? null : r.vonWallet ? await tresorEinrichten(p, wallet, marke) : await tresorEinrichtenEigen(p, wallet, r.adresse, neu, marke);
       if (!hier()) return;
       if (!a) absage(t('tresor.phraseUngueltig'));
@@ -373,12 +400,17 @@ export default function Tresor() {
         setMeldung(null);
         setNeuEinrichten(false);
         setEigen(null);
+        setGelesen(false);
         laden();
       }
     } catch (e: any) {
       if (!hier()) return;
       if (e?.message === TRESOR_WARTET) absage(t('tresor.einrichtenWartet'));
-      else if (e?.message === TRESOR_ANDERER) absage(t('tresor.anderer'));
+      else if (e?.message === TRESOR_ANDERER) {
+        // Diese neue Phrase kann hier kein Tresor mehr werden.
+        setEigen(null);
+        absage(t('tresor.anderer'));
+      }
       else if (e?.message === TRESOR_ENTFERNT) absage(t('tresor.einrichtenEntfernt'));
       else absage(t('tresor.fehler').replace('{grund}', fehlerMeldung(e, WALLET_MELDUNG_MAX)));
       // Das Einrichten loescht den alten Schluessel, bevor es den neuen ablegt.
@@ -486,8 +518,9 @@ export default function Tresor() {
   );
 
   // Ohne Phrase der Wallet in dieser App steht das Anlegen einer eigenen vorn.
+  // Es erscheint erst, wenn das Geraet gesagt hat, dass hier kein Tresor ist.
   const extern = mode === 'walletconnect';
-  const eigenAnlegen = !adresse && !unlesbar && (
+  const eigenAnlegen = gelesen && !adresse && !unlesbar && (
     <View>
       <Text style={S.hinweis}>{t('tresor.eigenHinweis')}</Text>
       <TouchableOpacity
