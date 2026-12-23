@@ -97,7 +97,7 @@ const pt: Translations = {
     importBtn: 'IMPORTAR',
     invalidSeed: 'Frase de recuperação ou chave privada inválida',
     walletCreateError: 'Não foi possível criar a carteira',
-    walletVorhanden: 'Já existe uma carteira guardada neste dispositivo. Não foi substituída. Fecha a app e abre-a de novo.',
+    walletVorhanden: 'Já existe uma carteira salva neste dispositivo. Ela não foi substituída. Feche o aplicativo e abra-o novamente.',
     subtitle: 'MOEDA HUMANA DESCENTRALIZADA',
   },
   wallet: {

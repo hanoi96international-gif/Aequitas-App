@@ -97,7 +97,7 @@ const tr: Translations = {
     importBtn: 'İÇE AKTAR',
     invalidSeed: 'Geçersiz kurtarma ifadesi veya özel anahtar',
     walletCreateError: 'Cüzdan oluşturulamadı',
-    walletVorhanden: 'Bu cihazda zaten bir cüzdan kayıtlı. Değiştirilmedi. Uygulamayı kapatıp yeniden aç.',
+    walletVorhanden: 'Bu cihazda zaten bir cüzdan kayıtlı. Değiştirilmedi. Uygulamayı kapatıp yeniden açın.',
     subtitle: 'MERKEZİYETSİZ İNSAN PARA BİRİMİ',
   },
   wallet: {

@@ -1,7 +1,7 @@
 // Zeigt eine eben erzeugte Phrase zum Aufschreiben: die Warnung, die Woerter
 // mit Nummern, das Kopieren und das Haekchen "gesichert" (app/onboarding.tsx).
 // Die Komponente speichert die Phrase nicht; nur kopieren() haelt sie im
-// Speicher, bis die Zwischenablage geleert ist oder die Versuche verbraucht sind.
+// Speicher, bis die Zwischenablage geleert ist oder die Versuche oder ihre Zeit um sind.
 import React from 'react';
 import { Alert, AppState, Platform, StyleSheet, Text, TouchableOpacity, View, type NativeEventSubscription } from 'react-native';
 import * as Clipboard from 'expo-clipboard';
@@ -10,8 +10,12 @@ import { theme } from '@/constants/aequitas-theme';
 
 /** So lange bleibt eine kopierte Phrase in der Zwischenablage, solange die App vorn ist. */
 export const ZWISCHENABLAGE_MS = 45_000;
-/** So oft versucht kopieren() das Leeren hoechstens. */
+/** So oft versucht kopieren() das Leeren danach hoechstens. */
 export const LEER_VERSUCHE = 10;
+/** So lange nach dem ersten Versuch wartet es hoechstens auf einen, der gelingt. */
+export const LEER_HOECHSTENS_MS = 3_600_000;
+/** Ist diese Zeit bei der Rueckkehr der App schon um, bleibt noch so viel fuer den Fokus. */
+export const LEER_NACHFRIST_MS = 5_000;
 
 /** Beendet das Leeren der vorigen Kopie; es wartet immer nur eines. */
 let beenden: (() => void) | null = null;
@@ -25,37 +29,50 @@ let kopieNr = 0;
  * Im Hintergrund stehen die Uhren der App still, und Android gibt die
  * Zwischenablage nur der App mit Fokus; sonst ist sie leer zu lesen. Darum
  * versucht kopieren() es nach der Frist bei jeder Rueckkehr der App wieder, bis
- * es etwas gelesen hat, hoechstens LEER_VERSUCHE mal.
+ * es etwas gelesen hat. Android meldet eine Rueckkehr meist zweimal (aktiv, dann
+ * Fokus): LEER_VERSUCHE sind dort etwa halb so viele Rueckkehren.
  */
 async function kopieren(phrase: string): Promise<void> {
   await Clipboard.setStringAsync(phrase);
   beenden?.();
   const nr = ++kopieNr;
   let versuche = 0;
+  let liest = false;
+  let nochmal = false;
   const hoerer: NativeEventSubscription[] = [];
+  const uhren: ReturnType<typeof setTimeout>[] = [];
+  const nach = (ms: number, tu: () => void) => void uhren.push(setTimeout(tu, ms));
   const ende = () => {
-    clearTimeout(uhr);
+    uhren.forEach((u) => clearTimeout(u));
     hoerer.forEach((h) => h.remove());
     if (kopieNr === nr) beenden = null;
   };
   const leeren = async () => {
-    if (++versuche >= LEER_VERSUCHE) hoerer.forEach((h) => h.remove());
-    try {
-      const da = await Clipboard.getStringAsync();
-      // Inzwischen neu kopiert: Dann gilt deren Frist.
-      if (kopieNr !== nr) return;
-      if (da === phrase) await Clipboard.setStringAsync('');
-      if (da !== '') return ende();
-    } catch {
-      // Beim naechsten Mal.
-    }
-    if (versuche >= LEER_VERSUCHE) ende();
+    // Immer nur ein Versuch zugleich: Zwei koennten beide die Phrase lesen, und
+    // der zweite leerte, was die Person dazwischen kopiert hat.
+    nochmal = liest;
+    if (liest) return;
+    liest = true;
+    // iOS kennt die Regel mit dem Fokus nicht: Was vorn leer zu lesen ist, ist
+    // leer, oder die Person hat das Lesen abgelehnt. Sie wird nicht noch einmal gefragt.
+    const leerGilt = Platform.OS === 'ios' && AppState.currentState === 'active';
+    const da = await Clipboard.getStringAsync().catch(() => null);
+    // Inzwischen neu kopiert: Dann gilt deren Frist.
+    if (kopieNr !== nr) return;
+    const fertig =
+      da === phrase
+        ? await Clipboard.setStringAsync('').then(() => true, () => false)
+        : da !== null && (da !== '' || leerGilt);
+    liest = false;
+    if (fertig || ++versuche >= LEER_VERSUCHE) ende();
+    else if (nochmal) void leeren();
   };
-  const uhr = setTimeout(() => {
+  nach(ZWISCHENABLAGE_MS, () => {
     hoerer.push(AppState.addEventListener('change', (stand) => void (stand === 'active' && leeren())));
     if (Platform.OS === 'android') hoerer.push(AppState.addEventListener('focus', () => void leeren()));
+    nach(LEER_HOECHSTENS_MS, () => nach(LEER_NACHFRIST_MS, ende));
     void leeren();
-  }, ZWISCHENABLAGE_MS);
+  });
   beenden = ende;
 }
 
