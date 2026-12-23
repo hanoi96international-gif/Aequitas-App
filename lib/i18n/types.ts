@@ -1278,7 +1278,7 @@ export interface Translations {
     phraseFalsch: string;
     /** Die Wallet hat hier schon einen anderen Tresor (TRESOR_ANDERER in lib/tresor.ts). */
     anderer: string;
-    /** Einrichten abgewiesen, weil ein frueheres noch auf das Geraet wartet (TRESOR_WARTET in lib/tresor.ts). */
+    /** Einrichten abgewiesen, weil ein frueheres oder ein Entfernen noch auf das Geraet wartet (TRESOR_WARTET in lib/tresor.ts). */
     einrichtenWartet: string;
     /** Oeffnet das Einrichten, obwohl die Tresor-Adresse bekannt ist, und der Hinweis dort. */
     neuKnopf: string;
@@ -1286,6 +1286,20 @@ export interface Translations {
     /** Frage vor dem Einrichten, wenn noch eine andere Wallet hier einen Tresor haben kann (tresorAndererWallet). */
     fremdText: string;
     fremdKnopf: string;
+    /** Den Tresor dieser Wallet auf dem Geraet vergessen (tresorVergessen) und die Frage davor. */
+    entfernenKnopf: string;
+    entfernenText: string;
+    /** Zusatz zu dieser Frage: Das Menschsein liegt in dem Tresor, oder der Knoten sagt es nicht. */
+    entfernenMensch: string;
+    entfernenMenschUnklar: string;
+    /** Das Entfernen scheiterte oder das Geraet antwortete nicht: Der Schluessel kann schon weg sein. */
+    entfernenHalb: string;
+    /** Einrichten abgebrochen, weil die Person dabei die Wallet oder den Tresor entfernt hat (TRESOR_ENTFERNT in lib/tresor.ts). */
+    einrichtenEntfernt: string;
+    /** Welcher Tresor zur Wallet gehoert, laesst sich nicht lesen; auf der Seite und in der Frage vor dem Entfernen. */
+    unlesbar: string;
+    /** Statt des Guthabens in dieser Frage, wenn der Knoten nicht antwortet. */
+    standUnbekannt: string;
     adresse: string;
     guthaben: string;
     inaktiv: string;

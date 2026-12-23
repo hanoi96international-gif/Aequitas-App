@@ -44,6 +44,7 @@ import { geraetLesen, geraetSchreiben } from '../geraetSpeicher';
 import { pqSeed } from '../pq';
 import { tresorFehler } from '../tresorSenden';
 import {
+  TRESOR_ENTFERNT,
   TRESOR_WARTET,
   ausTresorSenden,
   prueferPQNachricht,
@@ -72,6 +73,11 @@ const AN = '0x00000000000000000000000000000000000000b2';
 function antwort(status: number, body: unknown) {
   return { ok: status >= 200 && status < 300, status, json: async () => body } as any;
 }
+
+// Enger als die 120 s aus jest.config.js: Kein Test rechnet hier lange, und
+// bliebe ein Einrichten oder Entfernen haengen, warteten viele Tests bis zur
+// Grenze.
+jest.setTimeout(10_000);
 
 // Jeder Test beginnt mit leerem sicherem Speicher (kein offenes Senden).
 beforeEach(() => {
@@ -1388,18 +1394,245 @@ describe('Seed auf dem Geraet: Geraetesperre und Wallet entfernen', () => {
     });
     await expect(tresorVergessen(WALLET)).rejects.toThrow('User canceled the authentication');
     SecureStore.getItemAsync.mockImplementation(async (k: string) => SecureStore.__speicher.get(k) ?? null);
-    expect(await tresorAdresse(WALLET)).toBe(adresse);
+    // Ob der Seed noch liegt, weiss die App dann nicht sicher: "nicht lesbar",
+    // bis zum naechsten Versuch oder einem neuen Einrichten.
+    await expect(tresorAdresseGelesen(WALLET)).rejects.toThrow('tresor_adresse_unlesbar');
+    SecureStore.deleteItemAsync.mockImplementation(async (k: string) => void SecureStore.__speicher.delete(k));
+    expect(await tresorEinrichten(PHRASE, WALLET)).toBe(adresse);
   });
 
-  it('meldet das Loeschen des Merkers einen Fehler, wirft es: der Seed ist schon weg, die gemerkte Adresse bleibt', async () => {
+  it('Missbrauch: meldet das Loeschen des Merkers einen Fehler, wirft es: Der Seed ist schon weg, also steht auch keine Adresse mehr da, und der Tresor ist nicht lesbar, nie "keiner"', async () => {
     SecureStore.canUseBiometricAuthentication.mockImplementation(() => true);
-    const adresse = await tresorEinrichten(PHRASE, WALLET);
+    await tresorEinrichten(PHRASE, WALLET);
     SecureStore.deleteItemAsync.mockImplementation(async (k: string) => {
       if (k.startsWith(MERK_NAME)) throw new Error('Could not delete');
       SecureStore.__speicher.delete(k);
     });
     await expect(tresorVergessen(WALLET)).rejects.toThrow('Could not delete');
     expect(SecureStore.__speicher.has(SEED_NAME)).toBe(false);
-    expect(await tresorAdresse(WALLET)).toBe(adresse);
+    expect(await geraetLesen('aequitas_pq_tresor_' + WALLET)).toBeNull();
+    await expect(tresorAdresseGelesen(WALLET)).rejects.toThrow('tresor_adresse_unlesbar');
+    // Der naechste Versuch raeumt auch den Rest auf.
+    SecureStore.deleteItemAsync.mockImplementation(async (k: string) => void SecureStore.__speicher.delete(k));
+    await tresorVergessen(WALLET);
+    expect([...SecureStore.__speicher.keys()]).toEqual([]);
+    expect(await tresorAdresseGelesen(WALLET)).toBeNull();
+  });
+
+  it('Missbrauch: haengt das Loeschen des Merkers, ist die Adresse schon weg und der Tresor "nicht lesbar"', async () => {
+    SecureStore.canUseBiometricAuthentication.mockImplementation(() => true);
+    await tresorEinrichten(PHRASE, WALLET);
+    let weiter: () => void = () => {};
+    const haengt = new Promise<void>((los) => (weiter = los));
+    SecureStore.deleteItemAsync.mockImplementation(async (k: string) => {
+      if (k.startsWith(MERK_NAME)) await haengt;
+      SecureStore.__speicher.delete(k);
+    });
+    const weg = tresorVergessen(WALLET);
+    for (let i = 0; i < 20; i++) await new Promise((los) => setImmediate(los));
+    expect(SecureStore.__speicher.has(SEED_NAME)).toBe(false);
+    expect([...SecureStore.__speicher.keys()].some((k: string) => k.startsWith(MERK_NAME))).toBe(true);
+    await expect(tresorAdresseGelesen(WALLET)).rejects.toThrow('tresor_adresse_unlesbar');
+    weiter();
+    await weg;
+    expect(await tresorAdresseGelesen(WALLET)).toBeNull();
+  });
+
+  // Das naechste Loeschen des Seeds haengt, bis scheitern() es mit einem Fehler
+  // beendet; der Eintrag bleibt dann liegen. Jedes andere Loeschen geht durch.
+  function seedHaengt() {
+    let scheitern = () => {};
+    const haengt = new Promise<never>((_, nein) => (scheitern = () => nein(new Error('Could not delete'))));
+    let offen = true;
+    SecureStore.deleteItemAsync.mockImplementation(async (k: string) => {
+      if (k === SEED_NAME && offen) {
+        offen = false;
+        await haengt;
+      }
+      SecureStore.__speicher.delete(k);
+    });
+    return scheitern;
+  }
+  const ruhe = async () => {
+    for (let i = 0; i < 20; i++) await new Promise((los) => setImmediate(los));
+  };
+
+  it('Missbrauch: haengt schon das Loeschen des Seeds, ist die Adresse weg und der Tresor "nicht lesbar", auch fuer eine Seite, die ihn neu liest', async () => {
+    const adresse = await tresorEinrichten(PHRASE, WALLET);
+    const scheitern = seedHaengt();
+    const weg = tresorVergessen(WALLET);
+    await ruhe();
+    expect(SecureStore.__speicher.has(SEED_NAME)).toBe(true);
+    await expect(tresorAdresseGelesen(WALLET)).rejects.toThrow('tresor_adresse_unlesbar');
+    // Scheitert es am Ende, liegt der Seed noch da, und der Tresor geht weiter.
+    scheitern();
+    await expect(weg).rejects.toThrow('Could not delete');
+    expect(await tresorAdresseGelesen(WALLET)).toBe(adresse);
+  });
+
+  it('Missbrauch: ist inzwischen ein zweites Entfernen fertig, schreibt das erste beim Scheitern keine Adresse zurueck', async () => {
+    await tresorEinrichten(PHRASE, WALLET);
+    const scheitern = seedHaengt();
+    const weg = tresorVergessen(WALLET);
+    await ruhe();
+    await tresorVergessen(WALLET);
+    expect([...SecureStore.__speicher.keys()]).toEqual([]);
+    scheitern();
+    await expect(weg).rejects.toThrow('Could not delete');
+    expect([...SecureStore.__speicher.keys()]).toEqual([]);
+    expect(await tresorAdresseGelesen(WALLET)).toBeNull();
+  });
+
+  it('scheitert auch das Zurueckschreiben der Adresse, nennt der Fehler das Loeschen; der Tresor ist nicht lesbar, nie "keiner"', async () => {
+    await tresorEinrichten(PHRASE, WALLET);
+    SecureStore.deleteItemAsync.mockImplementation(async (k: string) => {
+      if (k === SEED_NAME) throw new Error('Could not delete');
+      SecureStore.__speicher.delete(k);
+    });
+    SecureStore.setItemAsync.mockImplementation(async () => {
+      throw new Error('Keystore voll');
+    });
+    await expect(tresorVergessen(WALLET)).rejects.toThrow('Could not delete');
+    await expect(tresorAdresseGelesen(WALLET)).rejects.toThrow('tresor_adresse_unlesbar');
+  });
+
+  it('laesst sich die Adresse vor dem Loeschen nicht lesen, loescht es trotzdem alles', async () => {
+    await tresorEinrichten(PHRASE, WALLET);
+    SecureStore.getItemAsync.mockImplementation(async () => {
+      throw new Error('Keystore');
+    });
+    SecureStore.deleteItemAsync.mockImplementation(async (k: string) => {
+      SecureStore.getItemAsync.mockImplementation(async (n: string) => SecureStore.__speicher.get(n) ?? null);
+      SecureStore.__speicher.delete(k);
+    });
+    await tresorVergessen(WALLET);
+    expect([...SecureStore.__speicher.keys()]).toEqual([]);
+    expect(await tresorAdresseGelesen(WALLET)).toBeNull();
+  });
+
+  it('Missbrauch: solange ein Entfernen auf das Geraet wartet, beginnt kein Einrichten, auch nicht fuer eine andere Wallet; danach geht es wieder', async () => {
+    const PHRASE_B = 'abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about';
+    const WALLET_B = ethers.Wallet.fromPhrase(PHRASE_B).address.toLowerCase();
+    const adresse = await tresorEinrichten(PHRASE, WALLET);
+    const scheitern = seedHaengt();
+    const weg = tresorVergessen(WALLET);
+    await ruhe();
+    const vorher = [...SecureStore.__speicher.entries()];
+    await expect(tresorEinrichten(PHRASE, WALLET)).rejects.toThrow(TRESOR_WARTET);
+    await expect(tresorEinrichten(PHRASE_B, WALLET_B)).rejects.toThrow(TRESOR_WARTET);
+    expect([...SecureStore.__speicher.entries()]).toEqual(vorher);
+    await expect(tresorAdresseGelesen(WALLET)).rejects.toThrow('tresor_adresse_unlesbar');
+    // Endet das zweite Entfernen vor dem ersten, wartet das Einrichten weiter.
+    await tresorVergessen(WALLET);
+    await expect(tresorEinrichten(PHRASE, WALLET)).rejects.toThrow(TRESOR_WARTET);
+    scheitern();
+    await expect(weg).rejects.toThrow('Could not delete');
+    expect(await tresorEinrichten(PHRASE, WALLET)).toBe(adresse);
+    expect(await tresorAdresseGelesen(WALLET)).toBe(adresse);
+  });
+
+  it('Missbrauch: scheitert das Loeschen des Seeds, waehrend noch ein Einrichten auf die Biometrie wartet, kommt die Adresse nicht zurueck', async () => {
+    const adresse = await tresorEinrichten(PHRASE, WALLET);
+    // Das Einrichten hat den Seed schon geloescht und wartet beim Schreiben.
+    let abbrechen = () => {};
+    SecureStore.setItemAsync.mockImplementationOnce(
+      () => new Promise((_, nein) => (abbrechen = () => nein(new Error('User canceled the authentication')))),
+    );
+    const neu = tresorEinrichten(PHRASE, WALLET).catch((e) => e);
+    await ruhe();
+    expect(SecureStore.__speicher.has(SEED_NAME)).toBe(false);
+    await geraetSchreiben('aequitas_pq_tresor_' + WALLET, adresse as string);
+    const scheitern = seedHaengt();
+    const weg = tresorVergessen(WALLET);
+    await ruhe();
+    scheitern();
+    await expect(weg).rejects.toThrow('Could not delete');
+    await expect(tresorAdresseGelesen(WALLET)).rejects.toThrow('tresor_adresse_unlesbar');
+    abbrechen();
+    expect((await neu).message).toBe(TRESOR_ENTFERNT);
+    expect(await tresorAdresseGelesen(WALLET)).toBeNull();
+  });
+
+  it('Missbrauch: gelang das Loeschen des Seeds und scheitert nur das Nachsehen, kommt die Adresse nicht zurueck', async () => {
+    await tresorEinrichten(PHRASE, WALLET);
+    SecureStore.getItemAsync.mockImplementation(async (k: string) => {
+      if (k === SEED_NAME) throw new Error('Keystore');
+      return SecureStore.__speicher.get(k) ?? null;
+    });
+    await expect(tresorVergessen(WALLET)).rejects.toThrow('Keystore');
+    expect(SecureStore.__speicher.has(SEED_NAME)).toBe(false);
+    await expect(tresorAdresseGelesen(WALLET)).rejects.toThrow('tresor_adresse_unlesbar');
+  });
+
+  it.each([
+    ['fehlt', null],
+    ['nennt keinen Tresor', '1'],
+  ])('Missbrauch: Die Spur %s, und das Loeschen des Seeds haengt: der Tresor heisst "nicht lesbar", nie "keiner"', async (_name, spur) => {
+    const ablage = require('../eigeneAblage').eigeneAblage();
+    const [name] = await (await tresorEinrichten(PHRASE, WALLET), ablage.namen('aequitas.tresor.spur.'));
+    const wert = await ablage.lesen(name);
+    if (spur === null) await ablage.loeschen(name);
+    else await ablage.schreiben(name, spur);
+    const scheitern = seedHaengt();
+    const weg = tresorVergessen(WALLET);
+    await ruhe();
+    expect(await ablage.lesen(name)).toBe(wert);
+    await expect(tresorAdresseGelesen(WALLET)).rejects.toThrow('tresor_adresse_unlesbar');
+    scheitern();
+    await expect(weg).rejects.toThrow('Could not delete');
+  });
+
+  it('laesst sich die fehlende Spur nicht schreiben, loescht das Entfernen trotzdem alles', async () => {
+    const ablage = require('../eigeneAblage').eigeneAblage();
+    await tresorEinrichten(PHRASE, WALLET);
+    for (const name of await ablage.namen('aequitas.tresor.spur.')) await ablage.loeschen(name);
+    const AsyncStorage = require('@react-native-async-storage/async-storage').default;
+    const vorher = AsyncStorage.setItem.mock.calls.length;
+    AsyncStorage.setItem.mockImplementationOnce(async () => {
+      throw new Error('AsyncStorage kaputt');
+    });
+    await tresorVergessen(WALLET);
+    expect(AsyncStorage.setItem.mock.calls.length).toBe(vorher + 1);
+    expect([...SecureStore.__speicher.keys()]).toEqual([]);
+    expect(await tresorAdresseGelesen(WALLET)).toBeNull();
+  });
+
+  it('Missbrauch: ist der gemerkte Eintrag keine Adresse, bleibt die Spur, wie sie ist, und sperrt die richtige Phrase nicht aus', async () => {
+    const ablage = require('../eigeneAblage').eigeneAblage();
+    const adresse = await tresorEinrichten(PHRASE, WALLET);
+    const [name] = await ablage.namen('aequitas.tresor.spur.');
+    const wert = await ablage.lesen(name);
+    await geraetSchreiben('aequitas_pq_tresor_' + WALLET, 'unsinn');
+    const scheitern = seedHaengt();
+    const weg = tresorVergessen(WALLET);
+    await ruhe();
+    expect(await ablage.lesen(name)).toBe(wert);
+    scheitern();
+    await expect(weg).rejects.toThrow('Could not delete');
+    expect(await tresorEinrichten(PHRASE, WALLET)).toBe(adresse);
+  });
+
+  it('Missbrauch: antwortet die Ablage auf das Lesen der fehlenden Spur erst nach der Frist, bleibt nach dem Entfernen keine Spur stehen', async () => {
+    const ablage = require('../eigeneAblage').eigeneAblage();
+    const AsyncStorage = require('@react-native-async-storage/async-storage').default;
+    await tresorEinrichten(PHRASE, WALLET);
+    const [name] = await ablage.namen('aequitas.tresor.spur.');
+    await ablage.loeschen(name);
+    let antworte = () => {};
+    AsyncStorage.getItem.mockImplementationOnce(() => new Promise((ja) => (antworte = () => ja(null))));
+    jest.useFakeTimers({ doNotFake: ['nextTick', 'setImmediate', 'queueMicrotask'] });
+    try {
+      const weg = tresorVergessen(WALLET);
+      await ruhe();
+      expect(SecureStore.__speicher.has(SEED_NAME)).toBe(true);
+      jest.advanceTimersByTime(5_000);
+      await weg;
+    } finally {
+      jest.useRealTimers();
+    }
+    antworte();
+    await ruhe();
+    expect(await ablage.namen('aequitas.tresor.spur.')).toEqual([]);
+    expect(await tresorAdresseGelesen(WALLET)).toBeNull();
   });
 });
