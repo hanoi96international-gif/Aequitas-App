@@ -24,6 +24,7 @@ const WALLET_A = { address: '0x' + '11'.repeat(20) };
 let mockSigner = WALLET_A;
 const mockSenden = jest.fn();
 const mockAdresse = jest.fn(async () => TRESOR);
+const mockAnderer = jest.fn(async () => false);
 // useFocusEffect wie in expo-router: cb, wenn die Seite in den Vordergrund
 // kommt, sein Aufraeumen, wenn ein anderer Bildschirm sie verdeckt oder sie
 // schliesst. mockFokus(false/true) verdeckt die Seite und gibt sie wieder frei.
@@ -51,13 +52,21 @@ jest.mock('@/lib/api', () => ({ getBalance: jest.fn(async () => null), getWirtsc
 jest.mock('@/lib/umzug', () => ({ umzugStand: jest.fn(async () => null) }));
 jest.mock('@/lib/tresor', () => ({
   TRESOR_WARTET: 'tresor_einrichten_wartet',
+  TRESOR_ANDERER: 'tresor_anderer',
+  tresorMarke: () => mockMarke,
   tresorAdresse: () => mockAdresse(),
   tresorStand: jest.fn(async () => ({ ab: 1, nonce: '0', guthaben: 10 })),
   tresorEinrichten: jest.fn(),
+  tresorZuPhrase: (phrase: string) => ({ adresse: '0x' + '22'.repeat(20), vonWallet: !phrase.startsWith('fremd') }),
+  tresorAndererWallet: () => mockAnderer(),
   ausTresorSenden: (...a: unknown[]) => mockSenden(...a),
 }));
 
 import Tresor from '../../app/tresor';
+import { SENDE_FEHLER_TEXT } from '../tresorSenden';
+
+// Stand von tresorMarke (lib/tresor.ts); er steigt, wenn die Person die Wallet entfernt.
+let mockMarke = 7;
 
 // AppState wie in React Native: erst currentState, dann die Hoerer von
 // 'change'. mockApp('background') schickt die App in den Hintergrund,
@@ -134,6 +143,9 @@ describe('Tresor-Seite: Senden', () => {
     mockSenden.mockReset();
     mockAdresse.mockClear();
     mockAdresse.mockImplementation(async () => TRESOR);
+    mockAnderer.mockReset();
+    mockAnderer.mockImplementation(async () => false);
+    require('@/lib/tresor').tresorEinrichten.mockReset();
     mockSigner = WALLET_A;
   });
 
@@ -194,7 +206,7 @@ describe('Tresor-Seite: Senden', () => {
       mitId(r, 'tresor-einrichten')[0].props.onPress();
     });
     await fertig();
-    expect(tresorEinrichten).toHaveBeenCalledWith(PHRASE, mockSigner.address);
+    expect(tresorEinrichten).toHaveBeenCalledWith(PHRASE, mockSigner.address, 7);
     expect(mitId(r, 'tresor-phrase')).toHaveLength(0);
     expect(mitId(r, 'tresor-senden').length).toBeGreaterThan(0);
   });
@@ -237,7 +249,6 @@ describe('Tresor-Seite: Senden', () => {
   it('falsche Seed-Phrase: das Einrichten bleibt', async () => {
     const { tresorEinrichten } = require('@/lib/tresor');
     mockSenden.mockResolvedValue({ ok: false, meldung: 'kein_tresor' });
-    tresorEinrichten.mockResolvedValueOnce(null);
     const r = await seite();
     const { lauf } = await senden(r);
     await act(async () => {
@@ -254,10 +265,273 @@ describe('Tresor-Seite: Senden', () => {
     expect(mitId(r, 'tresor-phrase')).toHaveLength(1);
     expect(mitId(r, 'tresor-senden')).toHaveLength(0);
     expect(text(r)).toContain('tresor.phraseFalsch');
+    // Ohne die Frage nach dem Tresor einer anderen Wallet.
+    expect(tresorEinrichten).not.toHaveBeenCalled();
+    expect(mockAnderer).not.toHaveBeenCalled();
+  });
+
+  describe('Tresor neu einrichten (Nr. 164)', () => {
+    const PHRASE = Array(12).fill('wort').join(' ');
+    const { tresorEinrichten } = require('@/lib/tresor');
+    const druecke = (r: any, id: string) => act(async () => void mitId(r, id)[0].props.onPress());
+
+    async function neuMitPhrase() {
+      const r = await seite();
+      await druecke(r, 'tresor-neu');
+      expect(text(r)).toContain('tresor.neuHinweis');
+      await act(async () => void mitId(r, 'tresor-phrase')[0].props.onChangeText(PHRASE));
+      return r;
+    }
+
+    it('ist ohne ein gescheitertes Senden erreichbar, auch ohne Guthaben', async () => {
+      require('@/lib/tresor').tresorStand.mockResolvedValueOnce({ ab: 1, nonce: '0', guthaben: 0 });
+      tresorEinrichten.mockResolvedValueOnce(TRESOR);
+      const r = await neuMitPhrase();
+      await druecke(r, 'tresor-einrichten');
+      await fertig();
+      expect(tresorEinrichten).toHaveBeenCalledWith(PHRASE, mockSigner.address, 7);
+      expect(mitId(r, 'tresor-phrase')).toHaveLength(0);
+    });
+
+    it('abbrechen zeigt wieder den Tresor und vergisst die Eingabe', async () => {
+      const r = await neuMitPhrase();
+      await druecke(r, 'tresor-neu-zurueck');
+      expect(mitId(r, 'tresor-phrase')).toHaveLength(0);
+      await druecke(r, 'tresor-neu');
+      expect(mitId(r, 'tresor-phrase')[0].props.value).toBe('');
+      expect(tresorEinrichten).not.toHaveBeenCalled();
+    });
+
+    it('ohne Tresor der Wallet gibt es nur das Einrichten, kein Abbrechen', async () => {
+      mockAdresse.mockImplementation(async () => null as any);
+      const r = await seite();
+      expect(text(r)).toContain('tresor.einrichtenHinweis');
+      expect(mitId(r, 'tresor-neu')).toHaveLength(0);
+      expect(mitId(r, 'tresor-neu-zurueck')).toHaveLength(0);
+    });
+
+    it.each([
+      ['Abbrechen', (a: any[]) => a[2].find((k: any) => k.text === 'common.cancel').onPress(), 0],
+      ['Schliessen des Dialogs', (a: any[]) => a[3].onDismiss(), 0],
+      ['Trotzdem', (a: any[]) => a[2].find((k: any) => k.text === 'tresor.fremdKnopf').onPress(), 1],
+    ])('Missbrauch: Der Tresor einer anderen Wallet wird nicht still ersetzt (%s)', async (_name, antwort, mal) => {
+      mockAnderer.mockImplementation(async () => true);
+      tresorEinrichten.mockResolvedValue(TRESOR);
+      const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+      const r = await neuMitPhrase();
+      await druecke(r, 'tresor-einrichten');
+      expect(alert).toHaveBeenCalledTimes(1);
+      expect(alert.mock.calls[0][1]).toBe('tresor.fremdText');
+      expect(tresorEinrichten).not.toHaveBeenCalled();
+      await act(async () => antwort(alert.mock.calls[0]));
+      await fertig();
+      expect(tresorEinrichten).toHaveBeenCalledTimes(mal);
+      expect(mitId(r, 'tresor-phrase')).toHaveLength(1 - mal);
+      // Nach dem Nein geht es auf der Seite weiter.
+      if (!mal) expect(mitId(r, 'tresor-neu-zurueck')[0].props.disabled).toBe(false);
+    });
+
+    it('Missbrauch: entfernt die Person die Wallet, waehrend die Ablage haengt, gilt das Einrichten nicht als frisch', async () => {
+      const ablage = spaeter();
+      mockAnderer.mockImplementation(() => ablage.p as Promise<boolean>);
+      tresorEinrichten.mockResolvedValue(TRESOR);
+      const r = await neuMitPhrase();
+      await druecke(r, 'tresor-einrichten');
+      try {
+        mockMarke = 8;
+        await act(async () => ablage.schicke(false));
+        await fertig();
+        expect(tresorEinrichten.mock.calls).toEqual([[PHRASE, mockSigner.address, 7]]);
+      } finally {
+        mockMarke = 7;
+      }
+    });
+
+    it('kommt auf die Frage keine Antwort (Android zeigt den Dialog nicht), kann die Person es noch einmal versuchen', async () => {
+      mockAnderer.mockImplementation(async () => true);
+      tresorEinrichten.mockResolvedValue(TRESOR);
+      const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+      const r = await neuMitPhrase();
+      await druecke(r, 'tresor-einrichten');
+      expect(mitId(r, 'tresor-neu-zurueck')[0].props.disabled).toBe(false);
+      await act(async () => void mitId(r, 'tresor-phrase')[0].props.onChangeText(PHRASE));
+      expect(mitId(r, 'tresor-einrichten')[0].props.disabled).toBe(false);
+      await druecke(r, 'tresor-einrichten');
+      expect(alert).toHaveBeenCalledTimes(2);
+      // Waehrend des Einrichtens nach dem Ja ist die Seite gesperrt.
+      const ablegen = spaeter();
+      tresorEinrichten.mockImplementation(() => ablegen.p);
+      await act(async () => (alert.mock.calls[1] as any[])[2].find((k: any) => k.text === 'tresor.fremdKnopf').onPress());
+      expect(mitId(r, 'tresor-neu-zurueck')[0].props.disabled).toBe(true);
+      await act(async () => ablegen.schicke(TRESOR));
+      await fertig();
+      expect(tresorEinrichten).toHaveBeenCalledTimes(1);
+    });
+
+    it.each([
+      ['der alte Schluessel ist schon geloescht', null, 0],
+      ['nichts geloescht', TRESOR, 1],
+    ])('Missbrauch: Scheitert das Einrichten, zeigt die Seite nur, was noch da ist (%s)', async (_name, danach, zurueck) => {
+      const r = await neuMitPhrase();
+      const lesen = spaeter();
+      tresorEinrichten.mockImplementation(async () => {
+        mockAdresse.mockImplementation(() => lesen.p as any);
+        throw new Error('User canceled the authentication');
+      });
+      await druecke(r, 'tresor-einrichten');
+      await fertig();
+      // Bis das Geraet antwortet: keine Adresse, kein Einzahlen, kein Weg zurueck dorthin.
+      expect(mitId(r, 'tresor-neu-zurueck')).toHaveLength(0);
+      await act(async () => lesen.schicke(danach));
+      await fertig();
+      expect(text(r)).toContain('tresor.fehler');
+      expect(mitId(r, 'tresor-phrase')).toHaveLength(1);
+      expect(mitId(r, 'tresor-neu-zurueck').length > 0).toBe(zurueck === 1);
+      expect(mitId(r, 'tresor-einzahlen')).toHaveLength(0);
+      if (zurueck) {
+        await druecke(r, 'tresor-neu-zurueck');
+        expect(mitId(r, 'tresor-einzahlen').length).toBeGreaterThan(0);
+      }
+    });
+
+    it('Missbrauch: Scheitert das Einrichten erst nach einem Wechsel der Wallet, bleibt deren Tresor stehen', async () => {
+      const ablegen = spaeter();
+      tresorEinrichten.mockImplementation(() => ablegen.p.then(() => Promise.reject(new Error('Keystore'))));
+      const r = await neuMitPhrase();
+      await druecke(r, 'tresor-einrichten');
+      const andere = '0x' + '44'.repeat(20);
+      mockSigner = { address: '0x' + '33'.repeat(20) };
+      mockAdresse.mockImplementation(async () => andere);
+      await act(async () => r.update(<Tresor />));
+      await fertig();
+      const gelesen = mockAdresse.mock.calls.length;
+      await act(async () => ablegen.schicke(null));
+      await fertig();
+      expect(text(r)).toContain('tresor.fehler');
+      expect(text(r)).toContain(andere);
+      expect(mockAdresse.mock.calls.length).toBe(gelesen);
+    });
+
+    it('laesst sich nicht lesen, ob eine andere Wallet einen Tresor hat, richtet die Seite nichts ein', async () => {
+      mockAnderer.mockImplementation(async () => {
+        throw new Error('AsyncStorage kaputt');
+      });
+      const r = await neuMitPhrase();
+      await druecke(r, 'tresor-einrichten');
+      await fertig();
+      expect(tresorEinrichten).not.toHaveBeenCalled();
+      expect(text(r)).toContain('tresor.fehler');
+    });
+  });
+
+  describe('nur der Tresor der jetzigen Wallet', () => {
+    const WALLET_B = { address: '0x' + '33'.repeat(20) };
+    const TRESOR_B = '0x' + '44'.repeat(20);
+    const wechsle = async (r: any, w: typeof WALLET_A) => {
+      mockSigner = w;
+      await act(async () => r.update(<Tresor />));
+      await fertig();
+    };
+
+    it('Missbrauch: Die spaete Antwort fuer die vorige Wallet ersetzt den Tresor der neuen nicht', async () => {
+      const spaet = spaeter();
+      mockAdresse.mockImplementationOnce(() => spaet.p as any);
+      const r = await seite();
+      mockAdresse.mockImplementation(async () => TRESOR_B);
+      await wechsle(r, WALLET_B);
+      await act(async () => spaet.schicke(TRESOR));
+      await fertig();
+      expect(text(r)).toContain(TRESOR_B);
+      expect(text(r)).not.toContain(TRESOR);
+    });
+
+    it('Missbrauch: spaeter Stand, spaetes Konto und spaetes Menschsein der vorigen Wallet gelten nicht fuer die neue', async () => {
+      const { getBalance, getWirtschaftKonto } = require('@/lib/api');
+      const [stand, konto, mensch] = [spaeter(), spaeter(), spaeter()];
+      require('@/lib/tresor').tresorStand.mockImplementationOnce(() => stand.p);
+      getWirtschaftKonto.mockImplementationOnce(() => konto.p);
+      getBalance.mockImplementationOnce(() => mensch.p).mockImplementationOnce(() => mensch.p);
+      const r = await seite();
+      mockAdresse.mockImplementation(async () => TRESOR_B);
+      await wechsle(r, WALLET_B);
+      expect(text(r)).toContain('10.0000');
+      await act(async () => {
+        stand.schicke({ ab: 1, nonce: '0', guthaben: 99 });
+        konto.schicke({ art: 'mensch', guthaben: 99, aktiv: true, gleichgewicht: true });
+        mensch.schicke({ is_human: true });
+      });
+      await fertig();
+      expect(text(r)).toContain('10.0000');
+      expect(text(r)).not.toContain('99.0000');
+      expect(mitId(r, 'tresor-mensch-da')).toHaveLength(0);
+      // Mit dem Konto der vorigen (keine Gebuehr) gingen die 10 ganz hinaus.
+      const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+      await act(async () => {
+        mitId(r, 'tresor-an')[0].props.onChangeText(AN);
+        mitId(r, 'tresor-betrag')[0].props.onChangeText('10');
+      });
+      await act(async () => void mitId(r, 'tresor-senden')[0].props.onPress());
+      expect(alert).not.toHaveBeenCalled();
+      expect(text(r)).toContain(SENDE_FEHLER_TEXT.guthaben);
+    });
+
+    it('meldet ein Senden der vorigen Wallet erst nach dem Wechsel kein_tresor, oeffnet sich bei der neuen kein Einrichten', async () => {
+      const spaet = spaeter();
+      mockSenden.mockImplementation(() => spaet.p);
+      const r = await seite();
+      const { lauf } = await senden(r);
+      mockAdresse.mockImplementation(async () => TRESOR_B);
+      await wechsle(r, WALLET_B);
+      await act(async () => {
+        spaet.schicke({ ok: false, meldung: 'kein_tresor' });
+        await lauf;
+      });
+      await fertig();
+      expect(text(r)).toContain(TRESOR_B);
+      expect(mitId(r, 'tresor-phrase')).toHaveLength(0);
+    });
+
+    it('solange der Tresor der neuen Wallet laedt, steht der alte nicht da', async () => {
+      const r = await seite();
+      expect(text(r)).toContain(TRESOR);
+      mockAdresse.mockImplementation(() => new Promise(() => {}) as any);
+      await wechsle(r, WALLET_B);
+      expect(text(r)).not.toContain(TRESOR);
+      expect(mitId(r, 'tresor-einzahlen')).toHaveLength(0);
+    });
+
+    it('Missbrauch: Das Neuladen 3 s nach dem Senden gilt nicht fuer die inzwischen gewaehlte Wallet', async () => {
+      mockSenden.mockResolvedValue(GEBUCHT);
+      const r = await seite();
+      const { lauf } = await senden(r);
+      await act(async () => void (await lauf));
+      mockAdresse.mockImplementation(async () => TRESOR_B);
+      await wechsle(r, WALLET_B);
+      mockAdresse.mockImplementation(async () => TRESOR);
+      await act(async () => void jest.advanceTimersByTime(3000));
+      await fertig();
+      expect(text(r)).toContain(TRESOR_B);
+      expect(text(r)).not.toContain(TRESOR);
+    });
+
+    it('dieses Neuladen verwirft auch das noch laufende Laden der neuen Wallet nicht', async () => {
+      mockSenden.mockResolvedValue(GEBUCHT);
+      const r = await seite();
+      const { lauf } = await senden(r);
+      await act(async () => void (await lauf));
+      const langsam = spaeter();
+      mockAdresse.mockImplementationOnce(() => langsam.p as any);
+      await wechsle(r, WALLET_B);
+      await act(async () => void jest.advanceTimersByTime(3000));
+      await act(async () => langsam.schicke(TRESOR_B));
+      await fertig();
+      expect(text(r)).toContain(TRESOR_B);
+    });
   });
 
   it.each([
     ['ein frueheres Einrichten wartet noch auf das Geraet', 'tresor_einrichten_wartet', 'tresor.einrichtenWartet', 'tresor.fehler'],
+    ['die Wallet hat hier einen anderen Tresor', 'tresor_anderer', 'tresor.anderer', 'tresor.fehler'],
     ['ein anderer Fehler', 'Keystore', 'tresor.fehler', 'tresor.einrichtenWartet'],
   ])('Einrichten scheitert, %s: die Seite sagt es, und das Einrichten bleibt', async (_name, grund, da, nicht) => {
     const { tresorEinrichten } = require('@/lib/tresor');
@@ -272,7 +546,7 @@ describe('Tresor-Seite: Senden', () => {
     await fertig();
     expect(text(r)).toContain(da);
     expect(text(r)).not.toContain(nicht);
-    expect(text(r)).not.toContain('tresor_einrichten_wartet');
+    expect(text(r)).not.toContain('tresor_');
     expect(mitId(r, 'tresor-phrase')).toHaveLength(1);
   });
 

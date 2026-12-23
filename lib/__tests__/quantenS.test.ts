@@ -493,6 +493,7 @@ describe('N1 der Nachpruefung von #226: Meldung eines gefangenen Fehlers', () =>
       "app/onboarding.tsx|setError(e?.message === wallet.WALLET_VORHANDEN ? t('onboarding.walletVorhanden') : t('common.failedTryAgain'));",
       "app/quanten-token.tsx|if (e instanceof Error && e.message === SCHLUESSEL_WEG) setStelleWeg(true);",
       "app/schluessel-wiederherstellen.tsx|const m = err?.message;",
+      "app/tresor.tsx|else if (e?.message === TRESOR_ANDERER) setMeldung({ ok: false, text: t('tresor.anderer') });",
       "app/tresor.tsx|if (e?.message === TRESOR_WARTET) setMeldung({ ok: false, text: t('tresor.einrichtenWartet') });",
       "app/zwilling.tsx|const m = String(e?.message ?? '');",
       "contexts/WalletContext.tsx|err instanceof Error && err.message === localWallet.ADRESSE_UNLESBAR",

@@ -124,6 +124,43 @@ describe('WalletContext: Wallet entfernen', () => {
     expect(mockAblage.get(offenName)).toBe(JSON.stringify({ nonce: '4' }));
   });
 
+  it.each(['fertig', 'haengt noch'])('Missbrauch: ein Einrichten, das waehrend des Loeschens der Wallet beginnt, hinterlaesst nichts (%s)', async (stand) => {
+    const SecureStore = require('expo-secure-store');
+    const loeschen = SecureStore.deleteItemAsync.getMockImplementation();
+    const schreiben = SecureStore.setItemAsync.getMockImplementation();
+    let antworte: () => void = () => {};
+    if (stand === 'haengt noch') {
+      SecureStore.setItemAsync.mockImplementation(async (k: string, v: string) => {
+        if (k === SEED_NAME) await new Promise<void>((weiter) => (antworte = weiter));
+        return schreiben(k, v);
+      });
+    }
+    let einrichten: Promise<unknown> | null = null;
+    SecureStore.deleteItemAsync.mockImplementation(async (k: string) => {
+      if (k === SCHLUESSEL_NAME && !einrichten) {
+        einrichten = tresorEinrichten(PHRASE, W.address).catch((e: Error) => e.message);
+        if (stand === 'fertig') expect(await einrichten).toBe(tresor);
+        else await new Promise<void>((weiter) => setImmediate(weiter));
+      }
+      return loeschen(k);
+    });
+    try {
+      await act(async () => {
+        await kontext.disconnectWallet();
+      });
+      antworte();
+      await einrichten;
+    } finally {
+      SecureStore.deleteItemAsync.mockImplementation(loeschen);
+      SecureStore.setItemAsync.mockImplementation(schreiben);
+    }
+    expect(einrichten).not.toBeNull();
+    expect(kontext.mode).toBe('none');
+    expect(mockAblage.has(SEED_NAME)).toBe(false);
+    expect(await tresorAdresse(W.address)).toBeNull();
+    expect([...mockAsyncAblage.keys()].filter((k) => k.startsWith('aequitas.tresor.spur.'))).toEqual([]);
+  });
+
   it('meldet das Loeschen des Tresors einen Fehler, bleibt die Wallet ganz stehen; ein neuer Versuch loescht den Rest', async () => {
     mockKlemmt.add(TRESOR_NAME);
     let fehler: unknown = null;

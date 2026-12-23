@@ -58,7 +58,8 @@ jest.mock('../../hooks/use-abfrage', () => ({ useAbfrageImVordergrund: () => {} 
 jest.mock('../../contexts/LanguageContext', () => ({ useLanguage: () => ({ t: (k: string) => k, lang: 'de' }) }));
 
 import { ethers } from 'ethers';
-import { TRESOR_FRIST_MS, WalletProvider, useWallet } from '../../contexts/WalletContext';
+import { WalletProvider, useWallet } from '../../contexts/WalletContext';
+import { TRESOR_FRIST_MS } from '../tresorGleich';
 import { pqSeed } from '../pq';
 import { tresorAdresseAusSchluessel, tresorAdresseGelesen, tresorEinrichten, tresorSchluessel } from '../tresor';
 import { WALLET_VORHANDEN } from '../wallet';

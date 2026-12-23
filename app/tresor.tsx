@@ -6,13 +6,16 @@
 // (contexts/WalletContext.tsx). Fehlt er, richtet ihn die Person hier mit der
 // Seed-Phrase ein: sie wird nur geprueft (gehoert sie zu dieser Wallet?),
 // daraus der Tresor-Schluessel abgeleitet und sicher abgelegt, die Eingabe
-// sofort geleert. Ist die Adresse da und fehlt nur der Schluessel, zeigt die
-// Seite das Einrichten erst, wenn ein Senden 'kein_tresor' meldet.
+// sofort geleert. Ist die Adresse da und fehlt nur der Schluessel (etwa nach
+// einer Aenderung der Biometrie), oeffnet die Person das Einrichten mit
+// "Tresor neu einrichten"; meldet ein Senden 'kein_tresor', erscheint es von
+// selbst. Das Geraet haelt nur einen Seed: Kann noch eine andere Wallet hier
+// einen Tresor haben, fragt die Seite vorher.
 //
 // Stufe 3.6 (Kette: umzug_pq.go): das Menschsein -- und mit ihm das
 // Grundeinkommen -- kann in den Tresor umziehen (Gesicht, mit Code sofort).
 // Liegt es dort, macht der Tresor auch Lebensnachweis und Code.
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Alert, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import * as Clipboard from 'expo-clipboard';
@@ -23,7 +26,7 @@ import { theme } from '@/constants/aequitas-theme';
 import { useTresorSenden } from '@/hooks/use-tresor-senden';
 import { formatWeiToAEQ, parseAEQToWei } from '@/lib/format';
 import { withTimeout } from '@/lib/signer';
-import { TRESOR_WARTET, tresorAdresse, tresorEinrichten, tresorStand, type TresorStand } from '@/lib/tresor';
+import { TRESOR_ANDERER, TRESOR_WARTET, tresorAdresse, tresorAndererWallet, tresorEinrichten, tresorMarke, tresorStand, tresorZuPhrase, type TresorStand } from '@/lib/tresor';
 import { pruefeSenden, SENDE_FEHLER_TEXT, tresorFehler } from '@/lib/tresorSenden';
 import { betragText, sendeFehlerText, type WirtschaftKonto } from '@/lib/ueberweisung';
 import { getBalance, getWirtschaftKonto } from '@/lib/api';
@@ -56,35 +59,51 @@ export default function Tresor() {
   const [laeuft, setLaeuft] = useState(false);
   const [meldung, setMeldung] = useState<{ ok: boolean; text: string } | null>(null);
   const [mensch, setMensch] = useState<MenschStand | null>(null);
-  // Der Schluessel des angezeigten Tresors liegt nicht auf diesem Geraet
-  // (Senden meldet 'kein_tresor'): dann zeigt die Seite das Einrichten mit
-  // der Seed-Phrase wieder, auch wenn die Tresor-Adresse bekannt ist. Das
-  // gilt fuer die Wallet, fuer die es kam, bis das Einrichten gelingt.
+  // Das Einrichten mit der Seed-Phrase, obwohl die Tresor-Adresse bekannt ist:
+  // Die Person hat es geoeffnet, oder der Schluessel des angezeigten Tresors
+  // liegt nicht auf diesem Geraet (Senden meldet 'kein_tresor'). Das gilt fuer
+  // die Wallet, fuer die es kam, bis das Einrichten gelingt oder die Person
+  // zurueckgeht.
   const [neuEinrichten, setNeuEinrichten] = useState(false);
-  // Wechselt die Wallet, zeigt die Seite das Einrichten nur, wenn ihre
-  // Tresor-Adresse fehlt oder ein Senden fuer sie 'kein_tresor' meldet.
+  // Wechselt die Wallet, zeigt die Seite wieder deren Tresor; das Einrichten
+  // nur, wenn ihre Tresor-Adresse fehlt. Der Tresor der vorigen steht nicht
+  // mehr da: Einzahlen ginge sonst an ihn.
+  const walletJetzt = useRef<string | undefined>(undefined);
   useEffect(() => {
+    walletJetzt.current = signer?.address;
     setNeuEinrichten(false);
+    setAdresse(null);
+    setStand(null);
+    setKonto(null);
+    setMensch(null);
   }, [signer?.address]);
 
   // Senden aus dem Tresor mit Frist und Freigabe des offenen Sendens, erst
   // wenn die Seite das Ergebnis zeigt (hooks/use-tresor-senden.ts).
   const { senden } = useTresorSenden();
 
+  // Nur das letzte Laden der jetzigen Wallet zeigt etwas an: Eine spaete
+  // Antwort oder ein spaetes Neuladen (nach dem Einzahlen oder Einrichten)
+  // gaelte sonst fuer die vorige Wallet.
+  const ladeNr = useRef(0);
   const laden = useCallback(() => {
-    if (!signer) return;
+    if (!signer || walletJetzt.current !== signer.address) return;
+    const nr = ++ladeNr.current;
+    const gilt = () => ladeNr.current === nr && walletJetzt.current === signer.address;
     tresorAdresse(signer.address).then((a) => {
+      if (!gilt()) return;
       setAdresse(a);
       if (!a) return;
-      tresorStand(a).then(setStand);
+      tresorStand(a).then((s) => gilt() && setStand(s));
       // Fuer die Gebuehr in der Bestaetigung; ohne Auskunft die volle Gebuehr.
-      getWirtschaftKonto(a).then(setKonto, () => setKonto(null));
+      getWirtschaftKonto(a).then((k) => gilt() && setKonto(k), () => gilt() && setKonto(null));
       Promise.all([
         getBalance(signer.address).catch(() => null),
         getBalance(a).catch(() => null),
         umzugStand(signer.address),
         umzugStand(a),
       ]).then(([bw, bt, uw, ut]) => {
+        if (!gilt()) return;
         setMensch({
           walletMensch: bw?.is_human === true,
           tresorMensch: bt?.is_human === true,
@@ -104,14 +123,48 @@ export default function Tresor() {
     setMeldung({ ok: false, text: t('tresor.fehler').replace('{grund}', text) });
   }
 
+  function neuOeffnen(an: boolean) {
+    setPhrase('');
+    setMeldung(null);
+    setNeuEinrichten(an);
+  }
+
+  /**
+   * Fragt, ob das Einrichten den Seed einer anderen Wallet ersetzen darf.
+   * Solange die Frage offen ist, sperrt die Seite ihre Knoepfe nicht: Kann
+   * Android den Dialog nicht zeigen, antwortet er nie, und die Person muss es
+   * noch einmal versuchen koennen.
+   */
+  async function fremdenErsetzen(): Promise<boolean> {
+    setLaeuft(false);
+    const ja = await new Promise<boolean>((antwort) => {
+      Alert.alert(
+        t('tresor.titel'),
+        t('tresor.fremdText'),
+        [
+          { text: t('common.cancel'), style: 'cancel', onPress: () => antwort(false) },
+          { text: t('tresor.fremdKnopf'), style: 'destructive', onPress: () => antwort(true) },
+        ],
+        { onDismiss: () => antwort(false) }
+      );
+    });
+    if (ja) setLaeuft(true);
+    return ja;
+  }
+
   async function einrichten() {
     if (!signer) return;
+    const wallet = signer.address;
     const p = phrase;
     setPhrase('');
     setLaeuft(true);
     setMeldung(null);
+    // Vorher geholt: Entfernt die Person die Wallet waehrenddessen, entsteht kein Tresor.
+    const marke = tresorMarke();
     try {
-      const a = await tresorEinrichten(p, signer.address);
+      const passt = tresorZuPhrase(p, wallet)?.vonWallet === true;
+      if (passt && (await tresorAndererWallet(wallet)) && !(await fremdenErsetzen())) return;
+      const a = passt ? await tresorEinrichten(p, wallet, marke) : null;
       if (!a) setMeldung({ ok: false, text: t('tresor.phraseFalsch') });
       else {
         setNeuEinrichten(false);
@@ -119,7 +172,16 @@ export default function Tresor() {
       }
     } catch (e: any) {
       if (e?.message === TRESOR_WARTET) setMeldung({ ok: false, text: t('tresor.einrichtenWartet') });
+      else if (e?.message === TRESOR_ANDERER) setMeldung({ ok: false, text: t('tresor.anderer') });
       else fehler(fehlerMeldung(e, WALLET_MELDUNG_MAX));
+      // Das Einrichten loescht den alten Schluessel, bevor es den neuen ablegt.
+      // Bis die Seite neu gelesen hat, was noch da ist, zeigt sie keinen Tresor,
+      // in den die Person einzahlen koennte. Nach einem Wechsel der Wallet
+      // bleibt deren Anzeige.
+      if (walletJetzt.current === wallet) {
+        setAdresse(null);
+        laden();
+      }
     } finally {
       setLaeuft(false);
     }
@@ -155,9 +217,10 @@ export default function Tresor() {
   }
 
   function heraus() {
-    if (!adresse) return;
+    if (!signer || !adresse) return;
+    const wallet = signer.address;
     const von = adresse;
-    const p = pruefeSenden({ an, betrag, eigene: [signer?.address, adresse], guthaben: stand ? stand.guthaben : null, konto });
+    const p = pruefeSenden({ an, betrag, eigene: [wallet, adresse], guthaben: stand ? stand.guthaben : null, konto });
     if (!p.ok) {
       setMeldung({ ok: false, text: t(SENDE_FEHLER_TEXT[p.fehler]) });
       return;
@@ -183,7 +246,7 @@ export default function Tresor() {
                   setMeldung({ ok: true, text: t('tresor.fertig') });
                   setTimeout(laden, 3000);
                 } else {
-                  if (r.meldung === 'kein_tresor') setNeuEinrichten(true);
+                  if (r.meldung === 'kein_tresor' && walletJetzt.current === wallet) setNeuEinrichten(true);
                   const f = tresorFehler(r);
                   setMeldung({ ok: false, text: t(f.key, f.grund !== undefined ? { grund: f.grund } : undefined) });
                   // Ein frueheres Senden ist oder kann gebucht sein: Guthaben
@@ -213,7 +276,7 @@ export default function Tresor() {
 
         {!adresse || neuEinrichten ? (
           <View>
-            <Text style={S.hinweis}>{t('tresor.einrichtenHinweis')}</Text>
+            <Text style={S.hinweis}>{t(adresse ? 'tresor.neuHinweis' : 'tresor.einrichtenHinweis')}</Text>
             <TextInput
               style={S.eingabe}
               value={phrase}
@@ -237,6 +300,11 @@ export default function Tresor() {
             >
               <Text style={S.knopfText}>{t('tresor.einrichtenKnopf')}</Text>
             </TouchableOpacity>
+            {adresse ? (
+              <TouchableOpacity style={S.neben} disabled={laeuft} onPress={() => neuOeffnen(false)} accessibilityRole="button" testID="tresor-neu-zurueck">
+                <Text style={S.nebenText}>{t('common.cancel')}</Text>
+              </TouchableOpacity>
+            ) : null}
           </View>
         ) : (
           <View>
@@ -335,6 +403,10 @@ export default function Tresor() {
                 </TouchableOpacity>
               </View>
             ) : null}
+
+            <TouchableOpacity style={S.neben} disabled={laeuft} onPress={() => neuOeffnen(true)} accessibilityRole="button" testID="tresor-neu">
+              <Text style={S.nebenText}>{t('tresor.neuKnopf')}</Text>
+            </TouchableOpacity>
           </View>
         )}
 
@@ -370,6 +442,8 @@ const S = StyleSheet.create({
   feld: { borderWidth: 1, borderColor: theme.border, borderRadius: 12, padding: 12, color: theme.text, fontSize: 15, backgroundColor: theme.card, marginTop: 8 },
   knopf: { marginTop: 12, backgroundColor: theme.accent, borderRadius: theme.radiusPill, paddingVertical: 13, alignItems: 'center' },
   knopfText: { color: '#fff', fontSize: 15, fontWeight: '700' },
+  neben: { marginTop: 24, paddingVertical: 10, alignItems: 'center' },
+  nebenText: { color: theme.muted, fontSize: 14, textDecorationLine: 'underline' },
   aus: { opacity: 0.45 },
   abstand: { marginTop: 14 },
   gut: { color: theme.neon, fontSize: 15, marginTop: 12, fontWeight: '600' },
