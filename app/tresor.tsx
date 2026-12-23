@@ -6,8 +6,11 @@
 // (contexts/WalletContext.tsx). Fehlt er, richtet ihn die Person hier mit der
 // Seed-Phrase ein: sie wird nur geprueft (gehoert sie zu dieser Wallet?),
 // daraus der Tresor-Schluessel abgeleitet und sicher abgelegt, die Eingabe
-// sofort geleert. Ist die Adresse da und fehlt nur der Schluessel, zeigt die
-// Seite das Einrichten erst, wenn ein Senden 'kein_tresor' meldet.
+// sofort geleert. Ist die Adresse da und fehlt nur der Schluessel (etwa nach
+// einer Aenderung der Biometrie), oeffnet die Person das Einrichten mit
+// "Tresor neu einrichten"; meldet ein Senden 'kein_tresor', erscheint es von
+// selbst. Das Geraet haelt nur einen Seed: Hat noch eine andere Wallet hier
+// einen Tresor, fragt die Seite vorher.
 //
 // Stufe 3.6 (Kette: umzug_pq.go): das Menschsein -- und mit ihm das
 // Grundeinkommen -- kann in den Tresor umziehen (Gesicht, mit Code sofort).
@@ -23,7 +26,7 @@ import { theme } from '@/constants/aequitas-theme';
 import { useTresorSenden } from '@/hooks/use-tresor-senden';
 import { formatWeiToAEQ, parseAEQToWei } from '@/lib/format';
 import { withTimeout } from '@/lib/signer';
-import { TRESOR_WARTET, tresorAdresse, tresorEinrichten, tresorStand, type TresorStand } from '@/lib/tresor';
+import { TRESOR_WARTET, tresorAdresse, tresorAndererWallet, tresorEinrichten, tresorStand, tresorZuPhrase, type TresorStand } from '@/lib/tresor';
 import { pruefeSenden, SENDE_FEHLER_TEXT, tresorFehler } from '@/lib/tresorSenden';
 import { betragText, sendeFehlerText, type WirtschaftKonto } from '@/lib/ueberweisung';
 import { getBalance, getWirtschaftKonto } from '@/lib/api';
@@ -56,13 +59,14 @@ export default function Tresor() {
   const [laeuft, setLaeuft] = useState(false);
   const [meldung, setMeldung] = useState<{ ok: boolean; text: string } | null>(null);
   const [mensch, setMensch] = useState<MenschStand | null>(null);
-  // Der Schluessel des angezeigten Tresors liegt nicht auf diesem Geraet
-  // (Senden meldet 'kein_tresor'): dann zeigt die Seite das Einrichten mit
-  // der Seed-Phrase wieder, auch wenn die Tresor-Adresse bekannt ist. Das
-  // gilt fuer die Wallet, fuer die es kam, bis das Einrichten gelingt.
+  // Das Einrichten mit der Seed-Phrase, obwohl die Tresor-Adresse bekannt ist:
+  // Die Person hat es geoeffnet, oder der Schluessel des angezeigten Tresors
+  // liegt nicht auf diesem Geraet (Senden meldet 'kein_tresor'). Das gilt fuer
+  // die Wallet, fuer die es kam, bis das Einrichten gelingt oder die Person
+  // zurueckgeht.
   const [neuEinrichten, setNeuEinrichten] = useState(false);
-  // Wechselt die Wallet, zeigt die Seite das Einrichten nur, wenn ihre
-  // Tresor-Adresse fehlt oder ein Senden fuer sie 'kein_tresor' meldet.
+  // Wechselt die Wallet, zeigt die Seite wieder deren Tresor; das Einrichten
+  // nur, wenn ihre Tresor-Adresse fehlt.
   useEffect(() => {
     setNeuEinrichten(false);
   }, [signer?.address]);
@@ -104,6 +108,27 @@ export default function Tresor() {
     setMeldung({ ok: false, text: t('tresor.fehler').replace('{grund}', text) });
   }
 
+  function neuOeffnen(an: boolean) {
+    setPhrase('');
+    setMeldung(null);
+    setNeuEinrichten(an);
+  }
+
+  /** Fragt, ob das Einrichten den Seed einer anderen Wallet ersetzen darf. */
+  function fremdenErsetzen(): Promise<boolean> {
+    return new Promise((antwort) => {
+      Alert.alert(
+        t('tresor.titel'),
+        t('tresor.fremdText'),
+        [
+          { text: t('common.cancel'), style: 'cancel', onPress: () => antwort(false) },
+          { text: t('tresor.fremdKnopf'), style: 'destructive', onPress: () => antwort(true) },
+        ],
+        { onDismiss: () => antwort(false) }
+      );
+    });
+  }
+
   async function einrichten() {
     if (!signer) return;
     const p = phrase;
@@ -111,7 +136,9 @@ export default function Tresor() {
     setLaeuft(true);
     setMeldung(null);
     try {
-      const a = await tresorEinrichten(p, signer.address);
+      const passt = tresorZuPhrase(p, signer.address)?.vonWallet === true;
+      if (passt && (await tresorAndererWallet(signer.address)) && !(await fremdenErsetzen())) return;
+      const a = passt ? await tresorEinrichten(p, signer.address) : null;
       if (!a) setMeldung({ ok: false, text: t('tresor.phraseFalsch') });
       else {
         setNeuEinrichten(false);
@@ -213,7 +240,7 @@ export default function Tresor() {
 
         {!adresse || neuEinrichten ? (
           <View>
-            <Text style={S.hinweis}>{t('tresor.einrichtenHinweis')}</Text>
+            <Text style={S.hinweis}>{t(adresse ? 'tresor.neuHinweis' : 'tresor.einrichtenHinweis')}</Text>
             <TextInput
               style={S.eingabe}
               value={phrase}
@@ -237,6 +264,11 @@ export default function Tresor() {
             >
               <Text style={S.knopfText}>{t('tresor.einrichtenKnopf')}</Text>
             </TouchableOpacity>
+            {adresse ? (
+              <TouchableOpacity style={S.neben} disabled={laeuft} onPress={() => neuOeffnen(false)} accessibilityRole="button" testID="tresor-neu-zurueck">
+                <Text style={S.nebenText}>{t('common.cancel')}</Text>
+              </TouchableOpacity>
+            ) : null}
           </View>
         ) : (
           <View>
@@ -335,6 +367,10 @@ export default function Tresor() {
                 </TouchableOpacity>
               </View>
             ) : null}
+
+            <TouchableOpacity style={S.neben} disabled={laeuft} onPress={() => neuOeffnen(true)} accessibilityRole="button" testID="tresor-neu">
+              <Text style={S.nebenText}>{t('tresor.neuKnopf')}</Text>
+            </TouchableOpacity>
           </View>
         )}
 
@@ -370,6 +406,8 @@ const S = StyleSheet.create({
   feld: { borderWidth: 1, borderColor: theme.border, borderRadius: 12, padding: 12, color: theme.text, fontSize: 15, backgroundColor: theme.card, marginTop: 8 },
   knopf: { marginTop: 12, backgroundColor: theme.accent, borderRadius: theme.radiusPill, paddingVertical: 13, alignItems: 'center' },
   knopfText: { color: '#fff', fontSize: 15, fontWeight: '700' },
+  neben: { marginTop: 24, paddingVertical: 10, alignItems: 'center' },
+  nebenText: { color: theme.muted, fontSize: 14, textDecorationLine: 'underline' },
   aus: { opacity: 0.45 },
   abstand: { marginTop: 14 },
   gut: { color: theme.neon, fontSize: 15, marginTop: 12, fontWeight: '600' },

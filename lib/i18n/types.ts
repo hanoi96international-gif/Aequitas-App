@@ -128,6 +128,8 @@ export interface Translations {
     schluesselText: string;
     schluesselKnopf: string;
     schluesselFertig: string;
+    /** Schluessel wiederhergestellt, der Tresor aber nicht (app/schluessel-wiederherstellen.tsx). */
+    schluesselTresor: string;
     schluesselFremd: string;
     /** Meldung von unlockWallet (SCHLUESSEL_WEG in lib/wallet.ts) in der gewaehlten Sprache; hoechstens 120 Zeichen, weil manche Seiten den Text eines Fehlers kuerzen. */
     schluesselWeg: string;
@@ -1276,6 +1278,12 @@ export interface Translations {
     phraseFalsch: string;
     /** Einrichten abgewiesen, weil ein frueheres noch auf das Geraet wartet (TRESOR_WARTET in lib/tresor.ts). */
     einrichtenWartet: string;
+    /** Oeffnet das Einrichten, obwohl die Tresor-Adresse bekannt ist, und der Hinweis dort. */
+    neuKnopf: string;
+    neuHinweis: string;
+    /** Frage vor dem Einrichten, wenn noch eine andere Wallet hier einen Tresor hat (tresorAndererWallet). */
+    fremdText: string;
+    fremdKnopf: string;
     adresse: string;
     guthaben: string;
     inaktiv: string;
