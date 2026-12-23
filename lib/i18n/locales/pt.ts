@@ -1248,6 +1248,8 @@ const pt: Translations = {
     neuHinweis: "Mudou a impressão digital ou o rosto, ou o cofre falta ao enviar? Digite sua frase de recuperação mais uma vez. O endereço e o saldo continuam iguais. A frase não é guardada.",
     fremdText: "Talvez outra carteira também tenha ou tenha tido um cofre neste telefone. O telefone guarda só uma chave de cofre. Depois, a outra carteira só poderá enviar do cofre dela quando você digitar lá a frase dela de novo. Isso também vale se você cancelar a configuração depois. O saldo dela continua. Você tem a frase dela?",
     fremdKnopf: "Configurar mesmo assim",
+    entfernenKnopf: "Remover o cofre deste telefone",
+    entfernenText: "O app esquece este cofre e apaga a chave dele deste telefone. O saldo continua no cofre, mas você só terá acesso de novo com a frase deste cofre. Se outra carteira também tiver um cofre aqui, ela também precisará da frase dela de novo. Você tem a frase?",
     adresse: "Endereço do cofre (toque para copiar)",
     guthaben: "No cofre",
     inaktiv: "Envio do cofre a partir de {datum}. Depositar já funciona.",

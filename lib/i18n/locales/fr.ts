@@ -1248,6 +1248,8 @@ const fr: Translations = {
     neuHinweis: "Tu as changé d'empreinte ou de visage, ou le coffre manque à l'envoi ? Saisis encore une fois ta phrase de récupération. L'adresse et le solde ne changent pas. La phrase n'est pas enregistrée.",
     fremdText: "Un autre portefeuille a peut-être aussi, ou a peut-être eu, un coffre sur ce téléphone. Le téléphone ne garde qu'une seule clé de coffre. Ensuite, l'autre portefeuille ne pourra de nouveau envoyer depuis son coffre que si tu y saisis à nouveau sa phrase. C'est aussi le cas si tu annules ensuite la configuration. Son solde reste. As-tu sa phrase ?",
     fremdKnopf: "Configurer quand même",
+    entfernenKnopf: "Retirer le coffre de ce téléphone",
+    entfernenText: "L'application oublie ce coffre et supprime sa clé de ce téléphone. Le solde reste dans le coffre, mais tu n'y accéderas de nouveau qu'avec la phrase de ce coffre. Si un autre portefeuille a aussi un coffre ici, il aura également besoin de sa phrase à nouveau. As-tu la phrase ?",
     adresse: "Adresse du coffre (toucher pour copier)",
     guthaben: "Dans le coffre",
     inaktiv: "Envoi depuis le coffre à partir du {datum}. Le dépôt fonctionne déjà.",

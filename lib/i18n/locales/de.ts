@@ -1248,6 +1248,8 @@ const de: Translations = {
     neuHinweis: "Hast du Fingerabdruck oder Gesicht geändert, oder fehlt der Tresor beim Senden? Gib deine Seed-Phrase noch einmal ein. Adresse und Guthaben bleiben gleich. Die Phrase wird nicht gespeichert.",
     fremdText: "Auf diesem Telefon hat oder hatte vielleicht noch eine andere Wallet einen Tresor. Das Telefon hält nur einen Tresor-Schlüssel. Danach kann die andere Wallet erst wieder aus ihrem Tresor senden, wenn du dort ihre Phrase neu eingibst. Das gilt auch, wenn du das Einrichten danach abbrichst. Ihr Guthaben bleibt. Hast du ihre Phrase?",
     fremdKnopf: "Trotzdem einrichten",
+    entfernenKnopf: "Tresor von diesem Telefon entfernen",
+    entfernenText: "Die App vergisst diesen Tresor und löscht seinen Schlüssel von diesem Telefon. Das Guthaben bleibt im Tresor, aber du kommst nur mit der Phrase dieses Tresors wieder heran. Hat hier noch eine andere Wallet einen Tresor, braucht auch sie danach ihre Phrase neu. Hast du die Phrase?",
     adresse: "Tresor-Adresse (antippen zum Kopieren)",
     guthaben: "Im Tresor",
     inaktiv: "Senden aus dem Tresor ab {datum}. Einzahlen geht schon jetzt.",

@@ -470,7 +470,8 @@ async function seedLoeschen(): Promise<void> {
 }
 
 /**
- * Beim Entfernen der lokalen Wallet (WalletContext, disconnectWallet): loescht
+ * Beim Entfernen der lokalen Wallet (WalletContext, disconnectWallet) und beim
+ * Entfernen des Tresors auf seiner Seite (app/tresor.tsx): loescht
  * erst den Seed des Tresors (seedLoeschen), dann seinen Merker
  * (SEED_BIO_MERK), dann die gemerkte Tresor-Adresse dieser Wallet und zuletzt
  * ihre Spur in der eigenen Ablage (SPUR). Den Seed
@@ -483,8 +484,10 @@ async function seedLoeschen(): Promise<void> {
  * scheitert; auch unter iOS, wo expo-secure-store das nicht meldet, sieht sie
  * bei den drei Eintraegen im sicheren Speicher danach nach (seedLoeschen,
  * geraetLoeschen). Der Kontext ruft sie nach dem Loeschen der Wallet noch
- * einmal: Ein Einrichten, das dazwischen begann, hinterlaesst so nichts. Beim Trennen von WalletConnect ruft der Kontext die
- * Funktion nicht auf; Seed, Adresse und Spur bleiben dann.
+ * einmal: Ein Einrichten, das dazwischen begann, hinterlaesst so nichts. Beim
+ * Trennen von WalletConnect ruft der Kontext die Funktion nicht auf; Seed,
+ * Adresse und Spur bleiben dann, bis die Person den Tresor auf seiner Seite
+ * entfernt.
  */
 export async function tresorVergessen(wallet: string | null): Promise<void> {
   vergessen++;

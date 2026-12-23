@@ -1248,6 +1248,8 @@ const tr: Translations = {
     neuHinweis: "Parmak izini veya yüzünü mü değiştirdin, ya da gönderirken kasa eksik mi? Kurtarma ifadeni bir kez daha gir. Adres ve bakiye aynı kalır. İfade kaydedilmez.",
     fremdText: "Bu telefonda başka bir cüzdanın da kasası olabilir veya olmuş olabilir. Telefon yalnızca bir kasa anahtarı tutar. Bundan sonra diğer cüzdan, ancak orada ifadesini yeniden girdiğinde kasasından tekrar gönderebilir. Bu, sonradan kurulumu iptal edersen de geçerlidir. Bakiyesi kalır. Onun ifadesi sende var mı?",
     fremdKnopf: "Yine de kur",
+    entfernenKnopf: "Kasayı bu telefondan kaldır",
+    entfernenText: "Uygulama bu kasayı unutur ve anahtarını bu telefondan siler. Bakiye kasada kalır, ancak ona yalnızca bu kasanın ifadesiyle yeniden erişebilirsin. Burada başka bir cüzdanın da kasası varsa, sonrasında onun için de kendi ifadesi yeniden gerekir. İfade sende var mı?",
     adresse: "Kasa adresi (kopyalamak için dokun)",
     guthaben: "Kasada",
     inaktiv: "Kasadan gönderim {datum} tarihinden itibaren. Para yatırmak şimdiden mümkün.",

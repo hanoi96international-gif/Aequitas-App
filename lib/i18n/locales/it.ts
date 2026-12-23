@@ -1248,6 +1248,8 @@ const it: Translations = {
     neuHinweis: "Hai cambiato impronta o volto, oppure la cassaforte manca quando invii? Inserisci di nuovo la tua frase seme. Indirizzo e saldo restano uguali. La frase non viene salvata.",
     fremdText: "Forse anche un altro wallet ha o aveva una cassaforte su questo telefono. Il telefono conserva una sola chiave di cassaforte. Dopo, l'altro wallet potrà inviare di nuovo dalla sua cassaforte solo quando vi reinserirai la sua frase. Vale anche se poi annulli la configurazione. Il suo saldo resta. Hai la sua frase?",
     fremdKnopf: "Configura comunque",
+    entfernenKnopf: "Rimuovi la cassaforte da questo telefono",
+    entfernenText: "L'app dimentica questa cassaforte e cancella la sua chiave da questo telefono. Il saldo resta nella cassaforte, ma potrai accedervi di nuovo solo con la frase di questa cassaforte. Se anche un altro wallet ha qui una cassaforte, dopo anche lui avrà bisogno di nuovo della sua frase. Hai la frase?",
     adresse: "Indirizzo della cassaforte (tocca per copiare)",
     guthaben: "Nella cassaforte",
     inaktiv: "Invio dalla cassaforte dal {datum}. Il deposito funziona già.",

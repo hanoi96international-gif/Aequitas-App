@@ -1248,6 +1248,8 @@ const es: Translations = {
     neuHinweis: "¿Has cambiado la huella o el rostro, o falta la caja fuerte al enviar? Introduce otra vez tu frase semilla. La dirección y el saldo no cambian. La frase no se guarda.",
     fremdText: "Es posible que otra billetera también tenga o haya tenido una caja fuerte en este teléfono. El teléfono guarda una sola clave de caja fuerte. Después, la otra billetera solo podrá volver a enviar desde la suya cuando introduzcas allí su frase de nuevo. Esto vale también si después cancelas la configuración. Su saldo se conserva. ¿Tienes su frase?",
     fremdKnopf: "Configurar de todos modos",
+    entfernenKnopf: "Quitar la caja fuerte de este teléfono",
+    entfernenText: "La app olvida esta caja fuerte y borra su clave de este teléfono. El saldo sigue en la caja fuerte, pero solo podrás volver a acceder con la frase de esta caja fuerte. Si otra billetera también tiene aquí una caja fuerte, después también necesitará su frase de nuevo. ¿Tienes la frase?",
     adresse: "Dirección de la caja fuerte (toca para copiar)",
     guthaben: "En la caja fuerte",
     inaktiv: "Enviar desde la caja fuerte a partir del {datum}. Depositar ya es posible.",

@@ -1248,6 +1248,8 @@ const en: Translations = {
     neuHinweis: "Did you change your fingerprint or face, or is the vault missing when you send? Enter your seed phrase again. Address and balance stay the same. The phrase is not stored.",
     fremdText: "Another wallet may also have, or have had, a vault on this phone. The phone holds only one vault key. Afterwards the other wallet can only send from its vault again once you re-enter its phrase there. This also applies if you cancel the setup afterwards. Its balance stays. Do you have its phrase?",
     fremdKnopf: "Set up anyway",
+    entfernenKnopf: "Remove vault from this phone",
+    entfernenText: "The app forgets this vault and deletes its key from this phone. The balance stays in the vault, but you can only reach it again with this vault's phrase. If another wallet also has a vault here, it will need its phrase again too. Do you have the phrase?",
     adresse: "Vault address (tap to copy)",
     guthaben: "In the vault",
     inaktiv: "Sending from the vault from {datum}. Depositing works already.",

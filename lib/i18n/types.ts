@@ -1286,6 +1286,9 @@ export interface Translations {
     /** Frage vor dem Einrichten, wenn noch eine andere Wallet hier einen Tresor haben kann (tresorAndererWallet). */
     fremdText: string;
     fremdKnopf: string;
+    /** Den Tresor dieser Wallet auf dem Geraet vergessen (tresorVergessen) und die Frage davor. */
+    entfernenKnopf: string;
+    entfernenText: string;
     adresse: string;
     guthaben: string;
     inaktiv: string;

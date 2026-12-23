@@ -1248,6 +1248,8 @@ const id: Translations = {
     neuHinweis: "Kamu mengganti sidik jari atau wajah, atau brankas tidak ada saat mengirim? Masukkan frasa seed-mu sekali lagi. Alamat dan saldo tetap sama. Frasanya tidak disimpan.",
     fremdText: "Dompet lain mungkin juga punya atau pernah punya brankas di ponsel ini. Ponsel hanya menyimpan satu kunci brankas. Setelah ini, dompet lain itu baru bisa mengirim dari brankasnya lagi jika kamu memasukkan ulang frasanya di sana. Ini juga berlaku jika kamu membatalkan penyiapan setelahnya. Saldonya tetap ada. Apakah kamu punya frasanya?",
     fremdKnopf: "Tetap siapkan",
+    entfernenKnopf: "Hapus brankas dari ponsel ini",
+    entfernenText: "Aplikasi melupakan brankas ini dan menghapus kuncinya dari ponsel ini. Saldo tetap di brankas, tetapi kamu hanya bisa mengaksesnya lagi dengan frasa brankas ini. Jika dompet lain juga punya brankas di sini, dompet itu juga perlu frasanya lagi. Apakah kamu punya frasanya?",
     adresse: "Alamat brankas (ketuk untuk menyalin)",
     guthaben: "Di brankas",
     inaktiv: "Mengirim dari brankas mulai {datum}. Menyetor sudah bisa sekarang.",
