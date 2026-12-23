@@ -638,6 +638,18 @@ describe('Tresor-Seite: Senden', () => {
       expect(mitId(r, 'tresor-einzahlen').length).toBeGreaterThan(0);
     });
 
+    it('nach dem Einrichten verschwindet die neue Phrase, auch wenn das Geraet danach nicht antwortet', async () => {
+      ohneTresor();
+      const r = await seite();
+      for (const id of ['tresor-eigen', 'tresor-eigen-gesichert']) await druecke(r, id);
+      mockAdresse.mockImplementation(() => new Promise<any>(() => {}));
+      tresorEinrichtenEigen.mockResolvedValue(TRESOR_EIGEN);
+      await druecke(r, 'tresor-eigen-einrichten');
+      await fertig();
+      expect(tresorEinrichtenEigen).toHaveBeenCalledTimes(1);
+      expect(text(r)).not.toContain('wort12');
+    });
+
     it('findet die Seite doch einen Tresor, verwirft sie die neue Phrase', async () => {
       ohneTresor();
       const r = await seite();
