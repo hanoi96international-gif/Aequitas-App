@@ -71,14 +71,15 @@ export default function Wallet() {
   const tresorKonto = gelesen ? gelesen.konto : null;
 
   // Tresor-Adresse aus dem Speicher, Stand und Kontoauskunft vom Knoten. Nur
-  // die zuletzt begonnene Ladung zaehlt. Ist der Speicher nicht lesbar, ist
-  // offen, ob es einen Tresor gibt ('unlesbar'), nie 'keiner'.
+  // die zuletzt begonnene Ladung zaehlt. Ist der Speicher nicht lesbar oder
+  // antwortet er nicht binnen FRIST_MS, ist offen, ob es einen Tresor gibt
+  // ('unlesbar'), nie 'keiner'.
   const ladeTresor = useCallback(async () => {
     const nr = ++ladeNr.current;
     if (!fuer) return;
     let neu: TresorFach;
     try {
-      const a = await tresorAdresseGelesen(fuer);
+      const a = await withTimeout(tresorAdresseGelesen(fuer), FRIST_MS, 'frist');
       neu = a ? { art: 'da', adresse: a } : { art: 'keiner' };
     } catch {
       neu = { art: 'unlesbar' };
@@ -149,8 +150,10 @@ export default function Wallet() {
   const empfang = empfangsAdresse(mode, address, tresor, konto?.art, tresorKonto?.art);
   // Das Menschsein liegt auf der alten Adresse oder, nach dem Umzug, im Tresor.
   const mensch = tresorKonto?.art === 'mensch' ? tresorKonto : konto;
-  const quellKonto = quelle === 'tresor' ? tresorKonto : konto;
-  const quellGuthaben = quelle === 'tresor' ? (tresorSt ? tresorSt.guthaben : null) : guthaben;
+  // Ohne Quelle gibt es weder Hoechstbetrag noch Gebuehr und Summe: Aus der
+  // alten Adresse sendet der Tab nicht, also rechnet er auch nicht mit ihr.
+  const quellKonto = quelle === 'tresor' ? tresorKonto : quelle === 'klassisch' ? konto : null;
+  const quellGuthaben = quelle === 'tresor' ? (tresorSt ? tresorSt.guthaben : null) : quelle === 'klassisch' ? guthaben : null;
   // Aus dem Tresor nimmt die Kette erst ab stand.ab an (wie app/tresor.tsx).
   const tresorAb = tresorSt?.ab ?? 0;
   const tresorInaktiv = quelle === 'tresor' && tresorSt !== null && !(tresorAb > 0 && tresorAb <= Date.now() / 1000);
@@ -539,6 +542,9 @@ export default function Wallet() {
         <View style={S.card}>
           <Text style={S.cardTitle}>{quelle === 'tresor' ? t('tresor.senden').toLocaleUpperCase(lang) : t('wallet.sendAeq')}</Text>
           {mode === 'walletconnect' ? <Text style={[S.fachText, S.abstandUnten]}>{t('wallet.wcHinweis')}</Text> : null}
+          {quelle === 'keine' && tresor.art !== 'laedt' ? (
+            <Text style={[S.fachText, S.abstandUnten]}>{t('wallet.sendenErstKonto')}</Text>
+          ) : null}
           {tresorInaktiv ? (
             <Text style={[S.fachText, S.abstandUnten]}>{t('tresor.inaktiv', { datum: tresorAb ? new Date(tresorAb * 1000).toLocaleString() : '—' })}</Text>
           ) : null}
@@ -565,12 +571,14 @@ export default function Wallet() {
               onChangeText={setSendAmount}
               keyboardType="decimal-pad"
             />
-            <TouchableOpacity style={S.sideBtn} onPress={setzeMaximum} activeOpacity={0.8}>
-              <Text style={S.sideBtnText}>{t('wallet.maxBtn')}</Text>
-            </TouchableOpacity>
+            {quelle !== 'keine' ? (
+              <TouchableOpacity style={S.sideBtn} onPress={setzeMaximum} activeOpacity={0.8} testID="wallet-alles">
+                <Text style={S.sideBtnText}>{t('wallet.maxBtn')}</Text>
+              </TouchableOpacity>
+            ) : null}
           </View>
-          {betragGueltig && (
-            <View style={S.feeBox}>
+          {betragGueltig && quelle !== 'keine' && (
+            <View style={S.feeBox} testID="wallet-gebuehr">
               <View style={S.row}>
                 <Text style={S.rowLabel}>{t('wallet.feeLabel')}</Text>
                 <Text style={S.rowValue}>{gebuehr > 0 ? betragText(gebuehr) + ' AEQ' : t('wallet.feeFree')}</Text>

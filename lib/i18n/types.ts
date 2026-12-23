@@ -186,6 +186,7 @@ export interface Translations {
     fachAlt: string;
     /** Ohne Tresor sendet eine Wallet in der App nicht (sendeQuelle). */
     kontoEinrichten: string;
+    sendenErstKonto: string;
     /** {betrag}: Guthaben der alten Adresse. */
     altInTresor: string;
     wcHinweis: string;
@@ -1332,6 +1333,7 @@ export interface Translations {
     offenUnklar: string;
     menschTitel: string;
     menschText: string;
+    einzahlenVoll: string;
     menschKnopf: string;
     menschDa: string;
     menschFertig: string;

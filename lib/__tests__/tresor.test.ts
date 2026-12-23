@@ -439,7 +439,8 @@ describe('Einrichten', () => {
 
 // Der Wallet-Tab muss wissen, ob es einen Tresor gibt (lib/walletFaecher.ts):
 // Ein unlesbarer Speicher oder ein kaputter Eintrag ist nie "keiner", sonst
-// saehe der Tab eine Wallet mit Tresor als eine ohne und sendete klassisch.
+// saehe der Tab eine Wallet mit Tresor als eine ohne und raete, einen neuen
+// einzurichten.
 describe('Tresor-Adresse lesen', () => {
   const SecureStore = require('expo-secure-store');
   const merk = 'aequitas_pq_tresor_' + WALLET;

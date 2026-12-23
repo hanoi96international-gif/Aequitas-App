@@ -2139,6 +2139,7 @@ describe('Tresor-Seite: Einzahlen', () => {
   it.each([
     ['nur lesend', vomKnoten('this node does not accept transfers'), 'wallet.err_nichtAngenommen'],
     ['beschaeftigt', vomKnoten('server busy'), 'wallet.err_beschaeftigt'],
+    ['Tresor voll: Rat zum Umzug, nicht zu einem Unternehmenskonto', vomKnoten('recipient is a free address and may hold at most 250 AEQ'), 'tresor.einzahlenVoll'],
     ['unbekannter Grund', vomKnoten('ein neuer Grund'), 'wallet.errUnknown (ein neuer Grund)'],
     ['Zeitueberschreitung', Object.assign(new Error('x'), { code: 'TIMEOUT' }), 'wallet.err_sendenUnklar'],
     ['gelungen', null, 'tresor.fertig'],

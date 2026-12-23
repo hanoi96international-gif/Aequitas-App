@@ -1,9 +1,9 @@
 // Faecher der Wallet (lib/walletFaecher.ts): woraus gesendet und wohin
 // empfangen wird, und der Kontostand. Missbrauchsfaelle: Eine Wallet in der
-// App mit Tresor sendet nie klassisch, auch wenn der Knoten nicht antwortet;
-// ist offen, ob es einen Tresor gibt (noch nicht gelesen, Speicher nicht
-// lesbar), sendet und empfaengt der Tab nicht; Werte vom Knoten, die nicht
-// passen, zaehlen als unbekannt, nie als 0.
+// App sendet nie klassisch, weder mit Tresor (auch wenn der Knoten nicht
+// antwortet) noch ohne; ist offen, ob es einen Tresor gibt (noch nicht
+// gelesen, Speicher nicht lesbar), sendet und empfaengt der Tab nicht; Werte
+// vom Knoten, die nicht passen, zaehlen als unbekannt, nie als 0.
 import { empfangsAdresse, gesamt, sendeQuelle, tokenFachLaden, tokenTeil, tokenWert, wert, type TresorFach } from '../walletFaecher';
 import type { QuantenWErgebnis, QuantenWStand } from '../quantenW';
 

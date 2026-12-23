@@ -41,7 +41,7 @@ import { formatWeiToAEQ, parseAEQToWei } from '@/lib/format';
 import { withTimeout } from '@/lib/signer';
 import { TRESOR_ANDERER, TRESOR_ENTFERNT, TRESOR_WARTET, tresorAdresseGelesen, tresorAndererWallet, tresorEinrichten, tresorEinrichtenEigen, tresorMarke, tresorStand, tresorVergessen, tresorZuPhrase, type TresorStand } from '@/lib/tresor';
 import { pruefeSenden, SENDE_FEHLER_TEXT, tresorFehler } from '@/lib/tresorSenden';
-import { betragText, sendeFehlerText, type WirtschaftKonto } from '@/lib/ueberweisung';
+import { betragText, fehlerArt, sendeFehlerText, type WirtschaftKonto } from '@/lib/ueberweisung';
 import { getBalance, getWirtschaftKonto } from '@/lib/api';
 import { umzugStand } from '@/lib/umzug';
 import { kurzeAdresse } from '@/lib/validatorNamen';
@@ -476,6 +476,8 @@ export default function Tresor() {
     };
   }
 
+  // Der Empfaenger ist hier der eigene Tresor: Nimmt er nicht mehr an, hilft der
+  // Umzug des Menschseins (tresor.einzahlenVoll), kein Unternehmenskonto.
   function hineinLegen() {
     if (!signer || !adresse) return;
     const wei = parseAEQToWei(einzahlen.replace(',', '.'));
@@ -506,7 +508,7 @@ export default function Tresor() {
             melde({ ok: true, text: t('tresor.fertig'), tresor: adresse });
             setTimeout(laden, 3000);
           } catch (e: any) {
-            melde({ ok: false, text: sendeFehlerText(e, t), tresor: adresse });
+            melde({ ok: false, text: fehlerArt(e) === 'freieAdresseVoll' ? t('tresor.einzahlenVoll') : sendeFehlerText(e, t), tresor: adresse });
           } finally {
             setLaeuft(false);
           }

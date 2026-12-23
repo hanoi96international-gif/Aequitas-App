@@ -4,9 +4,10 @@
  * empfaengt dort. Ohne Tresor sendet sie nicht und bekommt den Hinweis zum
  * Einrichten. Missbrauchsfaelle: Antwortet der Knoten nicht, sendet der
  * Tab nicht, auch nicht klassisch. Ist offen, ob es einen Tresor gibt (noch
- * nicht gelesen, Speicher nicht lesbar, nach einem Wechsel der Wallet), sendet
- * und empfaengt er nicht; eine spaete Antwort zur vorigen Wallet zaehlt
- * nicht. Ein zweites Bestaetigen, waehrend ein Senden laeuft, tut nichts.
+ * nicht gelesen, Speicher nicht lesbar oder ohne Antwort binnen FRIST_MS, nach
+ * einem Wechsel der Wallet), sendet und empfaengt er nicht; eine spaete Antwort
+ * zur vorigen Wallet zaehlt nicht. Ohne Tresor rechnet er weder Hoechstbetrag
+ * noch Gebuehr aus. Ein zweites Bestaetigen, waehrend ein Senden laeuft, tut nichts.
  * Klassisch sendet nur WalletConnect.
  *
  * Fach Token: Der Quanten-Token der App zaehlt zum Kontostand. Ist sein
@@ -301,6 +302,28 @@ describe('Wallet-Tab, solange offen ist, ob es einen Tresor gibt', () => {
     expect(mockWallet.signer.sendTransaction).not.toHaveBeenCalled();
   });
 
+  it('Missbrauch: der Speicher antwortet nicht: nach FRIST_MS nicht lesbar, eine spaete Antwort zaehlt nicht', async () => {
+    const spaet = aufschub<string | null>();
+    mockWallet = wallet('local', ALT);
+    mockGelesen.mockImplementation(() => spaet.p);
+    const r = await tab();
+    expect(mitId(r, 'konto-unlesbar')).toHaveLength(0);
+    expect(texte(r)).not.toContain('wallet.sendenErstKonto');
+    await act(async () => {
+      jest.advanceTimersByTime(FRIST_MS);
+    });
+    await fertig();
+    expect(mitId(r, 'konto-unlesbar')).toHaveLength(1);
+    expect(texte(r)).toContain('wallet.sendenErstKonto');
+    await act(async () => {
+      spaet.weiter(null);
+    });
+    await fertig();
+    expect(mitId(r, 'konto-unlesbar')).toHaveLength(1);
+    expect(mitId(r, 'konto-keiner')).toHaveLength(0);
+    expect(sendeKnopf(r).props.disabled).toBe(true);
+  });
+
   it('Missbrauch: nach einem Wechsel der Wallet gilt der Tresor der vorigen nicht', async () => {
     mockWallet = wallet('local', ALT);
     mockGelesen.mockImplementation(async () => TRESOR);
@@ -338,6 +361,7 @@ describe('Wallet-Tab, solange offen ist, ob es einen Tresor gibt', () => {
     expect(sendeKnopf(r).props.disabled).toBe(true);
     expect(await senden(r, alert)).toBeNull();
     expect(mockSenden).not.toHaveBeenCalled();
+    expect(mockWallet.signer.sendTransaction).not.toHaveBeenCalled();
   });
 });
 
@@ -367,6 +391,59 @@ describe('Wallet-Tab, klassisch', () => {
       await los.onPress();
     });
     expect(mockWallet.signer.sendTransaction.mock.calls).toEqual([[{ to: AN, value: 10n ** 18n }]]);
+  });
+
+  it('Missbrauch: ohne Tresor rechnet der Tab nicht mit der alten Adresse: kein ALLES, keine Gebuehr und Summe, dafuer der Hinweis', async () => {
+    mockWallet = wallet('local', ALT);
+    mockGelesen.mockImplementation(async () => null);
+    const r = await tab();
+    await eingeben(r, AN, '1');
+    expect(texte(r)).toContain('wallet.sendenErstKonto');
+    expect(mitId(r, 'wallet-alles')).toHaveLength(0);
+    expect(mitId(r, 'wallet-gebuehr')).toHaveLength(0);
+    expect(texte(r)).not.toContain('wallet.totalLabel');
+  });
+
+  it.each([
+    ['einem Tresor', 'local', '100'],
+    ['WalletConnect', 'walletconnect', '5'],
+  ] as const)('mit %s stehen ALLES, Gebuehr und Summe da, ohne den Hinweis', async (_name, mode, guthaben) => {
+    mockWallet = wallet(mode, ALT);
+    mockGelesen.mockImplementation(async () => TRESOR);
+    mockKonten.set(ALT, { aktiv: true, art: 'mensch', gleichgewicht: true });
+    mockKonten.set(TRESOR, { aktiv: true, art: 'mensch', gleichgewicht: true });
+    const r = await tab();
+    await act(async () => {
+      mitId(r, 'wallet-alles')[0].props.onPress();
+    });
+    expect(r.root.find((n: any) => n.props?.placeholder === 'wallet.amountPlaceholder' && n.props.onChangeText).props.value).toBe(guthaben);
+    expect(mitId(r, 'wallet-gebuehr')).toHaveLength(1);
+    expect(texte(r)).not.toContain('wallet.sendenErstKonto');
+  });
+
+  it('Missbrauch: Wechsel von WalletConnect zu einer Wallet ohne Tresor bei offener Rueckfrage: der lokale Schluessel unterschreibt nichts', async () => {
+    mockWallet = wallet('walletconnect', ALT);
+    const vorher = mockWallet;
+    mockGelesen.mockImplementation(async () => null);
+    const r = await tab();
+    await eingeben(r, AN, '1');
+    const los = await senden(r, alert);
+    expect(los).not.toBeNull();
+    mockWallet = wallet('local', ALT_B);
+    await act(async () => {
+      r.update(<Wallet />);
+    });
+    await fertig();
+    expect(mitId(r, 'konto-keiner')).toHaveLength(1);
+    expect(sendeKnopf(r).props.disabled).toBe(true);
+    expect(await senden(r, alert)).toBeNull();
+    // Das Ja gilt der Wallet, die gefragt wurde.
+    await act(async () => {
+      await los.onPress();
+    });
+    expect(vorher.signer.sendTransaction.mock.calls).toEqual([[{ to: AN, value: 10n ** 18n }]]);
+    expect(mockWallet.signer.sendTransaction).not.toHaveBeenCalled();
+    expect(mockSenden).not.toHaveBeenCalled();
   });
 
   it('Missbrauch: ein zweites Bestaetigen, waehrend ein klassisches Senden laeuft, sendet nicht noch einmal', async () => {
