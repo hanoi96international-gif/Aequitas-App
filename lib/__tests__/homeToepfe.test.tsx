@@ -1,7 +1,7 @@
 /**
  * Startseite: Kann der Knoten einen Topf oder den Auszahlungstermin gerade
  * nicht lesen, schickt er null (Nr. 161 im Haupt-Repo). Die Seite zeigt dann
- * "—", nie 0 und nie eine Summe, in der ein Topf fehlt.
+ * "—", nie 0 und nie eine Summe, in der ein Topf fehlt; ebenso bei Unsinn.
  */
 import React from 'react';
 const TestRenderer: any = require('react-test-renderer');
@@ -26,7 +26,7 @@ jest.mock('@/components/Lebensnachweis', () => ({ LebensnachweisHinweis: () => n
 jest.mock('@/components/FaelschungssicherKarte', () => () => null);
 
 import Home from '../../app/(tabs)/index';
-import { topfSumme } from '../format';
+import { terminSekunden, topfSumme, topfText } from '../format';
 
 const GUT = {
   height: 7, total_humans: 2, total_supply: '2000.0000', index: 90, gini: 0.1, phase: 0,
@@ -35,76 +35,112 @@ const GUT = {
 };
 
 const offen: any[] = [];
-const gezeigt = (r: any): string[] => r.root.findAllByType('Text').map((x: any) => [x.props.children].flat(5).join(''));
-/** Zeichnet die Seite mit diesem Status und laesst die Uhr zwei Sekunden laufen. */
-async function texte(status: any): Promise<string[]> {
+const laufen = (sekunden: number) => act(async () => { jest.advanceTimersByTime(sekunden * 1000); });
+/** Zeichnet die Seite mit diesem Status und laesst die Uhr laufen. */
+async function zeichne(status: any, sekunden = 2) {
   mockStatus = status;
   let r: any;
   await act(async () => { r = TestRenderer.create(<Home />); });
   offen.push(r);
-  await act(async () => { jest.advanceTimersByTime(2000); });
-  return gezeigt(r);
+  await laufen(sekunden);
+  return r;
 }
+async function neuerStatus(r: any, status: any) {
+  mockStatus = status;
+  await act(async () => { r.update(<Home />); });
+}
+const texte = (r: any): string[] => r.root.findAllByType('Text').map((x: any) => [x.props.children].flat(5).join(''));
 /** Der Text direkt nach der Beschriftung, bei um = -1 der direkt davor. */
-const neben = (alle: string[], beschriftung: string, um = 1) => {
+const neben = (r: any, beschriftung: string, um = 1) => {
+  const alle = texte(r);
   const i = alle.indexOf(beschriftung);
   expect(i).toBeGreaterThanOrEqual(0);
   return alle[i + um];
 };
-const summe = (alle: string[]) => neben(alle, 'home.metricCommunityPools', -1);
+const uhr = (r: any) => neben(r, 'home.ubiNextPayout');
+const summe = (r: any) => neben(r, 'home.metricCommunityPools', -1);
+const balken = (r: any) => {
+  const breiten = r.root.findAllByType('LinearGradient').map((x: any) => [x.props.style].flat()[1]?.width).filter((b: any) => b !== undefined);
+  expect(breiten).toHaveLength(1);
+  return breiten[0];
+};
+/** Name der Karte je Topf; davor steht der Anteil, dahinter der Betrag. */
+const KARTEN = {
+  pool_ubi: 'home.poolUbiName', pool_treasury: 'home.poolTreasuryName',
+  pool_validators: 'home.poolValidatorsName', pool_lp: 'home.poolLiquidityName',
+} as const;
+const TOEPFE = Object.keys(KARTEN) as (keyof typeof KARTEN)[];
+const karte = (r: any, topf: keyof typeof KARTEN) => neben(r, KARTEN[topf], 2);
+
 beforeEach(() => jest.useFakeTimers());
 afterEach(() => {
   while (offen.length) act(() => offen.pop().unmount());
   jest.useRealTimers();
 });
 
-describe('Startseite: Toepfe und Termin', () => {
-  it('alles lesbar: Betraege, Summe und Termin', async () => {
-    const alle = await texte(GUT);
-    expect(neben(alle, 'home.ubiPoolBalance')).toBe('10.0000 AEQ');
-    expect(neben(alle, 'home.ubiNextPayout')).toBe('00:59:58');
-    expect(summe(alle)).toBe('33.5000');
-    expect(alle).toContain('20.5000 AEQ');
+describe('Startseite: Toepfe', () => {
+  it('alles lesbar: Betraege und Summe, auch 0', async () => {
+    const r = await zeichne(GUT);
+    for (const topf of TOEPFE) expect(karte(r, topf)).toBe(`${GUT[topf]} AEQ`);
+    expect(neben(r, 'home.ubiPoolBalance')).toBe('10.0000 AEQ');
+    expect(summe(r)).toBe('33.5000');
   });
 
-  it.each(['pool_ubi', 'pool_treasury', 'pool_validators', 'pool_lp'])('%s nicht lesbar: keine Summe, kein 0', async (topf) => {
-    const alle = await texte({ ...GUT, [topf]: null });
-    expect(summe(alle)).toBe('—');
-    expect(alle).not.toContain('null AEQ');
+  const unsinn: [string, unknown][] = [['null', null], ['undefined', undefined], ['Text', 'abc'], ['leer', ''], ['Objekt', {}], ['negativ', '-5.0000']];
+  it.each(TOEPFE.flatMap((topf) => unsinn.map(([name, wert]) => [topf, name, wert] as const)))('%s ist %s: "—" bei ihm und bei der Summe', async (topf, _name, wert) => {
+    const r = await zeichne({ ...GUT, [topf]: wert });
+    for (const t of TOEPFE) expect(karte(r, t)).toBe(t === topf ? '—' : `${GUT[t]} AEQ`);
+    expect(neben(r, 'home.ubiPoolBalance')).toBe(topf === 'pool_ubi' ? '—' : '10.0000 AEQ');
+    expect(summe(r)).toBe('—');
   });
 
-  it('Topf des Grundeinkommens nicht lesbar: "—"', async () => {
-    expect(neben(await texte({ ...GUT, pool_ubi: null }), 'home.ubiPoolBalance')).toBe('—');
-  });
-
-  it.each([[null], [undefined]])('Termin %s: "—" statt 00:00:00', async (termin) => {
-    const alle = await texte({ ...GUT, ubi_next_payout_secs: termin });
-    expect(neben(alle, 'home.ubiNextPayout')).toBe('—');
-    expect(alle).not.toContain('00:00:00');
-  });
-
-  it('noch kein Status: nirgends eine 0', async () => {
-    const alle = await texte(null);
-    expect(neben(alle, 'home.ubiNextPayout')).toBe('—');
-    expect(summe(alle)).toBe('—');
-    expect(alle).not.toContain('0.0000');
-  });
-
-  it('der Termin faellt aus: die Uhr laeuft vom letzten bekannten weiter', async () => {
-    await texte(GUT);
-    const r = offen[0];
-    mockStatus = { ...GUT, ubi_next_payout_secs: null };
-    await act(async () => { r.update(<Home />); });
-    await act(async () => { jest.advanceTimersByTime(2000); });
-    expect(neben(gezeigt(r), 'home.ubiNextPayout')).toBe('00:59:56');
+  it.each([0, 2])('noch kein Status, nach %d s: ueberall "—"', async (sekunden) => {
+    const r = await zeichne(null, sekunden);
+    for (const topf of TOEPFE) expect(karte(r, topf)).toBe('—');
+    expect(neben(r, 'home.ubiPoolBalance')).toBe('—');
+    expect([summe(r), uhr(r), balken(r)]).toEqual(['—', '—', '0.0%']);
   });
 });
 
-describe('topfSumme', () => {
-  it('zaehlt nur vollstaendige, endliche Angaben', () => {
+describe('Startseite: Auszahlungstermin', () => {
+  it('lesbar: Uhr und Balken', async () => {
+    const r = await zeichne({ ...GUT, ubi_next_payout_secs: 43202 });
+    expect([uhr(r), balken(r)]).toEqual(['12:00:00', '50.0%']);
+  });
+
+  it.each([null, undefined, 'abc', '', '60', {}, NaN, Infinity, -1, 1e9])('Termin %p: "—" und leerer Balken', async (termin) => {
+    const r = await zeichne({ ...GUT, ubi_next_payout_secs: termin });
+    expect([uhr(r), balken(r)]).toEqual(['—', '0.0%']);
+  });
+
+  it('faellt der Termin aus, laeuft die Uhr weiter, aber nicht ueber ihn hinaus', async () => {
+    const r = await zeichne({ ...GUT, ubi_next_payout_secs: 10 });
+    await neuerStatus(r, { ...GUT, ubi_next_payout_secs: null });
+    await laufen(2);
+    expect(uhr(r)).toBe('00:00:06');
+    await laufen(60);
+    expect([uhr(r), balken(r)]).toEqual(['—', '0.0%']);
+    await neuerStatus(r, { ...GUT, ubi_next_payout_secs: 86400 });
+    expect([uhr(r), balken(r)]).toEqual(['24:00:00', '0.0%']);
+  });
+
+  it('der Knoten nennt 0: die Auszahlung ist faellig', async () => {
+    const r = await zeichne({ ...GUT, ubi_next_payout_secs: 0 });
+    expect([uhr(r), balken(r)]).toEqual(['00:00:00', '100.0%']);
+  });
+});
+
+describe('Werte aus /api/status', () => {
+  it('topfSumme und topfText nehmen nur Betraege', () => {
     expect(topfSumme(['1.5', 2, '0.0000'])).toBe(3.5);
-    for (const kaputt of [null, undefined, '', ' ', 'abc', '1,5', '1.5x', NaN, Infinity, 'Infinity', {}, [], true]) {
-      expect(topfSumme(['1.5', kaputt])).toBeNull();
+    expect([topfText('0.0000'), topfText(2)]).toEqual(['0.0000 AEQ', '2 AEQ']);
+    for (const kaputt of [null, undefined, '', ' ', 'abc', '1,5', '1.5x', ' 1', '0x10', '1e3', '-1', -1, NaN, Infinity, 'Infinity', '9'.repeat(16), {}, [], ['1'], true]) {
+      expect([kaputt, topfSumme(['1.5', kaputt]), topfText(kaputt)]).toEqual([kaputt, null, '—']);
     }
+  });
+
+  it('terminSekunden: 0 bis eine Woche', () => {
+    expect([0, 3600, 604800].map(terminSekunden)).toEqual([0, 3600, 604800]);
+    expect([-1, 604801, NaN, Infinity, '60', null, undefined, {}].map(terminSekunden)).toEqual(Array(8).fill(null));
   });
 });

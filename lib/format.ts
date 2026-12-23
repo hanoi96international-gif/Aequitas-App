@@ -14,18 +14,34 @@ export function formatBalance(v: number | string | null | undefined): string {
   return n.toLocaleString('en-US', { maximumFractionDigits: 2 });
 }
 
-/**
- * Summe der Toepfe aus /api/status. null, sobald einer fehlt oder keine Zahl
- * ist: Ein Topf, den der Knoten nicht lesen konnte, zaehlt nicht als leer.
- */
+/** Betrag eines Topfs aus /api/status: eine Dezimalzahl ab 0, sonst null. */
+function topfBetrag(topf: unknown): number | null {
+  const text = typeof topf === 'number' ? String(topf) : topf;
+  return typeof text === 'string' && /^\d{1,15}(\.\d{1,18})?$/.test(text) ? Number(text) : null;
+}
+
+/** Ein Topf fuer die Anzeige: "—", wenn der Knoten ihn nicht lesen konnte (null)
+ *  oder etwas anderes als einen Betrag schickt. */
+export function topfText(topf: unknown): string {
+  return topfBetrag(topf) == null ? '—' : `${topf} AEQ`;
+}
+
+/** Summe der Toepfe. null, sobald einer fehlt oder kein Betrag ist: Ein Topf, den
+ *  der Knoten nicht lesen konnte, zaehlt nicht als leer. */
 export function topfSumme(toepfe: readonly unknown[]): number | null {
   let summe = 0;
   for (const topf of toepfe) {
-    const n = typeof topf === 'string' && topf.trim() !== '' ? Number(topf) : typeof topf === 'number' ? topf : NaN;
-    if (!Number.isFinite(n)) return null;
-    summe += n;
+    const betrag = topfBetrag(topf);
+    if (betrag == null) return null;
+    summe += betrag;
   }
   return summe;
+}
+
+/** Sekunden bis zur naechsten Auszahlung aus /api/status: 0 bis eine Woche (sie
+ *  ist taeglich), sonst null. */
+export function terminSekunden(termin: unknown): number | null {
+  return typeof termin === 'number' && termin >= 0 && termin <= 7 * 86400 ? termin : null;
 }
 
 export function shortWallet(addr: string | null | undefined): string {

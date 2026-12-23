@@ -6,7 +6,7 @@ import { useWallet } from '@/contexts/WalletContext';
 import { useLanguage } from '@/contexts/LanguageContext';
 import { getCanonicalBlocks, getValidatorLabels, type CanonicalBlock } from '@/lib/api';
 import { erzeugerAnzeige, LEER, validatorNamenLesen, type ValidatorNamen } from '@/lib/validatorNamen';
-import { fmtAEQ, formatBalance, topfSumme } from '@/lib/format';
+import { fmtAEQ, formatBalance, terminSekunden, topfSumme, topfText } from '@/lib/format';
 import { theme, purpleTint, purpleTintBorder, tealTint, tealTintBorder, neonTint, neonTintBorder } from '@/constants/aequitas-theme';
 import LanguagePicker from '@/components/LanguagePicker';
 import OfflineHinweis from '@/components/OfflineHinweis';
@@ -77,9 +77,10 @@ export default function Home() {
   // Nur bei Fokus und im Vordergrund; nach Fehlschlaegen laengere Pausen.
   const offline = useAbfrage(loadBlocks, 10_000);
 
+  const termin = terminSekunden(status?.ubi_next_payout_secs);
   useEffect(() => {
-    if (status?.ubi_next_payout_secs != null) setUbiLeft(status.ubi_next_payout_secs);
-  }, [status?.ubi_next_payout_secs]);
+    if (termin != null) setUbiLeft(termin);
+  }, [termin]);
 
   useEffect(() => {
     const t = setInterval(() => setUbiLeft((s) => (s == null ? null : Math.max(0, s - 1))), 1000);
@@ -93,7 +94,10 @@ export default function Home() {
   }
 
   const phase = status?.phase ?? 0;
-  const ubiPct = ubiLeft == null ? 0 : Math.min(100, Math.max(0, ((86400 - ubiLeft) / 86400) * 100));
+  // Ohne neuen Termin laeuft die Uhr vom letzten weiter. Ist der vorbei, ist der
+  // naechste nicht bekannt.
+  const ubiRest = termin == null && ubiLeft === 0 ? null : ubiLeft;
+  const ubiPct = ubiRest == null ? 0 : Math.min(100, Math.max(0, ((86400 - ubiRest) / 86400) * 100));
   const validators = new Set(blocks.map((b) => b.proposer.toLowerCase())).size;
   const gini = typeof status?.gini === 'number' ? status.gini : null;
   // Website's equality framing: Gini 0 = perfect equality. Grade like explorer.
@@ -159,9 +163,9 @@ export default function Home() {
         {/* UBI hero — gold, like the website's ubi-hero-section */}
         <View style={S.ubiHero}>
           <Text style={S.ubiHeroLabel}>{t('home.ubiNextPayout')}</Text>
-          <Text style={S.ubiTime}>{ubiLeft == null ? '—' : formatCountdown(ubiLeft)}</Text>
+          <Text style={S.ubiTime}>{ubiRest == null ? '—' : formatCountdown(ubiRest)}</Text>
           <Text style={S.ubiPoolBalLbl}>{t('home.ubiPoolBalance')}</Text>
-          <Text style={S.ubiPoolBal}>{status?.pool_ubi != null ? `${status.pool_ubi} AEQ` : '—'}</Text>
+          <Text style={S.ubiPoolBal}>{topfText(status?.pool_ubi)}</Text>
           <View style={S.progressTrack}>
             <LinearGradient
               colors={[theme.gold, theme.neon]}
@@ -243,21 +247,18 @@ export default function Home() {
             <Text style={S.cardTitle}>{t('home.tokenomicsPools')}</Text>
           </View>
           <View style={S.poolsGrid}>
-            {POOLS.map((p) => {
-              const raw = (status as any)?.[p.key];
-              return (
-                <View key={p.key} style={[S.poolCard, { borderColor: p.color + '33' }]}>
-                  <View style={S.poolHead}>
-                    <Text style={[S.poolName, { color: p.color }]}>{p.name}</Text>
-                    <View style={S.poolBadge}>
-                      <Text style={S.poolBadgeText}>{p.pct}</Text>
-                    </View>
+            {POOLS.map((p) => (
+              <View key={p.key} style={[S.poolCard, { borderColor: p.color + '33' }]}>
+                <View style={S.poolHead}>
+                  <Text style={[S.poolName, { color: p.color }]}>{p.name}</Text>
+                  <View style={S.poolBadge}>
+                    <Text style={S.poolBadgeText}>{p.pct}</Text>
                   </View>
-                  <Text style={S.poolAmount}>{raw != null ? raw + ' AEQ' : '—'}</Text>
-                  <Text style={S.poolDesc}>{p.desc}</Text>
                 </View>
-              );
-            })}
+                <Text style={S.poolAmount}>{topfText(status?.[p.key])}</Text>
+                <Text style={S.poolDesc}>{p.desc}</Text>
+              </View>
+            ))}
           </View>
         </View>
 
