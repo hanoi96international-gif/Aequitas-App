@@ -217,9 +217,10 @@ export default function Tresor() {
   }
 
   function heraus() {
-    if (!adresse) return;
+    if (!signer || !adresse) return;
+    const wallet = signer.address;
     const von = adresse;
-    const p = pruefeSenden({ an, betrag, eigene: [signer?.address, adresse], guthaben: stand ? stand.guthaben : null, konto });
+    const p = pruefeSenden({ an, betrag, eigene: [wallet, adresse], guthaben: stand ? stand.guthaben : null, konto });
     if (!p.ok) {
       setMeldung({ ok: false, text: t(SENDE_FEHLER_TEXT[p.fehler]) });
       return;
@@ -245,7 +246,7 @@ export default function Tresor() {
                   setMeldung({ ok: true, text: t('tresor.fertig') });
                   setTimeout(laden, 3000);
                 } else {
-                  if (r.meldung === 'kein_tresor') setNeuEinrichten(true);
+                  if (r.meldung === 'kein_tresor' && walletJetzt.current === wallet) setNeuEinrichten(true);
                   const f = tresorFehler(r);
                   setMeldung({ ok: false, text: t(f.key, f.grund !== undefined ? { grund: f.grund } : undefined) });
                   // Ein frueheres Senden ist oder kann gebucht sein: Guthaben

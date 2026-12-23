@@ -63,6 +63,7 @@ jest.mock('@/lib/tresor', () => ({
 }));
 
 import Tresor from '../../app/tresor';
+import { SENDE_FEHLER_TEXT } from '../tresorSenden';
 
 // Stand von tresorMarke (lib/tresor.ts); er steigt, wenn die Person die Wallet entfernt.
 let mockMarke = 7;
@@ -442,6 +443,52 @@ describe('Tresor-Seite: Senden', () => {
       await fertig();
       expect(text(r)).toContain(TRESOR_B);
       expect(text(r)).not.toContain(TRESOR);
+    });
+
+    it('Missbrauch: spaeter Stand, spaetes Konto und spaetes Menschsein der vorigen Wallet gelten nicht fuer die neue', async () => {
+      const { getBalance, getWirtschaftKonto } = require('@/lib/api');
+      const [stand, konto, mensch] = [spaeter(), spaeter(), spaeter()];
+      require('@/lib/tresor').tresorStand.mockImplementationOnce(() => stand.p);
+      getWirtschaftKonto.mockImplementationOnce(() => konto.p);
+      getBalance.mockImplementationOnce(() => mensch.p).mockImplementationOnce(() => mensch.p);
+      const r = await seite();
+      mockAdresse.mockImplementation(async () => TRESOR_B);
+      await wechsle(r, WALLET_B);
+      expect(text(r)).toContain('10.0000');
+      await act(async () => {
+        stand.schicke({ ab: 1, nonce: '0', guthaben: 99 });
+        konto.schicke({ art: 'mensch', guthaben: 99, aktiv: true, gleichgewicht: true });
+        mensch.schicke({ is_human: true });
+      });
+      await fertig();
+      expect(text(r)).toContain('10.0000');
+      expect(text(r)).not.toContain('99.0000');
+      expect(mitId(r, 'tresor-mensch-da')).toHaveLength(0);
+      // Mit dem Konto der vorigen (keine Gebuehr) gingen die 10 ganz hinaus.
+      const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+      await act(async () => {
+        mitId(r, 'tresor-an')[0].props.onChangeText(AN);
+        mitId(r, 'tresor-betrag')[0].props.onChangeText('10');
+      });
+      await act(async () => void mitId(r, 'tresor-senden')[0].props.onPress());
+      expect(alert).not.toHaveBeenCalled();
+      expect(text(r)).toContain(SENDE_FEHLER_TEXT.guthaben);
+    });
+
+    it('meldet ein Senden der vorigen Wallet erst nach dem Wechsel kein_tresor, oeffnet sich bei der neuen kein Einrichten', async () => {
+      const spaet = spaeter();
+      mockSenden.mockImplementation(() => spaet.p);
+      const r = await seite();
+      const { lauf } = await senden(r);
+      mockAdresse.mockImplementation(async () => TRESOR_B);
+      await wechsle(r, WALLET_B);
+      await act(async () => {
+        spaet.schicke({ ok: false, meldung: 'kein_tresor' });
+        await lauf;
+      });
+      await fertig();
+      expect(text(r)).toContain(TRESOR_B);
+      expect(mitId(r, 'tresor-phrase')).toHaveLength(0);
     });
 
     it('solange der Tresor der neuen Wallet laedt, steht der alte nicht da', async () => {
