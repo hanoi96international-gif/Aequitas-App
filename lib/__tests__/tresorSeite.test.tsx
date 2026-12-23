@@ -685,6 +685,82 @@ describe('Tresor-Seite: Senden', () => {
       expect(text(r)).not.toContain(absage);
     });
 
+    it('Missbrauch: die Warnung eines unfertigen Entfernens bleibt auch, wenn die Person das naechste abbricht oder sendet und einzahlt; mit der Wallet geht sie', async () => {
+      mockSigner = { ...WALLET_A, sendTransaction: jest.fn(async () => undefined) } as any;
+      const r = await seite();
+      await nachDerFrist(r);
+      const einmal = () => expect(text(r).split('tresor.entfernenHalb')).toHaveLength(2);
+      await act(async () => (await nocheinmal(r))[2].find((k: any) => k.text === 'common.cancel').onPress());
+      await fertig();
+      einmal();
+      await druecke(r, 'tresor-neu-zurueck');
+      expect(text(r)).toContain(TRESOR);
+      einmal();
+      await act(async () => void mitId(r, 'tresor-einzahlen-betrag')[0].props.onChangeText('x'));
+      await druecke(r, 'tresor-einzahlen');
+      expect(text(r)).toContain('wallet.enterAmount');
+      einmal();
+      await act(async () => void mitId(r, 'tresor-einzahlen-betrag')[0].props.onChangeText('1'));
+      (Alert.alert as jest.Mock).mockClear();
+      await druecke(r, 'tresor-einzahlen');
+      await act(async () => knopf('tresor.einzahlenKnopf')((Alert.alert as jest.Mock).mock.calls[0]));
+      await fertig();
+      expect(text(r)).toContain('tresor.fertig');
+      einmal();
+      for (const [ergebnis, key] of [
+        [{ ok: false, meldung: 'unklar' }, 'wallet.unklar'],
+        [GEBUCHT, 'tresor.fertig'],
+      ] as const) {
+        mockSenden.mockResolvedValueOnce(ergebnis);
+        (Alert.alert as jest.Mock).mockClear();
+        const { lauf } = await senden(r);
+        await act(async () => void (await lauf));
+        await fertig();
+        expect(text(r)).toContain(key);
+        einmal();
+      }
+      await wechsle(r);
+      expect(text(r)).toContain('tresor.fertig');
+      expect(text(r)).not.toContain('tresor.entfernenHalb');
+    });
+
+    it.each([
+      ['gelingt', 'tresor.fertig', 'tresor.entfernenHalb'],
+      ['scheitert', 'tresor.entfernenHalb', 'tresor.fertig'],
+    ] as const)('endet das Loeschen spaet und %s, steht "noch nicht fertig" nicht mehr da', async (ende, da, nicht) => {
+      const { tresorEinrichten } = require('@/lib/tresor');
+      const r = await seite();
+      const weg = await nachDerFrist(r);
+      tresorEinrichten.mockRejectedValueOnce(new Error('tresor_einrichten_wartet'));
+      await act(async () => void mitId(r, 'tresor-phrase')[0].props.onChangeText(Array(12).fill('wort').join(' ')));
+      await druecke(r, 'tresor-einrichten');
+      expect(text(r)).toContain('tresor.einrichtenWartet');
+      await act(async () => weg[ende]());
+      await fertig();
+      expect(text(r)).not.toContain('tresor.einrichtenWartet');
+      expect(text(r).split(da)).toHaveLength(2);
+      expect(text(r)).not.toContain(nicht);
+    });
+
+    it('Missbrauch: das spaete Ende eines ersten Entfernens gilt nicht fuer ein zweites, das noch wartet', async () => {
+      const { tresorEinrichten } = require('@/lib/tresor');
+      const r = await seite();
+      const erstes = await nachDerFrist(r);
+      vergisst(() => new Promise(() => {}));
+      await bestaetige(await nocheinmal(r));
+      expect(text(r)).not.toContain('tresor.entfernenHalb');
+      await act(async () => void jest.advanceTimersByTime(120_000));
+      await fertig();
+      tresorEinrichten.mockRejectedValueOnce(new Error('tresor_einrichten_wartet'));
+      await act(async () => void mitId(r, 'tresor-phrase')[0].props.onChangeText(Array(12).fill('wort').join(' ')));
+      await druecke(r, 'tresor-einrichten');
+      await act(async () => erstes.gelingt());
+      await fertig();
+      expect(text(r)).toContain('tresor.einrichtenWartet');
+      expect(text(r)).toContain('tresor.entfernenHalb');
+      expect(text(r)).not.toContain('tresor.fertig');
+    });
+
     it('Missbrauch: endet das Loeschen spaet und haengt dann das Lesen, steht die alte Adresse auch nach "Abbrechen" nicht mehr da', async () => {
       const r = await seite();
       const weg = await nachDerFrist(r);

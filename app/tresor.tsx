@@ -44,7 +44,7 @@ import { WALLET_MELDUNG_MAX, fehlerMeldung } from '@/lib/quantenS';
  * Was die Seite unten meldet. entfernt: kommt von einem Entfernen und bleibt
  * beim Oeffnen und Schliessen des Einrichtens stehen. tresor: der Tresor, aus
  * oder in den gesendet wurde. halb: die Warnung eines unfertigen Entfernens, die
- * unter einer Absage des Einrichtens stehen bleibt.
+ * darunter stehen bleibt.
  */
 interface Meldung {
   ok: boolean;
@@ -56,6 +56,8 @@ interface Meldung {
 
 /** Die Warnung eines unfertigen Entfernens in m, sonst null. */
 const unfertig = (m: Meldung | null): Meldung | null => m?.halb ?? (m?.entfernt && !m.ok ? m : null);
+/** m ohne die Warnung darunter. */
+const ohneWarnung = (m: Meldung | null): Meldung | null => m && { ...m, halb: undefined };
 
 /** Wo das Menschsein steht und ob der Umzug in den Tresor moeglich ist. */
 interface MenschStand {
@@ -129,7 +131,7 @@ export default function Tresor() {
   useEffect(() => {
     walletJetzt.current = signer?.address;
     setNeuEinrichten(false);
-    setMeldung((m) => (m?.entfernt ? null : m));
+    setMeldung((m) => (m?.entfernt ? null : ohneWarnung(m)));
     zeige(null);
     return () => {
       walletJetzt.current = undefined;
@@ -184,6 +186,14 @@ export default function Tresor() {
   const ab = stand?.ab ?? 0;
   const aktiv = ab > 0 && ab <= jetzt;
 
+  /**
+   * Meldet neu. Die Warnung eines unfertigen Entfernens bleibt darunter stehen,
+   * bis der Tresor wieder eingerichtet oder entfernt ist oder die Wallet
+   * wechselt.
+   */
+  const melde = (neu: Meldung) => setMeldung((m) => ({ ...neu, halb: unfertig(m) ?? undefined }));
+  const absage = (text: string) => melde({ ok: false, text });
+
   function neuOeffnen(an: boolean) {
     setPhrase('');
     setMeldung((m) => unfertig(m) ?? (m?.entfernt ? m : null));
@@ -225,7 +235,7 @@ export default function Tresor() {
     if (!signer) return;
     const wallet = signer.address;
     setLaeuft(true);
-    setMeldung(null);
+    setMeldung(unfertig);
     const s = adresse ? await tresorStand(adresse) : null;
     if (walletJetzt.current !== wallet) return setLaeuft(false);
     const liegtDort = mensch?.tresorMensch ?? null;
@@ -236,7 +246,7 @@ export default function Tresor() {
     ];
     if (!(await fragen(frage.join('\n\n'), t('wallet.remove')))) return;
     if (walletJetzt.current === wallet) await vergessen(wallet);
-    else setMeldung({ ok: false, text: t('common.failedTryAgain') });
+    else absage(t('common.failedTryAgain'));
     setLaeuft(false);
   }
 
@@ -260,6 +270,7 @@ export default function Tresor() {
     };
     const weg = tresorVergessen(wallet);
     leeren(false);
+    setMeldung(null);
     setPhrase('');
     try {
       await withTimeout(weg, TIMEOUT_MS, 'tresor_frist');
@@ -270,12 +281,17 @@ export default function Tresor() {
         setNeuEinrichten(true);
       }
       if (e?.code === 'TIMEOUT') {
+        // Ein Einrichten wurde abgewiesen, weil dieses Entfernen noch lief.
+        const wartet = (m: Meldung | null) => m?.halb === halb && m.text === t('tresor.einrichtenWartet');
         const spaet = () => {
           leeren(false);
-          setMeldung((m) => (m === halb ? fertig : m?.halb === halb ? { ok: false, text: m.text } : m));
+          setMeldung((m) => (m === halb || wartet(m) ? fertig : m?.halb === halb ? ohneWarnung(m) : m));
           laden();
         };
-        weg.then(spaet, laden);
+        weg.then(spaet, () => {
+          setMeldung((m) => (wartet(m) ? halb : m));
+          laden();
+        });
       }
     }
     laden();
@@ -287,14 +303,7 @@ export default function Tresor() {
     const p = phrase;
     setPhrase('');
     setLaeuft(true);
-    // Die Warnung eines unfertigen Entfernens bleibt, bis der Tresor wieder
-    // eingerichtet ist; eine Absage steht davor.
     setMeldung(unfertig);
-    const absage = (text: string) =>
-      setMeldung((m) => {
-        const halb = unfertig(m);
-        return halb ? { ok: false, text, entfernt: true, halb } : { ok: false, text };
-      });
     // Vorher geholt: Entfernt die Person waehrenddessen eine Wallet oder einen Tresor, entsteht keiner.
     const marke = tresorMarke();
     try {
@@ -329,7 +338,7 @@ export default function Tresor() {
     if (!signer || !adresse) return;
     const wei = parseAEQToWei(einzahlen.replace(',', '.'));
     if (wei === null || wei <= 0n) {
-      setMeldung({ ok: false, text: t('wallet.enterAmount') });
+      melde({ ok: false, text: t('wallet.enterAmount') });
       return;
     }
     const marke = tresorMarke();
@@ -342,18 +351,18 @@ export default function Tresor() {
           // (sein Schluessel kann weg sein, auch wenn die Adresse noch gemerkt
           // ist), oder die Seite zeigt diesen nicht mehr.
           if (tresorMarke() !== marke || adresseJetzt.current !== adresse) {
-            setMeldung({ ok: false, text: t('common.failedTryAgain') });
+            melde({ ok: false, text: t('common.failedTryAgain') });
             return;
           }
           setLaeuft(true);
-          setMeldung(null);
+          setMeldung(unfertig);
           try {
             await withTimeout(signer.sendTransaction({ to: adresse, value: wei }), TIMEOUT_MS, t('trade.signTimeout'));
             setEinzahlen('');
-            setMeldung({ ok: true, text: t('tresor.fertig'), tresor: adresse });
+            melde({ ok: true, text: t('tresor.fertig'), tresor: adresse });
             setTimeout(laden, 3000);
           } catch (e: any) {
-            setMeldung({ ok: false, text: sendeFehlerText(e, t), tresor: adresse });
+            melde({ ok: false, text: sendeFehlerText(e, t), tresor: adresse });
           } finally {
             setLaeuft(false);
           }
@@ -368,7 +377,7 @@ export default function Tresor() {
     const von = adresse;
     const p = pruefeSenden({ an, betrag, eigene: [wallet, adresse], guthaben: stand ? stand.guthaben : null, konto });
     if (!p.ok) {
-      setMeldung({ ok: false, text: t(SENDE_FEHLER_TEXT[p.fehler]) });
+      melde({ ok: false, text: t(SENDE_FEHLER_TEXT[p.fehler]) });
       return;
     }
     Alert.alert(
@@ -380,21 +389,21 @@ export default function Tresor() {
           text: t('tresor.sendenKnopf'),
           onPress: async () => {
             setLaeuft(true);
-            setMeldung(null);
+            setMeldung(unfertig);
             try {
               await senden(p.an, p.wei, von, (r) => {
                 if (r === 'unklar') {
                   // Eingereicht sein kann die Ueberweisung trotzdem.
-                  setMeldung({ ok: false, text: t('wallet.unklar'), tresor: von });
+                  melde({ ok: false, text: t('wallet.unklar'), tresor: von });
                 } else if (r.ok) {
                   setAn('');
                   setBetrag('');
-                  setMeldung({ ok: true, text: t('tresor.fertig'), tresor: von });
+                  melde({ ok: true, text: t('tresor.fertig'), tresor: von });
                   setTimeout(laden, 3000);
                 } else {
                   if (r.meldung === 'kein_tresor' && walletJetzt.current === wallet) setNeuEinrichten(true);
                   const f = tresorFehler(r);
-                  setMeldung({ ok: false, text: t(f.key, f.grund !== undefined ? { grund: f.grund } : undefined), tresor: von });
+                  melde({ ok: false, text: t(f.key, f.grund !== undefined ? { grund: f.grund } : undefined), tresor: von });
                   // Ein frueheres Senden ist oder kann gebucht sein: Guthaben
                   // neu laden, damit die Person es pruefen kann.
                   if (r.meldung === 'offen_gebucht' || r.meldung === 'offen_unklar') laden();
