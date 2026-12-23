@@ -1149,6 +1149,93 @@ describe('Seed auf dem Geraet: Geraetesperre und Wallet entfernen', () => {
     expect(eingereicht(f)).toHaveLength(0);
   });
 
+  describe('die Person entfernt die Wallet, waehrend das Einrichten laeuft', () => {
+    const AsyncStorage = require('@react-native-async-storage/async-storage').default;
+    const ADRESSE_NAME = 'aequitas_pq_tresor_' + WALLET + '.geraet';
+    // Haelt den ersten Aufruf fuer name an, bis weiter() laeuft; erreicht: er wartet.
+    const anhalten = (f: jest.Mock, name: string) => {
+      const bisher = f.getMockImplementation()!;
+      let weiter = (_?: Error) => {};
+      let da = () => {};
+      const erreicht = new Promise<void>((r) => (da = r));
+      const tor = new Promise<void>((ja, nein) => (weiter = (e) => (e ? nein(e) : ja())));
+      let erster = true;
+      f.mockImplementation(async (k: string, ...rest: unknown[]) => {
+        if (erster && k === name) {
+          erster = false;
+          da();
+          await tor;
+        }
+        return bisher(k, ...rest);
+      });
+      return { erreicht, weiter };
+    };
+    afterEach(() => {
+      AsyncStorage.removeItem.mockImplementation(async (k: string) => void mockAsyncAblage.delete(k));
+    });
+    const nichtsLiegt = () => {
+      expect([...SecureStore.__speicher.keys()]).toEqual([]);
+      expect([...mockAsyncAblage.keys()]).toEqual([]);
+    };
+
+    // Zugriffe auf denselben Namen laufen nacheinander (geraetSpeicher.ts):
+    // Das Loeschen der Adresse wartet hier auf ihr Schreiben.
+    it('Missbrauch: genau beim Merken der Adresse: das Einrichten wirft, nichts bleibt liegen', async () => {
+      const halt = anhalten(SecureStore.setItemAsync, ADRESSE_NAME);
+      const fertig = tresorEinrichten(PHRASE, WALLET).catch((e) => e);
+      await halt.erreicht;
+      // Wartete das Einrichten nicht auf die Adresse, waere es jetzt fertig.
+      await new Promise((r) => setTimeout(r, 20));
+      const entfernt = tresorVergessen(WALLET);
+      halt.weiter();
+      expect(String(await fertig)).toContain('entfernt');
+      await entfernt;
+      nichtsLiegt();
+    });
+
+    it('Missbrauch: das Einrichten wird fertig, waehrend das Entfernen noch loescht: nichts bleibt liegen', async () => {
+      const seed = anhalten(SecureStore.setItemAsync, SEED_NAME);
+      const fertig = tresorEinrichten(PHRASE, WALLET).catch((e) => e);
+      await seed.erreicht;
+      // Seed und Adresse sind geloescht, die Spur ist der letzte Schritt.
+      const spur = anhalten(AsyncStorage.removeItem, 'aequitas.tresor.spur.' + ethers.id(WALLET).slice(2, 34));
+      const entfernt = tresorVergessen(WALLET);
+      await spur.erreicht;
+      seed.weiter();
+      expect(String(await fertig)).toContain('entfernt');
+      spur.weiter();
+      await entfernt;
+      nichtsLiegt();
+    });
+
+    it('Missbrauch: scheitert danach das Merken der Adresse, ist der Seed trotzdem weg', async () => {
+      const seed = anhalten(SecureStore.setItemAsync, SEED_NAME);
+      const fertig = tresorEinrichten(PHRASE, WALLET).catch((e) => e);
+      await seed.erreicht;
+      await tresorVergessen(WALLET);
+      anhalten(SecureStore.setItemAsync, ADRESSE_NAME).weiter(new Error('Keystore'));
+      seed.weiter();
+      expect(String(await fertig)).toContain('entfernt');
+      nichtsLiegt();
+    });
+
+    it('Missbrauch: ein zweites Einrichten wirft, solange das erste wartet, und aendert nichts; danach geht es wieder, auch nach einem Fehler', async () => {
+      const zweite = ethers.Wallet.createRandom();
+      for (const grund of [undefined, new Error('Keystore')]) {
+        const halt = anhalten(SecureStore.setItemAsync, SEED_NAME);
+        const erstes = tresorEinrichten(PHRASE, WALLET).catch((e) => e);
+        await halt.erreicht;
+        const vorher = JSON.stringify([[...SecureStore.__speicher], [...mockAsyncAblage]]);
+        await expect(tresorEinrichten(zweite.mnemonic!.phrase, zweite.address)).rejects.toThrow('wartet noch');
+        expect(JSON.stringify([[...SecureStore.__speicher], [...mockAsyncAblage]])).toBe(vorher);
+        halt.weiter(grund);
+        if (grund) expect(await erstes).toBe(grund);
+        else expect(await erstes).toMatch(/^0x[0-9a-f]{40}$/);
+        expect(await tresorEinrichten(PHRASE, WALLET)).toMatch(/^0x[0-9a-f]{40}$/);
+      }
+    });
+  });
+
   it('ohne Adresse loescht es nur Seed und Merker', async () => {
     SecureStore.canUseBiometricAuthentication.mockImplementation(() => true);
     const adresse = await tresorEinrichten(PHRASE, WALLET);

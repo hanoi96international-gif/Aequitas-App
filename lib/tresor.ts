@@ -75,6 +75,9 @@ const OFFEN_MERK = 'aequitas_pq_offen_';
 /** Zaehlt die Aufrufe von tresorVergessen; daran erkennt tresorEinrichten, dass die Wallet inzwischen entfernt wurde. */
 let vergessen = 0;
 
+/** Ob ein Einrichten noch auf das Geraet wartet: Dann beginnt kein zweites (tresorEinrichten). */
+let einrichtenLaeuft = false;
+
 /** Name der Spur fuer diese Wallet: SPUR und 32 Hex-Zeichen aus dem Hash der Wallet. */
 function spurName(wallet: string): string {
   return SPUR + ethers.id(wallet.trim().toLowerCase()).slice(2, 34);
@@ -134,7 +137,11 @@ export function tresorTxHash(nachricht: string): string {
  *
  * Hat die Person inzwischen eine Wallet entfernt (tresorVergessen lief, etwa
  * waehrend das Geraet auf die Biometrie wartete), loescht die Funktion am Ende
- * wieder, was sie geschrieben hat, und wirft.
+ * wieder, was sie geschrieben hat, und wirft, auch wenn das Ablegen scheiterte.
+ *
+ * Solange ein Einrichten auf das Geraet wartet, wirft jedes weitere, bevor es
+ * etwas aendert: Das erste ueberschriebe sonst spaeter den Seed des zweiten
+ * oder loeschte ihn beim Aufraeumen. Der Seed gilt fuer das ganze Geraet.
  */
 export async function tresorEinrichten(phrase: string, wallet: string): Promise<string | null> {
   let w: ethers.HDNodeWallet;
@@ -146,8 +153,28 @@ export async function tresorEinrichten(phrase: string, wallet: string): Promise<
   if (w.address.toLowerCase() !== wallet.toLowerCase()) return null;
   const seed = pqSeed(phrase);
   const adresse = tresorAdresseAusSchluessel(tresorSchluessel(seed).publicKey);
-  const kannBio = SecureStore.canUseBiometricAuthentication();
+  if (einrichtenLaeuft) throw new Error('Das Einrichten eines Tresors wartet noch auf das Geraet');
+  einrichtenLaeuft = true;
   const vorher = vergessen;
+  try {
+    let gescheitert: { grund: unknown } | null = null;
+    await tresorAblegen(seed, adresse, wallet).catch((grund: unknown) => {
+      gescheitert = { grund };
+    });
+    if (vergessen !== vorher) {
+      await tresorVergessen(wallet);
+      throw new Error('Wallet beim Einrichten des Tresors entfernt');
+    }
+    if (gescheitert) throw (gescheitert as { grund: unknown }).grund;
+    return adresse;
+  } finally {
+    einrichtenLaeuft = false;
+  }
+}
+
+/** Legt Seed, Merker, Spur und Adresse ab, in der Reihenfolge, die tresorEinrichten beschreibt. */
+async function tresorAblegen(seed: Uint8Array, adresse: string, wallet: string): Promise<void> {
+  const kannBio = SecureStore.canUseBiometricAuthentication();
   const merk = ADRESSE_MERK + wallet.toLowerCase();
   // Ein unlesbarer Eintrag gilt als vorhanden.
   if ((await geraetLesen(merk).catch(() => '')) !== null) {
@@ -164,11 +191,6 @@ export async function tresorEinrichten(phrase: string, wallet: string): Promise<
   if (kannBio) await geraetSchreiben(SEED_BIO_MERK, '1');
   await eigeneAblage().schreiben(spurName(wallet), '1');
   await geraetSchreiben(merk, adresse);
-  if (vergessen !== vorher) {
-    await tresorVergessen(wallet);
-    throw new Error('Wallet beim Einrichten des Tresors entfernt');
-  }
-  return adresse;
 }
 
 /**

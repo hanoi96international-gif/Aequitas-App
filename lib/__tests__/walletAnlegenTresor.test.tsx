@@ -192,6 +192,40 @@ describe('WalletContext: der Tresor kommt mit der Wallet', () => {
     });
   });
 
+  // N1 der Nachpruefung: Der Seed gilt fuer das ganze Geraet; das haengende
+  // Einrichten der entfernten Wallet darf den Tresor der naechsten nicht treffen.
+  it.each([
+    ['dann eine andere Wallet importiert', FREMD],
+    ['dann dieselbe Wallet wieder importiert', PHRASE],
+  ])('Missbrauch: Wallet entfernt, %s, dann antwortet das Geraet: nie eine Tresor-Adresse ohne ihren Schluessel', async (_name, zweite) => {
+    let weiter = () => {};
+    mockWartet.set(SEED_NAME, new Promise((r) => (weiter = r)));
+    jest.useFakeTimers();
+    try {
+      await act(async () => {
+        const fertig = kontext.createLocalWallet(PHRASE);
+        await jest.advanceTimersByTimeAsync(TRESOR_FRIST_MS + 1000);
+        await fertig;
+      });
+    } finally {
+      jest.useRealTimers();
+    }
+    expect(await tun(() => kontext.disconnectWallet())).toBeNull();
+    mockWartet.delete(SEED_NAME); // nur das erste Schreiben haengt
+    expect(await tun(() => kontext.importLocalWallet(zweite))).toBeNull();
+    const adresse = ethers.Wallet.fromPhrase(zweite).address;
+    expect(kontext.address).toBe(adresse);
+    await act(async () => {
+      weiter();
+      await new Promise((r) => setTimeout(r, 50));
+    });
+    // "keiner": Der Wallet-Tab bietet das Einrichten an, und es gelingt.
+    expect(mockAblage.has(SEED_NAME)).toBe(false);
+    expect(await tresorAdresseGelesen(adresse)).toBeNull();
+    expect(await tresorEinrichten(zweite, adresse)).toBe(tresorZu(zweite));
+    expect(mockAblage.get(SEED_NAME)).toBe(seedZu(zweite));
+  });
+
   it('haengt schon das Lesen der Ablage, faengt das Einrichten nach der Frist nicht mehr an', async () => {
     const AsyncStorage = require('@react-native-async-storage/async-storage').default;
     let weiter = (_: string[]) => {};
