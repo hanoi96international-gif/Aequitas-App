@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Prueft im Release-Bau (build-apk.yml), dass die App keine Android-Sicherung
+# Prueft nach dem Bau (build-apk.yml), dass die App keine Android-Sicherung
 # und keine Uebertragung auf ein anderes Geraet erlaubt.
 #
 # plugins/withKeineSicherung.js setzt das beim Erzeugen von android/. Erst im
@@ -16,7 +16,7 @@
 # Alles andere bricht ab.
 #
 # Aufruf: sicherung_pruefen.sh MANIFEST XMLORDNER PLUGIN
-#   MANIFEST  = zusammengefuehrtes AndroidManifest.xml des Release-Baus
+#   MANIFEST  = zusammengefuehrtes AndroidManifest.xml der gebauten Variante
 #   XMLORDNER = android/app/src/main/res/xml
 #   PLUGIN    = plugins/withKeineSicherung.js
 set -euo pipefail
@@ -40,7 +40,7 @@ genau_einmal() {
   local name="$1" wert="$2" n
   n="$(printf '%s' "$anwendung" | grep -oE "[[:space:]]$name=\"[^\"]*\"" | wc -l | tr -d ' ')"
   [ "$n" = 1 ] || fehler "<application> hat $name $n-mal, erwartet genau einmal"
-  printf '%s' "$anwendung" | grep -qF " $name=\"$wert\"" || fehler "<application> hat nicht $name=\"$wert\""
+  grep -qF " $name=\"$wert\"" <<< "$anwendung" || fehler "<application> hat nicht $name=\"$wert\""
 }
 genau_einmal 'android:allowBackup' 'false'
 genau_einmal 'android:dataExtractionRules' '@xml/aequitas_keine_uebertragung'

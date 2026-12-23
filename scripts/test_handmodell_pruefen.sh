@@ -55,6 +55,11 @@ paket "$t/a.apk" "$APK=$t/modell" classes.dex="$t/anderes"; soll an "APK mit Mod
 paket "$t/b.apk" -0 "$APK=$t/modell"; soll an "APK, Modell ohne Kompression" "$t/b.apk"
 paket "$t/c.aab" "$AAB=$t/modell" base/dex/classes.dex="$t/anderes"; soll an "AAB mit Modell" "$t/c.aab"
 summe "$SHA  hand_landmarker.task"; soll an "Summendatei ohne Zeilenende" "$t/a.apk" "$t/s2"
+# Viele Eintraege nach dem Modell, wie in einer echten APK: mehr als eine Pipe
+# fasst (64 KB). Die Suche darf nicht am eigenen fruehen Ende scheitern.
+viele=(); for i in $(seq 1 3000); do viele+=("res/drawable-xxhdpi-v4/bild_mit_langem_namen_$i.png=$t/leer"); done
+paket "$t/d.apk" "$APK=$t/modell" "${viele[@]}"; soll an "APK mit 3000 Eintraegen nach dem Modell" "$t/d.apk"
+paket "$t/d2.apk" "${viele[@]}" classes.dex="$t/anderes"; soll ab "APK mit 3000 Eintraegen ohne Modell" "$t/d2.apk"
 
 # Falsches Modell
 paket "$t/f1.apk" "$APK=$t/anderes"; soll ab "anderes Modell" "$t/f1.apk"

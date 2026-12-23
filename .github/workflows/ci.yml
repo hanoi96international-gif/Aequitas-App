@@ -61,3 +61,5 @@ jobs:
       - run: bash scripts/test_handmodell_pruefen.sh
       # Android-Sicherung aus (build-apk.yml) mit Missbrauchsfaellen.
       - run: bash scripts/test_sicherung_pruefen.sh
+      # Keine unnoetigen Rechte im Manifest (build-apk.yml) mit Missbrauchsfaellen.
+      - run: bash scripts/test_berechtigungen_pruefen.sh

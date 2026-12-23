@@ -6,7 +6,8 @@
 // aus Bibliotheken (expo-audio, expo-camera, expo-sensors, expo-file-system)
 // und der Expo-Vorlage. app.json entfernt sie jetzt (blockedPermissions), und
 // der Build prueft das fertige Manifest (build-apk.yml, "Berechtigungen
-// pruefen"). Dieser Test haelt beides fest: die Sperrliste und dass der Code
+// pruefen"). Dieser Test haelt fest: die Sperrliste, den Aufruf im Build (die
+// Variante entscheidet, wie streng er prueft) und dass der Code
 // keine Funktion benutzt, die eines der gesperrten Rechte braeuchte -- sonst
 // stuerzte die App an dieser Stelle ab, statt um Erlaubnis zu fragen.
 import * as fs from 'fs';
@@ -50,7 +51,36 @@ function ohneKommentare(text: string): string {
   return text.replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|[^:])\/\/.*$/gm, '$1');
 }
 
+// Ein Schritt aus einem Workflow, ohne Kommentare und Einrueckung.
+function schritt(datei: string, name: string): string[] {
+  const text = fs.readFileSync(path.join(wurzel, '.github', 'workflows', datei), 'utf8');
+  const teile = text.split(/^ {6}- /m).filter((s) => s.startsWith(`name: ${name}\n`));
+  expect(teile).toHaveLength(1);
+  return teile[0].split('\n').map((z) => z.trim()).filter((z) => z !== '' && !z.startsWith('#'));
+}
+
 describe('Android-Berechtigungen', () => {
+  // Wortlaut des ganzen Schritts: kein "if:", kein "continue-on-error:", kein
+  // "|| true", und die Variante ist die gebaute.
+  it('build-apk.yml prueft das Manifest der gebauten Variante, die CI die Missbrauchsfaelle', () => {
+    expect(schritt('build-apk.yml', 'Berechtigungen pruefen')).toEqual([
+      'name: Berechtigungen pruefen',
+      'run: |',
+      "art='*elease*'",
+      `if [ "$VARIANT" = "debug" ]; then art='*ebug*'; fi`,
+      `manifest=$(find android/app/build/intermediates -path '*merged_manifest*' -path "$art" -name AndroidManifest.xml -print -quit)`,
+      'bash scripts/berechtigungen_pruefen.sh "$manifest" "$VARIANT"',
+      'echo "MANIFEST=$manifest" >> "$GITHUB_ENV"',
+    ]);
+    expect(schritt('build-apk.yml', 'Sicherung pruefen')).toEqual([
+      'name: Sicherung pruefen',
+      'run: bash scripts/sicherung_pruefen.sh "$MANIFEST" android/app/src/main/res/xml plugins/withKeineSicherung.js',
+    ]);
+    const bau = fs.readFileSync(path.join(wurzel, '.github', 'workflows', 'build-apk.yml'), 'utf8');
+    expect(bau.match(/^ *VARIANT: .*$/gm)?.map((z) => z.trim())).toEqual(["VARIANT: ${{ inputs.variant || 'release' }}"]);
+    expect(fs.readFileSync(path.join(wurzel, '.github', 'workflows', 'ci.yml'), 'utf8')).toMatch(/^ *(?:- )?run: bash scripts\/test_berechtigungen_pruefen\.sh$/m);
+  });
+
   it('verlangt nur Kamera und Geraete-Biometrie', () => {
     expect(android.permissions).toEqual(['USE_BIOMETRIC', 'USE_FINGERPRINT', 'CAMERA']);
   });
