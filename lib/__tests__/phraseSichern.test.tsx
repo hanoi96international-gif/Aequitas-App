@@ -76,7 +76,7 @@ afterEach(async () => {
   mockLesbar = true;
   await warte(ZWISCHENABLAGE_MS + LEER_HOECHSTENS_MS + LEER_NACHFRIST_MS);
   expect(hoerer).toHaveLength(0);
-  expect(geloggt.filter((z) => z.includes(PHRASE))).toEqual([]);
+  expect(geloggt.filter((z) => /wort\d/.test(z))).toEqual([]); // auch kein einzelnes Wort
   Platform.OS = system;
   jest.useRealTimers();
   jest.restoreAllMocks();
