@@ -1,8 +1,8 @@
 /**
  * lib/tresor.ts, Tresor mit eigener Phrase (QA1d, Teil 2): Eine Wallet ohne
  * Seed-Phrase bekommt ihren Tresor aus einer Phrase, die nicht zu ihr gehoert.
- * Sie gilt nur mit der Adresse, die die Person bestaetigt hat, und ersetzt nie
- * einen anderen Tresor der Wallet. Der sichere Speicher und die eigene Ablage
+ * Sie gilt nur mit der Adresse, die die Person bestaetigt hat, und ersetzt
+ * keinen anderen Tresor der Wallet, von dem das Geraet weiss. Der sichere Speicher und die eigene Ablage
  * sind Ersatz je Name.
  */
 const mockAblage = new Map<string, string>();
@@ -52,6 +52,7 @@ const MERK = 'aequitas_pq_tresor_' + WALLET.toLowerCase();
 const SEED_NAME = 'aequitas_pq_seed_v1';
 const seedText = (phrase: string) => ethers.hexlify(pqSeed(phrase)).slice(2);
 // Wie Android nach einem unlesbaren Eintrag: Die Adresse ist weg, die Spur steht.
+const SPUR_NAME = 'aequitas.tresor.spur.' + ethers.id(WALLET.toLowerCase()).slice(2, 34);
 const adresseWeg = () => [...mockAblage.keys()].filter((k) => k.startsWith(MERK)).forEach((k) => mockAblage.delete(k));
 const stand = () => JSON.stringify([[...mockAblage].sort(), [...mockAsyncAblage].sort()]);
 
@@ -100,9 +101,10 @@ describe('tresorEinrichtenEigen', () => {
     expect(mockAblage.get(SEED_NAME)).toBe(seedText(EIGENE));
   });
 
-  it('kennt das Geraet die Adresse nicht mehr, gilt eine eingegebene Phrase, eine neue nicht', async () => {
+  it('kennt das Geraet weder die Adresse noch ihren Hash, gilt eine eingegebene Phrase, eine neue nicht', async () => {
     await tresorEinrichtenEigen(EIGENE, WALLET, zu(EIGENE), true);
     adresseWeg();
+    mockAsyncAblage.set(SPUR_NAME, '1'); // Spur von vor dem Hash
     const vorher = stand();
     await expect(tresorEinrichtenEigen(ANDERE, WALLET, zu(ANDERE), true)).rejects.toThrow(TRESOR_ANDERER);
     expect(stand()).toBe(vorher);
@@ -119,13 +121,142 @@ describe('tresorEinrichtenEigen', () => {
     expect(await tresorAdresseGelesen(WALLET)).toBe(zu(EIGENE));
   });
 
-  it.each([true, false])('laesst sich der sichere Speicher nicht lesen, schreibt sie nichts (neu: %s)', async (neu) => {
+  describe('ein Eintrag, der sich nicht lesen laesst', () => {
     const SecureStore = require('expo-secure-store');
-    SecureStore.getItemAsync.mockImplementationOnce(async () => {
-      throw new Error('Schluesselbund gesperrt');
+    let gesperrt = 0;
+    // Jedes Lesen der gemerkten Adresse wirft, solange der Eintrag da ist, hoechstens `gesperrt` Mal.
+    beforeEach(() => {
+      gesperrt = Infinity;
+      SecureStore.getItemAsync.mockImplementation(async (k: string) => {
+        if (k.startsWith(MERK) && mockAblage.has(k) && gesperrt-- > 0) throw new Error('Schluesselbund gesperrt');
+        return mockAblage.get(k) ?? null;
+      });
     });
-    await expect(tresorEinrichtenEigen(EIGENE, WALLET, zu(EIGENE), neu)).rejects.toThrow('Schluesselbund gesperrt');
-    expect(mockAblage.size + mockAsyncAblage.size).toBe(0);
+    afterEach(() => SecureStore.getItemAsync.mockImplementation(async (k: string) => mockAblage.get(k) ?? null));
+
+    it.each([
+      ['die eigene Phrase', EIGENE, (p: string) => tresorEinrichtenEigen(p, WALLET, zu(p), false)],
+      ['die Phrase der Wallet', PHRASE, (p: string) => tresorEinrichten(p, WALLET)],
+    ])('dauerhaft: %s richtet den Tresor trotzdem wieder ein', async (_name, phrase, einrichten) => {
+      await einrichten(phrase);
+      mockAblage.delete(SEED_NAME);
+      await expect(tresorAdresseGelesen(WALLET)).rejects.toThrow('Schluesselbund gesperrt');
+      expect(await einrichten(phrase)).toBe(zu(phrase));
+      gesperrt = 0;
+      expect(await tresorAdresseGelesen(WALLET)).toBe(zu(phrase));
+      expect(mockAblage.get(SEED_NAME)).toBe(seedText(phrase));
+    });
+
+    it.each([true, false])('Missbrauch, dauerhaft: der Hash in der Spur schuetzt den bisherigen Tresor (neu: %s)', async (neu) => {
+      await tresorEinrichtenEigen(EIGENE, WALLET, zu(EIGENE), true);
+      const vorher = stand();
+      await expect(tresorEinrichtenEigen(ANDERE, WALLET, zu(ANDERE), neu)).rejects.toThrow(TRESOR_ANDERER);
+      await expect(tresorEinrichten(PHRASE, WALLET)).rejects.toThrow(TRESOR_ANDERER);
+      expect(stand()).toBe(vorher);
+    });
+
+    it.each([null, '1'])('Missbrauch, dauerhaft: eine neue Phrase schreibt nichts, wenn die Spur nichts sagt (%s)', async (spur) => {
+      await tresorEinrichtenEigen(EIGENE, WALLET, zu(EIGENE), true);
+      if (spur) mockAsyncAblage.set(SPUR_NAME, spur);
+      else mockAsyncAblage.clear();
+      const vorher = stand();
+      await expect(tresorEinrichtenEigen(ANDERE, WALLET, zu(ANDERE), true)).rejects.toThrow('Schluesselbund gesperrt');
+      expect(stand()).toBe(vorher);
+    });
+
+    it('einmal: das zweite Lesen gilt', async () => {
+      await tresorEinrichtenEigen(EIGENE, WALLET, zu(EIGENE), true);
+      mockAsyncAblage.set(SPUR_NAME, '1');
+      gesperrt = 1;
+      await expect(tresorEinrichtenEigen(ANDERE, WALLET, zu(ANDERE), false)).rejects.toThrow(TRESOR_ANDERER);
+    });
+  });
+
+  // M2 der Pruefung von App #232.
+  describe('bricht die Person die Biometrie ab', () => {
+    const SecureStore = require('expo-secure-store');
+    const abbrechen = () =>
+      SecureStore.setItemAsync.mockImplementationOnce(async () => {
+        throw new Error('User canceled the authentication');
+      });
+
+    it('Missbrauch: nach einem abgebrochenen erneuten Einrichten gilt weiter nur die Phrase des Tresors', async () => {
+      await tresorEinrichtenEigen(EIGENE, WALLET, zu(EIGENE), true);
+      abbrechen();
+      await expect(tresorEinrichtenEigen(EIGENE, WALLET, zu(EIGENE), false)).rejects.toThrow('User canceled');
+      await expect(tresorAdresseGelesen(WALLET)).rejects.toThrow('tresor_adresse_unlesbar');
+      const vorher = stand();
+      await expect(tresorEinrichtenEigen(ANDERE, WALLET, zu(ANDERE), false)).rejects.toThrow(TRESOR_ANDERER);
+      await expect(tresorEinrichten(PHRASE, WALLET)).rejects.toThrow(TRESOR_ANDERER);
+      expect(stand()).toBe(vorher);
+      expect(await tresorEinrichtenEigen(EIGENE, WALLET, zu(EIGENE), false)).toBe(zu(EIGENE));
+    });
+
+    it('auch bei einem Tresor von vor dem Hash, ohne dass ihn vorher jemand gelesen hat', async () => {
+      await tresorEinrichtenEigen(EIGENE, WALLET, zu(EIGENE), true);
+      mockAsyncAblage.set(SPUR_NAME, '1');
+      abbrechen();
+      await expect(tresorEinrichtenEigen(EIGENE, WALLET, zu(EIGENE), false)).rejects.toThrow('User canceled');
+      await expect(tresorEinrichtenEigen(ANDERE, WALLET, zu(ANDERE), false)).rejects.toThrow(TRESOR_ANDERER);
+    });
+
+    it('war der Tresor nicht mehr bekannt, sperrt ein Abbruch mit der falschen Phrase die richtige nicht aus', async () => {
+      await geraetSchreiben(MERK, 'unsinn');
+      abbrechen();
+      await expect(tresorEinrichtenEigen(ANDERE, WALLET, zu(ANDERE), false)).rejects.toThrow('User canceled');
+      expect(mockAsyncAblage.get(SPUR_NAME)).toBe('1');
+      expect(await tresorEinrichtenEigen(EIGENE, WALLET, zu(EIGENE), false)).toBe(zu(EIGENE));
+    });
+  });
+
+  it('scheitert beim ersten Einrichten nur das Merken der Adresse, gilt dieselbe Phrase danach (neu oder eingegeben), eine andere nicht', async () => {
+    const SecureStore = require('expo-secure-store');
+    const schreiben = SecureStore.setItemAsync.getMockImplementation();
+    for (const neu of [true, false]) {
+      mockAblage.clear();
+      mockAsyncAblage.clear();
+      SecureStore.setItemAsync.mockImplementation(async (k: string, v: string) => {
+        if (k.startsWith(MERK)) throw new Error('Schluesselbund voll');
+        return schreiben(k, v);
+      });
+      await expect(tresorEinrichtenEigen(EIGENE, WALLET, zu(EIGENE), true)).rejects.toThrow('Schluesselbund voll');
+      SecureStore.setItemAsync.mockImplementation(schreiben);
+      await expect(tresorEinrichtenEigen(ANDERE, WALLET, zu(ANDERE), neu)).rejects.toThrow(TRESOR_ANDERER);
+      expect(await tresorEinrichtenEigen(EIGENE, WALLET, zu(EIGENE), neu)).toBe(zu(EIGENE));
+    }
+  });
+
+  it('das Lesen der Adresse traegt den Hash in eine Spur von vor dem Hash ein', async () => {
+    await tresorEinrichtenEigen(EIGENE, WALLET, zu(EIGENE), true);
+    mockAsyncAblage.set(SPUR_NAME, '1');
+    expect(await tresorAdresseGelesen(WALLET)).toBe(zu(EIGENE));
+    adresseWeg();
+    await expect(tresorEinrichtenEigen(ANDERE, WALLET, zu(ANDERE), false)).rejects.toThrow(TRESOR_ANDERER);
+  });
+
+  it('Missbrauch: beginnt ein Einrichten, waehrend das Lesen den Hash nachtraegt, und bricht ab, bleibt die Spur ("nicht lesbar", nie "keiner")', async () => {
+    const SecureStore = require('expo-secure-store');
+    const AsyncStorage = require('@react-native-async-storage/async-storage').default;
+    await tresorEinrichtenEigen(EIGENE, WALLET, zu(EIGENE), true);
+    mockAsyncAblage.clear(); // Tresor von vor der Spur
+    let frage = () => {};
+    let abgebrochen: Promise<unknown> = Promise.resolve();
+    AsyncStorage.setItem.mockImplementationOnce(async (k: string, v: string) => {
+      const wartet = new Promise<void>((da) => {
+        SecureStore.setItemAsync.mockImplementationOnce(async () => {
+          da();
+          await new Promise<void>((f) => (frage = f));
+          throw new Error('User canceled the authentication');
+        });
+      });
+      abgebrochen = tresorEinrichtenEigen(EIGENE, WALLET, zu(EIGENE), false).catch((e) => e);
+      await wartet; // Die Adresse ist jetzt geloescht, das Geraet fragt noch.
+      mockAsyncAblage.set(k, v);
+    });
+    expect(await tresorAdresseGelesen(WALLET)).toBe(zu(EIGENE));
+    frage();
+    expect(await abgebrochen).toBeInstanceOf(Error);
+    await expect(tresorAdresseGelesen(WALLET)).rejects.toThrow('tresor_adresse_unlesbar');
   });
 
   it('laesst sich die Spur nicht lesen, gilt eine neue Phrase nicht', async () => {
@@ -180,6 +311,12 @@ describe('tresorEinrichten neben einem Tresor mit eigener Phrase', () => {
     const vorher = stand();
     await expect(tresorEinrichten(PHRASE, WALLET)).rejects.toThrow(TRESOR_ANDERER);
     expect(stand()).toBe(vorher);
+  });
+
+  it('kennt das Geraet die Adresse nicht mehr, ersetzt die Phrase der Wallet ihn auch dann nicht', async () => {
+    await tresorEinrichtenEigen(EIGENE, WALLET, zu(EIGENE), true);
+    adresseWeg();
+    await expect(tresorEinrichten(PHRASE, WALLET)).rejects.toThrow(TRESOR_ANDERER);
   });
 
   it('kennt das Geraet die Adresse nicht mehr, richtet die Phrase der Wallet ihren Tresor ein', async () => {

@@ -485,15 +485,15 @@ describe('Nr. 137: Spur des Tresors in der eigenen Ablage', () => {
     SecureStore.deleteItemAsync.mockImplementation(async (k: string) => void SecureStore.__speicher.delete(k));
   });
 
-  it('Einrichten legt genau eine Spur an: Name mit Hash der Wallet, Wert "1", keine Adresse, kein Seed', async () => {
+  it('Einrichten legt genau eine Spur an: Name mit Hash der Wallet, Wert mit Hash der Tresor-Adresse, keine Adresse, kein Seed', async () => {
     const a = (await tresorEinrichten(PHRASE, WALLET))!;
     expect(spuren()).toHaveLength(1);
     const [name] = spuren();
     expect(name).toMatch(SPUR);
-    expect(mockAsyncAblage.get(name)).toBe('1');
+    expect(mockAsyncAblage.get(name)).toBe(ethers.id(a).slice(2, 34));
     const seed = SecureStore.__speicher.get('aequitas_pq_seed_v1');
     for (const geheim of [WALLET.slice(2), a.slice(2), seed]) {
-      expect(name).not.toContain(geheim.slice(0, 16));
+      expect(name + '|' + mockAsyncAblage.get(name)).not.toContain(geheim.slice(0, 16));
     }
     // Dieselbe Spur fuer jede Schreibweise der Wallet.
     await tresorEinrichten(PHRASE, ethers.getAddress(WALLET));
@@ -561,16 +561,19 @@ describe('Nr. 137: Spur des Tresors in der eigenen Ablage', () => {
     expect(await tresorAdresseGelesen(WALLET)).toBe(a);
   });
 
-  it('laesst sich die Adresse vor dem Einrichten nicht lesen, wirft es und aendert nichts', async () => {
+  it('laesst sich die Adresse vor dem Einrichten nicht lesen, gilt sie als vorhanden: Spur statt "keiner"', async () => {
     const a = await tresorEinrichten(PHRASE, WALLET);
-    const stand = () => JSON.stringify([[...SecureStore.__speicher], [...mockAsyncAblage]]);
-    const vorher = stand();
-    SecureStore.getItemAsync.mockImplementationOnce(async () => {
+    mockAsyncAblage.clear();
+    const gesperrt = async () => {
       throw new Error('Schluesselbund gesperrt');
+    };
+    SecureStore.getItemAsync.mockImplementationOnce(gesperrt).mockImplementationOnce(gesperrt);
+    SecureStore.setItemAsync.mockImplementationOnce(async () => {
+      throw new Error('User canceled the authentication');
     });
-    await expect(tresorEinrichten(PHRASE, WALLET)).rejects.toThrow('Schluesselbund gesperrt');
-    expect(stand()).toBe(vorher);
-    expect(await tresorAdresseGelesen(WALLET)).toBe(a);
+    await expect(tresorEinrichten(PHRASE, WALLET)).rejects.toThrow('User canceled');
+    await expect(tresorAdresseGelesen(WALLET)).rejects.toThrow('tresor_adresse_unlesbar');
+    expect(await tresorEinrichten(PHRASE, WALLET)).toBe(a);
   });
 
   it('ein gemerkter Eintrag, der keine Adresse ist, gilt als vorhanden: bricht das Einrichten ab, heisst der Tresor "nicht lesbar"', async () => {
