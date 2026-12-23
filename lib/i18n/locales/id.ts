@@ -176,7 +176,7 @@ const id: Translations = {
     unklar: "Tidak ada jawaban pasti dari jaringan. Transfer mungkin sudah sampai. Jika kamu mengirim lagi dari ponsel ini, aplikasi memeriksa dulu apakah sudah tercatat dan tidak membayar dua kali.",
     fachKonto: "Akun (brankas)",
     fachAlt: "Alamat lama",
-    kontoEinrichten: "Siapkan akunmu (brankas) agar bisa mengirim dan menerima dengan aman-kuantum. Kamu perlu frasa seed kamu sekali, atau buat frasa brankas tersendiri.",
+    kontoEinrichten: "Aplikasi ini hanya mengirim dengan aman-kuantum, dari akunmu (brankas). Siapkan dulu. Setelah itu setorkan saldomu ke sana. Kamu perlu frasa seed kamu sekali, atau buat frasa brankas tersendiri.",
     altInTresor: "Alamat lamamu menyimpan {betrag} AEQ. Masukkan ke akunmu (brankas) agar bisa dibelanjakan dengan aman-kuantum.",
     wcHinweis: "Dengan WalletConnect kamu masih mengirim dengan cara klasik. Untuk mengirim aman-kuantum, gunakan akun (brankas) dari wallet di aplikasi ini.",
     kontoUnlesbar: "Ponsel ini saat ini tidak dapat membaca apakah wallet ini punya akun (brankas). Sampai bisa, aplikasi tidak menampilkan alamat di sini dan tidak mengirim. Buka brankas dan siapkan lagi dengan frasa seed kamu atau frasa brankas tersendiri.",

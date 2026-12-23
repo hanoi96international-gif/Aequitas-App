@@ -184,6 +184,7 @@ export interface Translations {
     /** Faecher der Wallet (app/(tabs)/wallet.tsx, lib/walletFaecher.ts). */
     fachKonto: string;
     fachAlt: string;
+    /** Ohne Tresor sendet eine Wallet in der App nicht (sendeQuelle). */
     kontoEinrichten: string;
     /** {betrag}: Guthaben der alten Adresse. */
     altInTresor: string;

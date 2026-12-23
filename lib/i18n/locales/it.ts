@@ -176,7 +176,7 @@ const it: Translations = {
     unklar: "Nessuna risposta affidabile dalla rete. Il trasferimento potrebbe essere arrivato. Se invii di nuovo da questo telefono, l'app controlla prima se è stato registrato e non paga due volte.",
     fachKonto: "Conto (cassaforte)",
     fachAlt: "Vecchio indirizzo",
-    kontoEinrichten: "Configura il tuo conto (cassaforte) per inviare e ricevere in sicurezza quantistica. Ti serve una volta la tua frase seme, oppure crei una frase a parte per la cassaforte.",
+    kontoEinrichten: "Questa app invia solo in sicurezza quantistica, dal tuo conto (cassaforte). Configuralo prima. Poi versi lì il tuo saldo. Ti serve una volta la tua frase seme, oppure crei una frase a parte per la cassaforte.",
     altInTresor: "Il tuo vecchio indirizzo contiene {betrag} AEQ. Mettili nel tuo conto (cassaforte) per spenderli in sicurezza quantistica.",
     wcHinweis: "Con WalletConnect invii ancora in modo classico. Per inviare in sicurezza quantistica usa il conto (cassaforte) di un wallet in questa app.",
     kontoUnlesbar: "Questo telefono non riesce a leggere ora se questo wallet ha un conto (cassaforte). Fino ad allora l'app non mostra qui alcun indirizzo e non invia. Apri la cassaforte e configurala di nuovo con la tua frase seme o con la frase a parte della cassaforte.",

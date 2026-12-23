@@ -176,7 +176,7 @@ const fr: Translations = {
     unklar: "Pas de réponse fiable du réseau. Le virement est peut-être arrivé. Si tu envoies à nouveau depuis ce téléphone, l'app vérifie d'abord s'il a été enregistré et ne paie pas deux fois.",
     fachKonto: "Compte (coffre)",
     fachAlt: "Ancienne adresse",
-    kontoEinrichten: "Configure ton compte (coffre) pour envoyer et recevoir en sécurité quantique. Il te faut une fois ta phrase de récupération, ou tu crées une phrase à part pour le coffre.",
+    kontoEinrichten: "Cette application n'envoie plus qu'en sécurité quantique, depuis ton compte (coffre). Configure-le d'abord. Tu y verses ensuite ton solde. Il te faut une fois ta phrase de récupération, ou tu crées une phrase à part pour le coffre.",
     altInTresor: "Ton ancienne adresse contient {betrag} AEQ. Mets-les dans ton compte (coffre) pour les dépenser en sécurité quantique.",
     wcHinweis: "Avec WalletConnect, tu envoies encore de façon classique. Pour envoyer en sécurité quantique, utilise le compte (coffre) d'un wallet dans cette app.",
     kontoUnlesbar: "Ce téléphone ne peut pas lire pour l'instant si ce wallet a un compte (coffre). D'ici là, l'app n'affiche ici aucune adresse et n'envoie rien. Ouvre le coffre et configure-le à nouveau avec ta phrase de récupération ou la phrase à part du coffre.",

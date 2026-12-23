@@ -258,7 +258,7 @@ export default function Wallet() {
     }
   }
 
-  // Klassisch senden: nur WalletConnect und eine Wallet in der App ohne Tresor (sendeQuelle).
+  // Klassisch senden: nur WalletConnect (sendeQuelle).
   function doSend() {
     if (!signer || quelle !== 'klassisch' || sendet.current) return;
     const ziel = sendTo.trim();
@@ -535,7 +535,7 @@ export default function Wallet() {
           </View>
         )}
 
-        {/* Senden: aus dem Konto (Tresor), klassisch nur WalletConnect und eine Wallet in der App ohne Tresor (sendeQuelle). */}
+        {/* Senden: aus dem Konto (Tresor), klassisch nur WalletConnect (sendeQuelle). */}
         <View style={S.card}>
           <Text style={S.cardTitle}>{quelle === 'tresor' ? t('tresor.senden').toLocaleUpperCase(lang) : t('wallet.sendAeq')}</Text>
           {mode === 'walletconnect' ? <Text style={[S.fachText, S.abstandUnten]}>{t('wallet.wcHinweis')}</Text> : null}

@@ -18,10 +18,8 @@ describe('sendeQuelle', () => {
   it('eine Wallet in der App mit Tresor sendet aus dem Tresor', () => {
     expect(sendeQuelle('local', DA)).toBe('tresor');
   });
-  it('eine Wallet in der App ohne Tresor sendet klassisch', () => {
-    expect(sendeQuelle('local', KEINER)).toBe('klassisch');
-  });
-  it('Missbrauch: solange offen ist, ob es einen Tresor gibt, sendet der Tab nicht', () => {
+  it('Missbrauch: ohne Tresor, und solange das offen ist, sendet eine Wallet in der App nicht, auch nicht klassisch', () => {
+    expect(sendeQuelle('local', KEINER)).toBe('keine');
     expect(sendeQuelle('local', LAEDT)).toBe('keine');
     expect(sendeQuelle('local', UNLESBAR)).toBe('keine');
   });

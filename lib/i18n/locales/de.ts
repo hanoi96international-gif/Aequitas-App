@@ -176,7 +176,7 @@ const de: Translations = {
     unklar: "Keine sichere Antwort vom Netzwerk. Die Überweisung kann angekommen sein. Sendest du von diesem Telefon erneut, prüft die App zuerst, ob sie gebucht ist, und zahlt dann nicht doppelt.",
     fachKonto: "Konto (Tresor)",
     fachAlt: "Alte Adresse",
-    kontoEinrichten: "Richte dein Konto (Tresor) ein, dann sendest und empfängst du quantensicher. Dafür brauchst du einmal deine Seed-Phrase, oder du legst eine eigene Tresor-Phrase an.",
+    kontoEinrichten: "Diese App sendet nur noch quantensicher, aus deinem Konto (Tresor). Richte es zuerst ein. Dein Guthaben zahlst du danach dort ein. Dafür brauchst du einmal deine Seed-Phrase, oder du legst eine eigene Tresor-Phrase an.",
     altInTresor: "Auf deiner alten Adresse liegen {betrag} AEQ. Lege sie in dein Konto (Tresor), dann gibst du sie quantensicher aus.",
     wcHinweis: "Mit WalletConnect sendest du noch klassisch. Quantensicher sendest du aus dem Konto (Tresor) einer Wallet in dieser App.",
     kontoUnlesbar: "Ob diese Wallet ein Konto (Tresor) hat, lässt sich auf diesem Telefon gerade nicht lesen. Bis dahin zeigt die App hier keine Adresse und sendet nicht. Öffne den Tresor und richte ihn mit deiner Seed-Phrase oder der eigenen Tresor-Phrase neu ein.",

@@ -176,7 +176,7 @@ const en: Translations = {
     unklar: "No reliable answer from the network. The transfer may have gone through. If you send again from this phone, the app first checks whether it was booked and does not pay twice.",
     fachKonto: "Account (vault)",
     fachAlt: "Old address",
-    kontoEinrichten: "Set up your account (vault) to send and receive quantum-safe. You need your seed phrase once, or you create a separate vault phrase.",
+    kontoEinrichten: "This app only sends quantum-safe, from your account (vault). Set it up first. You then pay your balance into it. You need your seed phrase once, or you create a separate vault phrase.",
     altInTresor: "Your old address holds {betrag} AEQ. Put it into your account (vault) to spend it quantum-safe.",
     wcHinweis: "With WalletConnect you still send the classic way. To send quantum-safe, use the account (vault) of a wallet in this app.",
     kontoUnlesbar: "This phone can't read right now whether this wallet has an account (vault). Until it can, the app shows no address here and does not send. Open the vault and set it up again with your seed phrase or the separate vault phrase.",
