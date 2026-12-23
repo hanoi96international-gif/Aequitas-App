@@ -27,7 +27,7 @@ import { ethers } from 'ethers';
 import { API_BASE } from './config';
 import { eigeneAblage } from './eigeneAblage';
 import { fetchMitFrist, FRIST_MS } from './frist';
-import { geraetLesen, geraetLoeschen, geraetSchreiben } from './geraetSpeicher';
+import { geraetLesen, geraetLoeschen, geraetSchreiben, geraetSolange } from './geraetSpeicher';
 import { pqSeed, pqStand } from './pq';
 import { knotenText } from './quantenS';
 import { ensureDeviceAuthentication } from './geraetesperre';
@@ -62,7 +62,10 @@ const ADRESSE_MERK = 'aequitas_pq_tresor_';
  * Spur eines eingerichteten Tresors ausserhalb des sicheren Speichers, in der
  * eigenen Ablage der App (lib/eigeneAblage.ts, AsyncStorage): Der Name endet
  * auf einen Hash der Wallet, der Wert ist ein Hash der Tresor-Adresse
- * (spurWert) oder SPUR_OFFEN; keine Adresse, kein Geheimnis.
+ * (spurWert) oder SPUR_OFFEN; keine Adresse, kein Geheimnis. Beide Adressen
+ * sind oeffentlich: Wer die Ablage lesen kann und bekannte Adressen
+ * durchprobiert, kann Wallet und Tresor einander zuordnen, wie bei einer
+ * Einzahlung auf der Kette.
  * Unter Android gibt expo-secure-store einen Eintrag, den es nicht mehr
  * entschluesseln kann, als null zurueck. Passt sein Schluessel im
  * Android-Keystore nicht mehr zum Eintrag, loescht es den Eintrag dabei.
@@ -350,24 +353,20 @@ export async function tresorAdresseGelesen(wallet: string): Promise<string | nul
 
 /**
  * Schreibt den Hash von a in die Spur, wenn er dort nicht steht; wirft nie. a
- * ist die eben gelesene Adresse. Laeuft ein Einrichten, laesst die Funktion die
- * Spur ihm. Nach dem Schreiben liest sie die Adresse noch einmal: Ist sie nicht
- * mehr a (etwa weil tresorVergessen inzwischen Adresse und Spur geloescht hat),
- * loescht sie die Spur wieder. Sonst bliebe fuer eine entfernte Wallet eine
- * Spur ohne Adresse stehen, und nach einem neuen Import derselben Wallet hiesse
- * ihr Tresor "nicht lesbar" statt "keiner". Begann inzwischen ein Einrichten,
- * bleibt die Spur: Es hat die Adresse selbst geloescht.
+ * ist die eben gelesene Adresse. Die Funktion schreibt nur, solange a gemerkt
+ * ist (geraetSolange): tresorVergessen und einrichten loeschen die Adresse erst
+ * danach, und was sie dann mit der Spur tun, gilt. Sonst bliebe fuer eine
+ * entfernte Wallet eine Spur ohne Adresse stehen, und nach einem neuen Import
+ * derselben Wallet hiesse ihr Tresor "nicht lesbar" statt "keiner".
  */
 async function spurNachtragen(wallet: string, a: string): Promise<void> {
   try {
     const ablage = eigeneAblage();
     const name = spurName(wallet);
-    if ((await ablage.lesen(name)) === spurWert(a) || einrichtenLaeuft) return;
-    await ablage.schreiben(name, spurWert(a));
-    const weg = (await geraetLesen(ADRESSE_MERK + wallet.toLowerCase())) !== a;
-    if (weg && !einrichtenLaeuft) await ablage.loeschen(name);
+    if ((await ablage.lesen(name)) === spurWert(a)) return;
+    await geraetSolange(ADRESSE_MERK + wallet.toLowerCase(), a, () => ablage.schreiben(name, spurWert(a)));
   } catch {
-    // Die Spur fehlt weiter oder bleibt stehen; das naechste Lesen versucht es wieder.
+    // Die Spur bleibt, wie sie war; das naechste Lesen versucht es wieder.
   }
 }
 

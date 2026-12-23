@@ -234,37 +234,117 @@ describe('tresorEinrichtenEigen', () => {
     await expect(tresorEinrichtenEigen(ANDERE, WALLET, zu(ANDERE), false)).rejects.toThrow(TRESOR_ANDERER);
   });
 
-  it('Missbrauch: beginnt ein Einrichten, waehrend das Lesen den Hash nachtraegt, und bricht ab, bleibt die Spur ("nicht lesbar", nie "keiner")', async () => {
-    const SecureStore = require('expo-secure-store');
+  // N4 der Nachpruefung von App #232: Das Nachtragen der Spur laeuft neben dem
+  // Entfernen oder einem Einrichten, auch dem einer anderen Wallet.
+  describe('das Lesen traegt den Hash nach, waehrend sich der Tresor aendert', () => {
     const AsyncStorage = require('@react-native-async-storage/async-storage').default;
-    await tresorEinrichtenEigen(EIGENE, WALLET, zu(EIGENE), true);
-    mockAsyncAblage.clear(); // Tresor von vor der Spur
-    let frage = () => {};
-    let abgebrochen: Promise<unknown> = Promise.resolve();
-    AsyncStorage.setItem.mockImplementationOnce(async (k: string, v: string) => {
-      const wartet = new Promise<void>((da) => {
-        SecureStore.setItemAsync.mockImplementationOnce(async () => {
+    const SecureStore = require('expo-secure-store');
+    const abbrechen = () =>
+      SecureStore.setItemAsync.mockImplementationOnce(async () => {
+        throw new Error('User canceled the authentication');
+      });
+    const WALLET_B = ethers.Wallet.fromPhrase(ANDERE).address;
+
+    /** Haelt das Schreiben der Spur an, startet inzwischen anderes und wartet, bis alles fertig ist. */
+    async function dabei(anderes: () => Promise<unknown>[]) {
+      await tresorEinrichtenEigen(EIGENE, WALLET, zu(EIGENE), true);
+      mockAsyncAblage.set(SPUR_NAME, '1'); // Tresor von vor dem Hash
+      let weiter = () => {};
+      const erreicht = new Promise<void>((da) => {
+        AsyncStorage.setItem.mockImplementationOnce(async (k: string, v: string) => {
           da();
-          await new Promise<void>((f) => (frage = f));
-          throw new Error('User canceled the authentication');
+          await new Promise<void>((f) => (weiter = f));
+          mockAsyncAblage.set(k, v);
         });
       });
-      abgebrochen = tresorEinrichtenEigen(EIGENE, WALLET, zu(EIGENE), false).catch((e) => e);
-      await wartet; // Die Adresse ist jetzt geloescht, das Geraet fragt noch.
-      mockAsyncAblage.set(k, v);
+      const gelesen = tresorAdresseGelesen(WALLET);
+      await erreicht;
+      const laufend = Promise.allSettled(anderes());
+      await new Promise((f) => setTimeout(f, 20));
+      weiter();
+      expect(await gelesen).toBe(zu(EIGENE));
+      await laufend;
+    }
+
+    it('Missbrauch: Wallet entfernt, und eine andere Wallet richtet ein: keine Spur der entfernten', async () => {
+      await dabei(() => [tresorVergessen(WALLET), tresorEinrichten(ANDERE, WALLET_B)]);
+      expect(mockAsyncAblage.has(SPUR_NAME)).toBe(false);
+      expect(await tresorAdresseGelesen(WALLET)).toBeNull();
     });
-    expect(await tresorAdresseGelesen(WALLET)).toBe(zu(EIGENE));
-    frage();
-    expect(await abgebrochen).toBeInstanceOf(Error);
-    await expect(tresorAdresseGelesen(WALLET)).rejects.toThrow('tresor_adresse_unlesbar');
+
+    it('Missbrauch: Einrichten abgebrochen und Wallet entfernt: keine Spur', async () => {
+      await dabei(() => {
+        abbrechen();
+        return [tresorEinrichtenEigen(EIGENE, WALLET, zu(EIGENE), false), tresorVergessen(WALLET)];
+      });
+      expect(mockAsyncAblage.has(SPUR_NAME)).toBe(false);
+      expect(await tresorAdresseGelesen(WALLET)).toBeNull();
+    });
+
+    it('Missbrauch: Einrichten abgebrochen: "nicht lesbar", nie "keiner", und nur dieselbe Phrase gilt', async () => {
+      await dabei(() => {
+        abbrechen();
+        return [tresorEinrichtenEigen(EIGENE, WALLET, zu(EIGENE), false)];
+      });
+      await expect(tresorAdresseGelesen(WALLET)).rejects.toThrow('tresor_adresse_unlesbar');
+      await expect(tresorEinrichtenEigen(ANDERE, WALLET, zu(ANDERE), false)).rejects.toThrow(TRESOR_ANDERER);
+    });
+
+    it('Missbrauch: in 60 zufaelligen Reihenfolgen bleibt nach dem Entfernen nichts und nach einem Abbruch die Spur', async () => {
+      const alt = [SecureStore.getItemAsync, SecureStore.setItemAsync, SecureStore.deleteItemAsync, AsyncStorage.getItem, AsyncStorage.setItem, AsyncStorage.removeItem].map(
+        (f) => [f, f.getMockImplementation()] as const,
+      );
+      let zufall = 1;
+      const zahl = (n: number) => (zufall = (zufall * 48271) % 2147483647) % n;
+      const pause = async () => {
+        for (let i = zahl(12); i > 0; i--) await null;
+      };
+      let abbruch = false;
+      for (const [f, echt] of alt) {
+        f.mockImplementation(async (...a: unknown[]) => {
+          await pause();
+          if (abbruch && f === SecureStore.setItemAsync && a[0] === SEED_NAME) throw new Error('User canceled the authentication');
+          const r = await echt(...a);
+          await pause();
+          return r;
+        });
+      }
+      try {
+        for (let runde = 0; runde < 60; runde++) {
+          mockAblage.clear();
+          mockAsyncAblage.clear();
+          abbruch = false;
+          await tresorEinrichtenEigen(EIGENE, WALLET, zu(EIGENE), true);
+          mockAsyncAblage.set(SPUR_NAME, '1');
+          abbruch = true;
+          const entfernt = runde % 2 === 0;
+          const schritte = [
+            () => tresorAdresseGelesen(WALLET),
+            () => tresorAdresseGelesen(WALLET),
+            () => tresorEinrichtenEigen(EIGENE, WALLET, zu(EIGENE), false),
+            ...(entfernt ? [() => tresorVergessen(WALLET)] : []),
+          ];
+          await Promise.allSettled(
+            schritte.map(async (schritt) => {
+              for (let i = zahl(5); i > 0; i--) await pause();
+              return schritt();
+            }),
+          );
+          const adressen = [...mockAblage.keys()].filter((k) => k.startsWith(MERK)).length;
+          expect([runde, adressen, mockAsyncAblage.has(SPUR_NAME)]).toEqual([runde, 0, !entfernt]);
+        }
+      } finally {
+        for (const [f, echt] of alt) f.mockImplementation(echt);
+      }
+    });
   });
 
-  it('laesst sich die Spur nicht lesen, gilt eine neue Phrase nicht', async () => {
+  it.each([true, false])('laesst sich die Spur nicht lesen, schreibt sie nichts (neu: %s)', async (neu) => {
     const AsyncStorage = require('@react-native-async-storage/async-storage').default;
     AsyncStorage.getItem.mockImplementationOnce(async () => {
       throw new Error('AsyncStorage kaputt');
     });
-    await expect(tresorEinrichtenEigen(EIGENE, WALLET, zu(EIGENE), true)).rejects.toThrow('AsyncStorage kaputt');
+    await expect(tresorEinrichtenEigen(EIGENE, WALLET, zu(EIGENE), neu)).rejects.toThrow('AsyncStorage kaputt');
     expect(mockAblage.size + mockAsyncAblage.size).toBe(0);
   });
 

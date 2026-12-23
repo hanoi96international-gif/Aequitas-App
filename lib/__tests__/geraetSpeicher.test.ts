@@ -27,7 +27,7 @@ import * as path from 'path';
 import * as ts from 'typescript';
 import { Platform } from 'react-native';
 import * as SecureStore from 'expo-secure-store';
-import { NEU_ENDUNG, geraetLesen, geraetLoeschen, geraetSchreiben, geraetUmziehen } from '../geraetSpeicher';
+import { NEU_ENDUNG, geraetLesen, geraetLoeschen, geraetSchreiben, geraetSolange, geraetUmziehen } from '../geraetSpeicher';
 import { starteTakt } from '../abfrageTakt';
 
 const ablage = (SecureStore as unknown as { __ablage: Map<string, { wert: string; opt: unknown }> }).__ablage;
@@ -45,6 +45,51 @@ const loeschtWirklich = () =>
 beforeEach(() => {
   ablage.clear();
   jest.clearAllMocks();
+});
+
+describe.each(['ios', 'android'] as const)('geraetSolange (%s)', (os) => {
+  const vorher = Platform.OS;
+  beforeAll(() => {
+    (Platform as { OS: string }).OS = os;
+  });
+  afterAll(() => {
+    (Platform as { OS: string }).OS = vorher;
+  });
+
+  it('fuehrt den Schritt nur aus, wenn der Eintrag genau den Wert hat', async () => {
+    const schritt = jest.fn(async () => {});
+    await geraetSolange(N, 'a', schritt);
+    await geraetSchreiben(N, 'b');
+    await geraetSolange(N, 'a', schritt);
+    expect(schritt).not.toHaveBeenCalled();
+    await geraetSolange(N, 'b', schritt);
+    expect(schritt).toHaveBeenCalledTimes(1);
+  });
+
+  it('Missbrauch: Loeschen und Schreiben warten, bis der Schritt fertig ist', async () => {
+    await geraetSchreiben(N, 'a');
+    const folge: string[] = [];
+    let weiter = () => {};
+    const solange = geraetSolange(N, 'a', async () => {
+      folge.push('beginnt');
+      await new Promise<void>((f) => (weiter = f));
+      folge.push('fertig');
+    });
+    const weg = geraetLoeschen(N).then(() => folge.push('geloescht'));
+    const neu = geraetSchreiben(N, 'c').then(() => folge.push('geschrieben'));
+    await new Promise((f) => setTimeout(f, 10));
+    expect(folge).toEqual(['beginnt']);
+    weiter();
+    await Promise.all([solange, weg, neu]);
+    expect(folge).toEqual(['beginnt', 'fertig', 'geloescht', 'geschrieben']);
+    expect(await geraetLesen(N)).toBe('c');
+  });
+
+  it('scheitert der Schritt, kommt der Fehler an und der naechste Zugriff laeuft', async () => {
+    await geraetSchreiben(N, 'a');
+    await expect(geraetSolange(N, 'a', async () => Promise.reject(new Error('kaputt')))).rejects.toThrow('kaputt');
+    expect(await geraetLesen(N)).toBe('a');
+  });
 });
 
 describe('iOS', () => {
