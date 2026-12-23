@@ -14,9 +14,11 @@
 // Der ML-DSA-Seed liegt wie der Wallet-Schluessel im sicheren Speicher des
 // Geraets, nur mit Biometrie oder Geraetesperre lesbar; nur ein Geraet ganz
 // ohne Bildschirmsperre gibt ihn ohne Frage heraus (seedLaden). Er
-// entsteht, wenn die Person auf der Tresor-Seite die Seed-Phrase ihrer Wallet
-// eingibt (tresorEinrichten), und gilt fuer das ganze Geraet. Entfernt die
-// Person die lokale Wallet, loescht die App ihn (tresorVergessen).
+// entsteht beim Anlegen oder Import einer Wallet mit ihrer Seed-Phrase
+// (contexts/WalletContext.tsx) oder wenn die Person die Phrase auf der
+// Tresor-Seite eingibt (beides tresorEinrichten), und gilt fuer das ganze
+// Geraet. Entfernt die Person die lokale Wallet, loescht die App ihn
+// (tresorVergessen).
 import * as SecureStore from 'expo-secure-store';
 import { ml_dsa65 } from '@noble/post-quantum/ml-dsa.js';
 import { ethers } from 'ethers';

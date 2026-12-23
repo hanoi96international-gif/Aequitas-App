@@ -1,10 +1,12 @@
 // Quantensicherer Tresor (lib/tresor.ts, Kette: pq_ueberweisung.go).
 //
 // Hinein geht es mit einer gewoehnlichen Ueberweisung von der Wallet; heraus
-// nur mit der ML-DSA-65-Unterschrift des Tresors. Eingerichtet wird er einmal
-// mit der Seed-Phrase: sie wird nur geprueft (gehoert sie zu dieser Wallet?),
-// daraus der Tresor-Schluessel abgeleitet und sicher abgelegt, die Eingabe
-// sofort geleert.
+// nur mit der ML-DSA-65-Unterschrift des Tresors. Eine Wallet, die in der App
+// mit ihrer Seed-Phrase angelegt oder importiert wird, hat ihn schon
+// (contexts/WalletContext.tsx). Fehlt er oder sein Schluessel, richtet ihn die
+// Person hier mit der Seed-Phrase ein: sie wird nur geprueft (gehoert sie zu
+// dieser Wallet?), daraus der Tresor-Schluessel abgeleitet und sicher
+// abgelegt, die Eingabe sofort geleert.
 //
 // Stufe 3.6 (Kette: umzug_pq.go): das Menschsein -- und mit ihm das
 // Grundeinkommen -- kann in den Tresor umziehen (Gesicht, mit Code sofort).
