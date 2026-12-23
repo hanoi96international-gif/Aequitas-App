@@ -27,7 +27,7 @@ import * as path from 'path';
 import * as ts from 'typescript';
 import { Platform } from 'react-native';
 import * as SecureStore from 'expo-secure-store';
-import { NEU_ENDUNG, geraetLesen, geraetLoeschen, geraetSchreiben, geraetUmziehen } from '../geraetSpeicher';
+import { NEU_ENDUNG, geraetLesen, geraetLoeschen, geraetSchreiben, geraetSolange, geraetUmziehen, SCHRITT_FRIST_MS } from '../geraetSpeicher';
 import { starteTakt } from '../abfrageTakt';
 
 const ablage = (SecureStore as unknown as { __ablage: Map<string, { wert: string; opt: unknown }> }).__ablage;
@@ -45,6 +45,78 @@ const loeschtWirklich = () =>
 beforeEach(() => {
   ablage.clear();
   jest.clearAllMocks();
+});
+
+describe.each(['ios', 'android'] as const)('geraetSolange (%s)', (os) => {
+  const vorher = Platform.OS;
+  beforeAll(() => {
+    (Platform as { OS: string }).OS = os;
+  });
+  afterAll(() => {
+    (Platform as { OS: string }).OS = vorher;
+  });
+
+  it('fuehrt den Schritt nur aus, wenn der Eintrag genau den Wert hat', async () => {
+    const schritt = jest.fn(async () => {});
+    await geraetSolange(N, 'a', schritt);
+    await geraetSchreiben(N, 'b');
+    await geraetSolange(N, 'a', schritt);
+    expect(schritt).not.toHaveBeenCalled();
+    await geraetSolange(N, 'b', schritt);
+    expect(schritt).toHaveBeenCalledTimes(1);
+  });
+
+  it('Missbrauch: Loeschen und Schreiben warten, bis der Schritt fertig ist', async () => {
+    await geraetSchreiben(N, 'a');
+    const folge: string[] = [];
+    let weiter = () => {};
+    const solange = geraetSolange(N, 'a', async () => {
+      folge.push('beginnt');
+      await new Promise<void>((f) => (weiter = f));
+      folge.push('fertig');
+    });
+    const weg = geraetLoeschen(N).then(() => folge.push('geloescht'));
+    const neu = geraetSchreiben(N, 'c').then(() => folge.push('geschrieben'));
+    await new Promise((f) => setTimeout(f, 10));
+    expect(folge).toEqual(['beginnt']);
+    weiter();
+    await Promise.all([solange, weg, neu]);
+    expect(folge).toEqual(['beginnt', 'fertig', 'geloescht', 'geschrieben']);
+    expect(await geraetLesen(N)).toBe('c');
+  });
+
+  it('scheitert der Schritt, kommt der Fehler an und der naechste Zugriff laeuft', async () => {
+    await geraetSchreiben(N, 'a');
+    await expect(geraetSolange(N, 'a', async () => Promise.reject(new Error('kaputt')))).rejects.toThrow('kaputt');
+    expect(await geraetLesen(N)).toBe('a');
+  });
+
+  describe('mit Frist', () => {
+    beforeEach(() => jest.useFakeTimers());
+    afterEach(() => jest.useRealTimers());
+
+    it('Missbrauch: ein Schritt, der nie antwortet, haelt den Eintrag nur bis zur Frist fest', async () => {
+      // Eigener Name: Hielte der Schritt den Eintrag doch fest, scheiterte nur dieser Test.
+      const name = `${N}_frist_${os}`;
+      await geraetSchreiben(name, 'a');
+      const folge: string[] = [];
+      void geraetSolange(name, 'a', () => new Promise<void>(() => {})).catch((e: Error) => folge.push(e.message));
+      void geraetLoeschen(name).then(() => folge.push('geloescht'));
+      void geraetLesen(name).then((w) => folge.push(`gelesen ${w}`));
+      await jest.advanceTimersByTimeAsync(SCHRITT_FRIST_MS - 1);
+      expect(folge).toEqual([]);
+      await jest.advanceTimersByTimeAsync(1);
+      expect(folge).toEqual(['Schritt am Geraetespeicher: Frist', 'geloescht', 'gelesen null']);
+    });
+
+    it('nach einem fertigen oder gescheiterten Schritt laeuft keine Uhr weiter', async () => {
+      await geraetSchreiben(N, 'a');
+      await geraetSolange(N, 'a', async () => {});
+      expect(jest.getTimerCount()).toBe(0);
+      await geraetSolange(N, 'a', async () => Promise.reject(new Error('kaputt'))).catch(() => {});
+      expect(jest.getTimerCount()).toBe(0);
+    });
+  });
 });
 
 describe('iOS', () => {
