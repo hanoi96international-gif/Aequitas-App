@@ -87,6 +87,7 @@ const pt: Translations = {
     seedWarning: '⚠️  Anote estas 12 palavras e guarde-as com segurança offline. Qualquer pessoa com esta frase pode controlar sua carteira. A Aequitas não pode recuperá-la.',
     copyToClipboard: 'COPIAR PARA A ÁREA DE TRANSFERÊNCIA',
     seedCopiedMsg: 'Frase de recuperação copiada para a área de transferência.',
+    kopiertFrist: 'Outros aplicativos podem lê-la ali. A Aequitas a apaga de lá após {s} segundos. Mantenha o aplicativo aberto até então.',
     seedConfirmCheckbox: 'Guardei minha frase de recuperação com segurança',
     continueBtn: 'CONTINUAR',
     back: 'VOLTAR',
@@ -96,7 +97,7 @@ const pt: Translations = {
     importBtn: 'IMPORTAR',
     invalidSeed: 'Frase de recuperação ou chave privada inválida',
     walletCreateError: 'Não foi possível criar a carteira',
-    walletVorhanden: 'Já existe uma carteira guardada neste dispositivo. Não foi substituída. Fecha a app e abre-a de novo.',
+    walletVorhanden: 'Já existe uma carteira salva neste dispositivo. Ela não foi substituída. Feche o aplicativo e abra-o novamente.',
     subtitle: 'MOEDA HUMANA DESCENTRALIZADA',
   },
   wallet: {

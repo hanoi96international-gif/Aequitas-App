@@ -87,6 +87,7 @@ const tr: Translations = {
     seedWarning: '⚠️  Bu 12 kelimeyi yazın ve çevrimdışı olarak güvenli bir şekilde saklayın. Bu ifadeye sahip olan herkes cüzdanınızı kontrol edebilir. Aequitas onu kurtaramaz.',
     copyToClipboard: 'PANOYA KOPYALA',
     seedCopiedMsg: 'Kurtarma ifadesi panoya kopyalandı.',
+    kopiertFrist: 'Diğer uygulamalar onu orada okuyabilir. Aequitas onu {s} saniye sonra oradan siler. O zamana kadar uygulamayı açık tutun.',
     seedConfirmCheckbox: 'Kurtarma ifademi güvenli bir şekilde sakladım',
     continueBtn: 'DEVAM ET',
     back: 'GERİ',
@@ -96,7 +97,7 @@ const tr: Translations = {
     importBtn: 'İÇE AKTAR',
     invalidSeed: 'Geçersiz kurtarma ifadesi veya özel anahtar',
     walletCreateError: 'Cüzdan oluşturulamadı',
-    walletVorhanden: 'Bu cihazda zaten bir cüzdan kayıtlı. Değiştirilmedi. Uygulamayı kapatıp yeniden aç.',
+    walletVorhanden: 'Bu cihazda zaten bir cüzdan kayıtlı. Değiştirilmedi. Uygulamayı kapatıp yeniden açın.',
     subtitle: 'MERKEZİYETSİZ İNSAN PARA BİRİMİ',
   },
   wallet: {

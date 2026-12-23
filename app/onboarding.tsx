@@ -1,7 +1,6 @@
 import React, { useState } from 'react';
 import {
   ActivityIndicator,
-  Alert,
   ScrollView,
   StatusBar,
   StyleSheet,
@@ -12,12 +11,12 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { LinearGradient } from 'expo-linear-gradient';
-import * as Clipboard from 'expo-clipboard';
 import { useWallet } from '@/contexts/WalletContext';
 import { useLanguage } from '@/contexts/LanguageContext';
 import * as wallet from '@/lib/wallet';
 import { theme } from '@/constants/aequitas-theme';
 import LanguagePicker from '@/components/LanguagePicker';
+import PhraseSichern from '@/components/PhraseSichern';
 
 type Step = 'choice' | 'reveal' | 'import';
 
@@ -130,55 +129,15 @@ export default function Onboarding() {
         {step === 'reveal' && (
           <View style={S.card}>
             <Text style={S.cardTitle}>{t('onboarding.yourSeedPhrase')}</Text>
-            <View style={S.warnBadge}>
-              <Text style={S.warnText}>{t('onboarding.seedWarning')}</Text>
-            </View>
-
-            <View style={S.mnemonicBox}>
-              {mnemonic.split(' ').map((word, i) => (
-                <View key={i} style={S.wordChip}>
-                  <Text style={S.wordIndex}>{i + 1}</Text>
-                  <Text style={S.wordText}>{word}</Text>
-                </View>
-              ))}
-            </View>
-
-            <TouchableOpacity
-              style={S.btnSecondary}
-              onPress={async () => {
-                await Clipboard.setStringAsync(mnemonic);
-                Alert.alert(t('common.copied'), t('onboarding.seedCopiedMsg'));
-                // SECURITY FIX (P1): the seed phrase used to sit on the
-                // clipboard indefinitely, readable by any other app with
-                // clipboard access. Auto-clear it after 45s, but only if the
-                // clipboard still holds exactly what we put there — the user
-                // may have copied something else in the meantime and we
-                // shouldn't clobber that.
-                setTimeout(async () => {
-                  try {
-                    const current = await Clipboard.getStringAsync();
-                    if (current === mnemonic) {
-                      await Clipboard.setStringAsync('');
-                    }
-                  } catch {
-                    // best-effort only
-                  }
-                }, 45000);
-              }}
-              activeOpacity={0.8}>
-              <Text style={S.btnSecondaryText}>{t('onboarding.copyToClipboard')}</Text>
-            </TouchableOpacity>
-
-            <TouchableOpacity
+            <PhraseSichern
+              phrase={mnemonic}
+              warnung={t('onboarding.seedWarning')}
+              bestaetigung={t('onboarding.seedConfirmCheckbox')}
+              kopiert={t('onboarding.seedCopiedMsg')}
+              gesichert={confirmed}
+              onGesichert={() => setConfirmed((an) => !an)}
               testID="anlegen-gesichert"
-              style={S.confirmRow}
-              onPress={() => setConfirmed((c) => !c)}
-              activeOpacity={0.8}>
-              <View style={[S.checkbox, confirmed && S.checkboxChecked]}>
-                {confirmed && <Text style={S.checkboxMark}>✓</Text>}
-              </View>
-              <Text style={S.confirmText}>{t('onboarding.seedConfirmCheckbox')}</Text>
-            </TouchableOpacity>
+            />
 
             {error ? <Text style={S.errorText}>{error}</Text> : null}
 
@@ -265,20 +224,6 @@ const S = StyleSheet.create({
   btnWCText: { color: theme.teal, fontWeight: '700', fontSize: 12, letterSpacing: 1 },
   btnGhost: { padding: 12, alignItems: 'center', marginTop: 4 },
   btnGhostText: { color: theme.muted, fontSize: 11, letterSpacing: 1.5 },
-
-  warnBadge: { backgroundColor: 'rgba(245,165,36,0.06)', borderWidth: 1, borderColor: 'rgba(245,165,36,0.2)', borderRadius: theme.radiusSm, padding: 12, marginBottom: 16 },
-  warnText: { color: theme.gold, fontSize: 12, lineHeight: 18 },
-
-  mnemonicBox: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginBottom: 16 },
-  wordChip: { flexDirection: 'row', alignItems: 'center', backgroundColor: theme.card2, borderWidth: 1, borderColor: theme.border, borderRadius: 6, paddingHorizontal: 10, paddingVertical: 8, gap: 6, width: '31%' },
-  wordIndex: { color: theme.muted, fontSize: 10 },
-  wordText: { color: theme.text, fontSize: 13, fontWeight: '600' },
-
-  confirmRow: { flexDirection: 'row', alignItems: 'center', marginTop: 18, gap: 10 },
-  checkbox: { width: 22, height: 22, borderRadius: 5, borderWidth: 1.5, borderColor: theme.borderStrong, alignItems: 'center', justifyContent: 'center' },
-  checkboxChecked: { backgroundColor: theme.purple, borderColor: theme.purple },
-  checkboxMark: { color: '#fff', fontWeight: 'bold', fontSize: 13 },
-  confirmText: { color: theme.text, fontSize: 12, flex: 1 },
 
   input: { backgroundColor: theme.card2, borderWidth: 1, borderColor: theme.border, borderRadius: theme.radiusSm, padding: 14, color: theme.text, fontSize: 13, minHeight: 90, textAlignVertical: 'top' },
   errorText: { color: theme.red, fontSize: 12, marginTop: 10 },

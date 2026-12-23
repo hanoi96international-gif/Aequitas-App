@@ -95,9 +95,12 @@ async function anlegen(): Promise<string> {
   await act(async () => {
     mit('anlegen-start').props.onPress();
   });
-  await act(async () => {
-    mit('anlegen-gesichert').props.onPress();
-  });
+  // "Weiter" geht nur mit Haekchen, auch nach dem Abwaehlen.
+  expect(mit('anlegen-los').props.disabled).toBe(true);
+  for (const gesperrt of [false, true, false]) {
+    await act(async () => mit('anlegen-gesichert').props.onPress());
+    expect(mit('anlegen-los').props.disabled).toBe(gesperrt);
+  }
   await act(async () => {
     await mit('anlegen-los').props.onPress();
   });
