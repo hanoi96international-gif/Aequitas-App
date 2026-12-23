@@ -6,7 +6,7 @@ import { useWallet } from '@/contexts/WalletContext';
 import { useLanguage } from '@/contexts/LanguageContext';
 import { getCanonicalBlocks, getValidatorLabels, type CanonicalBlock } from '@/lib/api';
 import { erzeugerAnzeige, LEER, validatorNamenLesen, type ValidatorNamen } from '@/lib/validatorNamen';
-import { fmtAEQ, formatBalance } from '@/lib/format';
+import { fmtAEQ, formatBalance, terminSekunden, topfSumme, topfText } from '@/lib/format';
 import { theme, purpleTint, purpleTintBorder, tealTint, tealTintBorder, neonTint, neonTintBorder } from '@/constants/aequitas-theme';
 import LanguagePicker from '@/components/LanguagePicker';
 import OfflineHinweis from '@/components/OfflineHinweis';
@@ -32,11 +32,14 @@ function blockAge(ts: number): string {
   return Math.floor(diff / 3600) + 'h';
 }
 
+/** So lange zeigt die Uhr nach Ablauf 00:00:00 (Auszahlung faellig), ohne dass
+ *  der Knoten antwortet. Die App fragt alle 10 s. */
+const UBI_FAELLIG_SEK = 60;
+
 export default function Home() {
   const { status, refreshBalance } = useWallet();
   const { t } = useLanguage();
   const [refreshing, setRefreshing] = useState(false);
-  const [ubiLeft, setUbiLeft] = useState(0);
   const [blocks, setBlocks] = useState<CanonicalBlock[]>([]);
   const [namen, setNamen] = useState<ValidatorNamen>(LEER);
 
@@ -77,12 +80,18 @@ export default function Home() {
   // Nur bei Fokus und im Vordergrund; nach Fehlschlaegen laengere Pausen.
   const offline = useAbfrage(loadBlocks, 10_000);
 
-  useEffect(() => {
-    if (status?.ubi_next_payout_secs != null) setUbiLeft(status.ubi_next_payout_secs);
-  }, [status?.ubi_next_payout_secs]);
+  const termin = terminSekunden(status?.ubi_next_payout_secs);
+  const [ubiLeft, setUbiLeft] = useState(termin ?? 0); // unter 0: Sekunden seit dem letzten bekannten Termin; ohne Termin ohne Bedeutung
+  // Jede Antwort des Knotens stellt die Uhr, noch waehrend dieser Zeichnung:
+  // Ein Effekt stellte sie erst nach einem Bild mit dem alten Wert.
+  const [gestelltNach, setGestelltNach] = useState(status);
+  if (status !== gestelltNach) {
+    setGestelltNach(status);
+    if (termin != null) setUbiLeft(termin);
+  }
 
   useEffect(() => {
-    const t = setInterval(() => setUbiLeft((s) => Math.max(0, s - 1)), 1000);
+    const t = setInterval(() => setUbiLeft((s) => Math.max(-UBI_FAELLIG_SEK, s - 1)), 1000);
     return () => clearInterval(t);
   }, []);
 
@@ -93,7 +102,12 @@ export default function Home() {
   }
 
   const phase = status?.phase ?? 0;
-  const ubiPct = Math.min(100, Math.max(0, ((86400 - ubiLeft) / 86400) * 100));
+  // Zwischen zwei Antworten laeuft die Uhr weiter, auch wenn der Knoten keinen
+  // gueltigen Termin schickt oder gar nicht antwortet. Ist der letzte bekannte
+  // Termin vorbei (oder gab es noch keinen), ist der naechste nicht bekannt: ohne
+  // gueltigen Termin sofort, ohne Antwort nach UBI_FAELLIG_SEK.
+  const ubiRest = ubiLeft <= (termin == null ? 0 : -UBI_FAELLIG_SEK) ? null : ubiLeft;
+  const ubiPct = ubiRest == null ? 0 : Math.min(100, Math.max(0, ((86400 - ubiRest) / 86400) * 100));
   const validators = new Set(blocks.map((b) => b.proposer.toLowerCase())).size;
   const gini = typeof status?.gini === 'number' ? status.gini : null;
   // Website's equality framing: Gini 0 = perfect equality. Grade like explorer.
@@ -107,11 +121,7 @@ export default function Home() {
   // community pools shows how much value is actively circulating back.
   const totalSupplyNum = status?.total_supply ? parseFloat(status.total_supply) : 0;
   const avgPerHuman = status?.total_humans ? totalSupplyNum / status.total_humans : 0;
-  const communityPools =
-    parseFloat(status?.pool_ubi || '0') +
-    parseFloat(status?.pool_treasury || '0') +
-    parseFloat(status?.pool_validators || '0') +
-    parseFloat(status?.pool_lp || '0');
+  const communityPools = topfSumme([status?.pool_ubi, status?.pool_treasury, status?.pool_validators, status?.pool_lp]);
 
   return (
     <SafeAreaView style={S.safe} edges={['top']}>
@@ -163,9 +173,9 @@ export default function Home() {
         {/* UBI hero — gold, like the website's ubi-hero-section */}
         <View style={S.ubiHero}>
           <Text style={S.ubiHeroLabel}>{t('home.ubiNextPayout')}</Text>
-          <Text style={S.ubiTime}>{formatCountdown(ubiLeft)}</Text>
+          <Text style={S.ubiTime}>{ubiRest == null ? '—' : formatCountdown(ubiRest)}</Text>
           <Text style={S.ubiPoolBalLbl}>{t('home.ubiPoolBalance')}</Text>
-          <Text style={S.ubiPoolBal}>{status?.pool_ubi != null ? `${status.pool_ubi} AEQ` : '—'}</Text>
+          <Text style={S.ubiPoolBal}>{topfText(status?.pool_ubi)}</Text>
           <View style={S.progressTrack}>
             <LinearGradient
               colors={[theme.gold, theme.neon]}
@@ -206,7 +216,7 @@ export default function Home() {
           <View style={S.mrow}>
             <MetricBox label={t('home.metricIndex')} value={status?.index != null ? status.index.toFixed(1) : '—'} />
             <MetricBox label={t('home.metricAvgPerHuman')} value={status?.total_humans ? formatBalance(avgPerHuman) : '—'} />
-            <MetricBox label={t('home.metricCommunityPools')} value={status ? fmtAEQ(communityPools) : '—'} />
+            <MetricBox label={t('home.metricCommunityPools')} value={fmtAEQ(communityPools)} />
           </View>
         </View>
 
@@ -247,21 +257,18 @@ export default function Home() {
             <Text style={S.cardTitle}>{t('home.tokenomicsPools')}</Text>
           </View>
           <View style={S.poolsGrid}>
-            {POOLS.map((p) => {
-              const raw = (status as any)?.[p.key];
-              return (
-                <View key={p.key} style={[S.poolCard, { borderColor: p.color + '33' }]}>
-                  <View style={S.poolHead}>
-                    <Text style={[S.poolName, { color: p.color }]}>{p.name}</Text>
-                    <View style={S.poolBadge}>
-                      <Text style={S.poolBadgeText}>{p.pct}</Text>
-                    </View>
+            {POOLS.map((p) => (
+              <View key={p.key} style={[S.poolCard, { borderColor: p.color + '33' }]}>
+                <View style={S.poolHead}>
+                  <Text style={[S.poolName, { color: p.color }]}>{p.name}</Text>
+                  <View style={S.poolBadge}>
+                    <Text style={S.poolBadgeText}>{p.pct}</Text>
                   </View>
-                  <Text style={S.poolAmount}>{raw != null ? raw + ' AEQ' : '—'}</Text>
-                  <Text style={S.poolDesc}>{p.desc}</Text>
                 </View>
-              );
-            })}
+                <Text style={S.poolAmount}>{topfText(status?.[p.key])}</Text>
+                <Text style={S.poolDesc}>{p.desc}</Text>
+              </View>
+            ))}
           </View>
         </View>
 

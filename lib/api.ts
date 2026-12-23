@@ -176,12 +176,14 @@ export interface ChainStatus {
   gini: number;
   velocity: number;
   growth: number;
-  pool_ubi: string;
-  pool_treasury: string;
-  pool_validators: string;
-  pool_lp?: string;
+  // null: Der Knoten konnte den Topf gerade nicht lesen (nicht: leer).
+  pool_ubi: string | null;
+  pool_treasury: string | null;
+  pool_validators: string | null;
+  pool_lp?: string | null;
   phase: number;
-  ubi_next_payout_secs: number;
+  /** null: Der Knoten konnte den Termin gerade nicht lesen. */
+  ubi_next_payout_secs: number | null;
   block_time?: number;
   latest_hash?: string;
   chain_evm_id?: number;
