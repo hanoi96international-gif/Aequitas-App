@@ -51,7 +51,9 @@ namen="$(unzip -Z1 "$paket" 2>/dev/null)" || fehler "Paket $paket ist kein lesba
 # welchen die App liest.
 anzahl="$(printf '%s\n' "$namen" | grep -cE '(^|/)hand_landmarker\.task$' || true)"
 [ "$anzahl" = 1 ] || fehler "Paket $paket hat $anzahl Eintraege namens hand_landmarker.task, erwartet genau einen unter $ort"
-printf '%s\n' "$namen" | grep -qFx "$ort" || fehler "Das Handmodell liegt in $paket nicht unter $ort"
+# Ohne Pipe: grep -q hoert beim ersten Treffer auf, ein printf davor braeche bei
+# einer langen Liste ab, und wegen pipefail hiesse das "liegt nicht dort".
+grep -qFx "$ort" <<< "$namen" || fehler "Das Handmodell liegt in $paket nicht unter $ort"
 
 ist="$(unzip -p "$paket" "$ort" | sha256sum | cut -d' ' -f1)" || fehler "Das Handmodell in $paket ist nicht lesbar"
 [ "$ist" = "$soll" ] || fehler "Das Handmodell in $paket hat SHA-256 $ist, erwartet $soll ($summen)"

@@ -40,7 +40,7 @@ genau_einmal() {
   local name="$1" wert="$2" n
   n="$(printf '%s' "$anwendung" | grep -oE "[[:space:]]$name=\"[^\"]*\"" | wc -l | tr -d ' ')"
   [ "$n" = 1 ] || fehler "<application> hat $name $n-mal, erwartet genau einmal"
-  printf '%s' "$anwendung" | grep -qF " $name=\"$wert\"" || fehler "<application> hat nicht $name=\"$wert\""
+  grep -qF " $name=\"$wert\"" <<< "$anwendung" || fehler "<application> hat nicht $name=\"$wert\""
 }
 genau_einmal 'android:allowBackup' 'false'
 genau_einmal 'android:dataExtractionRules' '@xml/aequitas_keine_uebertragung'
