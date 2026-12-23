@@ -130,12 +130,16 @@ export default function Tresor() {
   const [neuEinrichten, setNeuEinrichten] = useState(false);
   // Die eben erzeugte eigene Tresor-Phrase und ihre Tresor-Adresse, solange die
   // Person sie sichert. Sie steht nur hier und faellt mit der Seite weg.
-  const [eigen, setEigen] = useState<{ phrase: string; adresse: string } | null>(null);
+  const [eigen, zeigeEigen] = useState<{ phrase: string; adresse: string } | null>(null);
+  // Dasselbe sofort, nicht erst nach dem naechsten Zeichnen (verwirfEigen).
   const eigenJetzt = useRef(eigen);
-  eigenJetzt.current = eigen;
-  // Die Tresor-Adresse der neuen Phrase, mit der das Einrichten zuletzt begann:
-  // Ihr Tresor kann entstanden sein, auch wenn die Seite es nicht erfaehrt.
-  const begonnenMit = useRef<string | null>(null);
+  const setEigen = useCallback((e: { phrase: string; adresse: string } | null) => {
+    eigenJetzt.current = e;
+    zeigeEigen(e);
+  }, []);
+  // Die Tresor-Adressen, mit deren Phrase das Einrichten begonnen hat: Ihr
+  // Tresor kann entstanden sein, auch wenn die Seite es nicht erfaehrt.
+  const begonnenMit = useRef(new Set<string>());
   // Die Seite zeigt eine neue Phrase nicht mehr, die die Person vielleicht schon
   // aufgeschrieben hat (verwirfEigen). Das steht da, bis die Person eine andere
   // anlegt, ein Einrichten gelingt oder die Seite den Tresor dieser Adresse findet.
@@ -172,9 +176,17 @@ export default function Tresor() {
     const e = eigenJetzt.current;
     setEigen(null);
     if (!e) return;
-    const begonnen = e.adresse === begonnenMit.current;
+    const begonnen = begonnenMit.current.has(e.adresse);
     if (begonnen || !selbst) setVerworfen({ adresse: e.adresse, begonnen });
-  }, []);
+  }, [setEigen]);
+  // Merkt in begonnenMit, ob das Einrichten mit der Phrase zu a begonnen hat,
+  // auch fuer den Satz, der schon dasteht: Die Person kann eine verworfene
+  // Phrase selbst wieder eingeben.
+  function merkeBegonnen(a: string, begonnen: boolean) {
+    if (begonnen) begonnenMit.current.add(a);
+    else begonnenMit.current.delete(a);
+    setVerworfen((v) => (v?.adresse === a ? { ...v, begonnen } : v));
+  }
   useEffect(() => {
     walletJetzt.current = signer?.address;
     wechselNr.current++;
@@ -406,6 +418,7 @@ export default function Tresor() {
     };
     // Vorher geholt: Entfernt die Person waehrenddessen eine Wallet oder einen Tresor, entsteht keiner.
     const marke = tresorMarke();
+    let begonnen: string | null = null;
     try {
       const r = tresorZuPhrase(p, wallet);
       if (r && !neu && !r.vonWallet && r.adresse !== adresse) {
@@ -415,7 +428,7 @@ export default function Tresor() {
       if (r && (await tresorAndererWallet(wallet)) && !(await frage(t('tresor.fremdText'), t('tresor.fremdKnopf')))) return;
       // Gewechselt oder geschlossen, waehrend das Geraet noch antwortete.
       if (!unveraendert()) return;
-      if (r && neu) begonnenMit.current = r.adresse;
+      if (r && !begonnenMit.current.has(r.adresse)) merkeBegonnen((begonnen = r.adresse), true);
       const a = !r ? null : r.vonWallet ? await tresorEinrichten(p, wallet, marke) : await tresorEinrichtenEigen(p, wallet, r.adresse, neu, marke);
       if (!hier()) return;
       if (!a) absage(t('tresor.phraseUngueltig'));
@@ -428,6 +441,8 @@ export default function Tresor() {
         laden();
       }
     } catch (e: any) {
+      // Diese beiden kommen, bevor die Bibliothek etwas schreibt.
+      if (begonnen && (e?.message === TRESOR_WARTET || e?.message === TRESOR_ANDERER)) merkeBegonnen(begonnen, false);
       if (!hier()) return;
       if (e?.message === TRESOR_WARTET) absage(t('tresor.einrichtenWartet'));
       else if (e?.message === TRESOR_ANDERER) {

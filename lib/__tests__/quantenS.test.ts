@@ -496,6 +496,7 @@ describe('N1 der Nachpruefung von #226: Meldung eines gefangenen Fehlers', () =>
       "app/tresor.tsx|else if (e?.message === TRESOR_ANDERER) {",
       "app/tresor.tsx|else if (e?.message === TRESOR_ENTFERNT) absage(t('tresor.einrichtenEntfernt'));",
       "app/tresor.tsx|if (e?.message === TRESOR_WARTET) absage(t('tresor.einrichtenWartet'));",
+      "app/tresor.tsx|if (begonnen && (e?.message === TRESOR_WARTET || e?.message === TRESOR_ANDERER)) merkeBegonnen(begonnen, false);",
       "app/zwilling.tsx|const m = String(e?.message ?? '');",
       "contexts/WalletContext.tsx|err instanceof Error && err.message === localWallet.ADRESSE_UNLESBAR",
       "lib/globalErrorHandler.ts|if (typeof e?.stack === 'string' && WALLETCONNECT_PFAD.test(e.stack)) return true;",
