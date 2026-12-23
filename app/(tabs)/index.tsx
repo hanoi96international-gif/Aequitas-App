@@ -81,7 +81,7 @@ export default function Home() {
   const offline = useAbfrage(loadBlocks, 10_000);
 
   const termin = terminSekunden(status?.ubi_next_payout_secs);
-  const [ubiLeft, setUbiLeft] = useState(termin ?? 0); // unter 0: seit so vielen Sekunden faellig
+  const [ubiLeft, setUbiLeft] = useState(termin ?? 0); // unter 0: Sekunden seit dem letzten bekannten Termin; ohne Termin ohne Bedeutung
   // Jede Antwort des Knotens stellt die Uhr, noch waehrend dieser Zeichnung:
   // Ein Effekt stellte sie erst nach einem Bild mit dem alten Wert.
   const [gestelltNach, setGestelltNach] = useState(status);
