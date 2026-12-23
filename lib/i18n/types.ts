@@ -88,6 +88,7 @@ export interface Translations {
     seedWarning: string;
     copyToClipboard: string;
     seedCopiedMsg: string;
+    kopiertFrist: string;
     seedConfirmCheckbox: string;
     continueBtn: string;
     back: string;

@@ -1,30 +1,62 @@
 // Zeigt eine eben erzeugte Phrase zum Aufschreiben: die Warnung, die Woerter
-// mit Nummern, das Kopieren und das Haekchen "gesichert". Fuer die Seed-Phrase
-// der Wallet (app/onboarding.tsx) und die eigene Phrase des Tresors
-// (app/tresor.tsx). Die Komponente speichert die Phrase nicht.
+// mit Nummern, das Kopieren und das Haekchen "gesichert" (app/onboarding.tsx).
+// Die Komponente speichert die Phrase nicht; nur kopieren() haelt sie im
+// Speicher, bis die Zwischenablage geleert ist oder die Versuche verbraucht sind.
 import React from 'react';
-import { Alert, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { Alert, AppState, Platform, StyleSheet, Text, TouchableOpacity, View, type NativeEventSubscription } from 'react-native';
 import * as Clipboard from 'expo-clipboard';
 import { useLanguage } from '@/contexts/LanguageContext';
 import { theme } from '@/constants/aequitas-theme';
 
-/** So lange bleibt eine kopierte Phrase in der Zwischenablage. */
+/** So lange bleibt eine kopierte Phrase in der Zwischenablage, solange die App vorn ist. */
 export const ZWISCHENABLAGE_MS = 45_000;
+/** So oft versucht kopieren() das Leeren hoechstens. */
+export const LEER_VERSUCHE = 10;
+
+/** Beendet das Leeren der vorigen Kopie; es wartet immer nur eines. */
+let beenden: (() => void) | null = null;
+let kopieNr = 0;
 
 /**
  * Kopiert die Phrase und leert die Zwischenablage nach ZWISCHENABLAGE_MS, wenn
  * dann noch genau sie darin steht: Andere Apps koennen die Zwischenablage
  * lesen, und was die Person inzwischen kopiert hat, bleibt.
+ *
+ * Im Hintergrund stehen die Uhren der App still, und Android gibt die
+ * Zwischenablage nur der App mit Fokus; sonst ist sie leer zu lesen. Darum
+ * versucht kopieren() es nach der Frist bei jeder Rueckkehr der App wieder, bis
+ * es etwas gelesen hat, hoechstens LEER_VERSUCHE mal.
  */
 async function kopieren(phrase: string): Promise<void> {
   await Clipboard.setStringAsync(phrase);
-  setTimeout(async () => {
+  beenden?.();
+  const nr = ++kopieNr;
+  let versuche = 0;
+  const hoerer: NativeEventSubscription[] = [];
+  const ende = () => {
+    clearTimeout(uhr);
+    hoerer.forEach((h) => h.remove());
+    if (kopieNr === nr) beenden = null;
+  };
+  const leeren = async () => {
+    if (++versuche >= LEER_VERSUCHE) hoerer.forEach((h) => h.remove());
     try {
-      if ((await Clipboard.getStringAsync()) === phrase) await Clipboard.setStringAsync('');
+      const da = await Clipboard.getStringAsync();
+      // Inzwischen neu kopiert: Dann gilt deren Frist.
+      if (kopieNr !== nr) return;
+      if (da === phrase) await Clipboard.setStringAsync('');
+      if (da !== '') return ende();
     } catch {
-      // Nur ein Versuch.
+      // Beim naechsten Mal.
     }
+    if (versuche >= LEER_VERSUCHE) ende();
+  };
+  const uhr = setTimeout(() => {
+    hoerer.push(AppState.addEventListener('change', (stand) => void (stand === 'active' && leeren())));
+    if (Platform.OS === 'android') hoerer.push(AppState.addEventListener('focus', () => void leeren()));
+    void leeren();
   }, ZWISCHENABLAGE_MS);
+  beenden = ende;
 }
 
 export default function PhraseSichern(props: {
@@ -33,8 +65,9 @@ export default function PhraseSichern(props: {
   /** Text am Haekchen. */
   bestaetigung: string;
   gesichert: boolean;
-  onGesichert: (an: boolean) => void;
-  /** Text nach dem Kopieren, unter "Kopiert". */
+  /** Schaltet das Haekchen um. */
+  onGesichert: () => void;
+  /** Text nach dem Kopieren, vor dem Hinweis auf die Frist. */
   kopiert?: string;
   /** testID des Haekchens. */
   testID: string;
@@ -59,7 +92,8 @@ export default function PhraseSichern(props: {
         onPress={async () => {
           try {
             await kopieren(phrase);
-            Alert.alert(t('common.copied'), props.kopiert);
+            const frist = t('onboarding.kopiertFrist').replace('{s}', String(ZWISCHENABLAGE_MS / 1000));
+            Alert.alert(t('common.copied'), props.kopiert ? `${props.kopiert} ${frist}` : frist);
           } catch {
             Alert.alert(t('common.failedTryAgain'));
           }
@@ -73,7 +107,7 @@ export default function PhraseSichern(props: {
       <TouchableOpacity
         testID={props.testID}
         style={S.zeile}
-        onPress={() => props.onGesichert(!gesichert)}
+        onPress={props.onGesichert}
         activeOpacity={0.8}
         accessibilityRole="checkbox"
         accessibilityState={{ checked: gesichert }}

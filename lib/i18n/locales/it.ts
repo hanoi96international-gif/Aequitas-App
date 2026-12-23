@@ -87,6 +87,7 @@ const it: Translations = {
     seedWarning: '⚠️  Annota queste 12 parole e conservale in modo sicuro offline. Chiunque possieda questa frase può controllare il tuo portafoglio. Aequitas non può recuperarla.',
     copyToClipboard: 'COPIA NEGLI APPUNTI',
     seedCopiedMsg: 'Frase seme copiata negli appunti.',
+    kopiertFrist: "Altre app possono leggerla lì. Aequitas la cancella da lì dopo {s} secondi. Tieni aperta l'app fino ad allora.",
     seedConfirmCheckbox: 'Ho salvato la mia frase seme in modo sicuro',
     continueBtn: 'CONTINUA',
     back: 'INDIETRO',

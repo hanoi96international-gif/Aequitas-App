@@ -87,6 +87,7 @@ const de: Translations = {
     seedWarning: '⚠️  Schreibe diese 12 Wörter auf und bewahre sie sicher offline auf. Jeder mit dieser Phrase kann über deine Wallet verfügen. Aequitas kann sie nicht wiederherstellen.',
     copyToClipboard: 'IN ZWISCHENABLAGE KOPIEREN',
     seedCopiedMsg: 'Seed-Phrase wurde in die Zwischenablage kopiert.',
+    kopiertFrist: 'Andere Apps können sie dort lesen. Aequitas löscht sie dort nach {s} Sekunden. Lass die App so lange offen.',
     seedConfirmCheckbox: 'Ich habe meine Seed-Phrase sicher gespeichert',
     continueBtn: 'WEITER',
     back: 'ZURÜCK',

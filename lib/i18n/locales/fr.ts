@@ -87,6 +87,7 @@ const fr: Translations = {
     seedWarning: '⚠️  Note ces 12 mots et conserve-les en lieu sûr hors ligne. Quiconque possède cette phrase peut contrôler ton portefeuille. Aequitas ne peut pas la récupérer.',
     copyToClipboard: 'COPIER DANS LE PRESSE-PAPIERS',
     seedCopiedMsg: 'Phrase de récupération copiée dans le presse-papiers.',
+    kopiertFrist: "D'autres applications peuvent l'y lire. Aequitas l'en efface après {s} secondes. Garde l'application ouverte jusque-là.",
     seedConfirmCheckbox: "J'ai enregistré ma phrase de récupération en lieu sûr",
     continueBtn: 'CONTINUER',
     back: 'RETOUR',

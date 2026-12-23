@@ -135,7 +135,7 @@ export default function Onboarding() {
               bestaetigung={t('onboarding.seedConfirmCheckbox')}
               kopiert={t('onboarding.seedCopiedMsg')}
               gesichert={confirmed}
-              onGesichert={setConfirmed}
+              onGesichert={() => setConfirmed((an) => !an)}
               testID="anlegen-gesichert"
             />
 
