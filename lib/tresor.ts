@@ -357,7 +357,10 @@ export async function tresorAdresseGelesen(wallet: string): Promise<string | nul
  * ist (geraetSolange): tresorVergessen und einrichten loeschen die Adresse erst
  * danach, und was sie dann mit der Spur tun, gilt. Sonst bliebe fuer eine
  * entfernte Wallet eine Spur ohne Adresse stehen, und nach einem neuen Import
- * derselben Wallet hiesse ihr Tresor "nicht lesbar" statt "keiner".
+ * derselben Wallet hiesse ihr Tresor "nicht lesbar" statt "keiner". Antwortet
+ * die Ablage nicht, warten sie hoechstens SCHRITT_FRIST_MS; wirkt das Schreiben
+ * erst danach, kann eine solche Spur doch bleiben, und die Phrase des Tresors
+ * richtet ihn wieder ein.
  */
 async function spurNachtragen(wallet: string, a: string): Promise<void> {
   try {

@@ -28,7 +28,7 @@ jest.mock('expo-local-authentication', () => ({
   SecurityLevel: { NONE: 0, SECRET: 1, BIOMETRIC_WEAK: 2, BIOMETRIC_STRONG: 3 },
 }));
 import { ethers } from 'ethers';
-import { geraetSchreiben } from '../geraetSpeicher';
+import { geraetSchreiben, SCHRITT_FRIST_MS } from '../geraetSpeicher';
 import { pqSeed } from '../pq';
 import {
   TRESOR_ANDERER,
@@ -270,6 +270,28 @@ describe('tresorEinrichtenEigen', () => {
       await dabei(() => [tresorVergessen(WALLET), tresorEinrichten(ANDERE, WALLET_B)]);
       expect(mockAsyncAblage.has(SPUR_NAME)).toBe(false);
       expect(await tresorAdresseGelesen(WALLET)).toBeNull();
+    });
+
+    it('Missbrauch: antwortet die Ablage beim Nachtragen nie, gehen Lesen, Entfernen und Einrichten nach der Frist weiter', async () => {
+      await tresorEinrichtenEigen(EIGENE, WALLET, zu(EIGENE), true);
+      mockAsyncAblage.set(SPUR_NAME, '1');
+      jest.useFakeTimers();
+      try {
+        AsyncStorage.setItem.mockImplementationOnce(() => new Promise(() => {}));
+        const folge: string[] = [];
+        void tresorAdresseGelesen(WALLET).then((a) => folge.push(`gelesen ${a}`));
+        await jest.advanceTimersByTimeAsync(0);
+        void tresorVergessen(WALLET).then(() => folge.push('entfernt'));
+        await jest.advanceTimersByTimeAsync(SCHRITT_FRIST_MS - 1);
+        expect(folge).toEqual([]);
+        await jest.advanceTimersByTimeAsync(1);
+        expect(folge).toEqual([`gelesen ${zu(EIGENE)}`, 'entfernt']);
+        expect(mockAsyncAblage.has(SPUR_NAME)).toBe(false);
+        expect(await tresorAdresseGelesen(WALLET)).toBeNull();
+        expect(await tresorEinrichten(ANDERE, WALLET_B)).not.toBeNull();
+      } finally {
+        jest.useRealTimers();
+      }
     });
 
     it('Missbrauch: Einrichten abgebrochen und Wallet entfernt: keine Spur', async () => {

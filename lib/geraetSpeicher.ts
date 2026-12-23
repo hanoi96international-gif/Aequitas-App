@@ -98,15 +98,29 @@ export function geraetLesen(name: string): Promise<string | null> {
   return nacheinander(name, () => lesen(name));
 }
 
+/** So lange haelt ein Schritt von geraetSolange den Eintrag hoechstens fest. */
+export const SCHRITT_FRIST_MS = 5_000;
+
 /**
  * Fuehrt schritt aus, wenn der Eintrag genau wert ist. Bis schritt fertig ist,
- * warten alle anderen Zugriffe auf den Eintrag, auch Schreiben und Loeschen.
- * schritt darf darum selbst nicht auf diesen Eintrag zugreifen: Er wartete auf
- * sich.
+ * hoechstens SCHRITT_FRIST_MS, warten alle anderen Zugriffe auf den Eintrag,
+ * auch Schreiben und Loeschen. Danach wirft die Funktion, und die anderen
+ * laufen weiter; abgebrochen ist schritt damit nicht, er kann noch wirken.
+ * schritt darf selbst nicht auf diesen Eintrag zugreifen: Er wartete bis zur
+ * Frist auf sich.
  */
 export function geraetSolange(name: string, wert: string, schritt: () => Promise<void>): Promise<void> {
   return nacheinander(name, async () => {
-    if ((await lesen(name)) === wert) await schritt();
+    if ((await lesen(name)) !== wert) return;
+    let uhr: ReturnType<typeof setTimeout> | undefined;
+    const frist = new Promise<never>((_, wirf) => {
+      uhr = setTimeout(() => wirf(new Error('Schritt am Geraetespeicher: Frist')), SCHRITT_FRIST_MS);
+    });
+    try {
+      await Promise.race([schritt(), frist]);
+    } finally {
+      clearTimeout(uhr);
+    }
   });
 }
 
