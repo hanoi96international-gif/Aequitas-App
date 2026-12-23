@@ -6,7 +6,7 @@ import { useWallet } from '@/contexts/WalletContext';
 import { useLanguage } from '@/contexts/LanguageContext';
 import { getCanonicalBlocks, getValidatorLabels, type CanonicalBlock } from '@/lib/api';
 import { erzeugerAnzeige, LEER, validatorNamenLesen, type ValidatorNamen } from '@/lib/validatorNamen';
-import { fmtAEQ, formatBalance } from '@/lib/format';
+import { fmtAEQ, formatBalance, topfSumme } from '@/lib/format';
 import { theme, purpleTint, purpleTintBorder, tealTint, tealTintBorder, neonTint, neonTintBorder } from '@/constants/aequitas-theme';
 import LanguagePicker from '@/components/LanguagePicker';
 import OfflineHinweis from '@/components/OfflineHinweis';
@@ -36,7 +36,7 @@ export default function Home() {
   const { status, refreshBalance } = useWallet();
   const { t } = useLanguage();
   const [refreshing, setRefreshing] = useState(false);
-  const [ubiLeft, setUbiLeft] = useState(0);
+  const [ubiLeft, setUbiLeft] = useState<number | null>(null); // null: noch nie gelesen
   const [blocks, setBlocks] = useState<CanonicalBlock[]>([]);
   const [namen, setNamen] = useState<ValidatorNamen>(LEER);
 
@@ -82,7 +82,7 @@ export default function Home() {
   }, [status?.ubi_next_payout_secs]);
 
   useEffect(() => {
-    const t = setInterval(() => setUbiLeft((s) => Math.max(0, s - 1)), 1000);
+    const t = setInterval(() => setUbiLeft((s) => (s == null ? null : Math.max(0, s - 1))), 1000);
     return () => clearInterval(t);
   }, []);
 
@@ -93,7 +93,7 @@ export default function Home() {
   }
 
   const phase = status?.phase ?? 0;
-  const ubiPct = Math.min(100, Math.max(0, ((86400 - ubiLeft) / 86400) * 100));
+  const ubiPct = ubiLeft == null ? 0 : Math.min(100, Math.max(0, ((86400 - ubiLeft) / 86400) * 100));
   const validators = new Set(blocks.map((b) => b.proposer.toLowerCase())).size;
   const gini = typeof status?.gini === 'number' ? status.gini : null;
   // Website's equality framing: Gini 0 = perfect equality. Grade like explorer.
@@ -107,11 +107,7 @@ export default function Home() {
   // community pools shows how much value is actively circulating back.
   const totalSupplyNum = status?.total_supply ? parseFloat(status.total_supply) : 0;
   const avgPerHuman = status?.total_humans ? totalSupplyNum / status.total_humans : 0;
-  const communityPools =
-    parseFloat(status?.pool_ubi || '0') +
-    parseFloat(status?.pool_treasury || '0') +
-    parseFloat(status?.pool_validators || '0') +
-    parseFloat(status?.pool_lp || '0');
+  const communityPools = topfSumme([status?.pool_ubi, status?.pool_treasury, status?.pool_validators, status?.pool_lp]);
 
   return (
     <SafeAreaView style={S.safe} edges={['top']}>
@@ -163,7 +159,7 @@ export default function Home() {
         {/* UBI hero — gold, like the website's ubi-hero-section */}
         <View style={S.ubiHero}>
           <Text style={S.ubiHeroLabel}>{t('home.ubiNextPayout')}</Text>
-          <Text style={S.ubiTime}>{formatCountdown(ubiLeft)}</Text>
+          <Text style={S.ubiTime}>{ubiLeft == null ? '—' : formatCountdown(ubiLeft)}</Text>
           <Text style={S.ubiPoolBalLbl}>{t('home.ubiPoolBalance')}</Text>
           <Text style={S.ubiPoolBal}>{status?.pool_ubi != null ? `${status.pool_ubi} AEQ` : '—'}</Text>
           <View style={S.progressTrack}>
@@ -206,7 +202,7 @@ export default function Home() {
           <View style={S.mrow}>
             <MetricBox label={t('home.metricIndex')} value={status?.index != null ? status.index.toFixed(1) : '—'} />
             <MetricBox label={t('home.metricAvgPerHuman')} value={status?.total_humans ? formatBalance(avgPerHuman) : '—'} />
-            <MetricBox label={t('home.metricCommunityPools')} value={status ? fmtAEQ(communityPools) : '—'} />
+            <MetricBox label={t('home.metricCommunityPools')} value={fmtAEQ(communityPools)} />
           </View>
         </View>
 

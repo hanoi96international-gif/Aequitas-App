@@ -14,6 +14,20 @@ export function formatBalance(v: number | string | null | undefined): string {
   return n.toLocaleString('en-US', { maximumFractionDigits: 2 });
 }
 
+/**
+ * Summe der Toepfe aus /api/status. null, sobald einer fehlt oder keine Zahl
+ * ist: Ein Topf, den der Knoten nicht lesen konnte, zaehlt nicht als leer.
+ */
+export function topfSumme(toepfe: readonly unknown[]): number | null {
+  let summe = 0;
+  for (const topf of toepfe) {
+    const n = typeof topf === 'string' && topf.trim() !== '' ? Number(topf) : typeof topf === 'number' ? topf : NaN;
+    if (!Number.isFinite(n)) return null;
+    summe += n;
+  }
+  return summe;
+}
+
 export function shortWallet(addr: string | null | undefined): string {
   if (!addr) return '';
   return addr.slice(0, 10) + '...' + addr.slice(-6);
