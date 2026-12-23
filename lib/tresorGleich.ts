@@ -18,9 +18,10 @@ export const TRESOR_FRIST_MS = 60_000;
  * Schluessel, gibt es keinen Tresor (tresorEinrichten gibt null zurueck und
  * schreibt nichts).
  *
- * Der Seed des Tresors gilt fuer das ganze Geraet. Hat eine andere Wallet hier
- * einen Tresor (etwa eine per WalletConnect verbundene), ersetzt die Funktion
- * ihn nicht, sondern laesst diese Wallet ohne Tresor.
+ * Der Seed des Tresors gilt fuer das ganze Geraet. Weiss das Geraet, dass eine
+ * andere Wallet hier einen Tresor hat (etwa eine per WalletConnect verbundene)
+ * oder haben kann (tresorAndererWallet, dort auch die Grenze), ersetzt die
+ * Funktion ihn nicht, sondern laesst diese Wallet ohne Tresor.
  *
  * Wirft nie und wartet hoechstens TRESOR_FRIST_MS: Scheitert das Einrichten
  * (etwa, weil die Person die Biometrie abbricht) oder antwortet das Geraet

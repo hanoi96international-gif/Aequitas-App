@@ -598,6 +598,37 @@ describe('Nr. 137: Spur des Tresors in der eigenen Ablage', () => {
     await expect(tresorAndererWallet(WALLET)).rejects.toThrow('AsyncStorage kaputt');
   });
 
+  // iOS nach einer Neuinstallation: Der sichere Speicher bleibt, die Ablage nicht.
+  it('Missbrauch: tresorAndererWallet erkennt ohne Spur einen Seed, von dem diese Wallet nichts weiss', async () => {
+    SecureStore.canUseBiometricAuthentication.mockImplementation(() => true);
+    try {
+      await tresorEinrichten(PHRASE, WALLET);
+    } finally {
+      SecureStore.canUseBiometricAuthentication.mockImplementation(() => false);
+    }
+    mockAsyncAblage.clear();
+    expect(await tresorAndererWallet(ethers.getAddress(WALLET))).toBe(false);
+    expect(await tresorAndererWallet(AN)).toBe(true);
+    // Nicht lesbar heisst vorhanden: beim Merker fragt die Seite lieber einmal
+    // zu viel, bei der eigenen Adresse sperrt sie die Person nicht aus.
+    const lesen = SecureStore.getItemAsync.getMockImplementation();
+    const kaputt = (teil: string) =>
+      SecureStore.getItemAsync.mockImplementation(async (k: string, o: unknown) => {
+        if (k.includes(teil)) throw new Error('Keystore');
+        return lesen(k, o);
+      });
+    try {
+      kaputt('aequitas_pq_seed_bio_v1');
+      expect(await tresorAndererWallet(AN)).toBe(true);
+      kaputt('aequitas_pq_tresor_');
+      expect(await tresorAndererWallet(WALLET)).toBe(false);
+    } finally {
+      SecureStore.getItemAsync.mockImplementation(lesen);
+    }
+    await tresorVergessen(WALLET);
+    expect(await tresorAndererWallet(AN)).toBe(false);
+  });
+
   it('scheitert beim Einrichten die Spur, merkt die App keine Adresse und wirft', async () => {
     AsyncStorage.setItem.mockImplementation(async () => {
       throw new Error('AsyncStorage voll');

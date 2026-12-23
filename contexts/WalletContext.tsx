@@ -306,6 +306,9 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
       // loescht den Rest.
       await tresorVergessen(localAddress);
       await localWallet.deleteWallet();
+      // Noch einmal: Was ein Einrichten geschrieben hat, das waehrend des
+      // Loeschens begann, bleibt so nicht liegen.
+      await tresorVergessen(localAddress);
       setLocalAddress(null);
       setMode('none');
     }

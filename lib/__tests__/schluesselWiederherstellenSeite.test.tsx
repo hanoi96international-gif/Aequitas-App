@@ -50,10 +50,12 @@ jest.mock('../pq', () => ({
 }));
 afterEach(() => new Promise<void>((fertig) => setTimeout(fertig, 0)));
 
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as SecureStore from 'expo-secure-store';
 import { ethers } from 'ethers';
 import { router } from 'expo-router';
 import SchluesselWiederherstellen from '../../app/schluessel-wiederherstellen';
+import { FRIST_MS } from '../frist';
 import { pqSeed } from '../pq';
 import { tresorAdresseGelesen, tresorEinrichten, tresorEinrichtenEigen, tresorVergessen, tresorZuPhrase } from '../tresor';
 
@@ -207,6 +209,41 @@ describe('Schluessel wiederherstellen: der Tresor (Nr. 164)', () => {
     expect(text).toContain('wallet.schluesselFertig');
     expect(mockAblage.get(SEED)).toBe(seedText(EIGENE));
     expect(await tresorAdresseGelesen(W.address)).toBeNull();
+  });
+
+  it('Missbrauch: auch ohne Spur (iOS nach einer Neuinstallation) bleibt der Tresor einer anderen Wallet', async () => {
+    (SecureStore.canUseBiometricAuthentication as jest.Mock).mockReturnValueOnce(true);
+    await tresorEinrichten(EIGENE, ethers.Wallet.fromPhrase(EIGENE).address);
+    mockAsyncAblage.clear();
+    const { text } = await wiederherstellen(PHRASE);
+    expect(text).toContain('wallet.schluesselFertig');
+    expect(mockAblage.get(SEED)).toBe(seedText(EIGENE));
+    expect(await tresorAdresseGelesen(W.address)).toBeNull();
+  });
+
+  it('antwortet die Ablage nach dem Einrichten nicht, geht es nach der Frist weiter, und die Seite fuehrt zum Tresor', async () => {
+    jest.useFakeTimers({ doNotFake: ['nextTick', 'setImmediate', 'queueMicrotask'] });
+    const lesen = (AsyncStorage.getItem as jest.Mock).getMockImplementation()!;
+    (AsyncStorage.getItem as jest.Mock).mockImplementation(() => new Promise(() => {}));
+    try {
+      let r: any;
+      await act(async () => {
+        r = TestRenderer.create(<SchluesselWiederherstellen />);
+      });
+      const mit = (id: string, prop: string) => r.root.find((n: any) => n.props?.testID === id && n.props[prop]);
+      await act(async () => mit('schluessel-eingabe', 'onChangeText').props.onChangeText(W.privateKey));
+      await act(async () => void mit('schluessel-wiederherstellen', 'onPress').props.onPress());
+      await act(async () => new Promise<void>((weiter) => setImmediate(weiter)));
+      // Mit neuer Eingabe haelt nur noch das laufende Wiederherstellen den Knopf an.
+      await act(async () => mit('schluessel-eingabe', 'onChangeText').props.onChangeText(W.privateKey));
+      expect(mit('schluessel-wiederherstellen', 'onPress').props.disabled).toBe(true);
+      await act(async () => void (await jest.advanceTimersByTimeAsync(FRIST_MS)));
+      expect(mit('schluessel-wiederherstellen', 'onPress').props.disabled).toBe(false);
+      expect(zumTresor(r).length).toBeGreaterThan(0);
+    } finally {
+      (AsyncStorage.getItem as jest.Mock).mockImplementation(lesen);
+      jest.useRealTimers();
+    }
   });
 
   it('Missbrauch: ein fremder Schluessel ruehrt den Tresor nicht an', async () => {

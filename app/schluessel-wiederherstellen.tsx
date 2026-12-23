@@ -7,15 +7,18 @@
 // Adresse bleibt. Mit der Phrase richtet sie auch den Tresor neu ein
 // (lib/tresorGleich.ts), denn sein Seed ist dann ebenso ungueltig. Klappt das
 // nicht (privater Schluessel, eigene Tresor-Phrase, Abfrage abgebrochen, Tresor
-// einer anderen Wallet) und hatte die Wallet hier einen Tresor, sagt die Seite
-// es und fuehrt zu ihm. Die Eingabe
-// leert die Seite beim Absenden sofort, und gespeichert wird sie nicht.
+// einer anderen Wallet) und hatte die Wallet hier einen Tresor, sagt die Seite,
+// dass sie ihn nicht neu eingerichtet hat, und fuehrt zu ihm; ob er noch
+// sendet, weiss sie nicht. Die Eingabe leert die Seite beim Absenden sofort,
+// und gespeichert wird sie nicht.
 import React, { useState } from 'react';
 import { ActivityIndicator, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { router } from 'expo-router';
 import { useLanguage } from '@/contexts/LanguageContext';
 import { theme } from '@/constants/aequitas-theme';
+import { FRIST_MS } from '@/lib/frist';
+import { withTimeout } from '@/lib/signer';
 import { tresorAdresseGelesen, tresorMarke } from '@/lib/tresor';
 import { tresorGleichEinrichten } from '@/lib/tresorGleich';
 import { EINGABE_FREMD, EINGABE_UNGUELTIG, schluesselWiederherstellen } from '@/lib/wallet';
@@ -40,7 +43,8 @@ export default function SchluesselWiederherstellen() {
       setMeldung({ ok: true, text: t('wallet.schluesselFertig') });
       const da = await tresorGleichEinrichten(e, address, marke);
       // Hatte die Wallet hier keinen Tresor, bietet ihn der Wallet-Tab an.
-      setTresorFehlt(!da && (await tresorAdresseGelesen(address).catch(() => '')) !== null);
+      // Antwortet das Geraet nicht binnen FRIST_MS, gilt er als nicht lesbar.
+      setTresorFehlt(!da && (await withTimeout(tresorAdresseGelesen(address), FRIST_MS, 'tresor_frist').catch(() => '')) !== null);
     } catch (err: any) {
       // Nie der Text des Fehlers: Er kann auf Android den Namen eines
       // Eintrags im sicheren Speicher nennen (wie in app/onboarding.tsx).

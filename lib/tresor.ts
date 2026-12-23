@@ -326,15 +326,25 @@ async function tresorAblegen(seed: Uint8Array, adresse: string, wallet: string, 
 }
 
 /**
- * Ob auf diesem Geraet eine andere Wallet einen Tresor eingerichtet hat (ihre
- * Spur steht in der eigenen Ablage): Das Einrichten fuer wallet ersetzte deren
- * Seed. Ohne Frage an die Person. Wirft, wenn sich die Ablage nicht lesen
- * laesst. Unter iOS fehlt die Spur nach einer Neuinstallation, bis die App den
- * Tresor der anderen Wallet wieder gelesen hat (spurNachtragen).
+ * Ob das Einrichten fuer wallet den Seed einer anderen Wallet ersetzen kann:
+ * Die Spur einer anderen Wallet steht in der eigenen Ablage, oder auf dem
+ * Geraet liegt ein Seed mit Biometrie-Pflicht (SEED_BIO_MERK), und fuer wallet
+ * gibt es weder Spur noch Adresse. Das zweite gilt unter iOS nach einer
+ * Neuinstallation, denn dort bleibt der sichere Speicher, die Ablage aber
+ * nicht, und fuer Tresore von vor der Spur. Ist die Adresse oder der Merker
+ * nicht lesbar, gilt der Eintrag als vorhanden. Wirft, wenn sich die Ablage
+ * nicht lesen laesst. Ohne Abfrage der Biometrie.
+ *
+ * Nicht erkannt wird die andere Wallet ohne Spur, wenn ihr Seed ohne
+ * Biometrie-Pflicht liegt oder wallet selbst schon einen Tresor hatte. Ihr
+ * Guthaben bleibt; ihre Phrase richtet ihren Tresor wieder ein.
  */
 export async function tresorAndererWallet(wallet: string): Promise<boolean> {
   const eigene = spurName(wallet);
-  return (await eigeneAblage().namen(SPUR)).some((name) => name !== eigene);
+  const spuren = await eigeneAblage().namen(SPUR);
+  if (spuren.length > 0) return spuren.some((name) => name !== eigene);
+  const da = async (name: string) => (await geraetLesen(name).catch(() => '')) !== null;
+  return !(await da(ADRESSE_MERK + wallet.toLowerCase())) && (await da(SEED_BIO_MERK));
 }
 
 /**
@@ -470,7 +480,8 @@ async function seedLoeschen(): Promise<void> {
  * zahlt das naechste Senden so nicht doppelt. Wirft, wenn ein Loeschen
  * scheitert; auch unter iOS, wo expo-secure-store das nicht meldet, sieht sie
  * bei den drei Eintraegen im sicheren Speicher danach nach (seedLoeschen,
- * geraetLoeschen). Beim Trennen von WalletConnect ruft der Kontext die
+ * geraetLoeschen). Der Kontext ruft sie nach dem Loeschen der Wallet noch
+ * einmal: Ein Einrichten, das dazwischen begann, hinterlaesst so nichts. Beim Trennen von WalletConnect ruft der Kontext die
  * Funktion nicht auf; Seed, Adresse und Spur bleiben dann.
  */
 export async function tresorVergessen(wallet: string | null): Promise<void> {

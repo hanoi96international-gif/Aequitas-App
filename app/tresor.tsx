@@ -26,7 +26,7 @@ import { theme } from '@/constants/aequitas-theme';
 import { useTresorSenden } from '@/hooks/use-tresor-senden';
 import { formatWeiToAEQ, parseAEQToWei } from '@/lib/format';
 import { withTimeout } from '@/lib/signer';
-import { TRESOR_WARTET, tresorAdresse, tresorAndererWallet, tresorEinrichten, tresorStand, tresorZuPhrase, type TresorStand } from '@/lib/tresor';
+import { TRESOR_ANDERER, TRESOR_WARTET, tresorAdresse, tresorAndererWallet, tresorEinrichten, tresorMarke, tresorStand, tresorZuPhrase, type TresorStand } from '@/lib/tresor';
 import { pruefeSenden, SENDE_FEHLER_TEXT, tresorFehler } from '@/lib/tresorSenden';
 import { betragText, sendeFehlerText, type WirtschaftKonto } from '@/lib/ueberweisung';
 import { getBalance, getWirtschaftKonto } from '@/lib/api';
@@ -114,9 +114,15 @@ export default function Tresor() {
     setNeuEinrichten(an);
   }
 
-  /** Fragt, ob das Einrichten den Seed einer anderen Wallet ersetzen darf. */
-  function fremdenErsetzen(): Promise<boolean> {
-    return new Promise((antwort) => {
+  /**
+   * Fragt, ob das Einrichten den Seed einer anderen Wallet ersetzen darf.
+   * Solange die Frage offen ist, sperrt die Seite ihre Knoepfe nicht: Kann
+   * Android den Dialog nicht zeigen, antwortet er nie, und die Person muss es
+   * noch einmal versuchen koennen.
+   */
+  async function fremdenErsetzen(): Promise<boolean> {
+    setLaeuft(false);
+    const ja = await new Promise<boolean>((antwort) => {
       Alert.alert(
         t('tresor.titel'),
         t('tresor.fremdText'),
@@ -127,6 +133,8 @@ export default function Tresor() {
         { onDismiss: () => antwort(false) }
       );
     });
+    if (ja) setLaeuft(true);
+    return ja;
   }
 
   async function einrichten() {
@@ -135,10 +143,12 @@ export default function Tresor() {
     setPhrase('');
     setLaeuft(true);
     setMeldung(null);
+    // Vorher geholt: Entfernt die Person die Wallet waehrenddessen, entsteht kein Tresor.
+    const marke = tresorMarke();
     try {
       const passt = tresorZuPhrase(p, signer.address)?.vonWallet === true;
       if (passt && (await tresorAndererWallet(signer.address)) && !(await fremdenErsetzen())) return;
-      const a = passt ? await tresorEinrichten(p, signer.address) : null;
+      const a = passt ? await tresorEinrichten(p, signer.address, marke) : null;
       if (!a) setMeldung({ ok: false, text: t('tresor.phraseFalsch') });
       else {
         setNeuEinrichten(false);
@@ -146,7 +156,13 @@ export default function Tresor() {
       }
     } catch (e: any) {
       if (e?.message === TRESOR_WARTET) setMeldung({ ok: false, text: t('tresor.einrichtenWartet') });
+      else if (e?.message === TRESOR_ANDERER) setMeldung({ ok: false, text: t('tresor.anderer') });
       else fehler(fehlerMeldung(e, WALLET_MELDUNG_MAX));
+      // Das Einrichten loescht den alten Schluessel, bevor es den neuen ablegt.
+      // Bis die Seite neu gelesen hat, was noch da ist, zeigt sie keinen Tresor,
+      // in den die Person einzahlen koennte.
+      setAdresse(null);
+      laden();
     } finally {
       setLaeuft(false);
     }
