@@ -840,6 +840,18 @@ describe('Tresor-Seite: Senden', () => {
         expect(text(r)).toContain('tresor.eigenVerworfen');
       });
 
+      it('weist die Bibliothek ab und geht die Person dann zurueck, steht kein Satz da', async () => {
+        ohneTresor();
+        tresorEinrichtenEigen.mockRejectedValue(new Error('tresor_einrichten_wartet'));
+        const r = await seite();
+        await anlegen(r);
+        expect(text(r)).toContain('wort12');
+        await druecke(r, 'tresor-eigen-zurueck');
+        expect(text(r)).not.toContain('wort12');
+        expect(text(r)).not.toContain('tresor.eigenBehalten');
+        expect(text(r)).not.toContain('tresor.eigenVerworfen');
+      });
+
       it('scheitert ein frueherer Versuch, bleibt der Satz, auch wenn ein spaeterer abgewiesen wird', async () => {
         ohneTresor();
         tresorEinrichtenEigen.mockRejectedValueOnce(new Error('Schluesselbund')).mockRejectedValueOnce(new Error('tresor_einrichten_wartet'));
