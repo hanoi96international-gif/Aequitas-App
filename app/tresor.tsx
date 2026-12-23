@@ -75,8 +75,11 @@ export default function Tresor() {
   const [an, setAn] = useState('');
   const [betrag, setBetrag] = useState('');
   const [laeuft, setLaeuft] = useState(false);
-  // bleibt: Die Meldung steht noch da, wenn die Person das Einrichten oeffnet oder verlaesst.
-  const [meldung, setMeldung] = useState<{ ok: boolean; text: string; bleibt?: boolean } | null>(null);
+  // entfernt: Die Meldung gilt dem Entfernen des Tresors. Sie steht noch da, wenn
+  // die Person das Einrichten oeffnet oder verlaesst, aber nicht unter einer
+  // anderen Wallet. Bei den uebrigen ist es umgekehrt: Was aus einem Senden
+  // wurde, soll die Person auch nach einem Wechsel noch lesen koennen.
+  const [meldung, setMeldung] = useState<{ ok: boolean; text: string; entfernt?: boolean } | null>(null);
   const [mensch, setMensch] = useState<MenschStand | null>(null);
   // Das Einrichten mit der Seed-Phrase, obwohl die Tresor-Adresse bekannt ist:
   // Die Person hat es geoeffnet, oder der Schluessel des angezeigten Tresors
@@ -86,7 +89,7 @@ export default function Tresor() {
   const [neuEinrichten, setNeuEinrichten] = useState(false);
   // Wechselt die Wallet, zeigt die Seite wieder deren Tresor; das Einrichten
   // nur, wenn ihre Tresor-Adresse fehlt. Der Tresor der vorigen steht nicht
-  // mehr da: Einzahlen ginge sonst an ihn. Auch die Meldung galt der vorigen.
+  // mehr da: Einzahlen ginge sonst an ihn.
   // Ist die Seite geschlossen, steht hier keine Wallet: Dann erscheint keine
   // Frage zum Entfernen mehr, und ein Ja loescht nichts.
   const walletJetzt = useRef<string | undefined>(undefined);
@@ -106,7 +109,7 @@ export default function Tresor() {
   useEffect(() => {
     walletJetzt.current = signer?.address;
     setNeuEinrichten(false);
-    setMeldung(null);
+    setMeldung((m) => (m?.entfernt ? null : m));
     zeige(null);
     return () => {
       walletJetzt.current = undefined;
@@ -145,7 +148,7 @@ export default function Tresor() {
         umzugStand(a),
       ]).then(([bw, bt, uw, ut]) => {
         if (!gilt()) return;
-        const umzugOffen = !ut || ut.offen?.neu.toLowerCase() === a.toLowerCase();
+        const umzugOffen = !ut || [uw, ut].some((u) => u?.offen?.neu.toLowerCase() === a.toLowerCase());
         setMensch({
           walletMensch: bw?.is_human === true,
           tresorMensch: bt?.is_human === true || (!bt || umzugOffen ? null : false),
@@ -167,7 +170,7 @@ export default function Tresor() {
 
   function neuOeffnen(an: boolean) {
     setPhrase('');
-    setMeldung((m) => (m?.bleibt ? m : null));
+    setMeldung((m) => (m?.entfernt ? m : null));
     setNeuEinrichten(an);
   }
 
@@ -231,8 +234,8 @@ export default function Tresor() {
    * unter der neuen nichts davon.
    */
   async function vergessen(wallet: string) {
-    const fertig = { ok: true, text: t('tresor.fertig') };
-    const halb = { ok: false, text: t('tresor.entfernenHalb'), bleibt: true };
+    const fertig = { ok: true, text: t('tresor.fertig'), entfernt: true };
+    const halb = { ok: false, text: t('tresor.entfernenHalb'), entfernt: true };
     const leeren = (fehlt: boolean) => {
       if (walletJetzt.current !== wallet) return false;
       ladeNr.current++;

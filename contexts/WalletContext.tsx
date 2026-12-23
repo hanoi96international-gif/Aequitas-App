@@ -300,8 +300,8 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
       // uses when a WalletConnect session drops on its own.
       setMode(localAddress ? 'local' : 'none');
     } else if (mode === 'local') {
-      // Erst den Tresor auf dem Geraet (tresorVergessen: Seed, sein Merker,
-      // gemerkte Adresse, Spur in der eigenen Ablage), dann die Wallet. Scheitert ein Loeschen, wirft
+      // Erst den Tresor auf dem Geraet (tresorVergessen: gemerkte Adresse, Seed,
+      // sein Merker, Spur in der eigenen Ablage), dann die Wallet. Scheitert ein Loeschen, wirft
       // disconnectWallet, und die Wallet bleibt angezeigt; ein neuer Versuch
       // loescht den Rest.
       await tresorVergessen(localAddress);

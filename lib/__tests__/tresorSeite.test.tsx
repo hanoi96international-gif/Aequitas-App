@@ -520,9 +520,12 @@ describe('Tresor-Seite: Senden', () => {
       ['ist nicht zu erfahren', null, umzug(null), 'tresor.entfernenMenschUnklar'],
       ['soll dorthin umziehen', { is_human: false }, umzug('0x' + 'AB'.repeat(20)), 'tresor.entfernenMenschUnklar'],
       ['liegt nicht dort, ein Umzug ist nicht zu erfahren', { is_human: false }, null, 'tresor.entfernenMenschUnklar'],
-    ])('das Menschsein %s: die Frage sagt die Folge', async (_name, konto, offen, satz) => {
+      ['soll dorthin umziehen, und der Knoten nennt das nur bei der Wallet', { is_human: false }, umzug(null), 'tresor.entfernenMenschUnklar', umzug('0x' + 'AB'.repeat(20))],
+      ['zieht von der Wallet in einen anderen Tresor', { is_human: false }, umzug(null), null, umzug('0x' + '55'.repeat(20))],
+      ['liegt nicht dort, der Umzug der Wallet ist nicht zu erfahren', { is_human: false }, umzug(null), null, null],
+    ])('das Menschsein %s: die Frage sagt die Folge', async (_name, konto, offen, satz, beiDerWallet: any = umzug(null)) => {
       mockAdresse.mockImplementation(async () => DORT);
-      umzugStand.mockImplementation(async (a: string) => (a === DORT ? offen : umzug(null)));
+      umzugStand.mockImplementation(async (a: string) => (a === DORT ? offen : beiDerWallet));
       getBalance.mockImplementation(async (a: string) => (a === DORT ? konto : null));
       try {
         const a = await frage(await seite());
@@ -1100,6 +1103,24 @@ describe('Tresor-Seite: Senden', () => {
     expect(text(r)).toContain('wallet.unklar');
     expect(text(r)).not.toContain('tresor.fertig');
     expect(erledigt).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['unklar', { ok: false, meldung: 'unklar' }, 'wallet.unklar'],
+    ['frueher gebucht', { ok: false, meldung: 'offen_gebucht', erledigt: async () => undefined }, 'tresor.offenGebucht'],
+  ])('wechselt die Wallet, bleibt stehen, was aus dem Senden wurde: %s', async (_name, ergebnis, key) => {
+    mockSenden.mockResolvedValue(ergebnis);
+    const r = await seite();
+    const { lauf } = await senden(r);
+    await act(async () => {
+      await lauf;
+    });
+    await fertig();
+    expect(text(r)).toContain(key);
+    mockSigner = { ...WALLET_A, address: '0x' + '22'.repeat(20) };
+    await act(async () => r.update(<Tresor />));
+    await fertig();
+    expect(text(r)).toContain(key);
   });
 
   it('Seite geschlossen, dann kommt die Bestaetigung: erledigt() nie', async () => {
