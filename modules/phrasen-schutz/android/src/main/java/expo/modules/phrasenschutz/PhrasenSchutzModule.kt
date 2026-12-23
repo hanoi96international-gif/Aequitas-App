@@ -27,7 +27,7 @@ class PhrasenSchutzModule : Module() {
   override fun definition() = ModuleDefinition {
     Name("PhrasenSchutz")
 
-    // Android kennt keinen Ablauf; die Frist setzt die App durch (leerenWennNoch).
+    // Android kennt keine Frist je Kopie; die setzt die App durch (leerenWennNoch).
     AsyncFunction("kopieren") { text: String, _: Double ->
       val kopie = ClipData.newPlainText(null, text)
       kopie.description.extras = PersistableBundle().apply { putBoolean(VERTRAULICH, true) }

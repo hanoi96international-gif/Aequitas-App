@@ -3,6 +3,7 @@
  * Kopiert bleibt sie 45 s in der Zwischenablage. iOS loescht sie dann selbst;
  * auf Android leert die App sie, notfalls erst bei der Rueckkehr (App im
  * Hintergrund oder ohne Fokus). Was die Person inzwischen kopiert hat, bleibt.
+ * In ein Log geraet die Phrase in keinem dieser Faelle.
  */
 import React from 'react';
 import { Alert, AppState, Platform } from 'react-native';
@@ -29,6 +30,8 @@ import PhraseSichern, { LEER_HOECHSTENS_MS, LEER_NACHFRIST_MS, LEER_VERSUCHE, LE
 const PHRASE = Array.from({ length: 12 }, (_, i) => `wort${i + 1}`).join(' ');
 const onGesichert = jest.fn();
 let r: any;
+const LOGS = ['log', 'info', 'warn', 'error', 'debug', 'trace'] as const;
+let geloggt: string[] = [];
 const mitId = (id: string) => r.root.find((n: any) => n.props?.testID === id && n.props.onPress);
 const kopieren = () => act(async () => void (await mitId('phrase-kopieren').props.onPress()));
 const warte = (ms: number) => act(async () => void (await jest.advanceTimersByTimeAsync(ms)));
@@ -55,6 +58,8 @@ beforeEach(async () => {
   onGesichert.mockClear();
   (AppState as any).currentState = 'active';
   jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+  geloggt = [];
+  for (const art of LOGS) jest.spyOn(console, art).mockImplementation((...was: unknown[]) => void geloggt.push(was.map((w) => (w instanceof Error ? w.message : typeof w === 'string' ? w : (JSON.stringify(w) ?? ''))).join(' ')));
   jest.spyOn(AppState, 'addEventListener').mockImplementation(((art: string, h: any) => {
     const eintrag: [string, any] = [art, h];
     hoerer.push(eintrag);
@@ -71,6 +76,7 @@ afterEach(async () => {
   mockLesbar = true;
   await warte(ZWISCHENABLAGE_MS + LEER_HOECHSTENS_MS + LEER_NACHFRIST_MS);
   expect(hoerer).toHaveLength(0);
+  expect(geloggt.filter((z) => z.includes(PHRASE))).toEqual([]);
   Platform.OS = system;
   jest.useRealTimers();
   jest.restoreAllMocks();
@@ -98,7 +104,7 @@ it('das Haekchen ist ein Kaestchen mit Zustand; Tippen schaltet um, an wie aus',
 it('Android: leert die Zwischenablage 45 s nach dem Kopieren, auch wenn die Seite dann weg ist', async () => {
   expect(ZWISCHENABLAGE_MS).toBe(45_000);
   await kopieren();
-  expect(Alert.alert).toHaveBeenCalledWith('common.copied', 'hinweis nach 45 s');
+  expect(Alert.alert).toHaveBeenCalledWith('common.copied', 'hinweis nach 45 s onboarding.kopiertOffen');
   act(() => r.unmount());
   await warte(44_999);
   expect(mockAblage).toBe(PHRASE);
@@ -138,7 +144,7 @@ it.each([
 
 it('scheitert das Leeren, folgt der naechste Versuch', async () => {
   await kopieren();
-  mockLeeren.mockRejectedValueOnce(new Error('Zwischenablage'));
+  mockLeeren.mockRejectedValueOnce(new Error(`Zwischenablage: ${PHRASE}`));
   await warte(45_000);
   expect(mockAblage).toBe(PHRASE);
   await melde('change', 'active');
@@ -247,8 +253,8 @@ it('laesst stehen, was die Person inzwischen kopiert hat, und sieht nicht noch e
   expect(hoerer).toHaveLength(0);
 });
 
-it('scheitert das Kopieren, heisst es nicht "Kopiert"', async () => {
-  mockKopieren.mockRejectedValueOnce(new Error('Zwischenablage'));
+it('scheitert das Kopieren, heisst es nicht "Kopiert", und die Meldung nennt den Grund nicht', async () => {
+  mockKopieren.mockRejectedValueOnce(new Error(`Zwischenablage: ${PHRASE}`));
   await kopieren();
   expect((Alert.alert as jest.Mock).mock.calls).toEqual([['common.failedTryAgain']]);
   await warte(45_000);

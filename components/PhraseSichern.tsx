@@ -27,9 +27,9 @@ let kopieNr = 0;
 
 /**
  * Kopiert die Phrase fuer ZWISCHENABLAGE_MS (modules/phrasen-schutz). iOS
- * loescht sie dann selbst. Android kann das nicht; dort leert die App die
- * Zwischenablage, wenn noch genau die Phrase darin steht: Andere Apps koennen
- * sie lesen, und was die Person inzwischen kopiert hat, bleibt.
+ * loescht sie dann selbst. Android kennt keine Frist je Kopie; dort leert die
+ * App die Zwischenablage, wenn noch genau die Phrase darin steht: Andere Apps
+ * koennen sie lesen, und was die Person inzwischen kopiert hat, bleibt.
  *
  * Im Hintergrund stehen die Uhren der App still, und Android gibt die
  * Zwischenablage nur der App mit Fokus. Darum versucht kopieren() es nach der
@@ -84,7 +84,7 @@ export default function PhraseSichern(props: {
   gesichert: boolean;
   /** Schaltet das Haekchen um. */
   onGesichert: () => void;
-  /** Text nach dem Kopieren, vor dem Hinweis auf die Frist. */
+  /** Text nach dem Kopieren, vor den Hinweisen auf die Frist und das Offenlassen. */
   kopiert?: string;
   /** testID des Haekchens. */
   testID: string;
@@ -110,7 +110,9 @@ export default function PhraseSichern(props: {
           try {
             await kopieren(phrase);
             const frist = t('onboarding.kopiertFrist').replace('{s}', String(ZWISCHENABLAGE_MS / 1000));
-            Alert.alert(t('common.copied'), props.kopiert ? `${props.kopiert} ${frist}` : frist);
+            // Nur auf Android leert die App selbst und muss dafuer offen bleiben.
+            const offen = Platform.OS === 'android' && t('onboarding.kopiertOffen');
+            Alert.alert(t('common.copied'), [props.kopiert, frist, offen].filter(Boolean).join(' '));
           } catch {
             Alert.alert(t('common.failedTryAgain'));
           }

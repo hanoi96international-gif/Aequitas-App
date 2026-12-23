@@ -315,7 +315,7 @@ function Anmelden(props: {
       </View>
       <View style={S.card}>
         <Text style={S.title}>{t('firma.wiederherstellen')}</Text>
-        <TextInput testID="firma-phrase" style={[S.input, { minHeight: 70 }]} value={phrase} onChangeText={setPhrase} placeholder={t('firma.phraseEingeben')} placeholderTextColor={theme.muted} autoCapitalize="none" autoCorrect={false} multiline />
+        <TextInput testID="firma-phrase" style={[S.input, { minHeight: 70 }]} value={phrase} onChangeText={setPhrase} placeholder={t('firma.phraseEingeben')} placeholderTextColor={theme.muted} autoCapitalize="none" autoCorrect={false} autoComplete="off" spellCheck={false} importantForAutofill="no" multiline />
         <TouchableOpacity testID="firma-wiederherstellen" style={S.btnGhost} onPress={wiederherstellen} disabled={!phrase.trim()}>
           <Text style={S.btnGhostText}>{t('firma.wiederherstellenBtn')}</Text>
         </TouchableOpacity>

@@ -69,6 +69,8 @@ async function wiederherstellen(phrase: string): Promise<string> {
   await act(async () => {
     mit('firma-phrase', 'onChangeText').props.onChangeText(phrase);
   });
+  // Tastaturen sollen die Phrase weder pruefen noch vorschlagen.
+  expect(mit('firma-phrase', 'onChangeText').props).toMatchObject({ autoCapitalize: 'none', autoCorrect: false, autoComplete: 'off', spellCheck: false, importantForAutofill: 'no' });
   const vorher = listenLesungen();
   await act(async () => {
     await mit('firma-wiederherstellen', 'onPress').props.onPress();
@@ -133,7 +135,7 @@ describe('Unternehmen wiederherstellen: Meldung', () => {
 
 // Die neue Phrase zeigt PhraseSichern: Kopieren nur ueber den Knopf, der die
 // Kopie schuetzt. Als markierbarer Text landete sie ohne Kennzeichen und ohne
-// Ablauf in der Zwischenablage.
+// Ablauf in der Zwischenablage. Ganz, in einem Text, steht sie nirgends.
 describe('Unternehmen anmelden: die neue Phrase', () => {
   it('Missbrauch: kein markierbarer Text; eroeffnen geht erst nach dem Haekchen', async () => {
     mockAblage.clear();
@@ -153,6 +155,9 @@ describe('Unternehmen anmelden: die neue Phrase', () => {
     expect(phrase.split(' ')).toHaveLength(12);
     expect(warnung).toBe('firma.phraseHinweis');
     expect(r.root.findAll((n: any) => n.props?.selectable === true)).toHaveLength(0);
+    const texte = r.root.findAll((n: any) => typeof n.type === 'string').flatMap((n: any) => [[n.props.children].flat(9).filter((k) => typeof k !== 'object').join(''), n.props.value, n.props.accessibilityLabel]);
+    expect(texte).toContain(phrase.split(' ')[0]);
+    expect(texte.filter((x: any) => String(x).includes(phrase))).toEqual([]);
     expect(knopf('firma.eroeffnenBtn').props.disabled).toBe(true);
     await act(async () => r.root.findAll((n: any) => n.props?.testID === 'firma-phrase-bestaetigt' && n.props.onPress)[0].props.onPress());
     expect(knopf('firma.eroeffnenBtn').props.disabled).toBe(false);

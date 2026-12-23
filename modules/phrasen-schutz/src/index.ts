@@ -20,9 +20,15 @@ const nativ = () => (modul ??= requireNativeModule<Nativ>('PhrasenSchutz'));
  * Kopiert ein Geheimnis. iOS gibt die Kopie nicht an andere Geraete weiter und
  * loescht sie nach ablaufMs selbst. Android zeigt sie nicht in Vorschauen (ab
  * Android 13; aeltere Tastaturen, wenn sie das Kennzeichen kennen); die Frist
- * setzt dort die App mit leerenWennNoch durch.
+ * setzt dort die App mit leerenWennNoch durch. Nimmt das System die Kopie
+ * nicht an, meldet Android einen Fehler; iOS hat dafuer keine Rueckgabe.
  */
 export const kopieren = async (text: string, ablaufMs: number): Promise<void> => nativ().kopieren(text, ablaufMs);
 
-/** Nur Android: Leert die Zwischenablage, wenn noch genau dieser Text darin steht, in einem Schritt. */
+/**
+ * Nur Android: Leert die Zwischenablage, wenn noch genau dieser Text darin
+ * steht. Vergleichen und Leeren folgen im selben nativen Aufruf direkt
+ * aufeinander; im System sind es zwei Schritte, was genau dazwischen kopiert
+ * wird, ginge verloren.
+ */
 export const leerenWennNoch = async (text: string): Promise<Leerung> => nativ().leerenWennNoch(text);
