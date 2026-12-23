@@ -38,6 +38,7 @@ import {
   tresorAdresseGelesen,
   tresorEinrichten,
   tresorEinrichtenEigen,
+  tresorMarke,
   tresorSchluessel,
   tresorVergessen,
   tresorZuPhrase,
@@ -292,6 +293,15 @@ describe('tresorEinrichtenEigen', () => {
       } finally {
         jest.useRealTimers();
       }
+    });
+
+    it.each([false, true])('Missbrauch: Wallet entfernt, bevor das Einrichten beginnt (alte Marke): nichts bleibt (neu = %s)', async (neu) => {
+      const marke = tresorMarke();
+      await tresorVergessen(WALLET);
+      await tresorEinrichtenEigen(EIGENE, WALLET, zu(EIGENE), neu, marke).catch(() => null);
+      expect(mockAblage.has(SEED_NAME)).toBe(false);
+      expect(mockAsyncAblage.has(SPUR_NAME)).toBe(false);
+      expect(await tresorAdresseGelesen(WALLET)).toBeNull();
     });
 
     it('Missbrauch: Einrichten abgebrochen und Wallet entfernt: keine Spur', async () => {

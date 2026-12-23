@@ -6,7 +6,13 @@
 // (contexts/WalletContext.tsx). Fehlt er, richtet ihn die Person hier mit der
 // Seed-Phrase ein: sie wird nur geprueft (gehoert sie zu dieser Wallet?),
 // daraus der Tresor-Schluessel abgeleitet und sicher abgelegt, die Eingabe
-// sofort geleert. Ist die Adresse da und fehlt nur der Schluessel (etwa nach
+// sofort geleert. Hat die App keine Phrase der Wallet (WalletConnect, Import mit
+// dem privaten Schluessel), legt die Person hier eine eigene Phrase an, die nur
+// fuer den Tresor gilt: Die Seite zeigt sie mit der Tresor-Adresse und richtet
+// ihn erst ein, wenn die Person sie gesichert hat. Eine eingegebene Phrase, die
+// nicht zur Wallet gehoert, gilt als eigene Tresor-Phrase, aber erst nach einer
+// Frage, die ihre Tresor-Adresse nennt.
+// Ist die Adresse da und fehlt nur der Schluessel (etwa nach
 // einer Aenderung der Biometrie), oeffnet die Person das Einrichten mit
 // "Tresor neu einrichten"; meldet ein Senden 'kein_tresor', erscheint es von
 // selbst. Das Geraet haelt nur einen Seed: Kann noch eine andere Wallet hier
@@ -29,15 +35,17 @@ import { router, useFocusEffect } from 'expo-router';
 import { useLanguage } from '@/contexts/LanguageContext';
 import { useWallet } from '@/contexts/WalletContext';
 import { theme } from '@/constants/aequitas-theme';
+import PhraseSichern from '@/components/PhraseSichern';
 import { useTresorSenden } from '@/hooks/use-tresor-senden';
 import { formatWeiToAEQ, parseAEQToWei } from '@/lib/format';
 import { withTimeout } from '@/lib/signer';
-import { TRESOR_ANDERER, TRESOR_ENTFERNT, TRESOR_WARTET, tresorAdresseGelesen, tresorAndererWallet, tresorEinrichten, tresorMarke, tresorStand, tresorVergessen, tresorZuPhrase, type TresorStand } from '@/lib/tresor';
+import { TRESOR_ANDERER, TRESOR_ENTFERNT, TRESOR_WARTET, tresorAdresseGelesen, tresorAndererWallet, tresorEinrichten, tresorEinrichtenEigen, tresorMarke, tresorStand, tresorVergessen, tresorZuPhrase, type TresorStand } from '@/lib/tresor';
 import { pruefeSenden, SENDE_FEHLER_TEXT, tresorFehler } from '@/lib/tresorSenden';
 import { betragText, sendeFehlerText, type WirtschaftKonto } from '@/lib/ueberweisung';
 import { getBalance, getWirtschaftKonto } from '@/lib/api';
 import { umzugStand } from '@/lib/umzug';
 import { kurzeAdresse } from '@/lib/validatorNamen';
+import { generateMnemonic } from '@/lib/wallet';
 import { WALLET_MELDUNG_MAX, fehlerMeldung } from '@/lib/quantenS';
 
 /**
@@ -84,7 +92,7 @@ function guthabenText(aeq: number): string {
 
 export default function Tresor() {
   const { t } = useLanguage();
-  const { signer } = useWallet();
+  const { signer, mode } = useWallet();
   const [adresse, setAdresse] = useState<string | null>(null);
   // Ob die Wallet hier einen Tresor hat und welchen, laesst sich nicht lesen.
   const [unlesbar, setUnlesbar] = useState(false);
@@ -111,6 +119,10 @@ export default function Tresor() {
   // die Wallet, fuer die es kam, bis das Einrichten gelingt oder die Person
   // zurueckgeht.
   const [neuEinrichten, setNeuEinrichten] = useState(false);
+  // Die eben erzeugte eigene Tresor-Phrase und ihre Tresor-Adresse, solange die
+  // Person sie sichert. Sie steht nur hier und faellt mit der Seite weg.
+  const [eigen, setEigen] = useState<{ phrase: string; adresse: string } | null>(null);
+  const [gesichert, setGesichert] = useState(false);
   // Wechselt die Wallet, zeigt die Seite wieder deren Tresor; das Einrichten
   // nur, wenn ihre Tresor-Adresse fehlt. Der Tresor der vorigen steht nicht
   // mehr da: Einzahlen ginge sonst an ihn.
@@ -134,6 +146,7 @@ export default function Tresor() {
     walletJetzt.current = signer?.address;
     setNeuEinrichten(false);
     setMeldung((m) => (m?.tresor ? ohneWarnung(m) : null));
+    setEigen(null);
     zeige(null);
     return () => {
       walletJetzt.current = undefined;
@@ -307,31 +320,59 @@ export default function Tresor() {
     laden();
   }
 
-  async function einrichten() {
+  /** Erzeugt eine eigene Tresor-Phrase und zeigt sie zum Sichern; an = false verwirft sie. */
+  function eigenOeffnen(an: boolean) {
+    setMeldung(unfertig);
+    setGesichert(false);
+    setPhrase('');
+    if (!an || !signer) return setEigen(null);
+    try {
+      const p = generateMnemonic();
+      setEigen({ phrase: p, adresse: tresorZuPhrase(p, signer.address)!.adresse });
+    } catch {
+      absage(t('common.failedTryAgain'));
+    }
+  }
+
+  /**
+   * Richtet den Tresor mit p ein. neu: p hat die Seite eben erzeugt und mit
+   * ihrer Adresse gezeigt. Sonst hat die Person p eingegeben: Gehoert p nicht
+   * zur Wallet, fragt die Seite mit der Tresor-Adresse nach, ausser es ist die
+   * gemerkte. Einen anderen gemerkten Tresor ersetzt sie nicht (TRESOR_ANDERER).
+   */
+  async function einrichten(p: string, neu: boolean) {
     if (!signer) return;
     const wallet = signer.address;
-    const p = phrase;
     setPhrase('');
     setLaeuft(true);
     setMeldung(unfertig);
     // Hat die Wallet inzwischen gewechselt, bleibt deren Anzeige, wie sie ist:
     // Was hier herauskam, gilt ihr nicht.
     const hier = () => walletJetzt.current === wallet;
+    // Ein Ja, das erst nach einem Wechsel kommt, galt der vorigen Wallet; es
+    // ersetzte sonst den Tresor der neuen.
+    const frage = async (text: string, knopf: string) => {
+      if (!hier() || !(await fragen(text, knopf))) return false;
+      if (hier()) return true;
+      absage(t('common.failedTryAgain'));
+      return false;
+    };
     // Vorher geholt: Entfernt die Person waehrenddessen eine Wallet oder einen Tresor, entsteht keiner.
     const marke = tresorMarke();
     try {
-      const passt = tresorZuPhrase(p, wallet)?.vonWallet === true;
-      if (passt && (await tresorAndererWallet(wallet))) {
-        if (!hier() || !(await fragen(t('tresor.fremdText'), t('tresor.fremdKnopf')))) return;
-        // Das Ja galt der vorigen Wallet; es ersetzte sonst den Tresor der neuen.
-        if (!hier()) return absage(t('common.failedTryAgain'));
+      const r = tresorZuPhrase(p, wallet);
+      if (r && !neu && !r.vonWallet && r.adresse !== adresse) {
+        if (adresse) throw new Error(TRESOR_ANDERER);
+        if (!(await frage(`${r.adresse}\n\n${t('tresor.eigenFrage')}`, t('tresor.einrichtenKnopf')))) return;
       }
-      const a = passt ? await tresorEinrichten(p, wallet, marke) : null;
+      if (r && (await tresorAndererWallet(wallet)) && !(await frage(t('tresor.fremdText'), t('tresor.fremdKnopf')))) return;
+      const a = !r ? null : r.vonWallet ? await tresorEinrichten(p, wallet, marke) : await tresorEinrichtenEigen(p, wallet, r.adresse, neu, marke);
       if (!hier()) return;
-      if (!a) absage(t('tresor.phraseFalsch'));
+      if (!a) absage(t('tresor.phraseUngueltig'));
       else {
         setMeldung(null);
         setNeuEinrichten(false);
+        setEigen(null);
         laden();
       }
     } catch (e: any) {
@@ -444,6 +485,23 @@ export default function Tresor() {
     </TouchableOpacity>
   );
 
+  // Ohne Phrase der Wallet in dieser App steht das Anlegen einer eigenen vorn.
+  const extern = mode === 'walletconnect';
+  const eigenAnlegen = !adresse && !unlesbar && (
+    <View>
+      <Text style={S.hinweis}>{t('tresor.eigenHinweis')}</Text>
+      <TouchableOpacity
+        style={extern ? [S.knopf, (laeuft || !signer) && S.aus] : S.neben}
+        disabled={laeuft || !signer}
+        onPress={() => eigenOeffnen(true)}
+        accessibilityRole="button"
+        testID="tresor-eigen"
+      >
+        <Text style={extern ? S.knopfText : S.nebenText}>{t('tresor.eigenKnopf')}</Text>
+      </TouchableOpacity>
+    </View>
+  );
+
   return (
     <SafeAreaView style={S.flex} edges={['top']}>
       <ScrollView contentContainerStyle={S.inhalt} keyboardShouldPersistTaps="handled">
@@ -453,10 +511,40 @@ export default function Tresor() {
         <Text style={S.titel}>{t('tresor.titel')}</Text>
         <Text style={S.text}>{t('tresor.warum')}</Text>
 
-        {!adresse || neuEinrichten ? (
+        {eigen ? (
           <View>
+            <PhraseSichern
+              phrase={eigen.phrase}
+              warnung={t('tresor.eigenWarnung')}
+              bestaetigung={t('tresor.eigenGesichert')}
+              gesichert={gesichert}
+              onGesichert={() => setGesichert((an) => !an)}
+              testID="tresor-eigen-gesichert"
+            />
+            <Text style={S.label}>{t('tresor.adresse')}</Text>
+            <TouchableOpacity onPress={() => Clipboard.setStringAsync(eigen.adresse)} accessibilityRole="button">
+              <Text style={S.adresse} selectable>
+                {eigen.adresse}
+              </Text>
+            </TouchableOpacity>
+            <TouchableOpacity
+              style={[S.knopf, (laeuft || !gesichert) && S.aus]}
+              disabled={laeuft || !gesichert}
+              onPress={() => einrichten(eigen.phrase, true)}
+              accessibilityRole="button"
+              testID="tresor-eigen-einrichten"
+            >
+              <Text style={S.knopfText}>{t('tresor.einrichtenKnopf')}</Text>
+            </TouchableOpacity>
+            <TouchableOpacity style={S.neben} disabled={laeuft} onPress={() => eigenOeffnen(false)} accessibilityRole="button" testID="tresor-eigen-zurueck">
+              <Text style={S.nebenText}>{t('common.cancel')}</Text>
+            </TouchableOpacity>
+          </View>
+        ) : !adresse || neuEinrichten ? (
+          <View>
+            {extern ? eigenAnlegen : null}
             {!adresse && unlesbar ? <Text style={S.fehler}>{t('tresor.unlesbar')}</Text> : null}
-            <Text style={S.hinweis}>{t(adresse ? 'tresor.neuHinweis' : 'tresor.einrichtenHinweis')}</Text>
+            <Text style={S.hinweis}>{t(adresse ? 'tresor.neuHinweis' : extern ? 'tresor.eigenEingabe' : 'tresor.einrichtenHinweis')}</Text>
             <TextInput
               style={S.eingabe}
               value={phrase}
@@ -474,7 +562,7 @@ export default function Tresor() {
             <TouchableOpacity
               style={[S.knopf, (laeuft || !signer || phrase.trim().split(/\s+/).length < 12) && S.aus]}
               disabled={laeuft || !signer || phrase.trim().split(/\s+/).length < 12}
-              onPress={einrichten}
+              onPress={() => einrichten(phrase, false)}
               accessibilityRole="button"
               testID="tresor-einrichten"
             >
@@ -485,6 +573,7 @@ export default function Tresor() {
                 <Text style={S.nebenText}>{t('common.cancel')}</Text>
               </TouchableOpacity>
             ) : null}
+            {extern ? null : eigenAnlegen}
             {adresse || unlesbar ? entfernenKnopf : null}
           </View>
         ) : (

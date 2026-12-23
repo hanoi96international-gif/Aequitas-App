@@ -1,5 +1,5 @@
 // Zeigt eine eben erzeugte Phrase zum Aufschreiben: die Warnung, die Woerter
-// mit Nummern, das Kopieren und das Haekchen "gesichert" (app/onboarding.tsx).
+// mit Nummern, das Kopieren und das Haekchen "gesichert" (app/onboarding.tsx, app/tresor.tsx).
 // Die Komponente speichert die Phrase nicht; nur kopieren() haelt sie im
 // Speicher, bis die Zwischenablage geleert ist oder die Versuche oder ihre Zeit um sind.
 import React from 'react';

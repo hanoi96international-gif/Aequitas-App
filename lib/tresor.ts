@@ -17,11 +17,12 @@
 // entsteht beim Anlegen oder Import einer Wallet mit ihrer Seed-Phrase
 // (contexts/WalletContext.tsx), mit dem Wiederherstellen ihres Schluessels
 // (app/schluessel-wiederherstellen.tsx) oder wenn die Person die Phrase auf der
-// Tresor-Seite eingibt (alles tresorEinrichten). Fuer eine Wallet, zu der es
-// keine Phrase gibt (Import mit dem privaten Schluessel), kann er aus einer
-// eigenen Tresor-Phrase kommen (tresorEinrichtenEigen). Der Seed gilt fuer das
-// ganze Geraet. Entfernt die Person die lokale Wallet oder auf der Tresor-Seite
-// den Tresor, loescht die App ihn (tresorVergessen).
+// Tresor-Seite eingibt (alles tresorEinrichten). Fuer eine Wallet, deren Phrase
+// die App nicht hat (Import mit dem privaten Schluessel, WalletConnect), kann
+// er aus einer eigenen Tresor-Phrase kommen (tresorEinrichtenEigen, Seite
+// app/tresor.tsx). Der Seed gilt fuer das ganze Geraet. Entfernt die Person die
+// lokale Wallet oder auf der Tresor-Seite den Tresor, loescht die App ihn
+// (tresorVergessen).
 import * as SecureStore from 'expo-secure-store';
 import { ml_dsa65 } from '@noble/post-quantum/ml-dsa.js';
 import { ethers } from 'ethers';
@@ -194,11 +195,11 @@ export async function tresorEinrichten(phrase: string, wallet: string, marke = t
  * fuer eine, die die Person eingibt. Einen anderen Tresor der Wallet, von dem
  * das Geraet weiss, ersetzt sie nicht (TRESOR_ANDERER). Weiss es nur, dass es
  * einen Tresor gibt, aber nicht welchen, gilt eine eingegebene Phrase und eine
- * neue nicht (keinAnderer).
+ * neue nicht (keinAnderer). marke wie bei tresorEinrichten.
  */
-export async function tresorEinrichtenEigen(phrase: string, wallet: string, gezeigt: string, neu: boolean): Promise<string | null> {
+export async function tresorEinrichtenEigen(phrase: string, wallet: string, gezeigt: string, neu: boolean, marke = tresorMarke()): Promise<string | null> {
   const p = mitSeed(phrase, wallet);
-  return p && p.adresse === gezeigt.toLowerCase() ? einrichten(p.seed, wallet, p.adresse, neu, tresorMarke()) : null;
+  return p && p.adresse === gezeigt.toLowerCase() ? einrichten(p.seed, wallet, p.adresse, neu, marke) : null;
 }
 
 /** Text des Fehlers beim Einrichten: Die Wallet hat auf diesem Geraet einen anderen Tresor oder kann einen haben (keinAnderer). */
