@@ -1283,7 +1283,7 @@ export interface Translations {
     /** Oeffnet das Einrichten, obwohl die Tresor-Adresse bekannt ist, und der Hinweis dort. */
     neuKnopf: string;
     neuHinweis: string;
-    /** Frage vor dem Einrichten, wenn noch eine andere Wallet hier einen Tresor hat (tresorAndererWallet). */
+    /** Frage vor dem Einrichten, wenn noch eine andere Wallet hier einen Tresor haben kann (tresorAndererWallet). */
     fremdText: string;
     fremdKnopf: string;
     adresse: string;

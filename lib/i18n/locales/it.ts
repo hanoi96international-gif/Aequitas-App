@@ -1246,7 +1246,7 @@ const it: Translations = {
     einrichtenWartet: "Il telefono aspetta ancora la tua conferma per una cassaforte. Rispondi alla richiesta. Se non la vedi, riavvia l’app e riprova.",
     neuKnopf: "Configura di nuovo la cassaforte",
     neuHinweis: "Hai cambiato impronta o volto, oppure la cassaforte manca quando invii? Inserisci di nuovo la tua frase seme. Indirizzo e saldo restano uguali. La frase non viene salvata.",
-    fremdText: "Anche un altro wallet ha una cassaforte su questo telefono. Il telefono conserva una sola chiave di cassaforte. Dopo, l'altro wallet potrà inviare di nuovo dalla sua cassaforte solo quando vi reinserirai la sua frase. Vale anche se poi annulli la configurazione. Il suo saldo resta. Hai la sua frase?",
+    fremdText: "Forse anche un altro wallet ha o aveva una cassaforte su questo telefono. Il telefono conserva una sola chiave di cassaforte. Dopo, l'altro wallet potrà inviare di nuovo dalla sua cassaforte solo quando vi reinserirai la sua frase. Vale anche se poi annulli la configurazione. Il suo saldo resta. Hai la sua frase?",
     fremdKnopf: "Configura comunque",
     adresse: "Indirizzo della cassaforte (tocca per copiare)",
     guthaben: "Nella cassaforte",

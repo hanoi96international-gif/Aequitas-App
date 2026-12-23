@@ -1246,7 +1246,7 @@ const id: Translations = {
     einrichtenWartet: "Ponselmu masih menunggu konfirmasimu untuk sebuah brankas. Jawab permintaannya. Jika tidak terlihat, mulai ulang aplikasi lalu coba lagi.",
     neuKnopf: "Siapkan brankas lagi",
     neuHinweis: "Kamu mengganti sidik jari atau wajah, atau brankas tidak ada saat mengirim? Masukkan frasa seed-mu sekali lagi. Alamat dan saldo tetap sama. Frasanya tidak disimpan.",
-    fremdText: "Dompet lain juga punya brankas di ponsel ini. Ponsel hanya menyimpan satu kunci brankas. Setelah ini, dompet lain itu baru bisa mengirim dari brankasnya lagi jika kamu memasukkan ulang frasanya di sana. Ini juga berlaku jika kamu membatalkan penyiapan setelahnya. Saldonya tetap ada. Apakah kamu punya frasanya?",
+    fremdText: "Dompet lain mungkin juga punya atau pernah punya brankas di ponsel ini. Ponsel hanya menyimpan satu kunci brankas. Setelah ini, dompet lain itu baru bisa mengirim dari brankasnya lagi jika kamu memasukkan ulang frasanya di sana. Ini juga berlaku jika kamu membatalkan penyiapan setelahnya. Saldonya tetap ada. Apakah kamu punya frasanya?",
     fremdKnopf: "Tetap siapkan",
     adresse: "Alamat brankas (ketuk untuk menyalin)",
     guthaben: "Di brankas",

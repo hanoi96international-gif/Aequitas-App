@@ -393,6 +393,24 @@ describe('Tresor-Seite: Senden', () => {
       }
     });
 
+    it('Missbrauch: Scheitert das Einrichten erst nach einem Wechsel der Wallet, bleibt deren Tresor stehen', async () => {
+      const ablegen = spaeter();
+      tresorEinrichten.mockImplementation(() => ablegen.p.then(() => Promise.reject(new Error('Keystore'))));
+      const r = await neuMitPhrase();
+      await druecke(r, 'tresor-einrichten');
+      const andere = '0x' + '44'.repeat(20);
+      mockSigner = { address: '0x' + '33'.repeat(20) };
+      mockAdresse.mockImplementation(async () => andere);
+      await act(async () => r.update(<Tresor />));
+      await fertig();
+      const gelesen = mockAdresse.mock.calls.length;
+      await act(async () => ablegen.schicke(null));
+      await fertig();
+      expect(text(r)).toContain('tresor.fehler');
+      expect(text(r)).toContain(andere);
+      expect(mockAdresse.mock.calls.length).toBe(gelesen);
+    });
+
     it('laesst sich nicht lesen, ob eine andere Wallet einen Tresor hat, richtet die Seite nichts ein', async () => {
       mockAnderer.mockImplementation(async () => {
         throw new Error('AsyncStorage kaputt');
@@ -402,6 +420,65 @@ describe('Tresor-Seite: Senden', () => {
       await fertig();
       expect(tresorEinrichten).not.toHaveBeenCalled();
       expect(text(r)).toContain('tresor.fehler');
+    });
+  });
+
+  describe('nur der Tresor der jetzigen Wallet', () => {
+    const WALLET_B = { address: '0x' + '33'.repeat(20) };
+    const TRESOR_B = '0x' + '44'.repeat(20);
+    const wechsle = async (r: any, w: typeof WALLET_A) => {
+      mockSigner = w;
+      await act(async () => r.update(<Tresor />));
+      await fertig();
+    };
+
+    it('Missbrauch: Die spaete Antwort fuer die vorige Wallet ersetzt den Tresor der neuen nicht', async () => {
+      const spaet = spaeter();
+      mockAdresse.mockImplementationOnce(() => spaet.p as any);
+      const r = await seite();
+      mockAdresse.mockImplementation(async () => TRESOR_B);
+      await wechsle(r, WALLET_B);
+      await act(async () => spaet.schicke(TRESOR));
+      await fertig();
+      expect(text(r)).toContain(TRESOR_B);
+      expect(text(r)).not.toContain(TRESOR);
+    });
+
+    it('solange der Tresor der neuen Wallet laedt, steht der alte nicht da', async () => {
+      const r = await seite();
+      expect(text(r)).toContain(TRESOR);
+      mockAdresse.mockImplementation(() => new Promise(() => {}) as any);
+      await wechsle(r, WALLET_B);
+      expect(text(r)).not.toContain(TRESOR);
+      expect(mitId(r, 'tresor-einzahlen')).toHaveLength(0);
+    });
+
+    it('Missbrauch: Das Neuladen 3 s nach dem Senden gilt nicht fuer die inzwischen gewaehlte Wallet', async () => {
+      mockSenden.mockResolvedValue(GEBUCHT);
+      const r = await seite();
+      const { lauf } = await senden(r);
+      await act(async () => void (await lauf));
+      mockAdresse.mockImplementation(async () => TRESOR_B);
+      await wechsle(r, WALLET_B);
+      mockAdresse.mockImplementation(async () => TRESOR);
+      await act(async () => void jest.advanceTimersByTime(3000));
+      await fertig();
+      expect(text(r)).toContain(TRESOR_B);
+      expect(text(r)).not.toContain(TRESOR);
+    });
+
+    it('dieses Neuladen verwirft auch das noch laufende Laden der neuen Wallet nicht', async () => {
+      mockSenden.mockResolvedValue(GEBUCHT);
+      const r = await seite();
+      const { lauf } = await senden(r);
+      await act(async () => void (await lauf));
+      const langsam = spaeter();
+      mockAdresse.mockImplementationOnce(() => langsam.p as any);
+      await wechsle(r, WALLET_B);
+      await act(async () => void jest.advanceTimersByTime(3000));
+      await act(async () => langsam.schicke(TRESOR_B));
+      await fertig();
+      expect(text(r)).toContain(TRESOR_B);
     });
   });
 

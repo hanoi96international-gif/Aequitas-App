@@ -1246,7 +1246,7 @@ const de: Translations = {
     einrichtenWartet: "Dein Telefon wartet noch auf deine Bestätigung für einen Tresor. Beantworte die Abfrage. Siehst du keine, starte die App neu und versuche es noch einmal.",
     neuKnopf: "Tresor neu einrichten",
     neuHinweis: "Hast du Fingerabdruck oder Gesicht geändert, oder fehlt der Tresor beim Senden? Gib deine Seed-Phrase noch einmal ein. Adresse und Guthaben bleiben gleich. Die Phrase wird nicht gespeichert.",
-    fremdText: "Auf diesem Telefon hat noch eine andere Wallet einen Tresor. Das Telefon hält nur einen Tresor-Schlüssel. Danach kann die andere Wallet erst wieder aus ihrem Tresor senden, wenn du dort ihre Phrase neu eingibst. Das gilt auch, wenn du das Einrichten danach abbrichst. Ihr Guthaben bleibt. Hast du ihre Phrase?",
+    fremdText: "Auf diesem Telefon hat oder hatte vielleicht noch eine andere Wallet einen Tresor. Das Telefon hält nur einen Tresor-Schlüssel. Danach kann die andere Wallet erst wieder aus ihrem Tresor senden, wenn du dort ihre Phrase neu eingibst. Das gilt auch, wenn du das Einrichten danach abbrichst. Ihr Guthaben bleibt. Hast du ihre Phrase?",
     fremdKnopf: "Trotzdem einrichten",
     adresse: "Tresor-Adresse (antippen zum Kopieren)",
     guthaben: "Im Tresor",

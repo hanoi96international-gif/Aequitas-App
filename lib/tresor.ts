@@ -259,9 +259,11 @@ async function keinAnderer(wallet: string, adresse: string, neu: boolean): Promi
  * schlimmstenfalls, und seedLaden fragt vorher die Geraetesperre ab.
  * Scheitert das Schreiben, liegt kein Seed mehr da; die Person richtet den
  * Tresor mit ihrer Phrase neu ein. Scheitert schon das Loeschen des Merkers
- * oder des alten Seeds, wirft die Funktion und schreibt keinen Seed. Vor dem
- * Merken der Adresse schreibt sie deren Hash in die Spur (SPUR); scheitert
- * das, wirft sie und merkt keine Adresse.
+ * oder des alten Seeds, wirft die Funktion und schreibt keinen Seed. Gleich
+ * nach dem Seed schreibt sie den Hash der Adresse in die Spur (SPUR), dann den
+ * Merker, dann die Adresse. Scheitert die Spur, wirft sie und schreibt die
+ * beiden anderen nicht: Ein Merker ohne Spur hiesse, der Seed kann einer
+ * anderen Wallet gehoeren (tresorAndererWallet).
  *
  * Steht schon ein Eintrag mit der Tresor-Adresse dieser Wallet da, loescht die
  * Funktion ihn noch vor dem Seed und laesst die Spur stehen: Endet sie danach
@@ -305,7 +307,7 @@ async function einrichten(seed: Uint8Array, wallet: string, adresse: string, neu
   }
 }
 
-/** Legt Seed, Merker, Spur und Adresse ab, in der Reihenfolge, die einrichten beschreibt. bisher: was keinAnderer fand. */
+/** Legt Seed, Spur, Merker und Adresse ab, in der Reihenfolge, die einrichten beschreibt. bisher: was keinAnderer fand. */
 async function tresorAblegen(seed: Uint8Array, adresse: string, wallet: string, bisher: { eintrag: boolean; spur: string }): Promise<void> {
   const kannBio = SecureStore.canUseBiometricAuthentication();
   const merk = ADRESSE_MERK + wallet.toLowerCase();
@@ -320,8 +322,8 @@ async function tresorAblegen(seed: Uint8Array, adresse: string, wallet: string, 
     authenticationPrompt: 'Quantensicheren Tresor sichern',
     keychainAccessible: SecureStore.WHEN_UNLOCKED_THIS_DEVICE_ONLY,
   });
-  if (kannBio) await geraetSchreiben(SEED_BIO_MERK, '1');
   await eigeneAblage().schreiben(spurName(wallet), spurWert(adresse));
+  if (kannBio) await geraetSchreiben(SEED_BIO_MERK, '1');
   await geraetSchreiben(merk, adresse);
 }
 

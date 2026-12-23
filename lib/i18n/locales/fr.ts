@@ -1246,7 +1246,7 @@ const fr: Translations = {
     einrichtenWartet: "Ton téléphone attend encore que tu confirmes un coffre. Réponds à la demande. Si tu n'en vois pas, redémarre l'application et réessaie.",
     neuKnopf: "Configurer à nouveau le coffre",
     neuHinweis: "Tu as changé d'empreinte ou de visage, ou le coffre manque à l'envoi ? Saisis encore une fois ta phrase de récupération. L'adresse et le solde ne changent pas. La phrase n'est pas enregistrée.",
-    fremdText: "Un autre portefeuille a aussi un coffre sur ce téléphone. Le téléphone ne garde qu'une seule clé de coffre. Ensuite, l'autre portefeuille ne pourra de nouveau envoyer depuis son coffre que si tu y saisis à nouveau sa phrase. C'est aussi le cas si tu annules ensuite la configuration. Son solde reste. As-tu sa phrase ?",
+    fremdText: "Un autre portefeuille a peut-être aussi, ou a peut-être eu, un coffre sur ce téléphone. Le téléphone ne garde qu'une seule clé de coffre. Ensuite, l'autre portefeuille ne pourra de nouveau envoyer depuis son coffre que si tu y saisis à nouveau sa phrase. C'est aussi le cas si tu annules ensuite la configuration. Son solde reste. As-tu sa phrase ?",
     fremdKnopf: "Configurer quand même",
     adresse: "Adresse du coffre (toucher pour copier)",
     guthaben: "Dans le coffre",

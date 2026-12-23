@@ -1246,7 +1246,7 @@ const es: Translations = {
     einrichtenWartet: "Tu teléfono sigue esperando que confirmes una caja fuerte. Responde a la solicitud. Si no ves ninguna, reinicia la aplicación e inténtalo de nuevo.",
     neuKnopf: "Configurar la caja fuerte de nuevo",
     neuHinweis: "¿Has cambiado la huella o el rostro, o falta la caja fuerte al enviar? Introduce otra vez tu frase semilla. La dirección y el saldo no cambian. La frase no se guarda.",
-    fremdText: "Otra billetera también tiene una caja fuerte en este teléfono. El teléfono guarda una sola clave de caja fuerte. Después, la otra billetera solo podrá volver a enviar desde la suya cuando introduzcas allí su frase de nuevo. Esto vale también si después cancelas la configuración. Su saldo se conserva. ¿Tienes su frase?",
+    fremdText: "Es posible que otra billetera también tenga o haya tenido una caja fuerte en este teléfono. El teléfono guarda una sola clave de caja fuerte. Después, la otra billetera solo podrá volver a enviar desde la suya cuando introduzcas allí su frase de nuevo. Esto vale también si después cancelas la configuración. Su saldo se conserva. ¿Tienes su frase?",
     fremdKnopf: "Configurar de todos modos",
     adresse: "Dirección de la caja fuerte (toca para copiar)",
     guthaben: "En la caja fuerte",

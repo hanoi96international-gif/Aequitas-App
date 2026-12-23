@@ -1246,7 +1246,7 @@ const tr: Translations = {
     einrichtenWartet: "Telefonun hâlâ bir kasa için onayını bekliyor. İsteği yanıtla. Bir istek görmüyorsan uygulamayı yeniden başlat ve tekrar dene.",
     neuKnopf: "Kasayı yeniden kur",
     neuHinweis: "Parmak izini veya yüzünü mü değiştirdin, ya da gönderirken kasa eksik mi? Kurtarma ifadeni bir kez daha gir. Adres ve bakiye aynı kalır. İfade kaydedilmez.",
-    fremdText: "Bu telefonda başka bir cüzdanın da kasası var. Telefon yalnızca bir kasa anahtarı tutar. Bundan sonra diğer cüzdan, ancak orada ifadesini yeniden girdiğinde kasasından tekrar gönderebilir. Bu, sonradan kurulumu iptal edersen de geçerlidir. Bakiyesi kalır. Onun ifadesi sende var mı?",
+    fremdText: "Bu telefonda başka bir cüzdanın da kasası olabilir veya olmuş olabilir. Telefon yalnızca bir kasa anahtarı tutar. Bundan sonra diğer cüzdan, ancak orada ifadesini yeniden girdiğinde kasasından tekrar gönderebilir. Bu, sonradan kurulumu iptal edersen de geçerlidir. Bakiyesi kalır. Onun ifadesi sende var mı?",
     fremdKnopf: "Yine de kur",
     adresse: "Kasa adresi (kopyalamak için dokun)",
     guthaben: "Kasada",

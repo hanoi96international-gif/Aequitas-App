@@ -9,13 +9,13 @@
 // sofort geleert. Ist die Adresse da und fehlt nur der Schluessel (etwa nach
 // einer Aenderung der Biometrie), oeffnet die Person das Einrichten mit
 // "Tresor neu einrichten"; meldet ein Senden 'kein_tresor', erscheint es von
-// selbst. Das Geraet haelt nur einen Seed: Hat noch eine andere Wallet hier
-// einen Tresor, fragt die Seite vorher.
+// selbst. Das Geraet haelt nur einen Seed: Kann noch eine andere Wallet hier
+// einen Tresor haben, fragt die Seite vorher.
 //
 // Stufe 3.6 (Kette: umzug_pq.go): das Menschsein -- und mit ihm das
 // Grundeinkommen -- kann in den Tresor umziehen (Gesicht, mit Code sofort).
 // Liegt es dort, macht der Tresor auch Lebensnachweis und Code.
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Alert, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import * as Clipboard from 'expo-clipboard';
@@ -66,29 +66,44 @@ export default function Tresor() {
   // zurueckgeht.
   const [neuEinrichten, setNeuEinrichten] = useState(false);
   // Wechselt die Wallet, zeigt die Seite wieder deren Tresor; das Einrichten
-  // nur, wenn ihre Tresor-Adresse fehlt.
+  // nur, wenn ihre Tresor-Adresse fehlt. Der Tresor der vorigen steht nicht
+  // mehr da: Einzahlen ginge sonst an ihn.
+  const walletJetzt = useRef<string | undefined>(undefined);
   useEffect(() => {
+    walletJetzt.current = signer?.address;
     setNeuEinrichten(false);
+    setAdresse(null);
+    setStand(null);
+    setKonto(null);
+    setMensch(null);
   }, [signer?.address]);
 
   // Senden aus dem Tresor mit Frist und Freigabe des offenen Sendens, erst
   // wenn die Seite das Ergebnis zeigt (hooks/use-tresor-senden.ts).
   const { senden } = useTresorSenden();
 
+  // Nur das letzte Laden der jetzigen Wallet zeigt etwas an: Eine spaete
+  // Antwort oder ein spaetes Neuladen (nach dem Einzahlen oder Einrichten)
+  // gaelte sonst fuer die vorige Wallet.
+  const ladeNr = useRef(0);
   const laden = useCallback(() => {
-    if (!signer) return;
+    if (!signer || walletJetzt.current !== signer.address) return;
+    const nr = ++ladeNr.current;
+    const gilt = () => ladeNr.current === nr && walletJetzt.current === signer.address;
     tresorAdresse(signer.address).then((a) => {
+      if (!gilt()) return;
       setAdresse(a);
       if (!a) return;
-      tresorStand(a).then(setStand);
+      tresorStand(a).then((s) => gilt() && setStand(s));
       // Fuer die Gebuehr in der Bestaetigung; ohne Auskunft die volle Gebuehr.
-      getWirtschaftKonto(a).then(setKonto, () => setKonto(null));
+      getWirtschaftKonto(a).then((k) => gilt() && setKonto(k), () => gilt() && setKonto(null));
       Promise.all([
         getBalance(signer.address).catch(() => null),
         getBalance(a).catch(() => null),
         umzugStand(signer.address),
         umzugStand(a),
       ]).then(([bw, bt, uw, ut]) => {
+        if (!gilt()) return;
         setMensch({
           walletMensch: bw?.is_human === true,
           tresorMensch: bt?.is_human === true,
@@ -139,6 +154,7 @@ export default function Tresor() {
 
   async function einrichten() {
     if (!signer) return;
+    const wallet = signer.address;
     const p = phrase;
     setPhrase('');
     setLaeuft(true);
@@ -146,9 +162,9 @@ export default function Tresor() {
     // Vorher geholt: Entfernt die Person die Wallet waehrenddessen, entsteht kein Tresor.
     const marke = tresorMarke();
     try {
-      const passt = tresorZuPhrase(p, signer.address)?.vonWallet === true;
-      if (passt && (await tresorAndererWallet(signer.address)) && !(await fremdenErsetzen())) return;
-      const a = passt ? await tresorEinrichten(p, signer.address, marke) : null;
+      const passt = tresorZuPhrase(p, wallet)?.vonWallet === true;
+      if (passt && (await tresorAndererWallet(wallet)) && !(await fremdenErsetzen())) return;
+      const a = passt ? await tresorEinrichten(p, wallet, marke) : null;
       if (!a) setMeldung({ ok: false, text: t('tresor.phraseFalsch') });
       else {
         setNeuEinrichten(false);
@@ -160,9 +176,12 @@ export default function Tresor() {
       else fehler(fehlerMeldung(e, WALLET_MELDUNG_MAX));
       // Das Einrichten loescht den alten Schluessel, bevor es den neuen ablegt.
       // Bis die Seite neu gelesen hat, was noch da ist, zeigt sie keinen Tresor,
-      // in den die Person einzahlen koennte.
-      setAdresse(null);
-      laden();
+      // in den die Person einzahlen koennte. Nach einem Wechsel der Wallet
+      // bleibt deren Anzeige.
+      if (walletJetzt.current === wallet) {
+        setAdresse(null);
+        laden();
+      }
     } finally {
       setLaeuft(false);
     }

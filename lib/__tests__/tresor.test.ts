@@ -629,6 +629,26 @@ describe('Nr. 137: Spur des Tresors in der eigenen Ablage', () => {
     expect(await tresorAndererWallet(AN)).toBe(false);
   });
 
+  it('scheitert beim Einrichten mit Biometrie die Spur, gilt der eigene Seed danach nicht als der einer anderen Wallet', async () => {
+    SecureStore.canUseBiometricAuthentication.mockImplementation(() => true);
+    const schreiben = AsyncStorage.setItem.getMockImplementation();
+    AsyncStorage.setItem.mockImplementation(async () => {
+      throw new Error('AsyncStorage voll');
+    });
+    try {
+      await expect(tresorEinrichten(PHRASE, WALLET)).rejects.toThrow('AsyncStorage voll');
+      expect(await tresorAndererWallet(WALLET)).toBe(false);
+      AsyncStorage.setItem.mockImplementation(schreiben);
+      expect(await tresorEinrichten(PHRASE, WALLET)).toBe(await tresorAdresseGelesen(WALLET));
+      // Gelungen steht auch der Merker: Ohne Spur gilt der Seed fuer andere als fremd.
+      mockAsyncAblage.clear();
+      expect(await tresorAndererWallet(AN)).toBe(true);
+    } finally {
+      AsyncStorage.setItem.mockImplementation(schreiben);
+      SecureStore.canUseBiometricAuthentication.mockImplementation(() => false);
+    }
+  });
+
   it('scheitert beim Einrichten die Spur, merkt die App keine Adresse und wirft', async () => {
     AsyncStorage.setItem.mockImplementation(async () => {
       throw new Error('AsyncStorage voll');

@@ -1246,7 +1246,7 @@ const en: Translations = {
     einrichtenWartet: "Your phone is still waiting for you to confirm a vault. Answer the prompt. If you do not see one, restart the app and try again.",
     neuKnopf: "Set up vault again",
     neuHinweis: "Did you change your fingerprint or face, or is the vault missing when you send? Enter your seed phrase again. Address and balance stay the same. The phrase is not stored.",
-    fremdText: "Another wallet also has a vault on this phone. The phone holds only one vault key. Afterwards the other wallet can only send from its vault again once you re-enter its phrase there. This also applies if you cancel the setup afterwards. Its balance stays. Do you have its phrase?",
+    fremdText: "Another wallet may also have, or have had, a vault on this phone. The phone holds only one vault key. Afterwards the other wallet can only send from its vault again once you re-enter its phrase there. This also applies if you cancel the setup afterwards. Its balance stays. Do you have its phrase?",
     fremdKnopf: "Set up anyway",
     adresse: "Vault address (tap to copy)",
     guthaben: "In the vault",

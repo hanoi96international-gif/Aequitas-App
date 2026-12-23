@@ -1246,7 +1246,7 @@ const pt: Translations = {
     einrichtenWartet: "O seu telefone ainda aguarda a sua confirmação para um cofre. Responda ao pedido. Se não vir nenhum, reinicie o aplicativo e tente de novo.",
     neuKnopf: "Configurar o cofre de novo",
     neuHinweis: "Mudou a impressão digital ou o rosto, ou o cofre falta ao enviar? Digite sua frase de recuperação mais uma vez. O endereço e o saldo continuam iguais. A frase não é guardada.",
-    fremdText: "Outra carteira também tem um cofre neste telefone. O telefone guarda só uma chave de cofre. Depois, a outra carteira só poderá enviar do cofre dela quando você digitar lá a frase dela de novo. Isso também vale se você cancelar a configuração depois. O saldo dela continua. Você tem a frase dela?",
+    fremdText: "Talvez outra carteira também tenha ou tenha tido um cofre neste telefone. O telefone guarda só uma chave de cofre. Depois, a outra carteira só poderá enviar do cofre dela quando você digitar lá a frase dela de novo. Isso também vale se você cancelar a configuração depois. O saldo dela continua. Você tem a frase dela?",
     fremdKnopf: "Configurar mesmo assim",
     adresse: "Endereço do cofre (toque para copiar)",
     guthaben: "No cofre",
