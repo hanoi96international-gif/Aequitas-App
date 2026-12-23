@@ -365,9 +365,9 @@ export default function Tresor() {
         onPress: async () => {
           // Inzwischen hat die Person einen Tresor entfernt oder damit begonnen
           // (sein Schluessel kann weg sein, auch wenn die Adresse noch gemerkt
-          // ist), oder die Seite zeigt diesen nicht mehr.
-          if (tresorMarke() !== marke || adresseJetzt.current !== adresse) {
-            melde({ ok: false, text: t('common.failedTryAgain') });
+          // ist), oder die Seite zeigt diesen oder diese Wallet nicht mehr.
+          if (tresorMarke() !== marke || adresseJetzt.current !== adresse || walletJetzt.current !== signer.address) {
+            absage(t('common.failedTryAgain'));
             return;
           }
           setLaeuft(true);
@@ -404,6 +404,9 @@ export default function Tresor() {
         {
           text: t('tresor.sendenKnopf'),
           onPress: async () => {
+            // Die Frage nennt nicht, aus welchem Tresor: Zeigt die Seite
+            // inzwischen eine andere Wallet, sendet das Ja nichts.
+            if (walletJetzt.current !== wallet) return absage(t('common.failedTryAgain'));
             setLaeuft(true);
             setMeldung(unfertig);
             try {

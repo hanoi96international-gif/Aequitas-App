@@ -998,6 +998,8 @@ describe('Tresor-Seite: Senden', () => {
       ['der Tresor ist entfernt', 'weg'],
       ['das Entfernen ist halb fertig, die Adresse noch gemerkt', 'halb'],
       ['die Wallet hat gewechselt', 'wechsel'],
+      ['dieselbe Wallet zeigt inzwischen einen anderen Tresor', 'anderer'],
+      ['der Tresor derselben Wallet ist nicht mehr lesbar', 'unlesbar'],
       ['nichts ist geschehen', 'nichts'],
     ])('Missbrauch: ein noch offener Dialog zahlt nur ein, solange es diesen Tresor sicher gibt (%s)', async (_name, fall) => {
       const sendTransaction = jest.fn(async () => undefined);
@@ -1016,6 +1018,16 @@ describe('Tresor-Seite: Senden', () => {
       if (fall === 'halb') vergisst(() => Promise.reject(new Error('Keystore')));
       if (fall === 'weg' || fall === 'halb') await bestaetige(entfernen);
       if (fall === 'wechsel') await wechsle(r);
+      if (fall === 'anderer' || fall === 'unlesbar') {
+        mockAdresse.mockImplementation(async () => {
+          if (fall === 'unlesbar') throw new Error('Keystore');
+          return TRESOR_B;
+        });
+        await act(async () => mockFokus(false));
+        await act(async () => mockFokus(true));
+        await fertig();
+        expect(text(r)).not.toContain(TRESOR);
+      }
       await zahle();
       if (fall === 'nichts') expect(sendTransaction).toHaveBeenCalledWith({ to: TRESOR, value: 10n ** 18n });
       else {
@@ -1126,6 +1138,23 @@ describe('Tresor-Seite: Senden', () => {
       await fertig();
       expect(text(r)).toContain(TRESOR_B);
       expect(mitId(r, 'tresor-phrase')).toHaveLength(0);
+    });
+
+    it('Missbrauch: wechselt die Wallet, waehrend die Frage zum Senden offen ist, sendet das Ja nichts', async () => {
+      const r = await seite();
+      const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+      await act(async () => {
+        mitId(r, 'tresor-an')[0].props.onChangeText(AN);
+        mitId(r, 'tresor-betrag')[0].props.onChangeText('1');
+      });
+      await act(async () => void mitId(r, 'tresor-senden')[0].props.onPress());
+      mockAdresse.mockImplementation(async () => TRESOR_B);
+      await wechsle(r, WALLET_B);
+      await act(async () => (alert.mock.calls[0][2] as any[]).find((k) => k.text === 'tresor.sendenKnopf').onPress());
+      await fertig();
+      expect(mockSenden).not.toHaveBeenCalled();
+      expect(text(r)).toContain('common.failedTryAgain');
+      expect(mitId(r, 'tresor-einzahlen')[0].props.disabled).toBe(false);
     });
 
     it('solange der Tresor der neuen Wallet laedt, steht der alte nicht da', async () => {
@@ -1468,5 +1497,22 @@ describe('Tresor-Seite: Einzahlen', () => {
     await act(async () => r.update(<Tresor />));
     await fertig();
     expect(text(r)).toContain('0x2222…2222: ' + erwartet);
+  });
+
+  it('Missbrauch: wechselt die Wallet, waehrend die Frage offen ist, zahlt das Ja nichts ein, auch wenn beide denselben Tresor haben', async () => {
+    const sendTransaction = jest.fn(async () => undefined);
+    mockSigner = { ...WALLET_A, sendTransaction } as any;
+    const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+    const r = await seite();
+    await act(async () => mitId(r, 'tresor-einzahlen-betrag')[0].props.onChangeText('1,5'));
+    await act(async () => mitId(r, 'tresor-einzahlen')[0].props.onPress());
+    mockSigner = { ...WALLET_A, address: '0x' + '33'.repeat(20), sendTransaction } as any;
+    await act(async () => r.update(<Tresor />));
+    await fertig();
+    expect(text(r)).toContain(TRESOR);
+    await act(async () => (alert.mock.calls[0][2] as any[]).find((k) => k.text === 'tresor.einzahlenKnopf').onPress());
+    await fertig();
+    expect(sendTransaction).not.toHaveBeenCalled();
+    expect(text(r)).toContain('common.failedTryAgain');
   });
 });
