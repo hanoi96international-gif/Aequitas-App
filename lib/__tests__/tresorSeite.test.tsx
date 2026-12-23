@@ -742,6 +742,39 @@ describe('Tresor-Seite: Senden', () => {
       expect(text(r)).not.toContain(nicht);
     });
 
+    it('ein gelungenes Senden zeigt, dass der Schluessel noch da ist: Ist das Entfernen gescheitert, geht die Warnung; haengt es noch, bleibt sie', async () => {
+      const r = await seite();
+      const weg = await nachDerFrist(r);
+      await druecke(r, 'tresor-neu-zurueck');
+      const sende = async (ergebnis: any) => {
+        mockSenden.mockResolvedValueOnce(ergebnis);
+        (Alert.alert as jest.Mock).mockClear();
+        const { lauf } = await senden(r);
+        await act(async () => void (await lauf));
+        await fertig();
+      };
+      await sende(GEBUCHT);
+      expect(text(r)).toContain('tresor.fertig');
+      expect(text(r)).toContain('tresor.entfernenHalb');
+      await act(async () => weg.scheitert());
+      await fertig();
+      await sende({ ok: false, meldung: 'unklar' });
+      expect(text(r)).toContain('tresor.entfernenHalb');
+      await sende(GEBUCHT);
+      expect(text(r)).toContain('tresor.fertig');
+      expect(text(r)).not.toContain('tresor.entfernenHalb');
+    });
+
+    it('Missbrauch: eine Absage des Einrichtens steht nach einem Wechsel nicht unter der anderen Wallet', async () => {
+      const r = await seite();
+      await druecke(r, 'tresor-neu');
+      await act(async () => void mitId(r, 'tresor-phrase')[0].props.onChangeText('fremd ' + Array(11).fill('wort').join(' ')));
+      await druecke(r, 'tresor-einrichten');
+      expect(text(r)).toContain('tresor.phraseFalsch');
+      await wechsle(r);
+      expect(text(r)).not.toContain('tresor.phraseFalsch');
+    });
+
     it('Missbrauch: das spaete Ende eines ersten Entfernens gilt nicht fuer ein zweites, das noch wartet', async () => {
       const { tresorEinrichten } = require('@/lib/tresor');
       const r = await seite();

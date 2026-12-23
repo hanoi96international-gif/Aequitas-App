@@ -96,12 +96,14 @@ export default function Tresor() {
   const [betrag, setBetrag] = useState('');
   const [laeuft, setLaeuft] = useState(false);
   // entfernt: Die Meldung gilt dem Entfernen des Tresors. Sie steht noch da, wenn
-  // die Person das Einrichten oeffnet oder verlaesst, aber nicht unter einer
-  // anderen Wallet. Bei den uebrigen ist es umgekehrt: Was aus einem Senden
-  // wurde, soll die Person auch nach einem Wechsel noch lesen koennen. tresor:
-  // die Adresse, um die es beim Senden oder Einzahlen ging. Zeigt die Seite
-  // inzwischen einen anderen Tresor oder keinen, steht sie vor der Meldung.
+  // die Person das Einrichten oeffnet oder verlaesst. tresor: die Adresse, um
+  // die es beim Senden oder Einzahlen ging. Nur eine solche Meldung bleibt nach
+  // einem Wechsel der Wallet stehen, damit die Person noch lesen kann, was
+  // daraus wurde. Zeigt die Seite inzwischen einen anderen Tresor oder keinen,
+  // steht die Adresse vor der Meldung.
   const [meldung, setMeldung] = useState<Meldung | null>(null);
+  // Die Warnungen, deren Entfernen das Geraet noch nicht beantwortet hat.
+  const haengt = useRef(new Set<Meldung>());
   const [mensch, setMensch] = useState<MenschStand | null>(null);
   // Das Einrichten mit der Seed-Phrase, obwohl die Tresor-Adresse bekannt ist:
   // Die Person hat es geoeffnet, oder der Schluessel des angezeigten Tresors
@@ -131,7 +133,7 @@ export default function Tresor() {
   useEffect(() => {
     walletJetzt.current = signer?.address;
     setNeuEinrichten(false);
-    setMeldung((m) => (m?.entfernt ? null : ohneWarnung(m)));
+    setMeldung((m) => (m?.tresor ? ohneWarnung(m) : null));
     zeige(null);
     return () => {
       walletJetzt.current = undefined;
@@ -189,9 +191,14 @@ export default function Tresor() {
   /**
    * Meldet neu. Die Warnung eines unfertigen Entfernens bleibt darunter stehen,
    * bis der Tresor wieder eingerichtet oder entfernt ist oder die Wallet
-   * wechselt.
+   * wechselt. seedDa: Eben hat der Tresor unterschrieben, sein Schluessel liegt
+   * also noch hier. Dann bleibt sie nur, solange das Entfernen noch laeuft.
    */
-  const melde = (neu: Meldung) => setMeldung((m) => ({ ...neu, halb: unfertig(m) ?? undefined }));
+  const melde = (neu: Meldung, seedDa = false) =>
+    setMeldung((m) => {
+      const halb = unfertig(m);
+      return { ...neu, halb: halb && !(seedDa && !haengt.current.has(halb)) ? halb : undefined };
+    });
   const absage = (text: string) => melde({ ok: false, text });
 
   function neuOeffnen(an: boolean) {
@@ -281,6 +288,9 @@ export default function Tresor() {
         setNeuEinrichten(true);
       }
       if (e?.code === 'TIMEOUT') {
+        haengt.current.add(halb);
+        const beantwortet = () => haengt.current.delete(halb);
+        weg.then(beantwortet, beantwortet);
         // Ein Einrichten wurde abgewiesen, weil dieses Entfernen noch lief.
         const wartet = (m: Meldung | null) => m?.halb === halb && m.text === t('tresor.einrichtenWartet');
         const spaet = () => {
@@ -398,7 +408,7 @@ export default function Tresor() {
                 } else if (r.ok) {
                   setAn('');
                   setBetrag('');
-                  melde({ ok: true, text: t('tresor.fertig'), tresor: von });
+                  melde({ ok: true, text: t('tresor.fertig'), tresor: von }, true);
                   setTimeout(laden, 3000);
                 } else {
                   if (r.meldung === 'kein_tresor' && walletJetzt.current === wallet) setNeuEinrichten(true);
