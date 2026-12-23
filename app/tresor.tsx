@@ -13,10 +13,10 @@
 // einen Tresor haben, fragt die Seite vorher.
 //
 // "Tresor von diesem Telefon entfernen" (tresorVergessen) loescht nach einer
-// Frage den Schluessel und die gemerkte Adresse. Danach laesst sich fuer diese
-// Wallet ein Tresor frei einrichten. Der Weg steht auch offen, wenn die
-// gemerkte Adresse nicht lesbar ist, und bei WalletConnect, wo das Trennen den
-// Tresor nicht loescht.
+// Frage den Schluessel und die gemerkte Adresse. Danach laesst sich der Tresor
+// zur Seed-Phrase der Wallet einrichten, auch wenn vorher einer mit eigener
+// Phrase da war. Der Weg steht auch offen, wenn die gemerkte Adresse nicht
+// lesbar ist, und bei WalletConnect, wo das Trennen den Tresor nicht loescht.
 //
 // Stufe 3.6 (Kette: umzug_pq.go): das Menschsein -- und mit ihm das
 // Grundeinkommen -- kann in den Tresor umziehen (Gesicht, mit Code sofort).
@@ -32,7 +32,7 @@ import { theme } from '@/constants/aequitas-theme';
 import { useTresorSenden } from '@/hooks/use-tresor-senden';
 import { formatWeiToAEQ, parseAEQToWei } from '@/lib/format';
 import { withTimeout } from '@/lib/signer';
-import { TRESOR_ANDERER, TRESOR_WARTET, tresorAdresseGelesen, tresorAndererWallet, tresorEinrichten, tresorMarke, tresorStand, tresorVergessen, tresorZuPhrase, type TresorStand } from '@/lib/tresor';
+import { TRESOR_ANDERER, TRESOR_ENTFERNT, TRESOR_WARTET, tresorAdresseGelesen, tresorAndererWallet, tresorEinrichten, tresorMarke, tresorStand, tresorVergessen, tresorZuPhrase, type TresorStand } from '@/lib/tresor';
 import { pruefeSenden, SENDE_FEHLER_TEXT, tresorFehler } from '@/lib/tresorSenden';
 import { betragText, sendeFehlerText, type WirtschaftKonto } from '@/lib/ueberweisung';
 import { getBalance, getWirtschaftKonto } from '@/lib/api';
@@ -42,7 +42,8 @@ import { WALLET_MELDUNG_MAX, fehlerMeldung } from '@/lib/quantenS';
 /** Wo das Menschsein steht und ob der Umzug in den Tresor moeglich ist. */
 interface MenschStand {
   walletMensch: boolean;
-  tresorMensch: boolean;
+  /** null, wenn der Knoten es nicht sagt. */
+  tresorMensch: boolean | null;
   /** Ab wann die Kette Tresor-Unterschriften am Umzug annimmt (0 = noch nicht). */
   pqAb: number;
   /** Hat der Tresor schon einen Wiederherstellungscode? */
@@ -52,12 +53,20 @@ interface MenschStand {
 // So lange wartet die Seite beim Einzahlen auf die Unterschrift der Wallet und
 // beim Entfernen auf den Speicher des Geraets.
 const TIMEOUT_MS = 120_000;
+// Antwortet das Geraet so lange nicht, welchen Tresor die Wallet hat, gilt er
+// als nicht lesbar; eine spaetere Antwort gilt trotzdem.
+const LESE_FRIST_MS = 10_000;
+
+/** Guthaben mit vier Stellen; ein kleineres nicht als 0. */
+function guthabenText(aeq: number): string {
+  return aeq > 0 && Number(aeq.toFixed(4)) === 0 ? '< 0.0001 AEQ' : `${aeq.toFixed(4)} AEQ`;
+}
 
 export default function Tresor() {
   const { t } = useLanguage();
   const { signer } = useWallet();
   const [adresse, setAdresse] = useState<string | null>(null);
-  // Das Geraet weiss von einem Tresor der Wallet, kann seine Adresse aber nicht lesen.
+  // Ob die Wallet hier einen Tresor hat und welchen, laesst sich nicht lesen.
   const [unlesbar, setUnlesbar] = useState(false);
   const [stand, setStand] = useState<TresorStand | null>(null);
   const [konto, setKonto] = useState<WirtschaftKonto | null>(null);
@@ -78,15 +87,24 @@ export default function Tresor() {
   // nur, wenn ihre Tresor-Adresse fehlt. Der Tresor der vorigen steht nicht
   // mehr da: Einzahlen ginge sonst an ihn.
   const walletJetzt = useRef<string | undefined>(undefined);
-  useEffect(() => {
-    walletJetzt.current = signer?.address;
-    setNeuEinrichten(false);
-    setAdresse(null);
-    setUnlesbar(false);
+  // Zeigt den Tresor a oder keinen; fehlt: nicht lesbar. Stand, Konto und
+  // Menschsein eines anderen Tresors faellt dabei weg. adresseJetzt ist die
+  // gezeigte Adresse, auch fuer einen Dialog, der noch offen steht.
+  const adresseJetzt = useRef<string | null>(null);
+  const zeige = useCallback((a: string | null, fehlt = false) => {
+    setUnlesbar(fehlt);
+    if (a === adresseJetzt.current) return;
+    adresseJetzt.current = a;
+    setAdresse(a);
     setStand(null);
     setKonto(null);
     setMensch(null);
-  }, [signer?.address]);
+  }, []);
+  useEffect(() => {
+    walletJetzt.current = signer?.address;
+    setNeuEinrichten(false);
+    zeige(null);
+  }, [signer?.address, zeige]);
 
   // Senden aus dem Tresor mit Frist und Freigabe des offenen Sendens, erst
   // wenn die Seite das Ergebnis zeigt (hooks/use-tresor-senden.ts).
@@ -100,14 +118,15 @@ export default function Tresor() {
     if (!signer || walletJetzt.current !== signer.address) return;
     const nr = ++ladeNr.current;
     const gilt = () => ladeNr.current === nr && walletJetzt.current === signer.address;
+    const uhr = setTimeout(() => gilt() && zeige(null, true), LESE_FRIST_MS);
     const gelesen = tresorAdresseGelesen(signer.address).then(
       (a) => ({ a, fehlt: false }),
       () => ({ a: null, fehlt: true })
     );
     gelesen.then(({ a, fehlt }) => {
+      clearTimeout(uhr);
       if (!gilt()) return;
-      setAdresse(a);
-      setUnlesbar(fehlt);
+      zeige(a, fehlt);
       if (!a) return;
       tresorStand(a).then((s) => gilt() && setStand(s));
       // Fuer die Gebuehr in der Bestaetigung; ohne Auskunft die volle Gebuehr.
@@ -121,13 +140,13 @@ export default function Tresor() {
         if (!gilt()) return;
         setMensch({
           walletMensch: bw?.is_human === true,
-          tresorMensch: bt?.is_human === true,
+          tresorMensch: bt && bt.is_human === true,
           pqAb: uw?.pqAb ?? 0,
           tresorCode: (ut?.codeSeit ?? 0) > 0,
         });
       });
     });
-  }, [signer]);
+  }, [signer, zeige]);
   useFocusEffect(laden);
 
   const jetzt = Math.floor(Date.now() / 1000);
@@ -169,25 +188,61 @@ export default function Tresor() {
 
   /**
    * Vergisst den Tresor dieser Wallet auf dem Geraet (tresorVergessen), nach
-   * einer Frage, die Adresse und Guthaben nennt, soweit bekannt. Scheitert es,
-   * sagt die Seite das, und ein neuer Versuch raeumt auf.
+   * einer Frage. Sie nennt Adresse und Guthaben (eben beim Knoten geholt) oder
+   * sagt, dass sie sich nicht lesen lassen, und ob das Menschsein dort liegt
+   * oder liegen kann. Wechselt die Wallet vor dem Ja, geschieht nichts: Die
+   * Frage galt einem anderen Tresor, und der Seed gilt fuer das ganze Geraet.
    */
   async function entfernen() {
     if (!signer) return;
     const wallet = signer.address;
-    const welcher = adresse ? `${adresse}\n${stand ? `${t('tresor.guthaben')}: ${stand.guthaben.toFixed(4)} AEQ\n` : ''}\n` : '';
-    if (!(await fragen(welcher + t('tresor.entfernenText'), t('wallet.remove')))) return;
+    setLaeuft(true);
     setMeldung(null);
+    const s = adresse ? await tresorStand(adresse) : null;
+    if (walletJetzt.current !== wallet) return setLaeuft(false);
+    const liegtDort = mensch?.tresorMensch ?? null;
+    const frage = [
+      adresse ? `${adresse}\n${s ? `${t('tresor.guthaben')}: ${guthabenText(s.guthaben)}` : t('tresor.standUnbekannt')}` : t('tresor.unlesbar'),
+      ...(liegtDort === false ? [] : [t(liegtDort ? 'tresor.entfernenMensch' : 'tresor.entfernenMenschUnklar')]),
+      t('tresor.entfernenText'),
+    ];
+    if (!(await fragen(frage.join('\n\n'), t('wallet.remove')))) return;
+    if (walletJetzt.current === wallet) await vergessen(wallet);
+    else setMeldung({ ok: false, text: t('common.failedTryAgain') });
+    setLaeuft(false);
+  }
+
+  /**
+   * Der Teil von entfernen nach dem Ja. Ab jetzt kann der Schluessel weg sein:
+   * Die Seite zeigt keinen Tresor, in den die Person einzahlen koennte, bis sie
+   * neu gelesen hat, was noch da ist. Scheitert es oder antwortet das Geraet
+   * nicht, sagt sie das und zeigt statt eines noch gemerkten Tresors das
+   * Einrichten. Endet das Loeschen erst nach der Frist, liest sie noch einmal.
+   */
+  async function vergessen(wallet: string) {
+    const fertig = { ok: true, text: t('tresor.fertig') };
+    const halb = { ok: false, text: t('tresor.entfernenHalb') };
+    const weg = tresorVergessen(wallet);
+    zeige(null);
+    setPhrase('');
     try {
-      await withTimeout(tresorVergessen(wallet), TIMEOUT_MS, 'tresor_frist');
-      setPhrase('');
-      setMeldung({ ok: true, text: t('tresor.fertig') });
-    } catch {
-      setMeldung({ ok: false, text: t('common.failedTryAgain') });
-    } finally {
-      setLaeuft(false);
-      laden();
+      await withTimeout(weg, TIMEOUT_MS, 'tresor_frist');
+      setMeldung(fertig);
+    } catch (e: any) {
+      setMeldung(halb);
+      if (walletJetzt.current === wallet) {
+        zeige(null, true);
+        setNeuEinrichten(true);
+      }
+      if (e?.code === 'TIMEOUT') {
+        const spaet = () => {
+          setMeldung((m) => (m === halb ? fertig : m));
+          laden();
+        };
+        weg.then(spaet, laden);
+      }
     }
+    laden();
   }
 
   async function einrichten() {
@@ -211,13 +266,14 @@ export default function Tresor() {
     } catch (e: any) {
       if (e?.message === TRESOR_WARTET) setMeldung({ ok: false, text: t('tresor.einrichtenWartet') });
       else if (e?.message === TRESOR_ANDERER) setMeldung({ ok: false, text: t('tresor.anderer') });
+      else if (e?.message === TRESOR_ENTFERNT) setMeldung({ ok: false, text: t('tresor.einrichtenEntfernt') });
       else fehler(fehlerMeldung(e, WALLET_MELDUNG_MAX));
       // Das Einrichten loescht den alten Schluessel, bevor es den neuen ablegt.
       // Bis die Seite neu gelesen hat, was noch da ist, zeigt sie keinen Tresor,
       // in den die Person einzahlen koennte. Nach einem Wechsel der Wallet
       // bleibt deren Anzeige.
       if (walletJetzt.current === wallet) {
-        setAdresse(null);
+        zeige(null, unlesbar);
         laden();
       }
     } finally {
@@ -237,6 +293,11 @@ export default function Tresor() {
       {
         text: t('tresor.einzahlenKnopf'),
         onPress: async () => {
+          // Die Person hat den Tresor inzwischen entfernt oder die Wallet gewechselt.
+          if (adresseJetzt.current !== adresse) {
+            setMeldung({ ok: false, text: t('common.failedTryAgain') });
+            return;
+          }
           setLaeuft(true);
           setMeldung(null);
           try {
@@ -319,6 +380,7 @@ export default function Tresor() {
 
         {!adresse || neuEinrichten ? (
           <View>
+            {!adresse && unlesbar ? <Text style={S.fehler}>{t('tresor.unlesbar')}</Text> : null}
             <Text style={S.hinweis}>{t(adresse ? 'tresor.neuHinweis' : 'tresor.einrichtenHinweis')}</Text>
             <TextInput
               style={S.eingabe}
@@ -348,7 +410,7 @@ export default function Tresor() {
                 <Text style={S.nebenText}>{t('common.cancel')}</Text>
               </TouchableOpacity>
             ) : null}
-            {unlesbar ? entfernenKnopf : null}
+            {adresse || unlesbar ? entfernenKnopf : null}
           </View>
         ) : (
           <View>
@@ -359,7 +421,7 @@ export default function Tresor() {
               </Text>
             </TouchableOpacity>
             <Text style={S.label}>{t('tresor.guthaben')}</Text>
-            <Text style={S.guthaben}>{(stand?.guthaben ?? 0).toFixed(4)} AEQ</Text>
+            <Text style={S.guthaben}>{stand ? guthabenText(stand.guthaben) : '—'}</Text>
 
             {!aktiv ? (
               <Text style={S.hinweis}>

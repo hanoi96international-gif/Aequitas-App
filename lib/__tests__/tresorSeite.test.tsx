@@ -53,6 +53,7 @@ jest.mock('@/lib/umzug', () => ({ umzugStand: jest.fn(async () => null) }));
 jest.mock('@/lib/tresor', () => ({
   TRESOR_WARTET: 'tresor_einrichten_wartet',
   TRESOR_ANDERER: 'tresor_anderer',
+  TRESOR_ENTFERNT: 'tresor_entfernt',
   tresorMarke: () => mockMarke,
   tresorAdresseGelesen: () => mockAdresse(),
   tresorVergessen: jest.fn(),
@@ -427,10 +428,30 @@ describe('Tresor-Seite: Senden', () => {
   });
 
   describe('Tresor von diesem Telefon entfernen', () => {
-    const { tresorVergessen } = require('@/lib/tresor');
-    const druecke = (r: any, id: string) => act(async () => void mitId(r, id)[0].props.onPress());
+    const { tresorVergessen, tresorStand, tresorEinrichten } = require('@/lib/tresor');
+    const { getBalance } = require('@/lib/api');
+    const WALLET_B = { address: '0x' + '33'.repeat(20) };
+    const TRESOR_B = '0x' + '44'.repeat(20);
+    beforeEach(() => {
+      tresorVergessen.mockImplementation(async () => {});
+    });
+    const druecke = async (r: any, id: string) => {
+      await act(async () => void mitId(r, id)[0].props.onPress());
+      await fertig();
+    };
     const knopf = (name: string) => (a: any[]) => a[2].find((k: any) => k.text === name).onPress();
     const ja = knopf('wallet.remove');
+    const bestaetige = async (a: any[]) => {
+      await act(async () => ja(a));
+      await fertig();
+    };
+    const wechsle = async (r: any) => {
+      mockSigner = WALLET_B;
+      mockAdresse.mockImplementation(async () => TRESOR_B);
+      await act(async () => r.update(<Tresor />));
+      await fertig();
+    };
+    const keinerDa = () => mockAdresse.mockImplementation(async () => null as any);
 
     async function frage(r: any) {
       const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
@@ -439,19 +460,27 @@ describe('Tresor-Seite: Senden', () => {
       expect(tresorVergessen).not.toHaveBeenCalled();
       return alert.mock.calls[0] as any[];
     }
-
-    it('fragt mit Adresse und Guthaben, vergisst den Tresor dieser Wallet und zeigt das Einrichten', async () => {
-      const r = await seite();
-      const a = await frage(r);
-      expect(a[1]).toBe(`${TRESOR}\ntresor.guthaben: 10.0000 AEQ\n\ntresor.entfernenText`);
-      tresorVergessen.mockImplementation(async () => void mockAdresse.mockImplementation(async () => null as any));
-      await act(async () => ja(a));
-      await fertig();
-      expect(tresorVergessen.mock.calls).toEqual([[WALLET_A.address]]);
-      expect(mitId(r, 'tresor-phrase')).toHaveLength(1);
-      expect(mitId(r, 'tresor-entfernen')).toHaveLength(0);
+    // Weder die Adresse noch ein Weg, in diesen Tresor einzuzahlen.
+    const nichtGezeigt = (r: any) => {
       expect(text(r)).not.toContain(TRESOR);
+      expect(mitId(r, 'tresor-einzahlen')).toHaveLength(0);
+    };
+
+    it('fragt mit Adresse und Guthaben, vergisst den Tresor dieser Wallet, zeigt das Einrichten und leert die Eingabe', async () => {
+      const r = await seite();
+      await druecke(r, 'tresor-neu');
+      await act(async () => void mitId(r, 'tresor-phrase')[0].props.onChangeText('wort wort'));
+      const a = await frage(r);
+      expect(a[1]).toBe(`${TRESOR}\ntresor.guthaben: 10.0000 AEQ\n\ntresor.entfernenMenschUnklar\n\ntresor.entfernenText`);
+      tresorVergessen.mockImplementation(async () => void keinerDa());
+      await bestaetige(a);
+      expect(tresorVergessen.mock.calls).toEqual([[WALLET_A.address]]);
+      expect(mitId(r, 'tresor-phrase')[0].props.value).toBe('');
+      expect(mitId(r, 'tresor-entfernen')).toHaveLength(0);
+      expect(mitId(r, 'tresor-neu-zurueck')).toHaveLength(0);
+      nichtGezeigt(r);
       expect(text(r)).toContain('tresor.fertig');
+      expect(text(r)).not.toContain('tresor.unlesbar');
     });
 
     it.each([
@@ -467,41 +496,209 @@ describe('Tresor-Seite: Senden', () => {
       expect(mitId(r, 'tresor-entfernen')[0].props.disabled).toBe(false);
     });
 
-    it('ohne Auskunft des Knotens nennt die Frage kein Guthaben', async () => {
-      require('@/lib/tresor').tresorStand.mockResolvedValueOnce(null);
-      const a = await frage(await seite());
-      expect(a[1]).toBe(`${TRESOR}\n\ntresor.entfernenText`);
+    it.each([
+      ['liegt dort', { is_human: true }, 'tresor.entfernenMensch'],
+      ['liegt nicht dort', { is_human: false }, null],
+      ['ist nicht zu erfahren', null, 'tresor.entfernenMenschUnklar'],
+    ])('das Menschsein %s: die Frage sagt die Folge', async (_name, konto, satz) => {
+      getBalance.mockImplementation(async (a: string) => (a === TRESOR ? konto : null));
+      try {
+        const a = await frage(await seite());
+        expect(a[1].split('\n\n')).toEqual([expect.stringContaining(TRESOR), ...(satz ? [satz] : []), 'tresor.entfernenText']);
+      } finally {
+        getBalance.mockImplementation(async () => null);
+      }
     });
 
-    it('steht auch offen, wenn die gemerkte Adresse nicht lesbar ist; ohne Tresor nicht', async () => {
+    it.each([
+      ['eine Einzahlung ist seitdem angekommen', { ab: 1, nonce: '0', guthaben: 25 }, 'tresor.guthaben: 25.0000 AEQ'],
+      ['ein sehr kleines Guthaben ist nicht 0', { ab: 1, nonce: '0', guthaben: 0.00001 }, 'tresor.guthaben: < 0.0001 AEQ'],
+      ['der Knoten antwortet nicht', null, 'tresor.standUnbekannt'],
+    ])('die Frage nennt das Guthaben von jetzt: %s', async (_name, stand, zeile) => {
+      const r = await seite();
+      tresorStand.mockResolvedValueOnce(stand);
+      const a = await frage(r);
+      expect(a[1].split('\n').slice(0, 2)).toEqual([TRESOR, zeile]);
+    });
+
+    it('ist die gemerkte Adresse nicht lesbar, sagen Seite und Frage das; ohne Tresor gibt es nichts zu entfernen', async () => {
       mockAdresse.mockImplementation(async () => {
         throw new Error('tresor_adresse_unlesbar');
       });
       const r = await seite();
       expect(mitId(r, 'tresor-phrase')).toHaveLength(1);
+      expect(text(r)).toContain('tresor.unlesbar');
       const a = await frage(r);
-      expect(a[1]).toBe('tresor.entfernenText');
-      mockAdresse.mockImplementation(async () => null as any);
-      await act(async () => ja(a));
-      await fertig();
+      expect(a[1]).toBe('tresor.unlesbar\n\ntresor.entfernenMenschUnklar\n\ntresor.entfernenText');
+      keinerDa();
+      await bestaetige(a);
       expect(tresorVergessen).toHaveBeenCalledTimes(1);
       expect(mitId(r, 'tresor-entfernen')).toHaveLength(0);
+      expect(text(r)).not.toContain('tresor.unlesbar');
+    });
+
+    it('antwortet das Geraet 10 s nicht, welcher Tresor es ist, sagt die Seite das und laesst ihn entfernen; die spaete Antwort gilt', async () => {
+      const spaet = spaeter();
+      mockAdresse.mockImplementation(() => spaet.p as any);
+      const r = await seite();
+      await act(async () => void jest.advanceTimersByTime(9_999));
+      expect(mitId(r, 'tresor-entfernen')).toHaveLength(0);
+      await act(async () => void jest.advanceTimersByTime(1));
+      expect(text(r)).toContain('tresor.unlesbar');
+      expect(mitId(r, 'tresor-entfernen')[0].props.disabled).toBe(false);
+      await act(async () => spaet.schicke(TRESOR));
+      await fertig();
+      expect(text(r)).toContain(TRESOR);
+      expect(text(r)).not.toContain('tresor.unlesbar');
     });
 
     it.each([
       ['scheitert', () => Promise.reject(new Error('Schluesselbund: aequitas_pq_seed_v1'))],
       ['antwortet nie', () => new Promise(() => {})],
-    ])('das Loeschen %s: die Seite sagt es ohne den Text des Fehlers und ist wieder frei', async (_name, loeschen) => {
+    ])('Missbrauch: das Loeschen %s, die Adresse ist noch gemerkt: kein Einzahlen, die Seite sagt es ohne den Text des Fehlers und ist wieder frei', async (_name, loeschen) => {
       tresorVergessen.mockImplementation(loeschen);
       const r = await seite();
-      const a = await frage(r);
-      await act(async () => ja(a));
+      await bestaetige(await frage(r));
+      nichtGezeigt(r);
       await act(async () => void jest.advanceTimersByTime(120_000));
       await fertig();
-      expect(text(r)).toContain('common.failedTryAgain');
+      expect(text(r)).toContain('tresor.entfernenHalb');
       expect(text(r)).not.toContain('aequitas_pq_seed_v1');
-      expect(text(r)).toContain(TRESOR);
+      nichtGezeigt(r);
+      // Neu einrichten, noch einmal entfernen oder bewusst zurueck zum Tresor.
+      expect(mitId(r, 'tresor-phrase')).toHaveLength(1);
       expect(mitId(r, 'tresor-entfernen')[0].props.disabled).toBe(false);
+      await druecke(r, 'tresor-neu-zurueck');
+      expect(text(r)).toContain(TRESOR);
+    });
+
+    it('Missbrauch: haengen Loeschen und Lesen, bleibt die alte Adresse weg; endet das Loeschen nach der Frist, sagt die Seite "erledigt"', async () => {
+      const [weg, lesen] = [spaeter(), spaeter()];
+      tresorVergessen.mockImplementation(() => weg.p);
+      const r = await seite();
+      const a = await frage(r);
+      mockAdresse.mockImplementation(() => lesen.p as any);
+      await bestaetige(a);
+      await act(async () => void jest.advanceTimersByTime(120_000));
+      await fertig();
+      nichtGezeigt(r);
+      expect(text(r)).toContain('tresor.unlesbar');
+      keinerDa();
+      await act(async () => weg.schicke(undefined));
+      await fertig();
+      expect(text(r)).toContain('tresor.fertig');
+      expect(text(r)).not.toContain('tresor.entfernenHalb');
+      expect(text(r)).not.toContain('tresor.unlesbar');
+      expect(mitId(r, 'tresor-entfernen')).toHaveLength(0);
+    });
+
+    it('Missbrauch: gelingt das Loeschen und haengt nur das Nachlesen, steht die alte Adresse nicht mehr da', async () => {
+      const r = await seite();
+      const a = await frage(r);
+      mockAdresse.mockImplementation(() => new Promise(() => {}) as any);
+      await bestaetige(a);
+      expect(text(r)).toContain('tresor.fertig');
+      nichtGezeigt(r);
+    });
+
+    it('Missbrauch: wechselt die Wallet, bevor die Person antwortet, loescht das Ja nichts', async () => {
+      const r = await seite();
+      const a = await frage(r);
+      await wechsle(r);
+      await bestaetige(a);
+      expect(tresorVergessen).not.toHaveBeenCalled();
+      expect(text(r)).toContain('common.failedTryAgain');
+      expect(text(r)).toContain(TRESOR_B);
+      expect(mitId(r, 'tresor-entfernen')[0].props.disabled).toBe(false);
+    });
+
+    it('Missbrauch: wechselt die Wallet, bevor die Frage da ist, fragt die Seite nicht nach dem Tresor der vorigen', async () => {
+      const r = await seite();
+      const stand = spaeter();
+      tresorStand.mockImplementationOnce(() => stand.p);
+      const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+      await druecke(r, 'tresor-entfernen');
+      await wechsle(r);
+      await act(async () => stand.schicke(null));
+      await fertig();
+      expect(alert).not.toHaveBeenCalled();
+      expect(mitId(r, 'tresor-entfernen')[0].props.disabled).toBe(false);
+    });
+
+    it('waehrend eines Sendens ist der Knopf gesperrt', async () => {
+      const spaet = spaeter();
+      mockSenden.mockImplementation(() => spaet.p);
+      const r = await seite();
+      const { lauf } = await senden(r);
+      expect(mitId(r, 'tresor-entfernen')[0].props.disabled).toBe(true);
+      await act(async () => {
+        spaet.schicke(GEBUCHT);
+        await lauf;
+      });
+      expect(mitId(r, 'tresor-entfernen')[0].props.disabled).toBe(false);
+    });
+
+    it('Missbrauch: ein noch offener Dialog zahlt nicht in den entfernten Tresor ein', async () => {
+      const sendTransaction = jest.fn(async () => undefined);
+      mockSigner = { ...WALLET_A, sendTransaction } as any;
+      const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+      const r = await seite();
+      await act(async () => void mitId(r, 'tresor-einzahlen-betrag')[0].props.onChangeText('1'));
+      await druecke(r, 'tresor-einzahlen');
+      await druecke(r, 'tresor-entfernen');
+      const [einzahlen, entfernen] = alert.mock.calls as any[][];
+      const zahle = async () => {
+        await act(async () => knopf('tresor.einzahlenKnopf')(einzahlen));
+        await fertig();
+      };
+      keinerDa();
+      await bestaetige(entfernen);
+      await zahle();
+      expect(sendTransaction).not.toHaveBeenCalled();
+      expect(text(r)).toContain('common.failedTryAgain');
+      // Ohne das Entfernen zahlt derselbe Dialog ein.
+      mockAdresse.mockImplementation(async () => TRESOR);
+      await act(async () => mockFokus(false));
+      await act(async () => mockFokus(true));
+      await fertig();
+      await zahle();
+      expect(sendTransaction).toHaveBeenCalledWith({ to: TRESOR, value: 10n ** 18n });
+    });
+
+    it('Missbrauch: unter der Adresse eines neuen Tresors stehen Guthaben und Menschsein des entfernten nicht', async () => {
+      getBalance.mockImplementation(async (a: string) => (a === TRESOR ? { is_human: true } : null));
+      try {
+        const r = await seite();
+        expect(mitId(r, 'tresor-mensch-da').length).toBeGreaterThan(0);
+        const a = await frage(r);
+        keinerDa();
+        await bestaetige(a);
+        tresorEinrichten.mockResolvedValueOnce(TRESOR_B);
+        await act(async () => void mitId(r, 'tresor-phrase')[0].props.onChangeText(Array(12).fill('wort').join(' ')));
+        mockAdresse.mockImplementation(async () => TRESOR_B);
+        tresorStand.mockImplementationOnce(() => new Promise(() => {}));
+        getBalance.mockImplementation(() => new Promise(() => {}));
+        await druecke(r, 'tresor-einrichten');
+        expect(text(r)).toContain(TRESOR_B);
+        expect(text(r)).not.toMatch(/[0-9]\.0000/);
+        expect(mitId(r, 'tresor-mensch-da')).toHaveLength(0);
+      } finally {
+        getBalance.mockImplementation(async () => null);
+      }
+    });
+
+    it('"nicht lesbar" gilt nur fuer die Wallet, bei der es so war', async () => {
+      mockAdresse.mockImplementation(async () => {
+        throw new Error('tresor_adresse_unlesbar');
+      });
+      const r = await seite();
+      expect(text(r)).toContain('tresor.unlesbar');
+      mockSigner = WALLET_B;
+      mockAdresse.mockImplementation(() => new Promise(() => {}) as any);
+      await act(async () => r.update(<Tresor />));
+      await fertig();
+      expect(text(r)).not.toContain('tresor.unlesbar');
+      expect(mitId(r, 'tresor-entfernen')).toHaveLength(0);
     });
   });
 
@@ -613,6 +810,7 @@ describe('Tresor-Seite: Senden', () => {
   it.each([
     ['ein frueheres Einrichten wartet noch auf das Geraet', 'tresor_einrichten_wartet', 'tresor.einrichtenWartet', 'tresor.fehler'],
     ['die Wallet hat hier einen anderen Tresor', 'tresor_anderer', 'tresor.anderer', 'tresor.fehler'],
+    ['die Person hat dabei Wallet oder Tresor entfernt', 'tresor_entfernt', 'tresor.einrichtenEntfernt', 'tresor.fehler'],
     ['ein anderer Fehler', 'Keystore', 'tresor.fehler', 'tresor.einrichtenWartet'],
   ])('Einrichten scheitert, %s: die Seite sagt es, und das Einrichten bleibt', async (_name, grund, da, nicht) => {
     const { tresorEinrichten } = require('@/lib/tresor');

@@ -20,8 +20,8 @@
 // Tresor-Seite eingibt (alles tresorEinrichten). Fuer eine Wallet, zu der es
 // keine Phrase gibt (Import mit dem privaten Schluessel), kann er aus einer
 // eigenen Tresor-Phrase kommen (tresorEinrichtenEigen). Der Seed gilt fuer das
-// ganze Geraet. Entfernt die Person die lokale Wallet, loescht die App ihn
-// (tresorVergessen).
+// ganze Geraet. Entfernt die Person die lokale Wallet oder auf der Tresor-Seite
+// den Tresor, loescht die App ihn (tresorVergessen).
 import * as SecureStore from 'expo-secure-store';
 import { ml_dsa65 } from '@noble/post-quantum/ml-dsa.js';
 import { ethers } from 'ethers';
@@ -82,13 +82,13 @@ const SPUR_WERT = /^[0-9a-f]{32}$/;
 /** Ein Senden ohne sichere Antwort je Tresor-Adresse (ausTresorSenden). */
 const OFFEN_MERK = 'aequitas_pq_offen_';
 
-/** Zaehlt die Aufrufe von tresorVergessen; daran erkennt einrichten, dass die Wallet inzwischen entfernt wurde. */
+/** Zaehlt die Aufrufe von tresorVergessen; daran erkennt einrichten, dass die Wallet oder der Tresor inzwischen entfernt wurde. */
 let vergessen = 0;
 
 /**
  * Stand des Zaehlers. Wer vor dem Einrichten noch etwas anderes abwartet, holt
  * ihn vorher und gibt ihn tresorEinrichten mit: Entfernt die Person die Wallet
- * dazwischen, richtet es keinen Tresor mehr ein.
+ * oder den Tresor dazwischen, richtet es keinen Tresor mehr ein.
  */
 export function tresorMarke(): number {
   return vergessen;
@@ -97,8 +97,8 @@ export function tresorMarke(): number {
 /** Ob ein Einrichten noch auf das Geraet wartet: Dann beginnt kein zweites (einrichten). */
 let einrichtenLaeuft = false;
 
-/** Text des Fehlers, wenn die Person die Wallet waehrend des Einrichtens entfernt hat. */
-const ENTFERNT = 'Wallet beim Einrichten des Tresors entfernt';
+/** Text des Fehlers, wenn die Person waehrend des Einrichtens die Wallet oder den Tresor entfernt hat; die Tresor-Seite zeigt dafuer 'tresor.einrichtenEntfernt'. */
+export const TRESOR_ENTFERNT = 'tresor_entfernt';
 
 /** Text des Fehlers, mit dem einrichten ein zweites Einrichten abweist; die Tresor-Seite zeigt dafuer 'tresor.einrichtenWartet'. */
 export const TRESOR_WARTET = 'tresor_einrichten_wartet';
@@ -273,7 +273,7 @@ async function keinAnderer(wallet: string, adresse: string, neu: boolean): Promi
  * war: Bricht die Person mit einer falschen Phrase ab, sperrt das die richtige
  * nicht aus; bricht sie mit der richtigen ab, gilt danach keine andere.
  *
- * Hat die Person seit marke eine Wallet entfernt (tresorVergessen lief, etwa
+ * Hat die Person seit marke eine Wallet oder einen Tresor entfernt (tresorVergessen lief, etwa
  * waehrend das Geraet auf die Biometrie wartete), wirft die Funktion. Lief es
  * schon vor dem Aufruf, schreibt sie nichts; lief es danach, loescht die Funktion am Ende
  * wieder, was sie geschrieben hat, auch wenn das Ablegen scheiterte.
@@ -286,7 +286,7 @@ async function keinAnderer(wallet: string, adresse: string, neu: boolean): Promi
  * fuer das ganze Geraet.
  */
 async function einrichten(seed: Uint8Array, wallet: string, adresse: string, neu: boolean, marke: number): Promise<string> {
-  if (vergessen !== marke) throw new Error(ENTFERNT);
+  if (vergessen !== marke) throw new Error(TRESOR_ENTFERNT);
   if (einrichtenLaeuft) throw new Error(TRESOR_WARTET);
   einrichtenLaeuft = true;
   try {
@@ -298,7 +298,7 @@ async function einrichten(seed: Uint8Array, wallet: string, adresse: string, neu
     if (vergessen !== marke) {
       await geraetLoeschen(ADRESSE_MERK + wallet.toLowerCase()).catch(() => {});
       await tresorVergessen(wallet);
-      throw new Error(ENTFERNT);
+      throw new Error(TRESOR_ENTFERNT);
     }
     if (gescheitert) throw (gescheitert as { grund: unknown }).grund;
     return adresse;
@@ -403,9 +403,8 @@ async function spurNachtragen(wallet: string, a: string): Promise<void> {
 
 /**
  * Die Tresor-Adresse dieser Wallet -- null, wenn noch nicht eingerichtet und
- * auch, wenn sie nicht lesbar ist (tresorAdresseGelesen wirft): Die
- * Tresor-Seite bietet dann das Einrichten an, das den Eintrag neu schreibt
- * (keinAnderer).
+ * auch, wenn sie nicht lesbar ist (tresorAdresseGelesen wirft). Wer beides
+ * unterscheiden muss, wie die Tresor-Seite, ruft tresorAdresseGelesen.
  */
 export async function tresorAdresse(wallet: string): Promise<string | null> {
   try {
@@ -481,7 +480,12 @@ async function seedLoeschen(): Promise<void> {
  * (ausTresorSenden) loescht sie nicht: Er haelt nur eine Nonce, kein
  * Geheimnis, und richtet die Person die Wallet und ihren Tresor wieder ein,
  * zahlt das naechste Senden so nicht doppelt. Wirft, wenn ein Loeschen
- * scheitert; auch unter iOS, wo expo-secure-store das nicht meldet, sieht sie
+ * scheitert. Bleibt der Seed liegen, bleibt auch alles andere, und der Tresor
+ * geht weiter. Ist der Seed weg und scheitert nur der Merker, loescht die
+ * Funktion die Adresse trotzdem und laesst die Spur stehen: Der Tresor heisst
+ * dann "nicht lesbar" (tresorAdresseGelesen), und die App zeigt keine Adresse
+ * zum Empfangen, deren Seed fehlt. Scheitert das Loeschen der Adresse, steht
+ * sie weiter da. Auch unter iOS, wo expo-secure-store das nicht meldet, sieht sie
  * bei den drei Eintraegen im sicheren Speicher danach nach (seedLoeschen,
  * geraetLoeschen). Der Kontext ruft sie nach dem Loeschen der Wallet noch
  * einmal: Ein Einrichten, das dazwischen begann, hinterlaesst so nichts. Beim
@@ -492,12 +496,13 @@ async function seedLoeschen(): Promise<void> {
 export async function tresorVergessen(wallet: string | null): Promise<void> {
   vergessen++;
   await seedLoeschen();
-  await geraetLoeschen(SEED_BIO_MERK);
+  const merker = await geraetLoeschen(SEED_BIO_MERK).then(() => null, (grund: unknown) => ({ grund }));
   const w = String(wallet ?? '').trim().toLowerCase();
   if (w) {
     await geraetLoeschen(ADRESSE_MERK + w);
-    await eigeneAblage().loeschen(spurName(w));
+    if (!merker) await eigeneAblage().loeschen(spurName(w));
   }
+  if (merker) throw merker.grund;
 }
 
 export interface TresorStand {

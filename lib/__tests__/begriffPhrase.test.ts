@@ -39,6 +39,7 @@ const NENNT_PHRASE = [
   'pq.fremd',
   'tresor.einrichtenHinweis',
   'tresor.phraseFalsch',
+  'tresor.entfernenText',
 ];
 
 /**

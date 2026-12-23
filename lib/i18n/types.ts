@@ -1289,6 +1289,17 @@ export interface Translations {
     /** Den Tresor dieser Wallet auf dem Geraet vergessen (tresorVergessen) und die Frage davor. */
     entfernenKnopf: string;
     entfernenText: string;
+    /** Zusatz zu dieser Frage: Das Menschsein liegt in dem Tresor, oder der Knoten sagt es nicht. */
+    entfernenMensch: string;
+    entfernenMenschUnklar: string;
+    /** Das Entfernen scheiterte oder das Geraet antwortete nicht: Der Schluessel kann schon weg sein. */
+    entfernenHalb: string;
+    /** Einrichten abgebrochen, weil die Person dabei die Wallet oder den Tresor entfernt hat (TRESOR_ENTFERNT in lib/tresor.ts). */
+    einrichtenEntfernt: string;
+    /** Welcher Tresor zur Wallet gehoert, laesst sich nicht lesen; auf der Seite und in der Frage vor dem Entfernen. */
+    unlesbar: string;
+    /** Statt des Guthabens in dieser Frage, wenn der Knoten nicht antwortet. */
+    standUnbekannt: string;
     adresse: string;
     guthaben: string;
     inaktiv: string;

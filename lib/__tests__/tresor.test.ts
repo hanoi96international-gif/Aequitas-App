@@ -1391,15 +1391,21 @@ describe('Seed auf dem Geraet: Geraetesperre und Wallet entfernen', () => {
     expect(await tresorAdresse(WALLET)).toBe(adresse);
   });
 
-  it('meldet das Loeschen des Merkers einen Fehler, wirft es: der Seed ist schon weg, die gemerkte Adresse bleibt', async () => {
+  it('Missbrauch: meldet das Loeschen des Merkers einen Fehler, wirft es: Der Seed ist schon weg, also steht auch keine Adresse mehr da, und der Tresor ist nicht lesbar, nie "keiner"', async () => {
     SecureStore.canUseBiometricAuthentication.mockImplementation(() => true);
-    const adresse = await tresorEinrichten(PHRASE, WALLET);
+    await tresorEinrichten(PHRASE, WALLET);
     SecureStore.deleteItemAsync.mockImplementation(async (k: string) => {
       if (k.startsWith(MERK_NAME)) throw new Error('Could not delete');
       SecureStore.__speicher.delete(k);
     });
     await expect(tresorVergessen(WALLET)).rejects.toThrow('Could not delete');
     expect(SecureStore.__speicher.has(SEED_NAME)).toBe(false);
-    expect(await tresorAdresse(WALLET)).toBe(adresse);
+    expect(await geraetLesen('aequitas_pq_tresor_' + WALLET)).toBeNull();
+    await expect(tresorAdresseGelesen(WALLET)).rejects.toThrow('tresor_adresse_unlesbar');
+    // Der naechste Versuch raeumt auch den Rest auf.
+    SecureStore.deleteItemAsync.mockImplementation(async (k: string) => void SecureStore.__speicher.delete(k));
+    await tresorVergessen(WALLET);
+    expect([...SecureStore.__speicher.keys()]).toEqual([]);
+    expect(await tresorAdresseGelesen(WALLET)).toBeNull();
   });
 });
