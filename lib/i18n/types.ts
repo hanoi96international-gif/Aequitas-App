@@ -1276,9 +1276,19 @@ export interface Translations {
     warum: string;
     einrichtenHinweis: string;
     einrichtenKnopf: string;
-    phraseFalsch: string;
+    /** Eine eigene Phrase nur fuer den Tresor (tresorEinrichtenEigen): Anlegen, Eingeben, Warnung beim Zeigen und das Haekchen. */
+    eigenHinweis: string;
+    eigenKnopf: string;
+    eigenEingabe: string;
+    eigenWarnung: string;
+    eigenGesichert: string;
+    /** Frage unter der Tresor-Adresse, wenn eine eingegebene Phrase nicht zur Wallet gehoert. */
+    eigenFrage: string;
+    eigenVerworfen: string;
+    eigenBehalten: string;
     /** Die Wallet hat hier schon einen anderen Tresor (TRESOR_ANDERER in lib/tresor.ts). */
     anderer: string;
+    phraseUngueltig: string;
     /** Einrichten abgewiesen, weil ein frueheres oder ein Entfernen noch auf das Geraet wartet (TRESOR_WARTET in lib/tresor.ts). */
     einrichtenWartet: string;
     /** Oeffnet das Einrichten, obwohl die Tresor-Adresse bekannt ist, und der Hinweis dort. */

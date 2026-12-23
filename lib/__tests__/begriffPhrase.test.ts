@@ -38,7 +38,7 @@ const NENNT_PHRASE = [
   'pq.karteText',
   'pq.fremd',
   'tresor.einrichtenHinweis',
-  'tresor.phraseFalsch',
+  'tresor.neuHinweis',
   'tresor.entfernenText',
 ];
 
