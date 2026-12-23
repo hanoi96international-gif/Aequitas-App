@@ -6,7 +6,7 @@
 // (docs/OFFEN.md im Haupt-Repo, Hinweis aus der Pruefung von #159). Dieser
 // Test haelt fest, was das Plugin erzeugt: allowBackup="false" und Regeln,
 // die fuer Cloud und Geraeteuebertragung jeden Bereich ausnehmen, ohne
-// Ausnahme. build-apk.yml prueft das Ergebnis im Release-Bau
+// Ausnahme. build-apk.yml prueft das Ergebnis nach dem Bau
 // (scripts/sicherung_pruefen.sh).
 import * as fs from 'fs';
 import * as path from 'path';
@@ -120,7 +120,7 @@ describe('Manifest und Einstellungen', () => {
 
   it('build-apk.yml prueft das zusammengefuehrte Manifest, die CI die Missbrauchsfaelle', () => {
     const wf = fs.readFileSync(path.join(wurzel, '.github', 'workflows', 'build-apk.yml'), 'utf8');
-    expect(wf).toContain('bash scripts/sicherung_pruefen.sh "$manifest" android/app/src/main/res/xml plugins/withKeineSicherung.js');
+    expect(wf).toContain('bash scripts/sicherung_pruefen.sh "$MANIFEST" android/app/src/main/res/xml plugins/withKeineSicherung.js');
     const ci = fs.readFileSync(path.join(wurzel, '.github', 'workflows', 'ci.yml'), 'utf8');
     expect(ci).toContain('bash scripts/test_sicherung_pruefen.sh');
   });
