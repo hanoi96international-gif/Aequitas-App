@@ -10,9 +10,19 @@ T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
 export GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@t GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@t
 alt() { GIT_AUTHOR_DATE="2026-01-01T00:00:00Z" GIT_COMMITTER_DATE="2026-01-01T00:00:00Z" "$@"; }
 fehl() { echo "FEHLER: $*" >&2; exit 1; }
-# Steht der Zweig auf dem Server? Laesst sich die Liste nicht lesen, bricht der
-# Test ab; "ist weg" darf nie aus einem Lesefehler folgen.
-hat() { local z; z="$(git ls-remote --heads origin)" || fehl "Zweige nicht lesbar"; grep -q "refs/heads/$1$" <<<"$z"; }
+# Steht der Zweig auf dem Server? Laesst sich die Liste nicht lesen oder fehlt
+# darin der Hauptzweig (leere Antwort), bricht der Test ab; "ist weg" darf nie
+# aus einem Lesefehler folgen.
+hat() {
+  local z
+  z="$(git ls-remote --heads origin)" && grep -q "refs/heads/main$" <<<"$z" || fehl "Zweige nicht lesbar"
+  grep -q "refs/heads/$1$" <<<"$z"
+}
+# Abgewiesen heisst: Exit 2 mit dieser Meldung, bevor das Skript etwas liest.
+abgewiesen() {
+  local rc=0 aus; aus="$("${@:2}" 2>&1)" || rc=$?
+  [ "$rc" = 2 ] && [ "$aus" = "$1" ] || fehl "nicht abgewiesen (Exit $rc): ${*:2}"
+}
 
 git init -q --bare "$T/origin.git"
 git init -q -b main "$T/w"; cd "$T/w"
@@ -55,8 +65,10 @@ grep -q "^weg     main" <<<"$aus" && fehl "Hauptzweig"
 hat gemergt || fehl "pruefen hat geloescht"
 
 # Ungueltige Eingaben
-"$SKRIPT" irgendwas >/dev/null 2>&1 && fehl "falscher Modus angenommen"
-MINDESTALTER_TAGE="1; rm" "$SKRIPT" pruefen >/dev/null 2>&1 && fehl "MINDESTALTER_TAGE nicht geprueft"
+abgewiesen "Modus: pruefen|loeschen" "$SKRIPT" irgendwas
+for a in "1; rm" "-1" "2a"; do
+  abgewiesen "MINDESTALTER_TAGE: nur Ziffern" env MINDESTALTER_TAGE="$a" "$SKRIPT" pruefen
+done
 HOECHSTENS=2 "$SKRIPT" loeschen >/dev/null 2>&1 && fehl "Obergrenze nicht eingehalten"
 hat gemergt || fehl "Obergrenze: trotzdem geloescht"
 

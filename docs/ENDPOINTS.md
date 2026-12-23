@@ -8,9 +8,8 @@ WEBAPP   = https://aequitas.digital
 RPC_URL  = https://aequitas.digital/rpc
 ```
 
-`aequitas.digital` is C1, the only server of the network today (netcup). Each
-value can be overridden at build time with an `EXPO_PUBLIC_*` repository
-variable; only `https://` counts (plain `http` only for local addresses in a
+`aequitas.digital` is C1, the only server of the network today. Each value can
+be overridden at build time with an `EXPO_PUBLIC_*` repository variable; only `https://` counts (plain `http` only for local addresses in a
 development build).
 
 ## The biometric coordinator

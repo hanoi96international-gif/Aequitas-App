@@ -18,7 +18,7 @@ jest.mock('@/lib/knotenBindung', () => ({ holeBindungsanfragen: (w: string) => m
 
 import { BindungsanfragenProvider, BINDUNGSANFRAGEN_INTERVALL_MS, useBindungsanfragen } from '@/contexts/BindungsanfragenContext';
 
-const anfrage = (adresse: string, w: string) => ({ adresse, wallet: w, beweis: 'b', ip: '188.172.229.121', zeit: '' });
+const anfrage = (adresse: string, w: string) => ({ adresse, wallet: w, beweis: 'b', ip: '203.0.113.10', zeit: '' });
 
 let gesehen: any[] = [];
 function Leser() {
