@@ -50,6 +50,7 @@ jest.mock('@/contexts/WalletContext', () => ({ useWallet: () => ({ signer: mockS
 jest.mock('@/lib/api', () => ({ getBalance: jest.fn(async () => null), getWirtschaftKonto: jest.fn(async () => null) }));
 jest.mock('@/lib/umzug', () => ({ umzugStand: jest.fn(async () => null) }));
 jest.mock('@/lib/tresor', () => ({
+  TRESOR_WARTET: 'tresor_einrichten_wartet',
   tresorAdresse: () => mockAdresse(),
   tresorStand: jest.fn(async () => ({ ab: 1, nonce: '0', guthaben: 10 })),
   tresorEinrichten: jest.fn(),
@@ -253,6 +254,26 @@ describe('Tresor-Seite: Senden', () => {
     expect(mitId(r, 'tresor-phrase')).toHaveLength(1);
     expect(mitId(r, 'tresor-senden')).toHaveLength(0);
     expect(text(r)).toContain('tresor.phraseFalsch');
+  });
+
+  it.each([
+    ['ein frueheres Einrichten wartet noch auf das Geraet', 'tresor_einrichten_wartet', 'tresor.einrichtenWartet', 'tresor.fehler'],
+    ['ein anderer Fehler', 'Keystore', 'tresor.fehler', 'tresor.einrichtenWartet'],
+  ])('Einrichten scheitert, %s: die Seite sagt es, und das Einrichten bleibt', async (_name, grund, da, nicht) => {
+    const { tresorEinrichten } = require('@/lib/tresor');
+    const r = await keinTresor();
+    tresorEinrichten.mockRejectedValueOnce(new Error(grund));
+    await act(async () => {
+      mitId(r, 'tresor-phrase')[0].props.onChangeText(Array(12).fill('wort').join(' '));
+    });
+    await act(async () => {
+      mitId(r, 'tresor-einrichten')[0].props.onPress();
+    });
+    await fertig();
+    expect(text(r)).toContain(da);
+    expect(text(r)).not.toContain(nicht);
+    expect(text(r)).not.toContain('tresor_einrichten_wartet');
+    expect(mitId(r, 'tresor-phrase')).toHaveLength(1);
   });
 
   it('andere Fehler zeigen kein Einrichten', async () => {

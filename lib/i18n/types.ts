@@ -1274,6 +1274,8 @@ export interface Translations {
     einrichtenHinweis: string;
     einrichtenKnopf: string;
     phraseFalsch: string;
+    /** Einrichten abgewiesen, weil ein frueheres noch auf das Geraet wartet (TRESOR_WARTET in lib/tresor.ts). */
+    einrichtenWartet: string;
     adresse: string;
     guthaben: string;
     inaktiv: string;

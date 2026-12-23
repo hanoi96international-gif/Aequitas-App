@@ -1241,6 +1241,7 @@ const fr: Translations = {
     einrichtenHinweis: "Configuration unique : saisis ta phrase de récupération. Elle est seulement vérifiée ; la clé du coffre en est dérivée et stockée en sécurité sur ce téléphone. La phrase elle-même n'est pas enregistrée.",
     einrichtenKnopf: "Configurer le coffre",
     phraseFalsch: "Cette phrase de récupération n'appartient pas à ce portefeuille.",
+    einrichtenWartet: "Ton téléphone attend encore que tu confirmes un coffre. Réponds à la demande. Si tu n'en vois pas, redémarre l'application et réessaie.",
     adresse: "Adresse du coffre (toucher pour copier)",
     guthaben: "Dans le coffre",
     inaktiv: "Envoi depuis le coffre à partir du {datum}. Le dépôt fonctionne déjà.",

@@ -1241,6 +1241,7 @@ const it: Translations = {
     einrichtenHinweis: "Configura una volta: inserisci la frase seme. Viene solo verificata; da essa si ricava la chiave della cassaforte, custodita in sicurezza su questo telefono. La frase non viene salvata.",
     einrichtenKnopf: "Configura cassaforte",
     phraseFalsch: "Questa frase seme non appartiene a questo wallet.",
+    einrichtenWartet: "Il telefono aspetta ancora la tua conferma per una cassaforte. Rispondi alla richiesta. Se non la vedi, riavvia l’app e riprova.",
     adresse: "Indirizzo della cassaforte (tocca per copiare)",
     guthaben: "Nella cassaforte",
     inaktiv: "Invio dalla cassaforte dal {datum}. Il deposito funziona già.",

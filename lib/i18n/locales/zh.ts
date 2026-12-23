@@ -1241,6 +1241,7 @@ const zh: Translations = {
     einrichtenHinweis: "只需设置一次：输入你的助记词。它仅用于校验；保险库密钥由此派生并安全存放在这部手机上。助记词本身不会被保存。",
     einrichtenKnopf: "设置保险库",
     phraseFalsch: "此助记词不属于该钱包。",
+    einrichtenWartet: "手机仍在等待你确认保险库的设置。请回应该请求。如果看不到请求，请重启应用后再试一次。",
     adresse: "保险库地址（点按复制）",
     guthaben: "保险库余额",
     inaktiv: "{datum} 起可从保险库转出。现在已可存入。",

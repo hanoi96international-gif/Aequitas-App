@@ -1,10 +1,13 @@
 // Quantensicherer Tresor (lib/tresor.ts, Kette: pq_ueberweisung.go).
 //
 // Hinein geht es mit einer gewoehnlichen Ueberweisung von der Wallet; heraus
-// nur mit der ML-DSA-65-Unterschrift des Tresors. Eingerichtet wird er einmal
-// mit der Seed-Phrase: sie wird nur geprueft (gehoert sie zu dieser Wallet?),
+// nur mit der ML-DSA-65-Unterschrift des Tresors. Eine Wallet, die in der App
+// mit ihrer Seed-Phrase angelegt oder importiert wird, hat ihn schon
+// (contexts/WalletContext.tsx). Fehlt er, richtet ihn die Person hier mit der
+// Seed-Phrase ein: sie wird nur geprueft (gehoert sie zu dieser Wallet?),
 // daraus der Tresor-Schluessel abgeleitet und sicher abgelegt, die Eingabe
-// sofort geleert.
+// sofort geleert. Ist die Adresse da und fehlt nur der Schluessel, zeigt die
+// Seite das Einrichten erst, wenn ein Senden 'kein_tresor' meldet.
 //
 // Stufe 3.6 (Kette: umzug_pq.go): das Menschsein -- und mit ihm das
 // Grundeinkommen -- kann in den Tresor umziehen (Gesicht, mit Code sofort).
@@ -20,7 +23,7 @@ import { theme } from '@/constants/aequitas-theme';
 import { useTresorSenden } from '@/hooks/use-tresor-senden';
 import { formatWeiToAEQ, parseAEQToWei } from '@/lib/format';
 import { withTimeout } from '@/lib/signer';
-import { tresorAdresse, tresorEinrichten, tresorStand, type TresorStand } from '@/lib/tresor';
+import { TRESOR_WARTET, tresorAdresse, tresorEinrichten, tresorStand, type TresorStand } from '@/lib/tresor';
 import { pruefeSenden, SENDE_FEHLER_TEXT, tresorFehler } from '@/lib/tresorSenden';
 import { betragText, sendeFehlerText, type WirtschaftKonto } from '@/lib/ueberweisung';
 import { getBalance, getWirtschaftKonto } from '@/lib/api';
@@ -115,7 +118,8 @@ export default function Tresor() {
         laden();
       }
     } catch (e: any) {
-      fehler(fehlerMeldung(e, WALLET_MELDUNG_MAX));
+      if (e?.message === TRESOR_WARTET) setMeldung({ ok: false, text: t('tresor.einrichtenWartet') });
+      else fehler(fehlerMeldung(e, WALLET_MELDUNG_MAX));
     } finally {
       setLaeuft(false);
     }
