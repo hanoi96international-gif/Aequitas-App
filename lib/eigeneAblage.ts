@@ -25,17 +25,19 @@ export function istEigenerSchluessel(key: unknown): key is string {
   return typeof key === 'string' && key.startsWith(EIGENER_PRAEFIX);
 }
 
-/** Lesen, Schreiben, Loeschen; passt dorthin, wo das Quantengeld einen `Speicher` als Ablage erwartet. */
+/** Lesen, Schreiben, Loeschen und die Namen mit einem Praefix; passt dorthin, wo das Quantengeld einen `Speicher` als Ablage erwartet. */
 export interface EigeneAblage {
   lesen(key: string): Promise<string | null>;
   schreiben(key: string, wert: string): Promise<void>;
   loeschen(key: string): Promise<void>;
+  namen(praefix: string): Promise<string[]>;
 }
 
 interface AsyncStorageTeil {
   getItem(k: string): Promise<string | null>;
   setItem(k: string, v: string): Promise<void>;
   removeItem(k: string): Promise<void>;
+  getAllKeys(): Promise<readonly string[]>;
 }
 
 // Erst beim Gebrauch geladen: Tests und Seiten ohne Ablage brauchen das native Modul nicht.
@@ -52,7 +54,8 @@ function eigenerSchluessel(key: unknown): string {
 /**
  * Die Ablage in AsyncStorage fuer die eigenen Daten der App. Lesen, Schreiben
  * und Loeschen mit einem Schluessel ohne EIGENER_PRAEFIX scheitern, ohne
- * AsyncStorage zu beruehren (fail-closed). Der Fehler nennt den Schluessel
+ * AsyncStorage zu beruehren (fail-closed); ebenso die Suche nach Namen mit
+ * einem Praefix, das nicht so beginnt. Der Fehler nennt den Schluessel
  * nicht.
  */
 export function eigeneAblage(): EigeneAblage {
@@ -68,6 +71,10 @@ export function eigeneAblage(): EigeneAblage {
     loeschen: async (key) => {
       const k = eigenerSchluessel(key);
       await asyncStorage().removeItem(k);
+    },
+    namen: async (praefix) => {
+      const p = eigenerSchluessel(praefix);
+      return (await asyncStorage().getAllKeys()).filter((k) => k.startsWith(p));
     },
   };
 }

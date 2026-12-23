@@ -27,6 +27,7 @@ jest.mock('@react-native-async-storage/async-storage', () => ({
     getItem: jest.fn(async (k: string) => mockAsyncAblage.get(k) ?? null),
     setItem: jest.fn(async (k: string, v: string) => void mockAsyncAblage.set(k, v)),
     removeItem: jest.fn(async (k: string) => void mockAsyncAblage.delete(k)),
+    getAllKeys: jest.fn(async () => [...mockAsyncAblage.keys()]),
   },
 }));
 // Ohne Biometrie (wie in diesem Ersatz) fragt seedLaden erst die
@@ -49,6 +50,7 @@ import {
   tresorAdresse,
   tresorAdresseAusSchluessel,
   tresorAdresseGelesen,
+  tresorAndererWallet,
   tresorEinrichten,
   tresorNachricht,
   tresorSchluessel,
@@ -542,6 +544,45 @@ describe('Nr. 137: Spur des Tresors in der eigenen Ablage', () => {
       throw new Error('AsyncStorage kaputt');
     });
     expect(await tresorAdresseGelesen(WALLET)).toBe(a);
+  });
+
+  // Ohne Seed empfinge der Tresor sonst weiter Geld, das die App nicht senden kann.
+  it.each([false, true])('Missbrauch: scheitert ein neues Einrichten, steht keine Adresse ohne Seed da (Tresor von vor der Spur: %s)', async (ohneSpur) => {
+    const a = await tresorEinrichten(PHRASE, WALLET);
+    if (ohneSpur) mockAsyncAblage.clear();
+    SecureStore.setItemAsync.mockImplementationOnce(async () => {
+      throw new Error('User canceled the authentication');
+    });
+    await expect(tresorEinrichten(PHRASE, WALLET)).rejects.toThrow('User canceled');
+    expect(SecureStore.__speicher.has('aequitas_pq_seed_v1')).toBe(false);
+    await expect(tresorAdresseGelesen(WALLET)).rejects.toThrow('tresor_adresse_unlesbar');
+    expect(await tresorEinrichten(PHRASE, WALLET)).toBe(a);
+    expect(await tresorAdresseGelesen(WALLET)).toBe(a);
+  });
+
+  it('laesst sich die Adresse vor dem Einrichten nicht lesen, gilt sie als vorhanden: Spur statt "keiner"', async () => {
+    await tresorEinrichten(PHRASE, WALLET);
+    mockAsyncAblage.clear();
+    SecureStore.getItemAsync.mockImplementationOnce(async () => {
+      throw new Error('Schluesselbund gesperrt');
+    });
+    SecureStore.setItemAsync.mockImplementationOnce(async () => {
+      throw new Error('User canceled the authentication');
+    });
+    await expect(tresorEinrichten(PHRASE, WALLET)).rejects.toThrow('User canceled');
+    await expect(tresorAdresseGelesen(WALLET)).rejects.toThrow('tresor_adresse_unlesbar');
+  });
+
+  it('tresorAndererWallet: nur die Spur einer anderen Wallet zaehlt; eine unlesbare Ablage wirft', async () => {
+    expect(await tresorAndererWallet(WALLET)).toBe(false);
+    await tresorEinrichten(PHRASE, WALLET);
+    mockAsyncAblage.set('aequitas.quantenS.inhaberin.chiffrate', 'x');
+    expect(await tresorAndererWallet(ethers.getAddress(WALLET))).toBe(false);
+    expect(await tresorAndererWallet(AN)).toBe(true);
+    AsyncStorage.getAllKeys.mockImplementationOnce(async () => {
+      throw new Error('AsyncStorage kaputt');
+    });
+    await expect(tresorAndererWallet(WALLET)).rejects.toThrow('AsyncStorage kaputt');
   });
 
   it('scheitert beim Einrichten die Spur, merkt die App keine Adresse und wirft', async () => {

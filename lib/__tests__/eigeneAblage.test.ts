@@ -24,6 +24,7 @@ jest.mock('@react-native-async-storage/async-storage', () => ({
     removeItem: jest.fn(async (k: string) => {
       mockSpeicher.delete(k);
     }),
+    getAllKeys: jest.fn(async () => [...mockSpeicher.keys()]),
   },
 }));
 jest.mock('expo-secure-store', () => ({ WHEN_UNLOCKED_THIS_DEVICE_ONLY: 'nur-dieses-geraet' }));
@@ -73,6 +74,7 @@ function asyncStorageUnberuehrt(): void {
   expect(AsyncStorage.getItem).not.toHaveBeenCalled();
   expect(AsyncStorage.setItem).not.toHaveBeenCalled();
   expect(AsyncStorage.removeItem).not.toHaveBeenCalled();
+  expect(AsyncStorage.getAllKeys).not.toHaveBeenCalled();
 }
 
 describe('eigene Ablage', () => {
@@ -90,6 +92,12 @@ describe('eigene Ablage', () => {
     }
   });
 
+  it('nennt nur die eigenen Namen mit dem Praefix am Anfang', async () => {
+    for (const k of [...EIGENE, ...FREMDE, 'aequitas.x.aequitas.tresor.spur.']) mockSpeicher.set(k, 'wert');
+    expect(await eigeneAblage().namen('aequitas.tresor.spur.')).toEqual([EIGENE[0]]);
+    expect(await eigeneAblage().namen('aequitas.gibt.es.nicht.')).toEqual([]);
+  });
+
   it.each([...FREMDE, ...KEINE_ZEICHENKETTE].map((k) => [JSON.stringify(k) ?? String(k), k]))(
     'lehnt %s ab, ohne AsyncStorage zu beruehren',
     async (_name, k) => {
@@ -99,6 +107,7 @@ describe('eigene Ablage', () => {
       await expect(ablage.lesen(k as string)).rejects.toThrow('eigene Ablage');
       await expect(ablage.schreiben(k as string, 'boese')).rejects.toThrow('eigene Ablage');
       await expect(ablage.loeschen(k as string)).rejects.toThrow('eigene Ablage');
+      await expect(ablage.namen(k as string)).rejects.toThrow('eigene Ablage');
       asyncStorageUnberuehrt();
       expect(mockSpeicher.get(k as string)).toBe('fremd');
     },

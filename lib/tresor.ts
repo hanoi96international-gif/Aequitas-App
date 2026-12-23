@@ -72,6 +72,9 @@ const SPUR = 'aequitas.tresor.spur.';
 /** Ein Senden ohne sichere Antwort je Tresor-Adresse (ausTresorSenden). */
 const OFFEN_MERK = 'aequitas_pq_offen_';
 
+/** Zaehlt die Aufrufe von tresorVergessen; daran erkennt tresorEinrichten, dass die Wallet inzwischen entfernt wurde. */
+let vergessen = 0;
+
 /** Name der Spur fuer diese Wallet: SPUR und 32 Hex-Zeichen aus dem Hash der Wallet. */
 function spurName(wallet: string): string {
   return SPUR + ethers.id(wallet.trim().toLowerCase()).slice(2, 34);
@@ -123,6 +126,15 @@ export function tresorTxHash(nachricht: string): string {
  * oder des alten Seeds, wirft die Funktion und schreibt keinen Seed. Vor dem
  * Merken der Adresse legt sie die Spur des Tresors in der eigenen Ablage an
  * (SPUR); scheitert das, wirft sie und merkt keine Adresse.
+ *
+ * Ist schon eine Tresor-Adresse dieser Wallet gemerkt, loescht die Funktion sie
+ * noch vor dem Seed und laesst die Spur stehen: Endet sie danach vorzeitig,
+ * heisst der Tresor "nicht lesbar" (tresorAdresseGelesen). Sonst zeigte der
+ * Wallet-Tab weiter eine Adresse zum Empfangen, deren Seed nicht mehr da ist.
+ *
+ * Hat die Person inzwischen eine Wallet entfernt (tresorVergessen lief, etwa
+ * waehrend das Geraet auf die Biometrie wartete), loescht die Funktion am Ende
+ * wieder, was sie geschrieben hat, und wirft.
  */
 export async function tresorEinrichten(phrase: string, wallet: string): Promise<string | null> {
   let w: ethers.HDNodeWallet;
@@ -135,6 +147,13 @@ export async function tresorEinrichten(phrase: string, wallet: string): Promise<
   const seed = pqSeed(phrase);
   const adresse = tresorAdresseAusSchluessel(tresorSchluessel(seed).publicKey);
   const kannBio = SecureStore.canUseBiometricAuthentication();
+  const vorher = vergessen;
+  const merk = ADRESSE_MERK + wallet.toLowerCase();
+  // Ein unlesbarer Eintrag gilt als vorhanden.
+  if ((await geraetLesen(merk).catch(() => '')) !== null) {
+    await eigeneAblage().schreiben(spurName(wallet), '1');
+    await geraetLoeschen(merk);
+  }
   await geraetLoeschen(SEED_BIO_MERK);
   await seedLoeschen();
   await SecureStore.setItemAsync(SEED_SCHLUESSEL, ethers.hexlify(seed).slice(2), {
@@ -144,8 +163,24 @@ export async function tresorEinrichten(phrase: string, wallet: string): Promise<
   });
   if (kannBio) await geraetSchreiben(SEED_BIO_MERK, '1');
   await eigeneAblage().schreiben(spurName(wallet), '1');
-  await geraetSchreiben(ADRESSE_MERK + wallet.toLowerCase(), adresse);
+  await geraetSchreiben(merk, adresse);
+  if (vergessen !== vorher) {
+    await tresorVergessen(wallet);
+    throw new Error('Wallet beim Einrichten des Tresors entfernt');
+  }
   return adresse;
+}
+
+/**
+ * Ob auf diesem Geraet eine andere Wallet einen Tresor eingerichtet hat (ihre
+ * Spur steht in der eigenen Ablage): Das Einrichten fuer wallet ersetzte deren
+ * Seed. Ohne Frage an die Person. Wirft, wenn sich die Ablage nicht lesen
+ * laesst. Unter iOS fehlt die Spur nach einer Neuinstallation, bis die App den
+ * Tresor der anderen Wallet wieder gelesen hat (spurNachtragen).
+ */
+export async function tresorAndererWallet(wallet: string): Promise<boolean> {
+  const eigene = spurName(wallet);
+  return (await eigeneAblage().namen(SPUR)).some((name) => name !== eigene);
 }
 
 /**
@@ -281,6 +316,7 @@ async function seedLoeschen(): Promise<void> {
  * Funktion nicht auf; Seed, Adresse und Spur bleiben dann.
  */
 export async function tresorVergessen(wallet: string | null): Promise<void> {
+  vergessen++;
   await seedLoeschen();
   await geraetLoeschen(SEED_BIO_MERK);
   const w = String(wallet ?? '').trim().toLowerCase();

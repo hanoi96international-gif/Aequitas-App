@@ -2,7 +2,7 @@ import React, { createContext, useCallback, useContext, useEffect, useMemo, useR
 import { AppState } from 'react-native';
 import * as localWallet from '../lib/wallet';
 import { localWalletSigner, withTimeout, type AequitasSigner } from '../lib/signer';
-import { tresorEinrichten, tresorVergessen } from '../lib/tresor';
+import { tresorAndererWallet, tresorEinrichten, tresorVergessen } from '../lib/tresor';
 import { WALLET_MELDUNG_MAX, fehlerMeldung } from '../lib/quantenS';
 import { appKit, resetWalletConnectStorage, useWalletConnect } from '../lib/walletconnect';
 import { getBalance, getStatus, type BalanceResponse, type ChainStatus } from '../lib/api';
@@ -46,26 +46,41 @@ interface WalletContextValue {
 
 const WalletContext = createContext<WalletContextValue | null>(null);
 
+/** So lange wartet das Anlegen einer Wallet auf ihren Tresor, die Abfrage der Biometrie eingeschlossen. */
+export const TRESOR_FRIST_MS = 60_000;
+
 /**
  * Richtet nach dem Anlegen oder dem Import einer Wallet gleich ihren Tresor
  * ein (tresorEinrichten), solange die Phrase da ist; die App speichert sie
  * nicht. Der Aufruf kommt erst, wenn die Wallet abgelegt ist: Steht schon eine
  * Wallet auf dem Geraet, wirft das Ablegen vorher, und deren Tresor bleibt.
  * Ist die Eingabe ein privater Schluessel, gibt es keinen Tresor
- * (tresorEinrichten gibt null zurueck und schreibt nichts). Wirft nie:
- * Scheitert das Einrichten (etwa, weil die Person die Biometrie abbricht),
- * liegt die Wallet trotzdem auf dem Geraet, und der Wallet-Tab bietet das
- * Einrichten mit der Phrase an (app/tresor.tsx).
+ * (tresorEinrichten gibt null zurueck und schreibt nichts).
  *
- * Der Seed des Tresors gilt fuer das ganze Geraet. Hat vorher eine per
- * WalletConnect verbundene Wallet hier ihren Tresor eingerichtet, ersetzt der
- * neue Seed ihren; sie richtet ihren Tresor mit ihrer Phrase wieder ein.
+ * Der Seed des Tresors gilt fuer das ganze Geraet. Hat eine andere Wallet hier
+ * einen Tresor (etwa eine per WalletConnect verbundene), ersetzt die Funktion
+ * ihn nicht, sondern laesst die neue Wallet ohne Tresor.
+ *
+ * Wirft nie und wartet hoechstens TRESOR_FRIST_MS: Scheitert das Einrichten
+ * (etwa, weil die Person die Biometrie abbricht) oder antwortet das Geraet
+ * nicht, liegt die Wallet trotzdem da und erscheint, und der Wallet-Tab bietet
+ * das Einrichten mit der Phrase an (app/tresor.tsx). Antwortet das Geraet nach
+ * der Frist doch noch, richtet tresorEinrichten den Tresor fertig ein, ausser
+ * die Wallet wurde inzwischen entfernt.
  */
 async function tresorGleichEinrichten(eingabe: string, address: string): Promise<void> {
+  let vorbei = false;
+  const einrichten = async () => {
+    const anderer = await tresorAndererWallet(address);
+    // Nach der Frist faengt es nicht mehr an.
+    if (!anderer && !vorbei) await tresorEinrichten(eingabe, address);
+  };
   try {
-    await tresorEinrichten(eingabe, address);
+    await withTimeout(einrichten(), TRESOR_FRIST_MS, 'tresor_frist');
   } catch {
     // Der Wallet-Tab bietet das Einrichten an (oben).
+  } finally {
+    vorbei = true;
   }
 }
 
