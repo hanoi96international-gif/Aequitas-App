@@ -85,7 +85,7 @@ it('der Schutz ist angefordert, bevor das Geheimnis gezeichnet wird', async () =
 
 it('keine Seite wird eingefroren, sonst gaebe sie unter einer anderen den Schutz ab', () => {
   const wurzel = path.join(__dirname, '..', '..');
-  const dateien = ['app', 'components', 'contexts', 'lib', 'hooks'].filter((d) => fs.existsSync(path.join(wurzel, d))).flatMap((d) =>
+  const dateien = ['app', 'components', 'contexts', 'lib', 'hooks', 'src', 'modules', 'store'].filter((d) => fs.existsSync(path.join(wurzel, d))).flatMap((d) =>
     (fs.readdirSync(path.join(wurzel, d), { recursive: true }) as string[]).filter((f) => /\.tsx?$/.test(f) && !f.includes('__tests__')).map((f) => path.join(wurzel, d, f))
   );
   expect(dateien.length).toBeGreaterThan(50);

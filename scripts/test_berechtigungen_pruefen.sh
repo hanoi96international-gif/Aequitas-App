@@ -29,18 +29,24 @@ grund() { # beschreibung text: die letzte Ablehnung nennt ihn, sie ist kein Abst
 
 for v in release bundle debug; do
   manifest ''; soll an "$v: nur die Kamera" "$t/m" "$v"
-  for r in RECORD_AUDIO READ_EXTERNAL_STORAGE WRITE_EXTERNAL_STORAGE ACTIVITY_RECOGNITION FOREGROUND_SERVICE_MEDIA_PLAYBACK FOREGROUND_SERVICE_MICROPHONE ACCESS_FINE_LOCATION ACCESS_COARSE_LOCATION READ_CONTACTS READ_MEDIA_IMAGES READ_MEDIA_VIDEO READ_MEDIA_AUDIO \
+  for r in RECORD_AUDIO READ_EXTERNAL_STORAGE WRITE_EXTERNAL_STORAGE ACTIVITY_RECOGNITION FOREGROUND_SERVICE FOREGROUND_SERVICE_MEDIA_PLAYBACK FOREGROUND_SERVICE_MICROPHONE ACCESS_FINE_LOCATION ACCESS_COARSE_LOCATION READ_CONTACTS READ_MEDIA_IMAGES READ_MEDIA_VIDEO READ_MEDIA_AUDIO \
     ACCESS_BACKGROUND_LOCATION READ_SMS QUERY_ALL_PACKAGES POST_NOTIFICATIONS ERFUNDEN; do
     manifest "$(recht "$r")"; soll ab "$v: $r" "$t/m" "$v"
   done
 done
 
 # Die Rechte, die die App heute hat, gehen in jeder Variante durch.
+rechte="ACCESS_NETWORK_STATE ACCESS_WIFI_STATE CAMERA INTERNET MODIFY_AUDIO_SETTINGS USE_BIOMETRIC USE_FINGERPRINT VIBRATE WAKE_LOCK"
 heute=()
-for r in INTERNET ACCESS_NETWORK_STATE ACCESS_WIFI_STATE USE_BIOMETRIC USE_FINGERPRINT VIBRATE MODIFY_AUDIO_SETTINGS FOREGROUND_SERVICE WAKE_LOCK; do heute+=("$(recht "$r")"); done
+for r in $rechte; do heute+=("$(recht "$r")"); done
 eigenes='    <uses-permission android:name="digital.aequitas.app.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION" />'
 manifest "${heute[@]}" "$eigenes"
 for v in release bundle debug; do soll an "$v: alle heutigen Rechte" "$t/m" "$v"; done
+
+# Kein weiteres Recht steht auf der Liste: Wer eines ergaenzt, aendert auch hier.
+liste="$(sed -n '/^ERLAUBT = {$/,/^}$/p' berechtigungen_pruefen.sh | grep -o '"[^"]*"' | tr -d '"' | sort | tr '\n' ' ')"
+soll_liste="$(for r in $rechte; do echo "android.permission.$r"; done | sort | tr '\n' ' ')"
+if [ "$liste" = "$soll_liste" ]; then ok=$((ok + 1)); else echo "FALSCH: Liste der erlaubten Rechte: $liste"; schlecht=$((schlecht + 1)); fi
 
 # Rechte ausserhalb von android.permission
 for r in com.google.android.gms.permission.AD_ID com.android.vending.BILLING fremd.app.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION digital.aequitas.app.ANDERES; do
@@ -69,6 +75,8 @@ manifest '    <uses-permission android:name = "android.permission.READ_SMS"></us
 soll ab "Leerzeichen um das Gleichheitszeichen, eigenes Ende" "$t/m" release
 manifest '    <uses-permission-sdk-m android:name="android.permission.READ_SMS" />'
 soll ab "uses-permission-sdk-m" "$t/m" release
+manifest '    <queries><uses-permission android:name="android.permission.READ_SMS" /></queries>'
+soll ab "verschachtelt" "$t/m" release
 manifest '    <!-- <uses-permission android:name="android.permission.READ_SMS" /> -->'
 soll an "nur in einem Kommentar" "$t/m" release
 sed 's/xmlns:android/xmlns:a/; s/android:name/a:name/g' > "$t/m" <<'X'
@@ -86,11 +94,28 @@ manifest '    <uses-permission name="android.permission.CAMERA" />'
 soll ab "Name ausserhalb des Namensraums" "$t/m" release
 echo '<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="digital.aequitas.app"><application>' > "$t/m"
 soll ab "kaputtes XML" "$t/m" release
-echo '<html package="x"></html>' > "$t/m"; soll ab "kein Manifest" "$t/m" release
+echo '<html package="digital.aequitas.app"></html>' > "$t/m"; soll ab "kein Manifest" "$t/m" release
+grund "kein Manifest" "kein manifest von digital.aequitas.app"
 echo '<manifest xmlns:android="http://schemas.android.com/apk/res/android" />' > "$t/m"; soll ab "ohne package" "$t/m" release
-grund "ohne package" "kein manifest mit package"
-echo '<!DOCTYPE m [<!ENTITY r "android.permission.CAMERA">]><manifest xmlns:android="http://schemas.android.com/apk/res/android" package="x"><uses-permission android:name="&r;" /></manifest>' > "$t/m"
+grund "ohne package" "kein manifest von digital.aequitas.app"
+manifest '    <uses-permission android:name="com.fremd.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION" />'
+sed -i 's/package="digital.aequitas.app"/package="com.fremd"/' "$t/m"
+soll ab "Manifest einer anderen App" "$t/m" release
+grund "Manifest einer anderen App" "kein manifest von digital.aequitas.app"
+manifest ''; sed -i 's/package=/android:sharedUserId="digital.aequitas.alle" package=/' "$t/m"
+soll ab "gemeinsame Nutzerkennung" "$t/m" release
+grund "gemeinsame Nutzerkennung" "sharedUserId"
+echo '<!DOCTYPE m [<!ENTITY r "android.permission.CAMERA">]><manifest xmlns:android="http://schemas.android.com/apk/res/android" package="digital.aequitas.app"><uses-permission android:name="&r;" /></manifest>' > "$t/m"
 soll ab "eigene Dokumentart" "$t/m" release
+grund "eigene Dokumentart" "eigener Dokumentart"
+# UTF-16, mit und ohne Kennung am Anfang, auch mit externer Dokumentart
+for k in UTF-16 UTF-16LE; do
+  { echo '<?xml version="1.0" encoding="UTF-16"?>'; echo '<!DOCTYPE m SYSTEM "x">'; manifest ''; cat "$t/m"; } | iconv -f UTF-8 -t "$k" > "$t/utf16"
+  soll ab "$k" "$t/utf16" release
+  grund "$k" "kein UTF-8"
+done
+manifest ''; printf '\377' >> "$t/m"; soll ab "kein UTF-8" "$t/m" release
+grund "kein UTF-8" "kein UTF-8"
 { manifest ''; cat "$t/m"; head -c 4000001 /dev/zero | tr '\0' ' '; } > "$t/gross"; soll ab "zu gross" "$t/gross" release
 
 # Ohne Manifest oder ohne bekannte Variante keine Freigabe

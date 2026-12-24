@@ -23,6 +23,7 @@ const GESPERRT = [
   'android.permission.READ_EXTERNAL_STORAGE',
   'android.permission.WRITE_EXTERNAL_STORAGE',
   'android.permission.ACTIVITY_RECOGNITION',
+  'android.permission.FOREGROUND_SERVICE',
   'android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK',
   'android.permission.FOREGROUND_SERVICE_MICROPHONE',
 ];
@@ -114,7 +115,8 @@ describe('Android-Berechtigungen', () => {
   it('der Code nutzt keine Funktion, die ein gesperrtes Recht braucht', () => {
     const verboten: [RegExp, string][] = [
       [/\buseAudioRecorder\b|\bAudioModule\.AudioRecorder\b|requestRecordingPermissionsAsync|getRecordingPermissionsAsync/, 'Mikrofon (RECORD_AUDIO)'],
-      [/\bsetActiveForLockScreen\b|\bupdateLockScreenMetadata\b/, 'Sperrbildschirm-Steuerung (FOREGROUND_SERVICE_MEDIA_PLAYBACK)'],
+      [/\bsetActiveForLockScreen\b|\bupdateLockScreenMetadata\b/, 'Sperrbildschirm-Steuerung (FOREGROUND_SERVICE)'],
+      [/\buseForegroundService\b|\ballowsBackgroundRecording\b/, 'Aufnahme im Hintergrund (FOREGROUND_SERVICE)'],
       [/\bPedometer\b/, 'Schrittzaehler (ACTIVITY_RECOGNITION)'],
       [/\benableAudio\s*[:=]\s*\{?\s*true|\baudio\s*=\s*\{\s*true\s*\}/, 'Ton in der Kamera-Aufnahme (RECORD_AUDIO)'],
       [/StorageAccessFramework|expo-media-library|MediaLibrary\./, 'Speicher/Mediathek'],

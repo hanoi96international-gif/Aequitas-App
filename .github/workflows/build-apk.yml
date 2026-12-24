@@ -393,6 +393,18 @@ jobs:
           bash scripts/berechtigungen_pruefen.sh "$manifest" "$VARIANT"
           echo "MANIFEST=$manifest" >> "$GITHUB_ENV"
 
+      # Nur Auskunft: welche Bibliothek welches Recht eintraegt, aus dem Bericht,
+      # den Gradle beim Zusammenfuehren schreibt. Laeuft auch nach einer
+      # Ablehnung, dann hilft es am meisten.
+      - name: Herkunft der Berechtigungen zeigen
+        if: always()
+        continue-on-error: true
+        run: |
+          find android/app/build/outputs/logs -name 'manifest-merger-*-report.txt' -exec awk '
+            /^uses-permission/ { recht = $1; next }
+            /^(ADDED|MERGED) from/ && recht != "" { print recht ": " $3; next }
+            { recht = "" }' {} + | sort -u
+
       - name: Sicherung pruefen
         # Keine Android-Sicherung und keine Uebertragung auf ein anderes
         # Geraet (plugins/withKeineSicherung.js): In AsyncStorage liegen die

@@ -12,8 +12,10 @@
 # Attribute, Zeilenumbrueche, Anfuehrungszeichen und Zeichenverweise aendern
 # nichts am Ergebnis.
 #
-# Fail-closed: Fehlt das Manifest, ist es nicht lesbar oder ist die Variante
-# unbekannt, bricht es ab.
+# Fail-closed: Fehlt das Manifest, ist es nicht lesbar, gehoert es einer anderen
+# App oder ist die Variante unbekannt, bricht es ab. Auch eine gemeinsame
+# Nutzerkennung (sharedUserId) bricht ab: Die App teilte damit die Rechte jeder
+# App mit derselben Signatur.
 #
 # Aufruf: berechtigungen_pruefen.sh MANIFEST VARIANTE
 #   MANIFEST = zusammengefuehrtes AndroidManifest.xml der gebauten Variante
@@ -39,19 +41,19 @@ import xml.etree.ElementTree as ET
 ERLAUBT = {
     "android.permission.INTERNET",               # Knoten, Dienste, WalletConnect
     "android.permission.ACCESS_NETWORK_STATE",   # netinfo: ob es Netz gibt
-    "android.permission.ACCESS_WIFI_STATE",      # netinfo
+    "android.permission.ACCESS_WIFI_STATE",      # netinfo, ueber die Pakete von WalletConnect
     "android.permission.CAMERA",                 # Aufnahme, QR-Codes
     "android.permission.USE_BIOMETRIC",          # App-Sperre
     "android.permission.USE_FINGERPRINT",        # App-Sperre vor Android 9
     "android.permission.VIBRATE",                # expo-haptics
     "android.permission.MODIFY_AUDIO_SETTINGS",  # expo-audio: Toene der Aufnahme
-    "android.permission.FOREGROUND_SERVICE",     # expo-audio
-    "android.permission.WAKE_LOCK",              # aus einer Android-Bibliothek (AAR); haelt nur wach
+    "android.permission.WAKE_LOCK",              # aus einer Android-Bibliothek (AAR, welche: siehe Log des Baus); haelt nur wach
 }
 # Die Expo-Vorlage traegt es nur im Debug-Bau ein, in einem eigenen Manifest mit
 # Vorrang vor app.json (die Fehleranzeige von React Native).
 NUR_DEBUG = {"android.permission.SYSTEM_ALERT_WINDOW"}
 ANDROID = "{http://schemas.android.com/apk/res/android}"
+APP = "digital.aequitas.app"
 
 
 def fehler(titel, text):
@@ -62,18 +64,31 @@ def fehler(titel, text):
 pfad, variante = sys.argv[1:]
 with open(pfad, "rb") as f:
     roh = f.read(4_000_001)
-if len(roh) > 4_000_000 or b"<!DOCTYPE" in roh or b"<!ENTITY" in roh:
-    fehler("Manifest unlesbar", "zu gross oder mit eigener Dokumentart")
+if len(roh) > 4_000_000:
+    fehler("Manifest unlesbar", "zu gross")
+# Nur UTF-8: Sonst saehe die Suche nach der Dokumentart in einer anderen
+# Kodierung nichts, der XML-Leser aber schon. UTF-16 ohne Kennung am Anfang ist
+# auch gueltiges UTF-8, aber voller Nullzeichen, die es in XML nicht gibt.
 try:
-    wurzel = ET.fromstring(roh)
+    text = roh.decode("utf-8")
+except UnicodeDecodeError:
+    text = "\0"
+if "\0" in text:
+    fehler("Manifest unlesbar", "kein UTF-8")
+if "<!DOCTYPE" in text or "<!ENTITY" in text:
+    fehler("Manifest unlesbar", "mit eigener Dokumentart")
+try:
+    wurzel = ET.fromstring(text)
 except ET.ParseError as e:
     fehler("Manifest unlesbar", str(e))
-if wurzel.tag != "manifest" or not wurzel.get("package"):
-    fehler("Manifest unlesbar", "kein manifest mit package")
+if wurzel.tag != "manifest" or wurzel.get("package") != APP:
+    fehler("Falsches Manifest", "kein manifest von " + APP)
+if any(a.rsplit("}", 1)[-1] == "sharedUserId" for a in wurzel.attrib):
+    fehler("Gemeinsame Nutzerkennung", "sharedUserId steht im Manifest")
 
 erlaubt = set(ERLAUBT)
 # Eigenes Recht der App (androidx.core), fuer keine andere App erreichbar.
-erlaubt.add(wurzel.get("package") + ".DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION")
+erlaubt.add(APP + ".DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION")
 if variante == "debug":
     erlaubt |= NUR_DEBUG
 
