@@ -63,3 +63,5 @@ jobs:
       - run: bash scripts/test_sicherung_pruefen.sh
       # Keine unnoetigen Rechte im Manifest (build-apk.yml) mit Missbrauchsfaellen.
       - run: bash scripts/test_berechtigungen_pruefen.sh
+      # Loescht zweige_aufraeumen.sh nur, was es darf? Eigene Git-Repos, kein Netz.
+      - run: bash scripts/test_zweige_aufraeumen.sh

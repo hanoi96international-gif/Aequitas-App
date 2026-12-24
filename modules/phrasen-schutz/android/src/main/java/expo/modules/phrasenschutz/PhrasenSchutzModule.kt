@@ -73,10 +73,11 @@ class PhrasenSchutzModule : Module() {
     }.runOnQueue(Queues.MAIN)
 
     // Wird nur das JavaScript neu geladen, bleibt das Fenster und behielte das Kennzeichen.
+    // Der Block auf dem Hauptthread laeuft spaeter; der appContext kann dann schon weg sein.
     OnDestroy {
-      appContext.currentActivity?.runOnUiThread {
-        verbirgt = false
-        anwenden()
+      val activity = appContext.currentActivity
+      activity?.runOnUiThread {
+        activity.window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
       }
     }
 

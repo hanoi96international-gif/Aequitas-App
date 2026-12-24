@@ -79,6 +79,8 @@ async function wiederherstellen(phrase: string): Promise<string> {
     await mit('firma-wiederherstellen', 'onPress').props.onPress();
   });
   listeBeimDruecken = listenLesungen() - vorher;
+  // Der Schutz steht genau so lange da wie das Feld.
+  expect(r.root.findAllByType(PhraseVerborgen)).toHaveLength(mit('firma-phrase', 'onChangeText') ? 1 : 0);
   return JSON.stringify(r.toJSON());
 }
 
@@ -113,6 +115,7 @@ describe('Unternehmen wiederherstellen: Meldung', () => {
     expect(text).not.toContain('firma.keinUnternehmen');
     expect([...mockAblage.keys()].some((k) => k.startsWith('aequitas_unternehmen_v1'))).toBe(true);
     expect(text).toContain('Laden');
+    expect(text).not.toContain('firma.phraseEingeben');
   });
 
   it('kein Unternehmen: eigene Meldung, nichts gespeichert', async () => {

@@ -1,6 +1,7 @@
 // Steht neben jeder Phrase und jedem Wiederherstellungscode, den eine Seite zeigt
 // oder annimmt. Solange eine Seite damit offen ist, auch unter einer anderen im
-// Stapel, bleibt der Bildschirm vertraulich (modules/phrasen-schutz).
+// Stapel, bleibt der Bildschirm vertraulich (modules/phrasen-schutz). Das gilt,
+// weil keine Seite eingefroren wird: Eine eingefrorene gaebe den Schutz ab.
 import { useLayoutEffect, useState } from 'react';
 import { Platform, StyleSheet, Text } from 'react-native';
 import { verbergen } from 'phrasen-schutz';
