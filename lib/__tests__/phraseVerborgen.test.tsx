@@ -6,7 +6,7 @@
  */
 import fs from 'fs';
 import path from 'path';
-import React from 'react';
+import React, { useLayoutEffect } from 'react';
 import { Platform } from 'react-native';
 const TestRenderer: any = require('react-test-renderer');
 const { act } = TestRenderer;
@@ -67,6 +67,29 @@ it('scheitert der Schutz, steht eine Warnung da; die naechste Stelle versucht es
     b.unmount();
   });
   expect(rufe()).toEqual([true, true, false]);
+});
+
+it('der Schutz ist angefordert, bevor das Geheimnis gezeichnet wird', async () => {
+  // Der Layout-Effekt der Seite laeuft nach denen ihrer Kinder, aber vor dem
+  // Zeichnen und vor jedem gewoehnlichen Effekt.
+  let vorDemZeichnen: boolean[] = [];
+  const Seite = () => {
+    useLayoutEffect(() => void (vorDemZeichnen = rufe()), []);
+    return <PhraseVerborgen />;
+  };
+  let r: any;
+  await act(async () => void (r = TestRenderer.create(<Seite />)));
+  expect(vorDemZeichnen).toEqual([true]);
+  await act(async () => r.unmount());
+});
+
+it('keine Seite wird eingefroren, sonst gaebe sie unter einer anderen den Schutz ab', () => {
+  const wurzel = path.join(__dirname, '..', '..');
+  const dateien = ['app', 'components', 'contexts', 'lib', 'hooks'].filter((d) => fs.existsSync(path.join(wurzel, d))).flatMap((d) =>
+    (fs.readdirSync(path.join(wurzel, d), { recursive: true }) as string[]).filter((f) => /\.tsx?$/.test(f) && !f.includes('__tests__')).map((f) => path.join(wurzel, d, f))
+  );
+  expect(dateien.length).toBeGreaterThan(50);
+  expect(dateien.filter((f) => /enableFreeze|freezeOnBlur|react-freeze/.test(fs.readFileSync(f, 'utf8')))).toEqual([]);
 });
 
 it('im Browser gibt es das Modul nicht', async () => {
