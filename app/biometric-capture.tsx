@@ -440,9 +440,6 @@ function getFaceGuideStatus(face: Face, windowWidth: number, windowHeight: numbe
 // instead of only written.
 
 
-// Matches the app's one established primary-button look (see e.g.
-// identity.tsx's proveHumanityBtn/retryBtn) instead of a flat fill, so this
-// screen doesn't read as a visually separate, less-finished part of the app.
 /** Haelt den Bildschirm an, solange es angezeigt wird. Beim Senden tippt
  * niemand; geht der Bildschirm aus, kann das System die Anfrage abbrechen. */
 function BildschirmWach() {
@@ -450,6 +447,9 @@ function BildschirmWach() {
   return null;
 }
 
+// Matches the app's one established primary-button look (see e.g.
+// identity.tsx's proveHumanityBtn/retryBtn) instead of a flat fill, so this
+// screen doesn't read as a visually separate, less-finished part of the app.
 function GradientButton({ label, onPress, disabled }: { label: string; onPress: () => void; disabled?: boolean }) {
   return (
     <TouchableOpacity onPress={onPress} activeOpacity={0.85} disabled={disabled}>

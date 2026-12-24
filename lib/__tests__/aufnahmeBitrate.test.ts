@@ -8,18 +8,25 @@ const text = readFileSync(join(__dirname, '../../app/biometric-capture.tsx'), 'u
 // Aus dem Syntaxbaum: Auskommentiertes zaehlt nicht.
 const aufrufe: ts.CallExpression[] = [];
 const konstanten = new Map<string, string>();
+const wach: ts.Node[] = [];
+let haeltWach = false;
 (function lies(k: ts.Node) {
   if (ts.isCallExpression(k) && k.expression.getText().endsWith('useVideoOutput')) aufrufe.push(k);
   if (ts.isVariableDeclaration(k) && k.initializer) konstanten.set(k.name.getText(), k.initializer.getText());
+  if (ts.isJsxSelfClosingElement(k) && k.tagName.getText() === 'BildschirmWach') wach.push(k);
+  if (ts.isFunctionDeclaration(k) && k.name?.text === 'BildschirmWach') {
+    haeltWach = k.body?.statements[0]?.getText().startsWith('useKeepAwake(') ?? false;
+  }
   ts.forEachChild(k, lies);
 })(ts.createSourceFile('x.tsx', text, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX));
 
-test('jede Videoaufnahme nennt eine Bitrate', () => {
+test('jede Videoaufnahme nennt eine Bitrate, und zwar nur diese', () => {
   expect(aufrufe.length).toBeGreaterThan(0);
   for (const a of aufrufe) {
     const angaben = a.arguments[0];
     const felder = angaben && ts.isObjectLiteralExpression(angaben) ? angaben.properties.map((f) => f.getText()) : [];
-    expect(felder).toContain('targetBitRate: AUFNAHME_BITRATE');
+    // Ein zweites Feld oder ein "..." koennte den Wert ueberschreiben.
+    expect(felder.filter((f) => /targetBitRate|^\.\.\.|^\[/.test(f))).toEqual(['targetBitRate: AUFNAHME_BITRATE']);
   }
 });
 
@@ -36,7 +43,9 @@ test('die laengste Aufnahme kommt auch ueber eine langsame Verbindung rechtzeiti
 });
 
 test('beim Senden bleibt der Bildschirm an', () => {
-  const senden = text.slice(text.indexOf("{step === 'submitting' && ("), text.indexOf("{step === 'result' && ("));
-  expect(senden).toContain('<BildschirmWach />');
-  expect(text).toMatch(/function BildschirmWach\(\) \{\n  useKeepAwake\([^)]*\);\n  return null;\n\}/);
+  expect(haeltWach).toBe(true);
+  expect(wach.length).toBe(1);
+  let k = wach[0];
+  while (k.parent && !ts.isBinaryExpression(k)) k = k.parent;
+  expect(k.getText()).toMatch(/^step === 'submitting' && \(/);
 });

@@ -48,11 +48,11 @@ for v in release bundle debug; do soll an "$v: alle heutigen Rechte" "$t/m" "$v"
 liste="$(sed -n '/^ERLAUBT = {$/,/^}$/p' berechtigungen_pruefen.sh | sed '1d;$d' | sed -E 's/^ +"([A-Za-z_.]+)", +# .*$/\1/' | sort)"
 soll_liste="$(for r in $rechte; do echo "android.permission.$r"; done | sort)"
 if [ "$liste" = "$soll_liste" ]; then ok=$((ok + 1)); else echo "FALSCH: Liste der erlaubten Rechte: $liste"; schlecht=$((schlecht + 1)); fi
-# Das ganze Skript, ohne Kommentarzeilen, hat diesen Hash: Jeder andere Weg, ein
+# Das ganze Skript, auch seine Kommentare, hat diesen Hash: Jeder andere Weg, ein
 # Recht zu erlauben oder die Pruefung zu umgehen, faellt damit auf, gleich an
 # welcher Stelle. Wer das Skript aendert, traegt hier den neuen Wert ein.
-soll_hash="01607ffb0e6867995c93bf03503b7105869a903d28c1b74c1152250cf0dcd5d5"
-hash="$(grep -v '^ *#' berechtigungen_pruefen.sh | sha256sum | cut -d' ' -f1)"
+soll_hash="224dd029096b1f4757bd20a35a1e02814b3e6430f5f25826a9db5b5f2a7272dc"
+hash="$(sha256sum < berechtigungen_pruefen.sh | cut -d' ' -f1)"
 if [ "$hash" = "$soll_hash" ]; then ok=$((ok + 1)); else echo "FALSCH: berechtigungen_pruefen.sh ist geaendert, Hash $hash"; schlecht=$((schlecht + 1)); fi
 
 # Rechte ausserhalb von android.permission
