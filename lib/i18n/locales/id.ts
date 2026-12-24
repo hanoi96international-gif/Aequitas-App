@@ -348,7 +348,7 @@ const id: Translations = {
     biometricBurstBlinkNow: 'Berkedip sekali sekarang, lalu biarkan mata tetap terbuka',
     biometricBurstHoldSeconds: 'tahan {seconds} detik',
     biometricCountdownHint: 'Sekarang, selama hitung mundur berjalan – jangan menunggu 0',
-    biometricProcessing: 'Memeriksa dengan layanan pencocokan…',
+    biometricProcessing: 'Rekaman Anda sedang dikirim dan diperiksa. Tergantung koneksi, ini bisa memakan waktu hingga dua menit. Biarkan aplikasi tetap terbuka.',
     biometricCameraPermissionDenied: 'Izin kamera diperlukan untuk uji coba ini.',
     biometricResultDuplicate: 'Pendaftaran yang cocok sudah ada untuk data biometrik ini.',
     biometricResultNew: 'Pendaftaran baru tercatat.',

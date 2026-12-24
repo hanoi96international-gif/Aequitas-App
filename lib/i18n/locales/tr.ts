@@ -348,7 +348,7 @@ const tr: Translations = {
     biometricBurstBlinkNow: 'Şimdi bir kez göz kırp, sonra gözlerini açık tut',
     biometricBurstHoldSeconds: '{seconds} saniye tut',
     biometricCountdownHint: 'Şimdi, geri sayım sürerken – 0\'da değil',
-    biometricProcessing: 'Eşleştirme hizmetiyle kontrol ediliyor…',
+    biometricProcessing: 'Kaydınız gönderiliyor ve kontrol ediliyor. Bağlantınıza göre bu iki dakikaya kadar sürebilir. Lütfen uygulamayı açık bırakın.',
     biometricCameraPermissionDenied: 'Bu test için kamera izni gerekiyor.',
     biometricResultDuplicate: 'Bu biyometrik veri için zaten eşleşen bir kayıt var.',
     biometricResultNew: 'Yeni kayıt oluşturuldu.',

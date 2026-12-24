@@ -44,17 +44,34 @@ manifest "${heute[@]}" "$eigenes"
 for v in release bundle debug; do soll an "$v: alle heutigen Rechte" "$t/m" "$v"; done
 
 # Kein weiteres Recht steht auf der Liste: Wer eines ergaenzt, aendert auch hier.
-liste="$(sed -n '/^ERLAUBT = {$/,/^}$/p' berechtigungen_pruefen.sh | grep -o '"[^"]*"' | tr -d '"' | sort | tr '\n' ' ')"
-soll_liste="$(for r in $rechte; do echo "android.permission.$r"; done | sort | tr '\n' ' ')"
+# Jede Zeile der Liste zaehlt, gleich wie sie geschrieben ist.
+liste="$(sed -n '/^ERLAUBT = {$/,/^}$/p' berechtigungen_pruefen.sh | sed '1d;$d' | sed -E 's/^ +"([A-Za-z_.]+)", +# .*$/\1/' | sort)"
+soll_liste="$(for r in $rechte; do echo "android.permission.$r"; done | sort)"
 if [ "$liste" = "$soll_liste" ]; then ok=$((ok + 1)); else echo "FALSCH: Liste der erlaubten Rechte: $liste"; schlecht=$((schlecht + 1)); fi
-# Auch nicht auf dem Weg daneben: das Recht nur fuer den Debug-Bau und alles, was
-# das Skript ausserhalb der Liste erlaubt.
-daneben="$(grep -v '^ *#' berechtigungen_pruefen.sh | grep -E 'NUR_DEBUG|erlaubt[ .]' | sed 's/^ *//')"
-soll_daneben='NUR_DEBUG = {"android.permission.SYSTEM_ALERT_WINDOW"}
-erlaubt = set(ERLAUBT)
+# Was mit der Liste geschieht, steht hier Zeile fuer Zeile (ohne Kommentare):
+# Ein anderer Weg, ein Recht zu erlauben, faellt damit auf.
+regel="$(sed -n '/^erlaubt = /,/^if zuviel:$/p' berechtigungen_pruefen.sh | grep -v '^ *#' | grep -v '^$')"
+soll_regel='erlaubt = set(ERLAUBT)
 erlaubt.add(APP + ".DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION")
-erlaubt |= NUR_DEBUG'
-if [ "$daneben" = "$soll_daneben" ]; then ok=$((ok + 1)); else echo "FALSCH: neben der Liste erlaubt: $daneben"; schlecht=$((schlecht + 1)); fi
+if variante == "debug":
+    erlaubt |= NUR_DEBUG
+verlangt = set()
+for e in wurzel.iter():
+    if not isinstance(e.tag, str) or not e.tag.rsplit("}", 1)[-1].startswith("uses-permission"):
+        continue
+    name = e.get(ANDROID + "name")
+    if not name:
+        fehler("Manifest unlesbar", "uses-permission ohne android:name")
+    verlangt.add(name)
+print("\n".join(ascii(n)[1:-1] for n in sorted(verlangt)))
+zuviel = sorted(verlangt - erlaubt)
+if zuviel:'
+if [ "$regel" = "$soll_regel" ]; then ok=$((ok + 1)); else echo "FALSCH: Umgang mit der Liste: $regel"; schlecht=$((schlecht + 1)); fi
+# Davor werden die beiden Listen nur angelegt, nicht geaendert.
+davor="$(sed '/^erlaubt = /,$d' berechtigungen_pruefen.sh | grep -v '^ *#' | grep -E 'ERLAUBT|NUR_DEBUG')"
+soll_davor='ERLAUBT = {
+NUR_DEBUG = {"android.permission.SYSTEM_ALERT_WINDOW"}'
+if [ "$davor" = "$soll_davor" ]; then ok=$((ok + 1)); else echo "FALSCH: vor dem Vergleich geaendert: $davor"; schlecht=$((schlecht + 1)); fi
 
 # Rechte ausserhalb von android.permission
 for r in com.google.android.gms.permission.AD_ID com.android.vending.BILLING fremd.app.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION digital.aequitas.app.ANDERES; do

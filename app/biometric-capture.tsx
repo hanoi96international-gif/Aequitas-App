@@ -64,6 +64,7 @@ import { hatRegionen, laenderFuer, landName, regelFuer, REGIONEN_LISTE } from '@
 import { Auswahl } from '@/components/Auswahl';
 import { anfrageFuer, BUERGEN_NOETIG, qrInhalt, stand as buergenStand } from '@/lib/altersbuergschaft';
 import { starteTakt, type Takt } from '@/lib/abfrageTakt';
+import { AUFNAHME_BITRATE } from '@/lib/frist';
 import QRCode from 'react-native-qrcode-svg';
 import { checkAlreadyRegistered, identityFromBioHash, proveAndRegister, registrierungsVorpruefung } from '@/lib/identity';
 import { withTimeout } from '@/lib/signer';
@@ -1020,7 +1021,10 @@ export default function BiometricCapture() {
   // support setting custom settings"), so there is no supported way to force
   // h264 from this app on Android. See this file's own follow-up investigation
   // before assuming a fix exists here.
-  const faceVideoOutput = useVideoOutput({ targetResolution: CommonResolutions.FHD_4_3 });
+  const faceVideoOutput = useVideoOutput({
+    targetResolution: CommonResolutions.FHD_4_3,
+    targetBitRate: AUFNAHME_BITRATE,
+  });
   // Separate output on the BACK device (see fingertip_pulse.py) -- reuses
   // the same "record video, extract frames afterward" pattern already
   // proven for face_burst above, rather than a photo-burst loop (which hit

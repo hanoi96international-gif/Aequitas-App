@@ -666,10 +666,12 @@ export interface VouchResult {
   trust_reasons: string[];
 }
 
-/** Die Zeile zur Kopfbewegung fuer die Anzeige; die Felder kommen vom Vergleichsdienst. */
+/** Die Zeile zur Kopfbewegung fuer die Anzeige; die Felder kommen vom
+ * Vergleichsdienst. Bei links und rechts ist der Messwert ein Verhaeltnis (wie
+ * weit die Nase wandert, 0.04 genuegt), bei oben und unten ein Winkel. */
 export function aufgabeZeile(v: RegisterVote): string {
-  const delta = typeof v.challenge_measured_delta === 'number' ? v.challenge_measured_delta.toFixed(1) : '';
-  return `challenge=${knotenText(String(v.challenge_type), 60)} passed=${knotenText(String(v.challenge_passed), 60)} delta=${delta}°`;
+  const delta = typeof v.challenge_measured_delta === 'number' ? v.challenge_measured_delta.toFixed(2) : '';
+  return `challenge=${knotenText(String(v.challenge_type), 60)} passed=${knotenText(String(v.challenge_passed), 60)} delta=${delta}`;
 }
 
 /** Die Zeile zu einer Buergschaft fuer die Anzeige; die Felder kommen vom Coordinator. */
