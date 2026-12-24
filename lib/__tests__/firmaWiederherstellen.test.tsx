@@ -38,7 +38,7 @@ jest.mock('@/contexts/WalletContext', () => ({ useWallet: () => ({ address: mock
 jest.mock('@/lib/signer', () => ({ withTimeout: (p: Promise<any>) => p }));
 jest.mock('@/lib/api', () => ({ getWirtschaftKonto: jest.fn(), postUnternehmen: jest.fn() }));
 jest.mock('@/components/Kasse', () => ({ Kasse: () => null }));
-jest.mock('phrasen-schutz', () => ({ kopieren: jest.fn(async () => undefined), leerenWennNoch: jest.fn(async () => 'geleert') }));
+jest.mock('phrasen-schutz', () => ({ kopieren: jest.fn(async () => undefined), leerenWennNoch: jest.fn(async () => 'geleert'), verbergen: jest.fn(async () => undefined) }));
 
 import * as SecureStore from 'expo-secure-store';
 import { getWirtschaftKonto } from '@/lib/api';

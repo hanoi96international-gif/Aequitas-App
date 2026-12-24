@@ -22,7 +22,7 @@ const leere = async (t: string): Promise<string> => {
 };
 const mockKopieren = jest.fn(async (t: string, _ms: number) => void (mockAblage = t));
 const mockLeeren = jest.fn(leere);
-jest.mock('phrasen-schutz', () => ({ kopieren: (t: string, ms: number) => mockKopieren(t, ms), leerenWennNoch: (t: string) => mockLeeren(t) }));
+jest.mock('phrasen-schutz', () => ({ kopieren: (t: string, ms: number) => mockKopieren(t, ms), leerenWennNoch: (t: string) => mockLeeren(t), verbergen: async () => undefined }));
 jest.mock('@/contexts/LanguageContext', () => ({ useLanguage: () => ({ t: (k: string) => (k === 'onboarding.kopiertFrist' ? 'nach {s} s' : k) }) }));
 
 import PhraseSichern, { LEER_HOECHSTENS_MS, LEER_NACHFRIST_MS, LEER_VERSUCHE, LEER_VERSUCH_MS, ZWISCHENABLAGE_MS } from '../../components/PhraseSichern';

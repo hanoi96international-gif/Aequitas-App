@@ -10,6 +10,7 @@ export type Leerung = 'geleert' | 'fremd' | 'unlesbar';
 interface Nativ {
   kopieren(text: string, ablaufMs: number): Promise<void>;
   leerenWennNoch(text: string): Promise<Leerung>;
+  verbergen(an: boolean): Promise<void>;
 }
 
 // Erst beim ersten Aufruf: Im Browser gibt es das Modul nicht.
@@ -32,3 +33,10 @@ export const kopieren = async (text: string, ablaufMs: number): Promise<void> =>
  * wird, ginge verloren.
  */
 export const leerenWennNoch = async (text: string): Promise<Leerung> => nativ().leerenWennNoch(text);
+
+/**
+ * Solange an gilt: Android laesst keine Bildschirmfotos und keine Aufnahme zu und
+ * zeigt die App in der App-Uebersicht leer. iOS deckt sie dort zu;
+ * Bildschirmfotos kann die App dort nicht verhindern.
+ */
+export const verbergen = async (an: boolean): Promise<void> => nativ().verbergen(an);

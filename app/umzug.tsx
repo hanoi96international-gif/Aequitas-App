@@ -10,6 +10,7 @@ import { ActivityIndicator, ScrollView, StyleSheet, Text, TextInput, TouchableOp
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
 import { useLanguage } from '@/contexts/LanguageContext';
+import PhraseVerborgen from '@/components/PhraseVerborgen';
 import { useWallet } from '@/contexts/WalletContext';
 import { theme } from '@/constants/aequitas-theme';
 import { withTimeout } from '@/lib/signer';
@@ -143,6 +144,7 @@ export default function Umzug() {
           <>
             <Text style={S.text}>{t('umzug.erkannt')}</Text>
             <Text style={S.label}>{t('umzug.codeFeld')}</Text>
+            <PhraseVerborgen />
             <TextInput
               style={S.eingabe}
               value={code}

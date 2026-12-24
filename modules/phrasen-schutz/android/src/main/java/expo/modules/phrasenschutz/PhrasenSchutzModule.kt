@@ -5,7 +5,9 @@ import android.content.ClipboardManager
 import android.content.Context
 import android.os.Build
 import android.os.PersistableBundle
+import android.view.WindowManager
 import expo.modules.kotlin.exception.Exceptions
+import expo.modules.kotlin.functions.Queues
 import expo.modules.kotlin.modules.Module
 import expo.modules.kotlin.modules.ModuleDefinition
 
@@ -15,9 +17,23 @@ private const val VERTRAULICH = "android.content.extra.IS_SENSITIVE"
 /**
  * Kopiert ein Geheimnis (die Phrase) und leert es wieder. expo-clipboard kann
  * eine Kopie nicht als vertraulich kennzeichnen, und mit ihm liegen Lesen und
- * Leeren als zwei Aufrufe auseinander.
+ * Leeren als zwei Aufrufe auseinander. Dazu haelt es den Bildschirm vertraulich,
+ * solange eine Phrase zu sehen ist.
  */
 class PhrasenSchutzModule : Module() {
+  // Nur auf dem Hauptthread gelesen und geschrieben.
+  private var verbirgt = false
+
+  // FLAG_SECURE: kein Bildschirmfoto, keine Aufnahme, keine Vorschau in der App-Uebersicht.
+  private fun anwenden() {
+    val fenster = appContext.currentActivity?.window ?: return
+    if (verbirgt) {
+      fenster.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+    } else {
+      fenster.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
+    }
+  }
+
   private val zwischenablage: ClipboardManager
     get() {
       val context = appContext.reactContext ?: throw Exceptions.ReactContextLost()
@@ -49,6 +65,18 @@ class PhrasenSchutzModule : Module() {
         ablage.setPrimaryClip(ClipData.newPlainText(null, ""))
       }
       return@AsyncFunction "geleert"
+    }
+
+    AsyncFunction("verbergen") { an: Boolean ->
+      verbirgt = an
+      anwenden()
+    }.runOnQueue(Queues.MAIN)
+
+    // Eine neu angelegte Activity hat ein neues Fenster ohne das Kennzeichen.
+    OnActivityEntersForeground {
+      if (verbirgt) {
+        anwenden()
+      }
     }
   }
 }

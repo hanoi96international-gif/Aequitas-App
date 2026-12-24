@@ -17,6 +17,7 @@ import * as wallet from '@/lib/wallet';
 import { theme } from '@/constants/aequitas-theme';
 import LanguagePicker from '@/components/LanguagePicker';
 import PhraseSichern from '@/components/PhraseSichern';
+import PhraseVerborgen from '@/components/PhraseVerborgen';
 
 type Step = 'choice' | 'reveal' | 'import';
 
@@ -162,6 +163,7 @@ export default function Onboarding() {
             <Text style={S.cardTitle}>{t('onboarding.importTitle')}</Text>
             <Text style={S.cardDesc}>{t('onboarding.importDesc')}</Text>
 
+            <PhraseVerborgen />
             <TextInput
               testID="import-eingabe"
               style={S.input}

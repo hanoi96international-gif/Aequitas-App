@@ -22,6 +22,7 @@ import { withTimeout } from '@/lib/signer';
 import { tresorAdresseGelesen, tresorMarke } from '@/lib/tresor';
 import { tresorGleichEinrichten } from '@/lib/tresorGleich';
 import { EINGABE_FREMD, EINGABE_UNGUELTIG, schluesselWiederherstellen } from '@/lib/wallet';
+import PhraseVerborgen from '@/components/PhraseVerborgen';
 
 export default function SchluesselWiederherstellen() {
   const { t } = useLanguage();
@@ -67,6 +68,7 @@ export default function SchluesselWiederherstellen() {
         </TouchableOpacity>
         <Text style={S.titel}>{t('wallet.schluesselTitel')}</Text>
         <Text style={S.text}>{t('wallet.schluesselText')}</Text>
+        <PhraseVerborgen />
         <TextInput
           style={S.eingabe}
           value={eingabe}
