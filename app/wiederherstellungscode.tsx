@@ -15,6 +15,7 @@ import { ActivityIndicator, ScrollView, StyleSheet, Text, TextInput, TouchableOp
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
 import { useLanguage } from '@/contexts/LanguageContext';
+import PhraseVerborgen from '@/components/PhraseVerborgen';
 import { useWallet } from '@/contexts/WalletContext';
 import { theme } from '@/constants/aequitas-theme';
 import { withTimeout } from '@/lib/signer';
@@ -151,6 +152,7 @@ export default function Wiederherstellungscode() {
         {code ? (
           <>
             <Text style={S.hinweis}>{t('umzug.codeAufschreiben')}</Text>
+            <PhraseVerborgen />
             <View style={S.codeKasten}>
               <Text style={S.code} selectable={false}>{codeAnzeige(code)}</Text>
             </View>

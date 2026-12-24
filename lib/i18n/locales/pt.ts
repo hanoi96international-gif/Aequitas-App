@@ -7,6 +7,7 @@ const pt: Translations = {
     cancel: 'Cancelar',
     offline: 'Sem conexão com a rede – os valores podem estar desatualizados. Tentando novamente.',
     failedTryAgain: 'Não funcionou. Tenta novamente.',
+    nichtVerborgen: 'Não foi possível ativar a proteção da tela. Outros aplicativos podem ver esta tela.',
   },
   tabs: {
     home: 'Início',

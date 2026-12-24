@@ -7,6 +7,7 @@ const tr: Translations = {
     cancel: 'İptal',
     offline: 'Ağ bağlantısı yok – değerler güncel olmayabilir. Yeniden deneniyor.',
     failedTryAgain: 'İşlem başarısız oldu. Lütfen tekrar dene.',
+    nichtVerborgen: 'Ekran koruması açılamadı. Diğer uygulamalar bu ekranı görebilir.',
   },
   tabs: {
     home: 'Ana Sayfa',

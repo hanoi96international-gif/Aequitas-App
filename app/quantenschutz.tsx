@@ -15,6 +15,7 @@ import { fehlerMeldung } from '@/lib/quantenS';
 import { theme } from '@/constants/aequitas-theme';
 import { withTimeout } from '@/lib/signer';
 import { pqHashFuerWallet, pqHashGemerkt, pqHashVergessen, pqStand, zusageHinterlegen, zusageSchonDa, type PQStand } from '@/lib/pq';
+import PhraseVerborgen from '@/components/PhraseVerborgen';
 
 const TIMEOUT_MS = 120_000;
 
@@ -98,6 +99,7 @@ export default function Quantenschutz() {
         ) : (
           <View>
             <Text style={S.text}>{t('pq.phraseHinweis')}</Text>
+            <PhraseVerborgen />
             <TextInput
               style={S.eingabe}
               value={phrase}

@@ -36,6 +36,7 @@ import { useLanguage } from '@/contexts/LanguageContext';
 import { useWallet } from '@/contexts/WalletContext';
 import { theme } from '@/constants/aequitas-theme';
 import PhraseSichern from '@/components/PhraseSichern';
+import PhraseVerborgen from '@/components/PhraseVerborgen';
 import { useTresorSenden } from '@/hooks/use-tresor-senden';
 import { formatWeiToAEQ, parseAEQToWei } from '@/lib/format';
 import { withTimeout } from '@/lib/signer';
@@ -637,6 +638,7 @@ export default function Tresor() {
             {extern ? eigenAnlegen : null}
             {!adresse && unlesbar ? <Text style={S.fehler}>{t('tresor.unlesbar')}</Text> : null}
             <Text style={S.hinweis}>{t(adresse ? 'tresor.neuHinweis' : extern ? 'tresor.eigenEingabe' : 'tresor.einrichtenHinweis')}</Text>
+            <PhraseVerborgen />
             <TextInput
               style={S.eingabe}
               value={phrase}

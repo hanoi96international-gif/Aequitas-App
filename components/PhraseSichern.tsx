@@ -6,6 +6,7 @@
 import React from 'react';
 import { Alert, AppState, Platform, StyleSheet, Text, TouchableOpacity, View, type NativeEventSubscription } from 'react-native';
 import * as PhrasenSchutz from 'phrasen-schutz';
+import PhraseVerborgen from '@/components/PhraseVerborgen';
 import { useLanguage } from '@/contexts/LanguageContext';
 import { theme } from '@/constants/aequitas-theme';
 import { withTimeout } from '@/lib/signer';
@@ -93,6 +94,7 @@ export default function PhraseSichern(props: {
   const { phrase, gesichert } = props;
   return (
     <View>
+      <PhraseVerborgen />
       <View style={S.warnung}>
         <Text style={S.warnText}>{props.warnung}</Text>
       </View>

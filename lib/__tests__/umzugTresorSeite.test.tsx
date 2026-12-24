@@ -39,6 +39,7 @@ jest.mock('@/lib/tresor', () => ({
 }));
 
 import Umzug from '../../app/umzug';
+import PhraseVerborgen from '../../components/PhraseVerborgen';
 import { umzugErgebnisMerken } from '../../lib/umzug';
 
 // Das erste Rendern des ganzen Bildschirms laedt react-native kalt.
@@ -56,6 +57,8 @@ async function ohneCode() {
     r = TestRenderer.create(<Umzug />);
   });
   await act(async () => {});
+  // Schutz vor Bildschirmfotos neben dem Feld fuer den Code.
+  expect(r.root.findAllByType(PhraseVerborgen)).toHaveLength(1);
   const knopf = r.root.findAll(
     (n: any) => typeof n.type !== 'string' && typeof n.props?.onPress === 'function' && n.findAll((c: any) => c.props?.children === 'umzug.ohneCode').length > 0,
   )[0];
@@ -67,6 +70,17 @@ async function ohneCode() {
 }
 
 describe('Umzug in den Tresor', () => {
+  it('ohne Bescheinigung gibt es kein Feld fuer den Code und keinen Schutz', async () => {
+    let r: any;
+    await act(async () => {
+      r = TestRenderer.create(<Umzug />);
+    });
+    await act(async () => {});
+    expect(r.root.findAllByType(require('react-native').TextInput)).toHaveLength(0);
+    expect(r.root.findAllByType(PhraseVerborgen)).toHaveLength(0);
+    act(() => r.unmount());
+  });
+
   afterEach(() => {
     mockEinreichen.mockReset();
     mockTresorUnterzeichnerFuer.mockReset();

@@ -12,6 +12,7 @@ import { sendeFehlerText } from '@/lib/ueberweisung';
 import { WALLET_MELDUNG_MAX, fehlerMeldung } from '@/lib/quantenS';
 import { Kasse } from '@/components/Kasse';
 import PhraseSichern from '@/components/PhraseSichern';
+import PhraseVerborgen from '@/components/PhraseVerborgen';
 import {
   ausPhrase,
   auszahlen,
@@ -315,6 +316,7 @@ function Anmelden(props: {
       </View>
       <View style={S.card}>
         <Text style={S.title}>{t('firma.wiederherstellen')}</Text>
+        <PhraseVerborgen />
         <TextInput testID="firma-phrase" style={[S.input, { minHeight: 70 }]} value={phrase} onChangeText={setPhrase} placeholder={t('firma.phraseEingeben')} placeholderTextColor={theme.muted} autoCapitalize="none" autoCorrect={false} autoComplete="off" spellCheck={false} importantForAutofill="no" multiline />
         <TouchableOpacity testID="firma-wiederherstellen" style={S.btnGhost} onPress={wiederherstellen} disabled={!phrase.trim()}>
           <Text style={S.btnGhostText}>{t('firma.wiederherstellenBtn')}</Text>
