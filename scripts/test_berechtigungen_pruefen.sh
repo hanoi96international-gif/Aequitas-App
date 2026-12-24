@@ -47,6 +47,14 @@ for v in release bundle debug; do soll an "$v: alle heutigen Rechte" "$t/m" "$v"
 liste="$(sed -n '/^ERLAUBT = {$/,/^}$/p' berechtigungen_pruefen.sh | grep -o '"[^"]*"' | tr -d '"' | sort | tr '\n' ' ')"
 soll_liste="$(for r in $rechte; do echo "android.permission.$r"; done | sort | tr '\n' ' ')"
 if [ "$liste" = "$soll_liste" ]; then ok=$((ok + 1)); else echo "FALSCH: Liste der erlaubten Rechte: $liste"; schlecht=$((schlecht + 1)); fi
+# Auch nicht auf dem Weg daneben: das Recht nur fuer den Debug-Bau und alles, was
+# das Skript ausserhalb der Liste erlaubt.
+daneben="$(grep -v '^ *#' berechtigungen_pruefen.sh | grep -E 'NUR_DEBUG|erlaubt[ .]' | sed 's/^ *//')"
+soll_daneben='NUR_DEBUG = {"android.permission.SYSTEM_ALERT_WINDOW"}
+erlaubt = set(ERLAUBT)
+erlaubt.add(APP + ".DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION")
+erlaubt |= NUR_DEBUG'
+if [ "$daneben" = "$soll_daneben" ]; then ok=$((ok + 1)); else echo "FALSCH: neben der Liste erlaubt: $daneben"; schlecht=$((schlecht + 1)); fi
 
 # Rechte ausserhalb von android.permission
 for r in com.google.android.gms.permission.AD_ID com.android.vending.BILLING fremd.app.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION digital.aequitas.app.ANDERES; do

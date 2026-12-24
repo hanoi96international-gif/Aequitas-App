@@ -96,9 +96,9 @@ Hinweis auf den einen Knoten und verbotene absolute Aussagen wie „fälschungss
     und der Build bricht ab, wenn eines wieder im Manifest steht
     (`build-apk.yml`, „Berechtigungen pruefen“). Für den Play Store also
     1.18.7 oder neuer hochladen.
-  - Kein Vordergrunddienst mehr (`FOREGROUND_SERVICE` und die Rechte
-    für Wiedergabe und Mikrofon dabei sind gesperrt): Die Erklärung zu Vordergrunddiensten in der Play Console
-    entfällt.
+  - Kein Vordergrunddienst mehr (`FOREGROUND_SERVICE` und die Rechte für
+    Wiedergabe und Mikrofon dabei sind gesperrt): Die Erklärung zu
+    Vordergrunddiensten in der Play Console entfällt.
 - **Kontolöschung:** in der App (Daten löschen) und auf der Website
   (Datenschutzerklärung, Abschnitt Löschung) beschrieben.
 
