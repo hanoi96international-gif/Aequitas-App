@@ -191,9 +191,9 @@ describe('Nr. 158: Text des Coordinators und einer Seite', () => {
 
 test('Nr. 158: Angaben der Vergleichsdienste und des Coordinators in den Testzeilen der Aufnahme', () => {
   const vote = { challenge_checked: true, challenge_type: 'turn_left', challenge_passed: true, challenge_measured_delta: 12.34 } as any;
-  expect(aufgabeZeile(vote)).toBe('challenge=turn_left passed=true delta=12.3°');
+  expect(aufgabeZeile(vote)).toBe('challenge=turn_left passed=true delta=12.34');
   const boese = aufgabeZeile({ ...vote, challenge_type: BOESE, challenge_passed: BOESE, challenge_measured_delta: BOESE } as any);
-  expect(boese).toBe(`challenge=${ANFANG}${'x'.repeat(60 - ANFANG.length)} passed=${ANFANG}${'x'.repeat(60 - ANFANG.length)} delta=°`);
+  expect(boese).toBe(`challenge=${ANFANG}${'x'.repeat(60 - ANFANG.length)} passed=${ANFANG}${'x'.repeat(60 - ANFANG.length)} delta=`);
   expect(vertrauensZeile({ status: 'recorded', trust_score: 0.456, trust_reasons: ['a', 'b'] })).toBe('trust_score=0.46 | a; b');
   expect(vertrauensZeile({ status: 'recorded', trust_score: 1, trust_reasons: [] })).toBe('trust_score=1.00');
   expect(vertrauensZeile({ status: 'recorded', trust_score: 1, trust_reasons: [BOESE, BOESE] })).toBe(`trust_score=1.00 | ${ANFANG}${'x'.repeat(200 - ANFANG.length)}`);

@@ -348,7 +348,7 @@ const es: Translations = {
     biometricBurstBlinkNow: 'Parpadea una vez ahora y luego mantén los ojos abiertos',
     biometricBurstHoldSeconds: 'mantén {seconds} segundos',
     biometricCountdownHint: 'Ahora, mientras corre la cuenta atrás, no al llegar a 0',
-    biometricProcessing: 'Verificando con el servicio de comparación…',
+    biometricProcessing: 'Tu grabación se está enviando y comprobando. Suele tardar de uno a dos minutos, más con una conexión lenta. Deja la app abierta.',
     biometricCameraPermissionDenied: 'Se requiere permiso de cámara para esta prueba.',
     biometricResultDuplicate: 'Ya existe un registro coincidente para esta biometría.',
     biometricResultNew: 'Nuevo registro guardado.',

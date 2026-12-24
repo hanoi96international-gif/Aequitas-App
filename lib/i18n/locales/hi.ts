@@ -348,7 +348,7 @@ const hi: Translations = {
     biometricBurstBlinkNow: 'अभी एक बार पलक झपकाएं, फिर आंखें खुली रखें',
     biometricBurstHoldSeconds: '{seconds} सेकंड तक बनाए रखें',
     biometricCountdownHint: 'अभी, उलटी गिनती के दौरान – 0 पर नहीं',
-    biometricProcessing: 'मिलान सेवा से जाँच की जा रही है…',
+    biometricProcessing: 'आपकी रिकॉर्डिंग भेजी और जाँची जा रही है। इसमें अक्सर एक से दो मिनट लगते हैं, धीमे कनेक्शन पर ज़्यादा। कृपया ऐप खुला रखें।',
     biometricCameraPermissionDenied: 'इस परीक्षण के लिए कैमरा अनुमति आवश्यक है।',
     biometricResultDuplicate: 'इस बायोमेट्रिक के लिए पहले से एक मेल खाता पंजीकरण मौजूद है।',
     biometricResultNew: 'नया पंजीकरण दर्ज किया गया।',

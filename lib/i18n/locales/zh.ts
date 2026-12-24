@@ -348,7 +348,7 @@ const zh: Translations = {
     biometricBurstBlinkNow: '现在眨一次眼，然后保持睁眼',
     biometricBurstHoldSeconds: '保持 {seconds} 秒',
     biometricCountdownHint: '在倒计时进行时立即完成，不要等到 0',
-    biometricProcessing: '正在与匹配服务核对…',
+    biometricProcessing: '正在发送并核对你的录像。通常需要一到两分钟，网络较慢时会更久。请保持应用打开。',
     biometricCameraPermissionDenied: '此测试需要相机权限。',
     biometricResultDuplicate: '该生物特征已存在匹配的注册记录。',
     biometricResultNew: '已记录新的注册。',

@@ -18,6 +18,14 @@ export const FRIST_ALLE_DIENSTE_MS = 40_000;
  * Mengengrenze und 20 s /commit. Sonst meldete die App "unerreichbar",
  * waehrend der Coordinator noch eintraegt. */
 export const FRIST_AUFNAHME_MS = 240_000;
+/** Bitrate der Gesichtsaufnahme, Bit je Sekunde. Am 24.12.2026 brauchte eine
+ * Aufnahme von 17 s rund 105 s bis zum Coordinator. Ohne Angabe waehlt das
+ * Geraet; angenommen sind 17 bis 20 Mbit/s, gerechnet rund 37 MB. 5 Mbit/s
+ * sind gerechnet rund 11 MB. Mit EINEM gezeichneten Gesicht gemessen, erkennt
+ * der Vergleichsdienst Blinzeln, Farbfolge und Puls dann weiterhin, den Puls
+ * mit etwas kleinerer Konfidenz. Zwei Gesichter in einem Bild (Zwillinge) sind
+ * damit nicht gemessen. */
+export const AUFNAHME_BITRATE = 5_000_000;
 
 export async function fetchMitFrist(
   url: string,

@@ -44,17 +44,16 @@ manifest "${heute[@]}" "$eigenes"
 for v in release bundle debug; do soll an "$v: alle heutigen Rechte" "$t/m" "$v"; done
 
 # Kein weiteres Recht steht auf der Liste: Wer eines ergaenzt, aendert auch hier.
-liste="$(sed -n '/^ERLAUBT = {$/,/^}$/p' berechtigungen_pruefen.sh | grep -o '"[^"]*"' | tr -d '"' | sort | tr '\n' ' ')"
-soll_liste="$(for r in $rechte; do echo "android.permission.$r"; done | sort | tr '\n' ' ')"
+# Jede Zeile der Liste zaehlt, gleich wie sie geschrieben ist.
+liste="$(sed -n '/^ERLAUBT = {$/,/^}$/p' berechtigungen_pruefen.sh | sed '1d;$d' | sed -E 's/^ +"([A-Za-z_.]+)", +# .*$/\1/' | sort)"
+soll_liste="$(for r in $rechte; do echo "android.permission.$r"; done | sort)"
 if [ "$liste" = "$soll_liste" ]; then ok=$((ok + 1)); else echo "FALSCH: Liste der erlaubten Rechte: $liste"; schlecht=$((schlecht + 1)); fi
-# Auch nicht auf dem Weg daneben: das Recht nur fuer den Debug-Bau und alles, was
-# das Skript ausserhalb der Liste erlaubt.
-daneben="$(grep -v '^ *#' berechtigungen_pruefen.sh | grep -E 'NUR_DEBUG|erlaubt[ .]' | sed 's/^ *//')"
-soll_daneben='NUR_DEBUG = {"android.permission.SYSTEM_ALERT_WINDOW"}
-erlaubt = set(ERLAUBT)
-erlaubt.add(APP + ".DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION")
-erlaubt |= NUR_DEBUG'
-if [ "$daneben" = "$soll_daneben" ]; then ok=$((ok + 1)); else echo "FALSCH: neben der Liste erlaubt: $daneben"; schlecht=$((schlecht + 1)); fi
+# Das ganze Skript, auch seine Kommentare, hat diesen Hash: Jeder andere Weg, ein
+# Recht zu erlauben oder die Pruefung zu umgehen, faellt damit auf, gleich an
+# welcher Stelle. Wer das Skript aendert, traegt hier den neuen Wert ein.
+soll_hash="224dd029096b1f4757bd20a35a1e02814b3e6430f5f25826a9db5b5f2a7272dc"
+hash="$(sha256sum < berechtigungen_pruefen.sh | cut -d' ' -f1)"
+if [ "$hash" = "$soll_hash" ]; then ok=$((ok + 1)); else echo "FALSCH: berechtigungen_pruefen.sh ist geaendert, Hash $hash"; schlecht=$((schlecht + 1)); fi
 
 # Rechte ausserhalb von android.permission
 for r in com.google.android.gms.permission.AD_ID com.android.vending.BILLING fremd.app.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION digital.aequitas.app.ANDERES; do

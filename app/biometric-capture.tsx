@@ -4,6 +4,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, Linking, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, useWindowDimensions, View } from 'react-native';
 import * as Clipboard from 'expo-clipboard';
+import { useKeepAwake } from 'expo-keep-awake';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { LinearGradient } from 'expo-linear-gradient';
 import { router, useLocalSearchParams } from 'expo-router';
@@ -64,6 +65,7 @@ import { hatRegionen, laenderFuer, landName, regelFuer, REGIONEN_LISTE } from '@
 import { Auswahl } from '@/components/Auswahl';
 import { anfrageFuer, BUERGEN_NOETIG, qrInhalt, stand as buergenStand } from '@/lib/altersbuergschaft';
 import { starteTakt, type Takt } from '@/lib/abfrageTakt';
+import { AUFNAHME_BITRATE } from '@/lib/frist';
 import QRCode from 'react-native-qrcode-svg';
 import { checkAlreadyRegistered, identityFromBioHash, proveAndRegister, registrierungsVorpruefung } from '@/lib/identity';
 import { withTimeout } from '@/lib/signer';
@@ -437,6 +439,13 @@ function getFaceGuideStatus(face: Face, windowWidth: number, windowHeight: numbe
 // literal) makes the "spread your fingers, palm flat" instruction visible
 // instead of only written.
 
+
+/** Haelt den Bildschirm an, solange es angezeigt wird. Beim Senden tippt
+ * niemand; geht der Bildschirm aus, kann das System die Anfrage abbrechen. */
+function BildschirmWach() {
+  useKeepAwake('aufnahme-senden', { suppressDeactivateWarnings: true });
+  return null;
+}
 
 // Matches the app's one established primary-button look (see e.g.
 // identity.tsx's proveHumanityBtn/retryBtn) instead of a flat fill, so this
@@ -1020,7 +1029,10 @@ export default function BiometricCapture() {
   // support setting custom settings"), so there is no supported way to force
   // h264 from this app on Android. See this file's own follow-up investigation
   // before assuming a fix exists here.
-  const faceVideoOutput = useVideoOutput({ targetResolution: CommonResolutions.FHD_4_3 });
+  const faceVideoOutput = useVideoOutput({
+    targetResolution: CommonResolutions.FHD_4_3,
+    targetBitRate: AUFNAHME_BITRATE,
+  });
   // Separate output on the BACK device (see fingertip_pulse.py) -- reuses
   // the same "record video, extract frames afterward" pattern already
   // proven for face_burst above, rather than a photo-burst loop (which hit
@@ -2278,6 +2290,7 @@ export default function BiometricCapture() {
 
       {step === 'submitting' && (
         <View style={S.content}>
+          <BildschirmWach />
           <View style={S.card}>
             <ActivityIndicator color={theme.purple} size="large" />
             <Text style={[S.body, S.spinnerGap]}>{t('identity.biometricProcessing')}</Text>
