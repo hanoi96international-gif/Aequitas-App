@@ -48,30 +48,12 @@ for v in release bundle debug; do soll an "$v: alle heutigen Rechte" "$t/m" "$v"
 liste="$(sed -n '/^ERLAUBT = {$/,/^}$/p' berechtigungen_pruefen.sh | sed '1d;$d' | sed -E 's/^ +"([A-Za-z_.]+)", +# .*$/\1/' | sort)"
 soll_liste="$(for r in $rechte; do echo "android.permission.$r"; done | sort)"
 if [ "$liste" = "$soll_liste" ]; then ok=$((ok + 1)); else echo "FALSCH: Liste der erlaubten Rechte: $liste"; schlecht=$((schlecht + 1)); fi
-# Was mit der Liste geschieht, steht hier Zeile fuer Zeile (ohne Kommentare):
-# Ein anderer Weg, ein Recht zu erlauben, faellt damit auf.
-regel="$(sed -n '/^erlaubt = /,/^if zuviel:$/p' berechtigungen_pruefen.sh | grep -v '^ *#' | grep -v '^$')"
-soll_regel='erlaubt = set(ERLAUBT)
-erlaubt.add(APP + ".DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION")
-if variante == "debug":
-    erlaubt |= NUR_DEBUG
-verlangt = set()
-for e in wurzel.iter():
-    if not isinstance(e.tag, str) or not e.tag.rsplit("}", 1)[-1].startswith("uses-permission"):
-        continue
-    name = e.get(ANDROID + "name")
-    if not name:
-        fehler("Manifest unlesbar", "uses-permission ohne android:name")
-    verlangt.add(name)
-print("\n".join(ascii(n)[1:-1] for n in sorted(verlangt)))
-zuviel = sorted(verlangt - erlaubt)
-if zuviel:'
-if [ "$regel" = "$soll_regel" ]; then ok=$((ok + 1)); else echo "FALSCH: Umgang mit der Liste: $regel"; schlecht=$((schlecht + 1)); fi
-# Davor werden die beiden Listen nur angelegt, nicht geaendert.
-davor="$(sed '/^erlaubt = /,$d' berechtigungen_pruefen.sh | grep -v '^ *#' | grep -E 'ERLAUBT|NUR_DEBUG')"
-soll_davor='ERLAUBT = {
-NUR_DEBUG = {"android.permission.SYSTEM_ALERT_WINDOW"}'
-if [ "$davor" = "$soll_davor" ]; then ok=$((ok + 1)); else echo "FALSCH: vor dem Vergleich geaendert: $davor"; schlecht=$((schlecht + 1)); fi
+# Das ganze Skript, ohne Kommentarzeilen, hat diesen Hash: Jeder andere Weg, ein
+# Recht zu erlauben oder die Pruefung zu umgehen, faellt damit auf, gleich an
+# welcher Stelle. Wer das Skript aendert, traegt hier den neuen Wert ein.
+soll_hash="01607ffb0e6867995c93bf03503b7105869a903d28c1b74c1152250cf0dcd5d5"
+hash="$(grep -v '^ *#' berechtigungen_pruefen.sh | sha256sum | cut -d' ' -f1)"
+if [ "$hash" = "$soll_hash" ]; then ok=$((ok + 1)); else echo "FALSCH: berechtigungen_pruefen.sh ist geaendert, Hash $hash"; schlecht=$((schlecht + 1)); fi
 
 # Rechte ausserhalb von android.permission
 for r in com.google.android.gms.permission.AD_ID com.android.vending.BILLING fremd.app.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION digital.aequitas.app.ANDERES; do

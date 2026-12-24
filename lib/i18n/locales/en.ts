@@ -348,7 +348,7 @@ const en: Translations = {
     biometricBurstBlinkNow: 'Blink once now, then keep your eyes open',
     biometricBurstHoldSeconds: 'hold for {seconds}s',
     biometricCountdownHint: 'Now, while the countdown runs – not at 0',
-    biometricProcessing: 'Your recording is being sent and checked. Depending on your connection, this takes up to two minutes. Please keep the app open.',
+    biometricProcessing: 'Your recording is being sent and checked. This often takes one to two minutes, longer on a slow connection. Please keep the app open.',
     biometricCameraPermissionDenied: 'Camera permission is required for this test.',
     biometricResultDuplicate: 'A matching enrollment already exists for this biometric.',
     biometricResultNew: 'New enrollment recorded.',

@@ -4,6 +4,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, Linking, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, useWindowDimensions, View } from 'react-native';
 import * as Clipboard from 'expo-clipboard';
+import { useKeepAwake } from 'expo-keep-awake';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { LinearGradient } from 'expo-linear-gradient';
 import { router, useLocalSearchParams } from 'expo-router';
@@ -442,6 +443,13 @@ function getFaceGuideStatus(face: Face, windowWidth: number, windowHeight: numbe
 // Matches the app's one established primary-button look (see e.g.
 // identity.tsx's proveHumanityBtn/retryBtn) instead of a flat fill, so this
 // screen doesn't read as a visually separate, less-finished part of the app.
+/** Haelt den Bildschirm an, solange es angezeigt wird. Beim Senden tippt
+ * niemand; geht der Bildschirm aus, kann das System die Anfrage abbrechen. */
+function BildschirmWach() {
+  useKeepAwake('aufnahme-senden', { suppressDeactivateWarnings: true });
+  return null;
+}
+
 function GradientButton({ label, onPress, disabled }: { label: string; onPress: () => void; disabled?: boolean }) {
   return (
     <TouchableOpacity onPress={onPress} activeOpacity={0.85} disabled={disabled}>
@@ -2282,6 +2290,7 @@ export default function BiometricCapture() {
 
       {step === 'submitting' && (
         <View style={S.content}>
+          <BildschirmWach />
           <View style={S.card}>
             <ActivityIndicator color={theme.purple} size="large" />
             <Text style={[S.body, S.spinnerGap]}>{t('identity.biometricProcessing')}</Text>

@@ -348,7 +348,7 @@ const ru: Translations = {
     biometricBurstBlinkNow: 'Моргните один раз сейчас, затем держите глаза открытыми',
     biometricBurstHoldSeconds: 'держи {seconds} сек.',
     biometricCountdownHint: 'Сейчас, пока идёт отсчёт, а не на нуле',
-    biometricProcessing: 'Запись отправляется и проверяется. В зависимости от соединения это занимает до двух минут. Пожалуйста, не закрывайте приложение.',
+    biometricProcessing: 'Запись отправляется и проверяется. Обычно это занимает одну-две минуты, при медленном соединении дольше. Пожалуйста, не закрывай приложение.',
     biometricCameraPermissionDenied: 'Для этого теста нужен доступ к камере.',
     biometricResultDuplicate: 'Для этой биометрии уже есть совпадающая запись.',
     biometricResultNew: 'Новая запись сохранена.',

@@ -348,7 +348,7 @@ const ar: Translations = {
     biometricBurstBlinkNow: 'ارمش مرة واحدة الآن، ثم أبقِ عينيك مفتوحتين',
     biometricBurstHoldSeconds: 'حافظ على الوضعية {seconds} ثوانٍ',
     biometricCountdownHint: 'الآن، أثناء العدّ التنازلي، وليس عند الصفر',
-    biometricProcessing: 'يجري إرسال تسجيلك والتحقق منه. قد يستغرق ذلك حتى دقيقتين حسب اتصالك. يُرجى إبقاء التطبيق مفتوحًا.',
+    biometricProcessing: 'يجري إرسال تسجيلك والتحقق منه. يستغرق ذلك غالبًا من دقيقة إلى دقيقتين، وأكثر مع اتصال بطيء. يُرجى إبقاء التطبيق مفتوحًا.',
     biometricCameraPermissionDenied: 'إذن الكاميرا مطلوب لهذا الاختبار.',
     biometricResultDuplicate: 'يوجد بالفعل تسجيل مطابق لهذه البيانات البيومترية.',
     biometricResultNew: 'تم تسجيل إدخال جديد.',
