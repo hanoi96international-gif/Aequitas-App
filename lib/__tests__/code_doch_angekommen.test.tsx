@@ -28,6 +28,7 @@ jest.mock('@/lib/umzug', () => ({
 }));
 
 import Wiederherstellungscode from '../../app/wiederherstellungscode';
+import PhraseVerborgen from '../../components/PhraseVerborgen';
 
 // Das erste Rendern des ganzen Bildschirms laedt react-native kalt; im CI
 // dauerte das ueber 5 s (lokal 0,7 s) -- mehr Zeit, dieselben Erwartungen.
@@ -38,7 +39,10 @@ async function durchlauf() {
   await act(async () => { r = TestRenderer.create(<Wiederherstellungscode />); });
   await act(async () => {});
   const eins = (id: string) => r.root.findAll((n: any) => n.props.testID === id)[0];
+  // Schutz vor Bildschirmfotos genau dann, wenn der Code zu sehen ist.
+  expect(r.root.findAllByType(PhraseVerborgen)).toHaveLength(0);
   await act(async () => { eins('code-erzeugen').props.onPress(); });
+  expect(r.root.findAllByType(PhraseVerborgen)).toHaveLength(1);
   await act(async () => { eins('code-eingabe').props.onChangeText('ABCD-EFGH-JKMN-PQRS-TVWX-YZ01'); });
   await act(async () => { eins('code-hinterlegen').props.onPress(); });
   await act(async () => {});

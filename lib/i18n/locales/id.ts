@@ -7,6 +7,7 @@ const id: Translations = {
     cancel: 'Batal',
     offline: 'Tidak ada koneksi ke jaringan – nilai mungkin tidak terbaru. Mencoba lagi.',
     failedTryAgain: 'Tidak berhasil. Coba lagi.',
+    nichtVerborgen: 'Perlindungan layar tidak dapat diaktifkan. Aplikasi lain mungkin dapat melihat layar ini.',
   },
   tabs: {
     home: 'Beranda',

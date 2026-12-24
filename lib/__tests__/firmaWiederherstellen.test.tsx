@@ -44,6 +44,7 @@ import * as SecureStore from 'expo-secure-store';
 import { getWirtschaftKonto } from '@/lib/api';
 import Unternehmen from '../../app/unternehmen';
 import PhraseSichern from '../../components/PhraseSichern';
+import PhraseVerborgen from '../../components/PhraseVerborgen';
 
 const PHRASE = 'test test test test test test test test test test test junk';
 
@@ -69,6 +70,8 @@ async function wiederherstellen(phrase: string): Promise<string> {
   await act(async () => {
     mit('firma-phrase', 'onChangeText').props.onChangeText(phrase);
   });
+  // Schutz vor Bildschirmfotos neben dem Feld.
+  expect(r.root.findAllByType(PhraseVerborgen)).toHaveLength(1);
   // Tastaturen sollen die Phrase weder pruefen noch vorschlagen.
   expect(mit('firma-phrase', 'onChangeText').props).toMatchObject({ autoCapitalize: 'none', autoCorrect: false, autoComplete: 'off', spellCheck: false, importantForAutofill: 'no' });
   const vorher = listenLesungen();

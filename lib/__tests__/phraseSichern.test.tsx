@@ -25,6 +25,7 @@ const mockLeeren = jest.fn(leere);
 jest.mock('phrasen-schutz', () => ({ kopieren: (t: string, ms: number) => mockKopieren(t, ms), leerenWennNoch: (t: string) => mockLeeren(t), verbergen: async () => undefined }));
 jest.mock('@/contexts/LanguageContext', () => ({ useLanguage: () => ({ t: (k: string) => (k === 'onboarding.kopiertFrist' ? 'nach {s} s' : k) }) }));
 
+import PhraseVerborgen from '../../components/PhraseVerborgen';
 import PhraseSichern, { LEER_HOECHSTENS_MS, LEER_NACHFRIST_MS, LEER_VERSUCHE, LEER_VERSUCH_MS, ZWISCHENABLAGE_MS } from '../../components/PhraseSichern';
 
 const PHRASE = Array.from({ length: 12 }, (_, i) => `wort${i + 1}`).join(' ');
@@ -85,6 +86,8 @@ afterEach(async () => {
 it('zeigt Warnung und alle Woerter mit ihrer Nummer', () => {
   const texte = r.root.findAll((n: any) => n.type === 'Text').map((n: any) => [n.props.children].flat().join(''));
   for (const w of ['warnung', 'gesichert']) expect(texte).toContain(w);
+  // Schutz vor Bildschirmfotos neben den Woertern.
+  expect(r.root.findAllByType(PhraseVerborgen)).toHaveLength(1);
   const ab = texte.indexOf('1');
   expect(texte.slice(ab, ab + 24)).toEqual(PHRASE.split(' ').flatMap((w, i) => [String(i + 1), w]));
 });

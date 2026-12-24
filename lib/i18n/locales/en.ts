@@ -7,6 +7,7 @@ const en: Translations = {
     cancel: 'Cancel',
     offline: 'No connection to the network – values may be out of date. Retrying.',
     failedTryAgain: 'That did not work. Please try again.',
+    nichtVerborgen: 'Screen protection could not be turned on. Other apps might see this screen.',
   },
   tabs: {
     home: 'Home',

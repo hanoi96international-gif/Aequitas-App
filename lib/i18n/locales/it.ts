@@ -7,6 +7,7 @@ const it: Translations = {
     cancel: 'Annulla',
     offline: 'Nessuna connessione alla rete: i valori potrebbero non essere aggiornati. Nuovo tentativo in corso.',
     failedTryAgain: 'Non ha funzionato. Riprova.',
+    nichtVerborgen: 'Non è stato possibile attivare la protezione dello schermo. Altre app potrebbero vedere questa schermata.',
   },
   tabs: {
     home: 'Home',

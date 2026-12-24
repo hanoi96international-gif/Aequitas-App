@@ -7,6 +7,7 @@ const de: Translations = {
     cancel: 'Abbrechen',
     offline: 'Keine Verbindung zum Netz – die Werte sind nicht aktuell. Neuer Versuch läuft.',
     failedTryAgain: 'Das hat nicht geklappt. Bitte versuche es noch einmal.',
+    nichtVerborgen: 'Der Bildschirmschutz ließ sich nicht einschalten. Andere Apps könnten diesen Bildschirm sehen.',
   },
   tabs: {
     home: 'Home',

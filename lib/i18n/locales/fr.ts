@@ -7,6 +7,7 @@ const fr: Translations = {
     cancel: 'Annuler',
     offline: 'Pas de connexion au réseau – les valeurs ne sont peut-être pas à jour. Nouvel essai en cours.',
     failedTryAgain: 'Cela n’a pas fonctionné. Réessaie.',
+    nichtVerborgen: "La protection de l'écran n'a pas pu être activée. D'autres applications pourraient voir cet écran.",
   },
   tabs: {
     home: 'Accueil',

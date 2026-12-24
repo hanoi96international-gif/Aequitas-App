@@ -55,6 +55,7 @@ import * as SecureStore from 'expo-secure-store';
 import { ethers } from 'ethers';
 import { router } from 'expo-router';
 import SchluesselWiederherstellen from '../../app/schluessel-wiederherstellen';
+import PhraseVerborgen from '../../components/PhraseVerborgen';
 import { FRIST_MS } from '../frist';
 import { pqSeed } from '../pq';
 import { tresorAdresseGelesen, tresorEinrichten, tresorEinrichtenEigen, tresorVergessen, tresorZuPhrase } from '../tresor';
@@ -73,6 +74,8 @@ async function wiederherstellen(eingabe: string): Promise<{ text: string; feld: 
     r = TestRenderer.create(<SchluesselWiederherstellen />);
   });
   const mit = (id: string, prop: string) => r.root.find((n: any) => n.props?.testID === id && n.props[prop]);
+  // Schutz vor Bildschirmfotos neben dem Feld.
+  expect(r.root.findAllByType(PhraseVerborgen)).toHaveLength(1);
   await act(async () => {
     mit('schluessel-eingabe', 'onChangeText').props.onChangeText(eingabe);
   });

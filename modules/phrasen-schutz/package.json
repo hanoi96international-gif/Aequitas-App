@@ -1,7 +1,7 @@
 {
   "name": "phrasen-schutz",
   "version": "1.0.0",
-  "description": "Local Expo module: keeps a seed phrase out of clipboard previews and sync, screenshots and the app switcher.",
+  "description": "Local Expo module: keeps a seed phrase out of clipboard previews and sync, out of the app switcher and, on Android, out of screenshots and recordings.",
   "main": "src/index.ts",
   "license": "UNLICENSED",
   "private": true

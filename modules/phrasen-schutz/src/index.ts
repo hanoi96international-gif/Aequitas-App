@@ -37,6 +37,6 @@ export const leerenWennNoch = async (text: string): Promise<Leerung> => nativ().
 /**
  * Solange an gilt: Android laesst keine Bildschirmfotos und keine Aufnahme zu und
  * zeigt die App in der App-Uebersicht leer. iOS deckt sie dort zu;
- * Bildschirmfotos kann die App dort nicht verhindern.
+ * Bildschirmfotos, Aufnahme und Spiegelung verhindert das dort nicht.
  */
 export const verbergen = async (an: boolean): Promise<void> => nativ().verbergen(an);

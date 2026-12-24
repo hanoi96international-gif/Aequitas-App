@@ -76,6 +76,7 @@ jest.mock('@/lib/tresor', () => ({
 }));
 
 import Tresor from '../../app/tresor';
+import PhraseVerborgen from '../../components/PhraseVerborgen';
 import { SENDE_FEHLER_TEXT } from '../tresorSenden';
 
 // Stand von tresorMarke (lib/tresor.ts); er steigt, wenn die Person die Wallet entfernt.
@@ -192,6 +193,7 @@ describe('Tresor-Seite: Senden', () => {
     });
     expect(mockSenden.mock.calls[0][2]).toEqual(expect.objectContaining({ von: TRESOR }));
     expect(mitId(r, 'tresor-phrase')).toHaveLength(0);
+    expect(r.root.findAllByType(PhraseVerborgen)).toHaveLength(0);
   });
 
   it('Schluessel des Tresors fehlt auf dem Geraet: Einrichten erscheint wieder', async () => {
@@ -203,6 +205,8 @@ describe('Tresor-Seite: Senden', () => {
     });
     await fertig();
     expect(mitId(r, 'tresor-phrase')).toHaveLength(1);
+    // Schutz vor Bildschirmfotos genau dann, wenn das Feld fuer die Phrase da ist.
+    expect(r.root.findAllByType(PhraseVerborgen)).toHaveLength(1);
     expect(text(r)).toContain('tresor.keinTresor');
   });
 

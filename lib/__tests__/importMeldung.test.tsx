@@ -60,9 +60,12 @@ afterEach(nachDemTimer);
 
 import * as SecureStore from 'expo-secure-store';
 import Onboarding from '../../app/onboarding';
+import PhraseVerborgen from '../../components/PhraseVerborgen';
 import { importWallet } from '@/lib/wallet';
 
 const SCHLUESSEL = '0x' + '11'.repeat(32);
+// Steht der Schutz vor Bildschirmfotos auf der Seite?
+const geschuetzt = (r: any) => r.root.findAllByType(PhraseVerborgen).length;
 
 // Oeffnet den Import, gibt die Eingabe ein, drueckt "Importieren" und gibt
 // den gerenderten Baum als Text zurueck.
@@ -72,9 +75,11 @@ async function importieren(eingabe: string): Promise<string> {
     r = TestRenderer.create(<Onboarding />);
   });
   const mit = (id: string, prop: string) => r.root.find((n: any) => n.props?.testID === id && n.props[prop]);
+  expect(geschuetzt(r)).toBe(0);
   await act(async () => {
     mit('import-waehlen', 'onPress').props.onPress();
   });
+  expect(geschuetzt(r)).toBe(1);
   await act(async () => {
     mit('import-eingabe', 'onChangeText').props.onChangeText(eingabe);
   });
@@ -95,6 +100,7 @@ async function anlegen(): Promise<string> {
   await act(async () => {
     mit('anlegen-start').props.onPress();
   });
+  expect(geschuetzt(r)).toBe(1);
   // "Weiter" geht nur mit Haekchen, auch nach dem Abwaehlen.
   expect(mit('anlegen-los').props.disabled).toBe(true);
   for (const gesperrt of [false, true, false]) {

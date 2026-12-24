@@ -1,24 +1,39 @@
 // Steht neben jeder Phrase und jedem Wiederherstellungscode, den eine Seite zeigt
-// oder annimmt. Solange eines davon zu sehen ist, bleibt der Bildschirm
-// vertraulich (modules/phrasen-schutz).
-import { useEffect } from 'react';
-import { Platform } from 'react-native';
+// oder annimmt. Solange eine Seite damit offen ist, auch unter einer anderen im
+// Stapel, bleibt der Bildschirm vertraulich (modules/phrasen-schutz).
+import { useLayoutEffect, useState } from 'react';
+import { Platform, StyleSheet, Text } from 'react-native';
 import { verbergen } from 'phrasen-schutz';
+import { useLanguage } from '@/contexts/LanguageContext';
+import { theme } from '@/constants/aequitas-theme';
 
 let offen = 0;
 
-// Gelingt es nicht, zeigt die Seite das Geheimnis trotzdem: Ohne es zu sehen,
-// kann die Person es nicht aufschreiben.
-const stelle = (an: boolean) => {
-  if (Platform.OS !== 'web') verbergen(an).catch(() => {});
+// Im Browser gibt es das Modul nicht.
+const stelle = async (an: boolean) => {
+  if (Platform.OS !== 'web') await verbergen(an);
 };
 
 export default function PhraseVerborgen() {
-  useEffect(() => {
-    if (++offen === 1) stelle(true);
+  const { t } = useLanguage();
+  const [gescheitert, setGescheitert] = useState(false);
+  // Als Layout-Effekt, damit der Schutz angefordert ist, bevor die Phrase
+  // gezeichnet wird. Jede weitere Stelle fordert ihn wieder an, falls es vorher
+  // scheiterte.
+  useLayoutEffect(() => {
+    let da = true;
+    offen++;
+    stelle(true).catch(() => {
+      if (da) setGescheitert(true);
+    });
     return () => {
-      if (--offen === 0) stelle(false);
+      da = false;
+      if (--offen === 0) stelle(false).catch(() => {});
     };
   }, []);
-  return null;
+  // Die Seite zeigt das Geheimnis trotzdem: Ohne es zu sehen, kann die Person es
+  // nicht aufschreiben.
+  return gescheitert ? <Text style={S.warnung}>{t('common.nichtVerborgen')}</Text> : null;
 }
+
+const S = StyleSheet.create({ warnung: { color: theme.red, fontSize: 13, marginBottom: 8 } });

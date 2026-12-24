@@ -72,6 +72,14 @@ class PhrasenSchutzModule : Module() {
       anwenden()
     }.runOnQueue(Queues.MAIN)
 
+    // Wird nur das JavaScript neu geladen, bleibt das Fenster und behielte das Kennzeichen.
+    OnDestroy {
+      appContext.currentActivity?.runOnUiThread {
+        verbirgt = false
+        anwenden()
+      }
+    }
+
     // Eine neu angelegte Activity hat ein neues Fenster ohne das Kennzeichen.
     OnActivityEntersForeground {
       if (verbirgt) {

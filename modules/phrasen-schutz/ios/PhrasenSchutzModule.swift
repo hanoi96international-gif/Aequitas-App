@@ -31,6 +31,9 @@ public class PhrasenSchutzModule: Module {
       self.verbirgt = an
       if !an {
         self.aufdecken()
+      } else if UIApplication.shared.applicationState != .active {
+        // willResignActive ist schon vorbei.
+        self.zudecken()
       }
     }.runOnQueue(.main)
 
@@ -49,6 +52,8 @@ public class PhrasenSchutzModule: Module {
     }
   }
 
+  // Nur das Schluesselfenster; das der Tastatur bleibt frei. An den Feldern fuer
+  // die Phrase schlaegt sie nichts vor (autoCorrect aus).
   @objc
   private func zudecken() {
     let fenster = UIApplication.shared.connectedScenes
