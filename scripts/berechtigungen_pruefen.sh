@@ -47,7 +47,7 @@ ERLAUBT = {
     "android.permission.USE_FINGERPRINT",        # App-Sperre vor Android 9
     "android.permission.VIBRATE",                # expo-haptics
     "android.permission.MODIFY_AUDIO_SETTINGS",  # expo-audio: Toene der Aufnahme
-    "android.permission.WAKE_LOCK",              # aus einer Android-Bibliothek (AAR, welche: siehe Log des Baus); haelt nur wach
+    "android.permission.WAKE_LOCK",              # expo-audio, ueber androidx.media3:media3-exoplayer; haelt nur wach
 }
 # Die Expo-Vorlage traegt es nur im Debug-Bau ein, in einem eigenen Manifest mit
 # Vorrang vor app.json (die Fehleranzeige von React Native).
