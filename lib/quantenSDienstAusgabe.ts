@@ -145,7 +145,9 @@ export class AusgabeGescheitert extends QuantenSFehler {}
  * Der Zustand der Ausgabe ist nachweislich nicht wiederherzustellen: Der Anker
  * ist beschaedigt, oder der Text, auf den er zeigt, fehlt oder passt nicht zu
  * seinem Hash (etwa unter iOS nach einer Neuinstallation: Anker im
- * Schluesselbund, Ablage leer). Ein Lesefehler des Speichers selbst ist das nie.
+ * Schluesselbund, Ablage leer). Ebenso ein Stand, den diese Fassung der App
+ * nicht kennt (etwa nach der Rueckkehr zu einer aelteren). Ein Lesefehler des
+ * Speichers selbst ist das nie.
  */
 export class AusgabeVerloren extends QuantenSFehler {}
 
@@ -166,8 +168,6 @@ export interface Freigabe {
   validatoren: ValidatorAngabe[];
   /** Schwelle: so viele Validatoren zusammen kennen das Geheimnis (Vorgabe: mehr als die Haelfte) */
   t?: number;
-  /** Toleranz in Prozent (Vorgabe TOL_DIENST) */
-  tol?: number;
 }
 
 /** Zustand der Ausgabe im Geraet (nichts Geheimes). */
@@ -243,7 +243,7 @@ export async function ausgabeLesen(u: Umgebung): Promise<AusgabeZustand | null> 
   const roh = await ablageVon(u).lesen(ZUSTAND + a.platz);
   if (roh === null || roh.length > ZUSTAND_MAX || sha(roh) !== a.hash) throw new AusgabeVerloren('Ausgabe im Geraet beschaedigt oder ausgetauscht', 'geraet');
   const z = JSON.parse(roh) as AusgabeZustand;
-  if (!STAENDE.includes(z.stand)) fehler('Ausgabe im Geraet unlesbar', 'geraet');
+  if (!STAENDE.includes(z.stand)) throw new AusgabeVerloren('Ausgabe im Geraet unlesbar', 'geraet');
   return z;
 }
 
@@ -373,17 +373,20 @@ async function schluesselVon(w: AusgabeWege, ausgeber: string): Promise<string> 
  * Liegt die Bestellung dieser Ausgabe noch im Geraet, mit genau diesen Basen?
  * Ohne sie kaeme niemand an den Token. Fragt nichts ab.
  */
-async function bestellungDa(u: Umgebung, z: AusgabeZustand): Promise<void> {
+async function bestellungPasst(u: Umgebung, z: AusgabeZustand): Promise<boolean> {
   const da = await inhaberinLesen(u);
   const soll = z.bestellung?.basen_verschluesselt?.map(basenHash).join(',');
-  if (!da || !soll || da.basenHash?.join(',') !== soll || (da.k !== undefined && da.k !== z.k)) {
-    throw new AusgabeGescheitert('die Bestellung zu dieser Ausgabe liegt nicht mehr im Geraet', 'reihenfolge');
-  }
+  return !!da && !!soll && da.basenHash?.join(',') === soll && (da.k === undefined || da.k === z.k);
+}
+
+/** Vor dem ersten Einreichen: Fehlt die Bestellung, ist die Ausgabe gescheitert und nichts gebunden. */
+async function bestellungDa(u: Umgebung, z: AusgabeZustand): Promise<void> {
+  if (!(await bestellungPasst(u, z))) throw new AusgabeGescheitert('die Bestellung zu dieser Ausgabe liegt nicht mehr im Geraet', 'reihenfolge');
 }
 
 /**
- * Alles, was abholen spaeter zu dieser Bestellung braucht, bevor die Deckung
- * gebunden wird: der Zustand der Inhaberin (bestellungDa), die Chiffrate der
+ * Alles, was abholen spaeter zu dieser Bestellung braucht, vor dem ersten
+ * Einreichen: der Zustand der Inhaberin (bestellungDa), die Chiffrate der
  * Basen (fehlen sie in der Ablage, kommen sie aus dem Zustand der Ausgabe
  * zurueck) und der Schluessel. Das Geraet fragt dabei die Sperre ab.
  */
@@ -426,7 +429,7 @@ export function beginnen(u: Umgebung, w: AusgabeWege, f: Freigabe): Promise<Ausg
     if (!Number.isSafeInteger(f.deckung) || f.deckung < DECKUNG_MIN) fehler(`Deckung mindestens ${DECKUNG_MIN} Mikro-AEQ`, 'eingabe');
     const v = f.validatoren.length;
     const t = f.t ?? Math.floor(v / 2) + 1;
-    const tol = f.tol ?? TOL_DIENST;
+    const tol = TOL_DIENST; // eine groessere braucht mehr Stellen; dann passten die Antworten nicht immer in ANTWORTEN_MAX
     const n = v <= V_DIENST_MAX ? groesseFuer(tol, t, v) : 0;
     if (n === 0) fehler('Zahl der Validatoren, Schwelle oder Toleranz', 'eingabe');
     const validatoren = f.validatoren.map((a) => ({ adresse: a.adresse.trim().toLowerCase(), api: apiPruefen(a.api) }));
@@ -639,12 +642,28 @@ async function nichtMehr(u: Umgebung, z: AusgabeZustand): Promise<boolean> {
   return Math.floor(u.jetzt() / 1000) > bis && (await registerStand(u)).zeit > bis;
 }
 
+/** Von Hand schon abgeholt (oder die App endete vor dem Aufraeumen)? Dann ist die Ausgabe fertig, auch wenn der Token inzwischen eingeloest ist. */
+async function schonAbgeholt(u: Umgebung, z: AusgabeZustand): Promise<boolean> {
+  return (await zustandAnzeigen(u))?.k === z.k;
+}
+
+async function fertig(u: Umgebung, z: AusgabeZustand): Promise<SchrittErgebnis> {
+  await loeschen(u);
+  return { stand: 'fertig', weiter: 'fertig', k: z.k };
+}
+
 async function einreichen(u: Umgebung, w: AusgabeWege, z: AusgabeZustand): Promise<SchrittErgebnis> {
   const { r, a } = rahmenAus(z);
+  if (await schonAbgeholt(u, z)) return fertig(u, z);
   if (!(await aufKette(u, z))) {
     const alter = Math.floor(u.jetzt() / 1000) - z.zeit!;
     if (await nichtMehr(u, z)) throw new AusgabeGescheitert('die Kette hat die Ausgabe nicht angenommen, es ist nichts gebunden', 'kette');
     if (alter > AUFTRAG_ALT - SENDEN_RESERVE) return { stand: 'eingereicht', weiter: 'warten', k: z.k };
+    // Vor jedem Senden: Liegt noch da, was das Abholen braucht? Sonst wuerde
+    // ein Token bezahlt, an den niemand kommt. Kein AusgabeGescheitert, denn ein
+    // frueheres Einreichen kann noch gelten.
+    if (!(await bestellungPasst(u, z))) fehler('die Bestellung zu dieser Ausgabe liegt nicht mehr im Geraet, sie wird nicht noch einmal eingereicht', 'reihenfolge');
+    await chiffrateSichern(u, z.bestellung!.basen_verschluesselt!);
     // Dieselbe Ausgabe noch einmal ist harmlos: Zu einem K gibt es auf der Kette hoechstens einen Token.
     const best = z.bestaetigungen as string[];
     best.forEach((sig, i) => {
@@ -659,19 +678,16 @@ async function einreichen(u: Umgebung, w: AusgabeWege, z: AusgabeZustand): Promi
 }
 
 async function tokenHolen(u: Umgebung, z: AusgabeZustand): Promise<SchrittErgebnis> {
-  // Schon abgeholt (die App endete vor dem Aufraeumen)? Dann nicht noch einmal.
-  if ((await zustandAnzeigen(u))?.k !== z.k) {
-    if (!(await aufKette(u, z))) {
-      // Der Block mit der Ausgabe gilt doch nicht (oder ein anderer Knoten antwortet):
-      // zurueck, dann reicht `eingereicht` sie noch einmal ein oder wartet.
-      await schreiben(u, { ...z, stand: 'eingereicht' });
-      return { stand: 'eingereicht', weiter: 'warten', k: z.k };
-    }
-    await chiffrateSichern(u, z.bestellung!.basen_verschluesselt!);
-    await abholen(u, z.k!, z.validatoren);
+  if (await schonAbgeholt(u, z)) return fertig(u, z);
+  if (!(await aufKette(u, z))) {
+    // Der Block mit der Ausgabe gilt doch nicht (oder ein anderer Knoten antwortet):
+    // zurueck, dann reicht `eingereicht` sie noch einmal ein oder wartet.
+    await schreiben(u, { ...z, stand: 'eingereicht' });
+    return { stand: 'eingereicht', weiter: 'warten', k: z.k };
   }
-  await loeschen(u);
-  return { stand: 'fertig', weiter: 'fertig', k: z.k };
+  await chiffrateSichern(u, z.bestellung!.basen_verschluesselt!);
+  await abholen(u, z.k!, z.validatoren);
+  return fertig(u, z);
 }
 
 /**
@@ -692,6 +708,11 @@ export function abbrechenAb(z: AusgabeZustand): number | null {
  * Bestellung ohne Ausgabe, nie eine Ausgabe ohne Bestellung. Gibt es die
  * Bestellung nicht mehr, ist nichts zu schuetzen, und es geht in jedem Stand.
  *
+ * Hat die Person zu dieser Bestellung schon von Hand einen Token abgeholt,
+ * bleibt er im Geraet, und nur die Ausgabe geht weg: sofort, wenn es der Token
+ * dieser Ausgabe ist oder sie noch nicht eingereicht war, sonst erst, wenn sie
+ * nicht mehr in einen Block kommen kann.
+ *
  * Ist der Zustand der Ausgabe nicht wiederherzustellen (AusgabeVerloren),
  * raeumt es ihn nur mit { verlorenAufraeumen: true } auf (nach einer eigenen
  * Rueckfrage der Seite), und die Bestellung bleibt: Vielleicht steht der Token
@@ -709,15 +730,13 @@ export function abbrechen(u: Umgebung, opt?: { verlorenAufraeumen?: boolean }): 
     }
     if (!z) return;
     const da = await inhaberinLesen(u);
-    if (da) {
-      if (da.k !== undefined) fehler('der Token ist schon im Geraet', 'reihenfolge');
-      if (z.stand === 'eingereicht' || z.stand === 'ausgegeben') {
-        if (!(await nichtMehr(u, z))) fehler('die Ausgabe ist eingereicht und kann noch gelten', 'reihenfolge');
-        if (await eigenerAufKette(u, z)) fehler('der Token steht schon auf der Kette', 'reihenfolge');
-      }
+    const abgeholt = da?.k !== undefined;
+    if (da && da.k !== z.k && (z.stand === 'eingereicht' || z.stand === 'ausgegeben')) {
+      if (!(await nichtMehr(u, z))) fehler('die Ausgabe ist eingereicht und kann noch gelten', 'reihenfolge');
+      if (!abgeholt && (await eigenerAufKette(u, z))) fehler('der Token steht schon auf der Kette', 'reihenfolge');
     }
     await loeschen(u);
-    if (da) await vergessen(u);
+    if (da && !abgeholt) await vergessen(u);
   });
 }
 

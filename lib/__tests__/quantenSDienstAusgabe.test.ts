@@ -13,7 +13,7 @@ import { QuantenSFehler, abschnitt, adresseVon, basenHash, kNote, pubVon, unters
 import { WalletGesperrt, automatikStarten } from '../quantenSAutomatik';
 import { ANTWORTEN_MAX, paketAbschnittAus, sAusgabeNachricht } from '../quantenSAusgeberRunde';
 import { NICHT_MEHR, AusgabeGescheitert, AusgabeVerloren, V_DIENST_MAX, abbrechen, abbrechenAb, ausgabeLesen, ausgabeRunde, ausgabeSchritt, beginnen, groesseFuer, vormerkNachricht, type AusgabeWege, type Freigabe } from '../quantenSDienstAusgabe';
-import { abholen, chiffrateSichern, neu, vergessen, zustandAnzeigen, zustandLesen, type Speicher, type Umgebung } from '../quantenSInhaberin';
+import { abholen, chiffrateSichern, neu, vergessen, zustandAnzeigen, zustandLesen, zustandSchreiben, type Speicher, type Umgebung } from '../quantenSInhaberin';
 import { AUFTRAG_ALT, auftragNachricht, basenOeffnen } from '../quantenSPraepAuftrag';
 import { drbg } from '../quantenSPraepTresor';
 import { antwortBauen, bestaetigen, type AbschnittTresor, type Antwort } from '../quantenSPraeparieren';
@@ -657,6 +657,101 @@ describe('Pruefung von #245', () => {
     w.u.speicher.lesen = lesen;
     await durch(w);
     await genauEiner(w);
+  });
+
+  // M4 ----------------------------------------------------------------
+  test.each<[string, (w: Welt) => Promise<unknown>]>([
+    ['ist beschaedigt', async (w) => {
+      for (const k of [...w.u.ablage.daten.keys()]) if (k.includes('.inhaberin.zustand')) w.u.ablage.daten.set(k, 'kaputt');
+    }],
+    ['ist geloescht', async (w) => {
+      for (const k of [...w.u.ablage.daten.keys()]) if (k.includes('.inhaberin.zustand')) w.u.ablage.daten.set(k, 'kaputt');
+      await vergessen(w.u, { verlorenAufraeumen: true });
+    }],
+  ])('M4: Das erste Einreichen kam nicht an, und die Bestellung %s: nicht noch einmal eingereicht, nicht „gescheitert“', async (_, aendern) => {
+    const { w } = await eingereicht();
+    w.annahme = () => 200;
+    await aendern(w);
+    const vorher = w.anfragen.filter((a) => a.endsWith('s_ausgeben')).length;
+    const e = await ausgabeSchritt(w.u, w.w).catch((f) => f);
+    expect([e instanceof QuantenSFehler, e instanceof AusgabeGescheitert]).toEqual([true, false]);
+    expect(w.anfragen.filter((a) => a.endsWith('s_ausgeben'))).toHaveLength(vorher);
+    expect((await ausgabeLesen(w.u))!.stand).toBe('eingereicht');
+    expect(w.ausgaben).toHaveLength(0);
+    // Der Ausweg: erst die unlesbare Bestellung aufraeumen, dann die Ausgabe.
+    await vergessen(w.u, { verlorenAufraeumen: true });
+    await abbrechen(w.u);
+    expect(await ausgabeLesen(w.u)).toBeNull();
+    expect(await zustandAnzeigen(w.u)).toBeNull();
+  });
+
+  test('M4: Fehlen beim erneuten Einreichen nur die Chiffrate, sind sie davor wieder da', async () => {
+    const { w } = await eingereicht();
+    w.u.ablage.daten.delete(CHIFFRATE);
+    // Die Kette lehnt weiter ab: Wiederhergestellt ist es schon vor dem Senden.
+    expect(await art(ausgabeSchritt(w.u, w.w))).toBe('netz');
+    expect(JSON.parse(w.u.ablage.daten.get(CHIFFRATE)!)).toEqual((await ausgabeLesen(w.u))!.bestellung!.basen_verschluesselt);
+    w.annahme = () => 200;
+    await durch(w);
+    await genauEiner(w);
+  });
+
+  // N4 ----------------------------------------------------------------
+  /** Von Hand abgeholt: Zu dieser Bestellung liegt schon der Token k im Geraet. */
+  async function abgeholt(w: Welt, k: string): Promise<void> {
+    const i = (await zustandLesen(w.u))!;
+    await zustandSchreiben(w.u, { ...i, k, x: i.y });
+  }
+  const FREMD = 'ab'.repeat(32);
+
+  test('N4: Ein anderer Token zu dieser Bestellung von Hand abgeholt: gescheitert, abbrechbar, der Token bleibt', async () => {
+    const w = welt();
+    await bis(w, 'beantwortet');
+    await abgeholt(w, FREMD);
+    await expect(ausgabeSchritt(w.u, w.w)).rejects.toThrow(AusgabeGescheitert);
+    expect(w.ausgaben).toHaveLength(0);
+    await abbrechen(w.u);
+    expect(await ausgabeLesen(w.u)).toBeNull();
+    expect((await zustandAnzeigen(w.u))?.k).toBe(FREMD);
+  });
+
+  test('N4: Ebenso nach dem Einreichen, aber erst, wenn die Ausgabe nicht mehr gelten kann', async () => {
+    const { w, zeit } = await eingereicht();
+    await abgeholt(w, FREMD);
+    w.annahme = () => 200;
+    expect(await art(ausgabeSchritt(w.u, w.w))).toBe('reihenfolge');
+    expect(w.ausgaben).toHaveLength(0);
+    expect(await art(abbrechen(w.u))).toBe('reihenfolge');
+    w.zeit = zeit + NICHT_MEHR + 1;
+    await abbrechen(w.u);
+    expect(await ausgabeLesen(w.u)).toBeNull();
+    expect((await zustandAnzeigen(w.u))?.k).toBe(FREMD);
+  });
+
+  test.each(['Schritt', 'Abbrechen'])('N4: Der eigene Token von Hand abgeholt und schon eingeloest: %s beendet die Ausgabe, der Token bleibt im Geraet', async (wie) => {
+    const { w } = await eingereicht();
+    const k = (await ausgabeLesen(w.u))!.k!;
+    await abgeholt(w, k);
+    const vorher = w.anfragen.length;
+    if (wie === 'Schritt') expect(await ausgabeSchritt(w.u, w.w)).toEqual({ stand: 'fertig', weiter: 'fertig', k });
+    else await abbrechen(w.u);
+    expect(w.anfragen).toHaveLength(vorher);
+    expect(await ausgabeLesen(w.u)).toBeNull();
+    expect((await zustandAnzeigen(w.u))?.k).toBe(k);
+  });
+
+  // H7 ----------------------------------------------------------------
+  test('H7: Ein Stand, den diese Fassung nicht kennt, laesst sich mit eigener Rueckfrage aufraeumen', async () => {
+    const w = welt();
+    await bis(w, 'vormerken');
+    const text = JSON.stringify({ ...(await ausgabeLesen(w.u))!, stand: 'morgen' });
+    const anker = [...w.u.speicher.daten.keys()].find((k) => k.endsWith('ausgabe.anker'))!;
+    w.u.ablage.daten.set('aequitas.quantenS.ausgabe.zustand.0', text);
+    w.u.speicher.daten.set(anker, JSON.stringify({ platz: 0, hash: ethers.sha256(ethers.toUtf8Bytes(text)).slice(2) }));
+    await expect(abbrechen(w.u)).rejects.toThrow(AusgabeVerloren);
+    await abbrechen(w.u, { verlorenAufraeumen: true });
+    expect(await ausgabeLesen(w.u)).toBeNull();
+    expect((await zustandAnzeigen(w.u))?.n).toBe(1104);
   });
 
   // M3 ----------------------------------------------------------------
