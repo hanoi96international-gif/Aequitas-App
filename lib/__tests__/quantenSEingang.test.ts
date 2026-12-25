@@ -9,7 +9,7 @@ jest.mock('../config', () => ({ API_BASE: 'https://knoten.test/api' }));
 import { ethers } from 'ethers';
 import { ablegenNachricht, inhaltHash } from '../briefkasten';
 import { N_MAX, QuantenSFehler, adresseVon, pubVon, unterschriftVon } from '../quantenS';
-import { EINGANG, EINGANG_JE_ABSENDER, EINGANG_MAX, EINGANG_TEXT_MAX, VORLAGE_TEXT_MAX, eingangEntfernen, eingangLesen, vorlageAufnehmen, vorlageSenden } from '../quantenSEingang';
+import { EINGANG, EINGANG_BESCHAEDIGT, EINGANG_JE_ABSENDER, EINGANG_MAX, EINGANG_TEXT_MAX, VORLAGE_TEXT_MAX, eingangEntfernen, eingangLesen, vorlageAufnehmen, vorlageSenden } from '../quantenSEingang';
 import { einpacken, oeffnen, type Nachricht } from '../quantenSHuelle';
 import type { Speicher, Vorlage } from '../quantenSInhaberin';
 import { runde, type Messer, type PraepUmgebung } from '../quantenSPraepAblauf';
@@ -121,6 +121,52 @@ describe('Zustellung', () => {
     expect(w.kasten).toEqual([]);
   });
 
+  // N6 der Pruefung von #248: Sonst gingen ab da alle Vorlagen verloren.
+  test('ein beschaedigter Eingang wird beiseitegelegt, und die Vorlage kommt an, auch wenn die App dabei endet', async () => {
+    const w = welt();
+    w.u.ablage.daten.set(EINGANG, '{kaputt');
+    // Ohne eine neue Vorlage bleibt er, wie er ist.
+    await runde(w.u, wallet, messer);
+    expect(w.u.ablage.daten.get(EINGANG)).toBe('{kaputt');
+    await vorlageSenden(w.u, ZAHLT, EMPF, vorlage());
+    const { schreiben, loeschen } = w.u.ablage;
+    const ende = async () => { throw new Error('App beendet'); };
+    w.u.ablage.schreiben = async (k, v, g) => (k === EINGANG_BESCHAEDIGT ? ende() : schreiben(k, v, g));
+    await expect(runde(w.u, wallet, messer)).rejects.toThrow('App beendet');
+    expect(w.u.ablage.daten.get(EINGANG)).toBe('{kaputt'); // erst beiseite, dann loeschen
+    w.u.ablage.schreiben = schreiben;
+    w.u.ablage.loeschen = async (k) => (k === EINGANG ? ende() : loeschen(k));
+    await expect(runde(w.u, wallet, messer)).rejects.toThrow('App beendet');
+    w.u.ablage.loeschen = loeschen;
+    expect(w.kasten).toHaveLength(1);
+    const r = await runde(w.u, wallet, messer);
+    expect([r.vorlagen.map((x) => x.k), r.abgelehnt]).toEqual([[K], [{ k: '?', grund: 'Eingang beschaedigt: beiseitegelegt und neu begonnen' }]]);
+    expect(w.u.ablage.daten.get(EINGANG_BESCHAEDIGT)).toBe('{kaputt');
+    expect((await eingangLesen(w.u.ablage)).map((e) => e.k)).toEqual([K]);
+    expect(w.kasten).toEqual([]);
+  });
+
+  test('laesst sich der Eingang nur gerade nicht lesen, bleibt er unberuehrt und der Brief im Kasten', async () => {
+    const w = welt();
+    await vorlageSenden(w.u, ZAHLT, EMPF, vorlage(kNr(1)));
+    await runde(w.u, wallet, messer);
+    const vorher = w.u.ablage.daten.get(EINGANG);
+    await vorlageSenden(w.u, ZAHLT, EMPF, vorlage());
+    const lesen = w.u.ablage.lesen;
+    let einmal = true; // Nur das erste Lesen scheitert: Danach waeren gueltige Eintraege in Gefahr.
+    w.u.ablage.lesen = async (k) => {
+      if (k === EINGANG && einmal) {
+        einmal = false;
+        throw new Error('nicht lesbar');
+      }
+      return lesen(k);
+    };
+    await expect(runde(w.u, wallet, messer)).rejects.toThrow('nicht lesbar');
+    expect([w.u.ablage.daten.get(EINGANG), w.u.ablage.daten.has(EINGANG_BESCHAEDIGT), w.kasten.length]).toEqual([vorher, false, 1]);
+    await runde(w.u, wallet, messer);
+    expect((await eingangLesen(w.u.ablage)).map((e) => e.k)).toEqual([kNr(1), K]);
+  });
+
   test('zwei Runden zugleich: die Vorlage liegt genau einmal da', async () => {
     const w = welt();
     await vorlageSenden(w.u, ZAHLT, EMPF, vorlage());
@@ -202,6 +248,15 @@ describe('Aufnehmen', () => {
     expect((await vorlageAufnehmen(x, AN, nachricht(JSON.stringify(vorlage(kNr(1), '1')), adresseVon(FREMD)))).art).toBe('neu');
     expect((await vorlageAufnehmen(x, AN, nachricht(JSON.stringify(vorlage())))).art).toBe('neu');
     expect(await eingangLesen(x.ablage)).toHaveLength(EINGANG_JE_ABSENDER + 1);
+  });
+
+  test('die Grenze je Absender gilt fuer jede eigene Wallet einzeln', async () => {
+    const x = u();
+    for (const an of [AN, adresseVon(FREMD)]) {
+      for (let i = 1; i <= EINGANG_JE_ABSENDER; i++) expect((await vorlageAufnehmen(x, an, nachricht(JSON.stringify(vorlage(kNr(i)))))).art).toBe('neu');
+      expect(await grund(vorlageAufnehmen(x, an, nachricht(JSON.stringify(vorlage(kNr(99))))))).toContain('zu viele Vorlagen dieses Absenders');
+    }
+    expect(await eingangLesen(x.ablage)).toHaveLength(2 * EINGANG_JE_ABSENDER);
   });
 
   test('voll heisst abgelehnt: nichts wird verdraengt, nach dem Entfernen ist wieder Platz', async () => {

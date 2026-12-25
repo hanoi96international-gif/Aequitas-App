@@ -113,6 +113,21 @@ describe('deckungPlanen', () => {
     expect((await grund(deckungPlanen(wege({ wallet: 10.499999, tresor: 0 }).w, WALLET, D))).art).toBe('kette');
   });
 
+  // N7 der Pruefung von #248
+  test('fehlt nur die Reserve, haelt ein unlesbarer Tresor den Plan nicht auf; fehlt mehr, schon', async () => {
+    const ohne = { ausgeber: WALLET, deckung: D, bedarf: BEDARF, ziel: BEDARF, ausTresor: null };
+    const wirft = async () => { throw new Error('weg'); };
+    const kaputt = (wallet: number): DeckungWege[] => [
+      wege({ wallet, tresor: null }).w,
+      wege({ wallet, tresor: NaN }).w,
+      wege({ wallet, tresor: 100, konto: new Error('weg') }).w,
+      wege({ wallet, tresor: 100, adresse: 'x' }).w,
+      { ...wege({ wallet, tresor: 100 }).w, tresor: wirft },
+    ];
+    for (const w of kaputt(10.5)) expect(await deckungPlanen(w, WALLET, D)).toEqual(ohne);
+    for (const w of kaputt(10.499999)) await expect(deckungPlanen(w, WALLET, D)).rejects.toThrow();
+  });
+
   test('unlesbare Auskunft: kein Plan, auch wenn der Tresor voll waere', async () => {
     expect(await grund(deckungPlanen(wege({ wallet: null, tresor: 100 }).w, WALLET, D))).toEqual({ text: 'Guthaben nicht lesbar', art: 'netz' });
     expect((await grund(deckungPlanen(wege({ wallet: 1, tresor: null }).w, WALLET, D))).art).toBe('netz');

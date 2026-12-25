@@ -30,7 +30,8 @@
 // oeffnungenSammeln (lib/quantenSStelleWegB.ts) liest denselben Kasten, wenn die
 // Annahmestelle in Weg B die Wallet der App ist. Es nimmt Vorlagen wie die Runde
 // in den Eingang; Briefe der übrigen Arten, die für die Runde sind, gehen dort
-// verloren, und ihr Absender muss sie noch einmal schicken.
+// verloren, und ihr Absender muss sie noch einmal schicken. Umgekehrt quittiert
+// auch die Runde Öffnungen und Pakete, die für oeffnungenSammeln bestimmt sind.
 //
 // Zufall: alles Geheime eines Falls folgt aus seinem Seed (drbg), in fester
 // Reihenfolge: erst u und t (messbitsZiehen), dann die Antwort. So lässt sich die

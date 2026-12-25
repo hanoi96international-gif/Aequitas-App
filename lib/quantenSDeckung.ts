@@ -139,7 +139,7 @@ export function kontostandAus(w: DeckungWege): (adresse: string) => Promise<numb
 /**
  * Reicht das Guthaben der Wallet fuer Deckung, Pfand und Reserve, und wenn
  * nicht, wie viel muss aus ihrem Tresor kommen? Gibt der Tresor die Reserve nicht
- * her, plant es ohne sie. Wirft, wenn beides zusammen nicht fuer Deckung und
+ * her oder ist er nicht lesbar, plant es ohne sie. Wirft, wenn beides zusammen nicht fuer Deckung und
  * Pfand reicht.
  */
 export async function deckungPlanen(w: DeckungWege, wallet: string, deckung: number): Promise<DeckungPlan> {
@@ -152,13 +152,17 @@ export async function deckungPlanen(w: DeckungWege, wallet: string, deckung: num
   const da = await mikroVon(w, ausgeber);
   const ohneTresor: DeckungPlan = { ausgeber, deckung, bedarf, ziel: Math.min(ziel, da), ausTresor: null };
   if (da >= ziel) return ohneTresor;
-  const roh = await w.tresor(ausgeber);
-  if (roh === null) {
-    if (da >= bedarf) return ohneTresor;
-    fehler('Guthaben der Wallet reicht nicht fuer Deckung und Pfand', 'kette');
-  }
+  // Fehlt nur die Reserve, haelt der Tresor den Plan nicht auf: keiner da, zu leer oder nicht lesbar.
+  if (da >= bedarf) return ausTresorBis(w, ohneTresor, da, [ziel]).catch(() => ohneTresor);
+  return ausTresorBis(w, ohneTresor, da, [ziel, bedarf]);
+}
+
+/** Der Plan, der die Wallet aus ihrem Tresor bis zum ersten der `ziele` auffuellt, das er samt Gebuehr hergibt. Wirft, wenn er keines hergibt. */
+async function ausTresorBis(w: DeckungWege, plan: DeckungPlan, da: number, ziele: number[]): Promise<DeckungPlan> {
+  const roh = await w.tresor(plan.ausgeber);
+  if (roh === null) fehler('Guthaben der Wallet reicht nicht fuer Deckung und Pfand', 'kette');
   const von = roh.trim().toLowerCase();
-  if (!ADRESSE.test(von) || von === ausgeber) fehler('Tresor: Adresse', 'geraet');
+  if (!ADRESSE.test(von) || von === plan.ausgeber) fehler('Tresor: Adresse', 'geraet');
   const imTresor = await mikroVon(w, von);
   let konto: WirtschaftKonto;
   try {
@@ -166,12 +170,11 @@ export async function deckungPlanen(w: DeckungWege, wallet: string, deckung: num
   } catch {
     fehler('Gebuehr nicht lesbar', 'netz');
   }
-  for (const bis of [ziel, bedarf]) {
-    if (da >= bis) return ohneTresor; // nur die Reserve fehlt, und der Tresor gibt sie nicht her
+  for (const bis of ziele) {
     const mikro = bis - da;
     const gebuehr = Math.round(gebuehrFuer(mikro / MIKRO, konto) * MIKRO);
     if (!Number.isSafeInteger(gebuehr) || gebuehr < 0) fehler('Gebuehr: Antwort passt nicht', 'antwort');
-    if (mikro + gebuehr <= imTresor) return { ausgeber, deckung, bedarf, ziel: bis, ausTresor: { von, mikro, wei: BigInt(mikro) * WEI_JE_MIKRO, gebuehr } };
+    if (mikro + gebuehr <= imTresor) return { ...plan, ziel: bis, ausTresor: { von, mikro, wei: BigInt(mikro) * WEI_JE_MIKRO, gebuehr } };
   }
   fehler('Guthaben von Wallet und Tresor reicht zusammen nicht fuer Deckung und Pfand', 'kette');
 }

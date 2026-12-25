@@ -20,8 +20,8 @@
 // "bezahlt".
 //
 // GRENZEN: Jeder registrierte Mensch darf Briefe schicken, auch falsche. Der
-// Eingang nimmt hoechstens EINGANG_MAX Vorlagen und je Absender hoechstens
-// EINGANG_JE_ABSENDER, jede hoechstens N_MAX Bits, zusammen hoechstens
+// Eingang nimmt hoechstens EINGANG_MAX Vorlagen, fuer jede eigene Wallet je
+// Absender hoechstens EINGANG_JE_ABSENDER, jede hoechstens N_MAX Bits, zusammen hoechstens
 // EINGANG_TEXT_MAX Zeichen (geprueft vor dem Schreiben und beim Lesen). So fuellt
 // ihn ein Absender nicht allein. Dass ein Absender ein registrierter Mensch ist,
 // prueft nur der Knoten beim Ablegen; die Huelle belegt nur seinen Schluessel.
@@ -30,6 +30,11 @@
 // Eintrag je Empfaenger, Absender UND K, und eine fremde Vorlage zu demselben K
 // verdraengt die echte nicht. Ist der Eingang voll, wird abgelehnt, nie etwas
 // verdraengt; der Absender schickt seine Vorlage spaeter noch einmal.
+//
+// BESCHAEDIGT: Ist der Eingang nicht lesbar (Fehler des Geraets), legt ihn die
+// naechste eintreffende Vorlage beiseite (EINGANG_BESCHAEDIGT) und beginnt einen
+// neuen. Sonst ginge ab da jede Vorlage verloren. Was darin lag, kommt mit der
+// naechsten Sendung seines Absenders wieder, solange sein Token lebt.
 //
 // Geheim ist die Vorlage nicht: Einloesen kann sie nur die Annahmestelle, deren
 // Adresse bei der Ausgabe des Tokens steht. Sie liegt darum in der Ablage.
@@ -47,6 +52,8 @@ export const EINGANG_MAX = 32;
 export const EINGANG_JE_ABSENDER = 2;
 /** Zeichen einer Vorlage als Text: N_MAX Bits, dazu K, Unterschrift und in Weg B die Gelosten. */
 export const VORLAGE_TEXT_MAX = N_MAX + 4096;
+/** Der zuletzt beschaedigte Eingang, beiseitegelegt; die App liest ihn nicht. */
+export const EINGANG_BESCHAEDIGT = 'aequitas.quantenS.eingang.beschaedigt';
 /** Der ganze Eingang als Text: je Eintrag die Vorlage (ihre Anfuehrungszeichen zaehlen dort doppelt) und die uebrigen Felder. */
 export const EINGANG_TEXT_MAX = EINGANG_MAX * (VORLAGE_TEXT_MAX + 1024);
 
@@ -158,10 +165,30 @@ export async function vorlageAufnehmen(u: { ablage: Speicher; jetzt: () => numbe
 }
 
 /**
+ * Einen beschaedigten Eingang beiseitelegen und mit einem leeren beginnen; true =
+ * das war noetig. Erst beiseite, dann loeschen: Endet die App dazwischen, laeuft
+ * es noch einmal.
+ */
+function eingangErneuern(ablage: Speicher): Promise<boolean> {
+  return nacheinander(async () => {
+    try {
+      await eingangLesen(ablage);
+      return false;
+    } catch (e) {
+      if (!(e instanceof QuantenSFehler)) throw e; // Die Ablage selbst: nichts anfassen.
+    }
+    const roh = (await ablage.lesen(EINGANG)) ?? '';
+    await ablage.schreiben(EINGANG_BESCHAEDIGT, roh.slice(0, EINGANG_TEXT_MAX), false);
+    await ablage.loeschen(EINGANG);
+    return true;
+  });
+}
+
+/**
  * Die Vorlagen unter den fertigen Nachrichten eines Kastens aufnehmen; andere
  * Arten uebergeht es. Aufrufen, BEVOR die Liste der erledigten Huellen gesichert
  * und quittiert wird. Eine Vorlage, die der Eingang ablehnt, steht mit dem Grund
- * in `abgelehnt`. Wirft die Ablage selbst, wirft es auch: Dann ist nichts
+ * in `abgelehnt`, ebenso, dass ein beschaedigter Eingang neu beginnt. Wirft die Ablage selbst, wirft es auch: Dann ist nichts
  * erledigt, und der Brief kommt wieder.
  */
 export async function vorlagenAufnehmen(
@@ -170,8 +197,9 @@ export async function vorlagenAufnehmen(
   fertig: Nachricht[],
 ): Promise<{ neu: { k: string; von: string }[]; wiederholt: string[]; abgelehnt: string[] }> {
   const aus = { neu: [] as { k: string; von: string }[], wiederholt: [] as string[], abgelehnt: [] as string[] };
-  for (const m of fertig) {
-    if (m.art !== 'vorlage') continue;
+  const vorlagen = fertig.filter((m) => m.art === 'vorlage');
+  if (vorlagen.length > 0 && (await eingangErneuern(u.ablage))) aus.abgelehnt.push('Eingang beschaedigt: beiseitegelegt und neu begonnen');
+  for (const m of vorlagen) {
     try {
       const r = await vorlageAufnehmen(u, an, m);
       if (r.art === 'neu') aus.neu.push({ k: r.k, von: m.von });
