@@ -232,6 +232,7 @@ describe('Nichts anmelden, was nicht besteht', () => {
     g.netz = () => null;
     await runde(g);
     expect((await empfangLesen(g.u.ablage))[0]).toMatchObject({ versuche: 2, fehl: 2, gesendet: true });
+    expect((await erster(g)).ueberholt).toBeUndefined(); // Das galt der ersten Anmeldung.
     urteilen(w);
     await gilt(g, 'erhalten');
   });
@@ -374,6 +375,31 @@ describe('Erhalten heisst es nur, wenn es sicher ist', () => {
     urteilen(w);
     await gilt(g, 'erhalten');
     expect(await nachweiseGesichert(g.u)).toEqual([k]);
+  });
+
+  test('M2: „Mehr Fehlversuche“ bleibt gemerkt, auch wenn der Knoten danach erst weniger und dann wieder den alten Stand nennt', async () => {
+    const { w, g, k } = await bezahlt();
+    token(w).fehl = 1;
+    await runde(g);
+    delete token(w).anmeldung;
+    g.netz = (_n, url) => (url.endsWith(`/note?k=${k}`) ? null : 'davor');
+    for (const [fehl, rueckstand] of [[2, undefined], [0, JETZT], [1, undefined]]) {
+      token(w).fehl = fehl;
+      await runde(g);
+      const e = await erster(g);
+      expect([e.fehl, e.ueberholt, e.rueckstand]).toEqual([1, true, rueckstand]);
+    }
+  });
+
+  test('M2: Ohne eigene Anmeldung ist auch keine ueberholt', async () => {
+    const { w, g, k } = await bezahlt();
+    token(w).d = [...(token(w).d as string)].map((c) => (c === '0' ? '1' : '0')).join('');
+    await runde(g);
+    expect(await erster(g)).toMatchObject({ versuche: 0, fehl: 0, vorlaeufig: { grund: 'rechnung' } });
+    token(w).fehl = 1;
+    g.netz = (_n, url) => (url.endsWith(`/note?k=${k}`) ? null : 'davor');
+    await runde(g);
+    expect((await erster(g)).ueberholt).toBeUndefined();
   });
 
   test('M2: Nach „mehr Fehlversuche“ zaehlt eine neue eigene Anmeldung beim alten Stand erst, wenn der Knoten sie annimmt', async () => {
@@ -529,6 +555,17 @@ describe('M1: Eine einzelne falsche oder veraltete Antwort beendet nichts', () =
       expect((await erster(g)).rueckstand).toBeUndefined();
       urteilen(w);
       await gilt(g, 'erhalten');
+    });
+
+    test('Ohne eigene Anmeldung gibt es nichts zu schuetzen: Es meldet an, sobald es wieder darf', async () => {
+      const { w, g } = await bezahlt();
+      token(w).fehl = 1;
+      await einmal(w, g, falschesD);
+      expect(await erster(g)).toMatchObject({ versuche: 0, fehl: 1, vorlaeufig: { grund: 'rechnung' } });
+      token(w).fehl = 0;
+      g.zeit = ENDE_PRUEFEN;
+      await runde(g);
+      expect([w.angemeldet.length, await erster(g)]).toEqual([1, expect.objectContaining({ versuche: 1, fehl: 0, gesendet: true })]);
     });
 
     test('Zwei kurze Rueckstaende zaehlen nicht zusammen', async () => {
