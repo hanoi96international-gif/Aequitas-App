@@ -10,7 +10,7 @@ jest.mock('../config', () => ({ API_BASE: 'https://knoten.test/api' }));
 import { ethers } from 'ethers';
 import { QuantenSFehler, adresseVon, bindenNachricht, pubVon, unterschreiben, unterschriftVon, vorlageText, wahlNachricht } from '../quantenS';
 import { bedarfFuer, pfandFuer } from '../quantenSDeckung';
-import { NICHT_MEHR, abbrechen, ausgabeLesen, ausgabeSchritt, beginnen } from '../quantenSDienstAusgabe';
+import { NICHT_MEHR, abbrechen, ausgabeLesen, ausgabeSchritt, beendeteVergessen, beginnen } from '../quantenSDienstAusgabe';
 import { oeffnen } from '../quantenSHuelle';
 import { PFAENDER, PFAENDER_MAX, pfaenderLesen, pfandMerken } from '../quantenSPfandListe';
 import { AUSGABE_ANKER, SCHLUESSEL, abholen, einloesen, ipfandNachricht, neu, vergessen, zustandAnzeigen, zustandLesen, type Speicher, type ValidatorAngabe } from '../quantenSInhaberin';
@@ -918,6 +918,8 @@ describe('Ausweg, wenn der Token nicht mehr zu verwenden ist', () => {
     for (const opt of [undefined, { tokenAufgeben: k }, { verlorenAufraeumen: true }, { tokenAufgeben: k, verlorenAufraeumen: true }]) expect(await art(zahlungAbbrechen(w.u, opt))).toBe('reihenfolge');
     kaputt(w);
     await expect(zahlungSchritt(w.u, w.z)).rejects.toThrow();
+    // Der Token lebt: Seine Ausgabe geht nicht ohne die Rueckfrage weg.
+    expect((await ausgabeLesen(w.u))?.k).toBe(dahin === ausgegeben ? k : undefined);
     const vorher = [...w.u.speicher.daten, ...w.u.ablage.daten];
     for (const opt of [undefined, { verlorenAufraeumen: true }]) expect(await art(zahlungAbbrechen(w.u, opt))).toBe('reihenfolge');
     for (const falsch of [FREMD, '']) expect(await art(zahlungAbbrechen(w.u, { tokenAufgeben: falsch }))).toBe('eingabe');
@@ -1116,6 +1118,23 @@ describe('Ausweg, wenn der Token nicht mehr zu verwenden ist', () => {
     }
   });
 
+  test('Nennt der Knoten den Token beendet, waehrend die Ausgabe und seine Bestellung noch da sind, glaubt es das auch nicht', async () => {
+    const w = zahlungsWelt();
+    await ausgegeben(w);
+    expect([(await zustandAnzeigen(w.u))?.k, (await zahlungLesen(w.u))!.stand]).toEqual([undefined, 'ausgabe']);
+    const st = token(w);
+    const da = [...w.u.speicher.daten, ...w.u.ablage.daten];
+    w.kette.set(st.k, { k: st.k, tot: true, urteil: 'eingeloest', ende: w.zeit });
+    for (let i = 0; i < 3; i++) {
+      await expect(zahlungSchritt(w.u, w.z)).rejects.toThrow();
+      w.zeit += ENDE_PRUEFEN;
+    }
+    expect([...w.u.speicher.daten, ...w.u.ablage.daten]).toEqual(da);
+    w.kette.set(st.k, st);
+    await bisZugestellt(w, 0);
+    genauEineZahlung(w);
+  });
+
   test('Nur der Zustand der Ausgabe weg, und die App endet danach an jedem Schreiben oder Loeschen: am Ende genau eine Zahlung', async () => {
     const bereit = async () => {
       const w = zahlungsWelt();
@@ -1302,8 +1321,9 @@ describe('Ausweg, wenn der Token nicht mehr zu verwenden ist', () => {
       const k = token(w).k;
       await abholen(w.u, k, w.f.validatoren);
       kaputt(w);
-      expect((await ausgabeLesen(w.u))?.k).toBe(k);
       w.kette.set(k, { k, tot: true, urteil: 'eingeloest', ende: w.zeit });
+      expect(await beendeteVergessen(w.u, 'cd'.repeat(16))).toBe(false); // die Ausgabe einer anderen Zahlung
+      expect((await ausgabeLesen(w.u))?.k).toBe(k);
       return w;
     };
     const bisEnde = async (w: ZWelt): Promise<number> => {
