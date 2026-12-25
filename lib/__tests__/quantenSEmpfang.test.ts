@@ -596,6 +596,17 @@ describe('N2: Eine Anmeldung ohne Vorlage laeuft weiter', () => {
     expect(await runde(g)).toEqual({ fertig: [], offen: [] }); // fragt nicht mehr nach der Wallet
   });
 
+  test('Derselbe Token an eine andere eigene Wallet: Deren Eintrag bleibt unveraendert neben dem eigenen', async () => {
+    const { g, k } = await bezahlt();
+    const andere: Empfang = { k, an: `0x${'9'.repeat(40)}`, von: ZAHLT, deckung: 7, stand: 'abgewiesen', versuche: 1, fehl: 1, gesendet: true, gesehen: true, zeit: JETZT };
+    g.u.ablage.daten.set(EMPFANG, JSON.stringify([andere]));
+    await runde(g);
+    const danach = await empfangLesen(g.u.ablage);
+    expect(danach.map((e) => e.an).sort()).toEqual([andere.an, ICH].sort());
+    expect(danach.find((e) => e.an === andere.an)).toEqual(andere);
+    expect(danach.find((e) => e.an === ICH)).toMatchObject({ k, stand: 'laeuft', versuche: 1 });
+  });
+
   test.each([false, true])('Viele: je Runde hoechstens VERFOLGT_JE_RUNDE Nachfragen, reihum, auch nach einem Neustart (die Token leben: %s)', async (leben) => {
     const { w, k } = await bezahlt();
     const g = geraet(w);
