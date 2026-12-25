@@ -12,7 +12,7 @@ import { ethers } from 'ethers';
 import { QuantenSFehler, abschnitt, adresseVon, basenHash, kNote, pubVon, unterschreiben, unterschriftVon } from '../quantenS';
 import { WalletGesperrt, automatikStarten } from '../quantenSAutomatik';
 import { ANTWORTEN_MAX, paketAbschnittAus, sAusgabeNachricht } from '../quantenSAusgeberRunde';
-import { NICHT_MEHR, AusgabeGescheitert, AusgabeVerloren, V_DIENST_MAX, abbrechen, abbrechenAb, ausgabeLesen, ausgabeRunde, ausgabeSchritt, beginnen, groesseFuer, vormerkNachricht, type AusgabeWege, type Freigabe } from '../quantenSDienstAusgabe';
+import { NICHT_MEHR, AusgabeGescheitert, AusgabeVerloren, TokenAufKette, V_DIENST_MAX, abbrechen, abbrechenAb, ausgabeLesen, ausgabeRunde, ausgabeSchritt, beginnen, groesseFuer, vormerkNachricht, type AusgabeWege, type Freigabe } from '../quantenSDienstAusgabe';
 import { abholen, chiffrateSichern, neu, vergessen, zustandAnzeigen, zustandLesen, zustandSchreiben, type Speicher, type Umgebung } from '../quantenSInhaberin';
 import { AUFTRAG_ALT, auftragNachricht, basenOeffnen } from '../quantenSPraepAuftrag';
 import { drbg } from '../quantenSPraepTresor';
@@ -729,6 +729,49 @@ describe('Pruefung von #245', () => {
     await abbrechen(w.u);
     expect(await ausgabeLesen(w.u)).toBeNull();
     expect((await zustandAnzeigen(w.u))?.k).toBe(FREMD);
+  });
+
+  test('N6: Steht der eigene Token doch auf der Kette, nennt Abbrechen sein K und raeumt erst nach eigener Rueckfrage auf', async () => {
+    const { w, zeit } = await eingereicht();
+    const k = (await ausgabeLesen(w.u))!.k!;
+    w.annahme = () => 200;
+    await ausgabeSchritt(w.u, w.w);
+    expect(w.kette.has(k)).toBe(true);
+    await abgeholt(w, FREMD);
+    // Vor dem Fenster hilft auch die Rueckfrage nicht.
+    expect(await art(abbrechen(w.u, { tokenAufgeben: k }))).toBe('reihenfolge');
+    w.zeit = zeit + NICHT_MEHR + 1;
+    for (const opt of [undefined, { tokenAufgeben: FREMD }, { tokenAufgeben: '' }, { verlorenAufraeumen: true }]) {
+      const e = await abbrechen(w.u, opt).then(() => null, (x: unknown) => x);
+      expect(e).toBeInstanceOf(TokenAufKette);
+      expect((e as TokenAufKette).k).toBe(k);
+      expect((await ausgabeLesen(w.u))!.k).toBe(k);
+    }
+    await abbrechen(w.u, { tokenAufgeben: k });
+    expect(await ausgabeLesen(w.u)).toBeNull();
+    expect((await zustandAnzeigen(w.u))?.k).toBe(FREMD);
+  });
+
+  test('N6: Liegt kein anderer Token im Geraet, gibt auch die Rueckfrage den eigenen nicht auf: Er laesst sich noch abholen', async () => {
+    const { w, zeit } = await eingereicht();
+    const k = (await ausgabeLesen(w.u))!.k!;
+    w.annahme = () => 200;
+    await ausgabeSchritt(w.u, w.w);
+    w.zeit = zeit + NICHT_MEHR + 1;
+    const e = await abbrechen(w.u, { tokenAufgeben: k }).then(() => null, (x: unknown) => x);
+    expect((e as QuantenSFehler).art).toBe('reihenfolge');
+    expect(e).not.toBeInstanceOf(TokenAufKette);
+    await durch(w);
+    await genauEiner(w);
+  });
+
+  test('N6: Ohne Antwort der Kette raeumt Abbrechen nichts weg', async () => {
+    const { w, zeit } = await eingereicht();
+    await abgeholt(w, FREMD);
+    w.zeit = zeit + NICHT_MEHR + 1;
+    w.stoeren = (_nr, url) => (url.includes('/note?k=') ? 'davor' : null);
+    expect(await art(abbrechen(w.u))).toBe('netz');
+    expect(await ausgabeLesen(w.u)).not.toBeNull();
   });
 
   test.each(['Schritt', 'Abbrechen'])('N4: Der eigene Token von Hand abgeholt und schon eingeloest: %s beendet die Ausgabe, der Token bleibt im Geraet', async (wie) => {
