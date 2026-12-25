@@ -193,6 +193,15 @@ describe('keine Antwort', () => {
     }
   });
 
+  test('Tresor des Geraets: Fehlt nur die Reserve, plant es nach der Frist ohne ihn; fehlt mehr, gibt es keinen Plan', async () => {
+    const plan = deckungPlanen({ ...wege({ wallet: 10.5 }).w, tresor: nie }, WALLET, D);
+    await jest.advanceTimersByTimeAsync(AUSKUNFT_FRIST_MS);
+    expect(await plan).toMatchObject({ ziel: BEDARF, ausTresor: null });
+    const p = grund(deckungPlanen({ ...wege({ wallet: 1 }).w, tresor: nie }, WALLET, D));
+    await jest.advanceTimersByTimeAsync(AUSKUNFT_FRIST_MS);
+    expect((await p).art).toBe('geraet');
+  });
+
   test('deckungAbwarten endet trotzdem', async () => {
     const plan = { ausgeber: WALLET, deckung: D, bedarf: BEDARF, ziel: ZIEL, ausTresor: null };
     const p = deckungAbwarten({ ...wege().w, guthaben: nie }, plan, async () => {});

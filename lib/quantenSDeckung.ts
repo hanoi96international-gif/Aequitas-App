@@ -159,7 +159,12 @@ export async function deckungPlanen(w: DeckungWege, wallet: string, deckung: num
 
 /** Der Plan, der die Wallet aus ihrem Tresor bis zum ersten der `ziele` auffuellt, das er samt Gebuehr hergibt. Wirft, wenn er keines hergibt. */
 async function ausTresorBis(w: DeckungWege, plan: DeckungPlan, da: number, ziele: number[]): Promise<DeckungPlan> {
-  const roh = await w.tresor(plan.ausgeber);
+  let roh: string | null;
+  try {
+    roh = await mitFrist(w.tresor(plan.ausgeber));
+  } catch {
+    fehler('Tresor nicht lesbar', 'geraet');
+  }
   if (roh === null) fehler('Guthaben der Wallet reicht nicht fuer Deckung und Pfand', 'kette');
   const von = roh.trim().toLowerCase();
   if (!ADRESSE.test(von) || von === plan.ausgeber) fehler('Tresor: Adresse', 'geraet');

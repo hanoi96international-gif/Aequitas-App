@@ -9,7 +9,7 @@ jest.mock('../config', () => ({ API_BASE: 'https://knoten.test/api' }));
 import { ethers } from 'ethers';
 import { ablegenNachricht, inhaltHash } from '../briefkasten';
 import { N_MAX, QuantenSFehler, adresseVon, pubVon, unterschriftVon } from '../quantenS';
-import { EINGANG, EINGANG_BESCHAEDIGT, EINGANG_JE_ABSENDER, EINGANG_MAX, EINGANG_TEXT_MAX, VORLAGE_TEXT_MAX, eingangEntfernen, eingangLesen, vorlageAufnehmen, vorlageSenden } from '../quantenSEingang';
+import { EINGANG, EINGANG_BESCHAEDIGT, EINGANG_JE_ABSENDER, EINGANG_MAX, EINGANG_TEXT_MAX, VORLAGE_TEXT_MAX, eingangEntfernen, eingangLesen, vorlageAufnehmen, vorlageSenden, type EingangEintrag } from '../quantenSEingang';
 import { einpacken, oeffnen, type Nachricht } from '../quantenSHuelle';
 import type { Speicher, Vorlage } from '../quantenSInhaberin';
 import { runde, type Messer, type PraepUmgebung } from '../quantenSPraepAblauf';
@@ -129,21 +129,55 @@ describe('Zustellung', () => {
     await runde(w.u, wallet, messer);
     expect(w.u.ablage.daten.get(EINGANG)).toBe('{kaputt');
     await vorlageSenden(w.u, ZAHLT, EMPF, vorlage());
-    const { schreiben, loeschen } = w.u.ablage;
+    const { schreiben } = w.u.ablage;
     const ende = async () => { throw new Error('App beendet'); };
     w.u.ablage.schreiben = async (k, v, g) => (k === EINGANG_BESCHAEDIGT ? ende() : schreiben(k, v, g));
     await expect(runde(w.u, wallet, messer)).rejects.toThrow('App beendet');
-    expect(w.u.ablage.daten.get(EINGANG)).toBe('{kaputt'); // erst beiseite, dann loeschen
-    w.u.ablage.schreiben = schreiben;
-    w.u.ablage.loeschen = async (k) => (k === EINGANG ? ende() : loeschen(k));
+    w.u.ablage.schreiben = async (k, v, g) => (k === EINGANG ? ende() : schreiben(k, v, g));
     await expect(runde(w.u, wallet, messer)).rejects.toThrow('App beendet');
-    w.u.ablage.loeschen = loeschen;
+    w.u.ablage.schreiben = schreiben;
+    expect([w.u.ablage.daten.get(EINGANG), w.u.ablage.daten.get(EINGANG_BESCHAEDIGT)]).toEqual(['{kaputt', '{kaputt']); // erst beiseite, dann ersetzen
     expect(w.kasten).toHaveLength(1);
     const r = await runde(w.u, wallet, messer);
-    expect([r.vorlagen.map((x) => x.k), r.abgelehnt]).toEqual([[K], [{ k: '?', grund: 'Eingang beschaedigt: beiseitegelegt und neu begonnen' }]]);
+    expect([r.vorlagen.map((x) => x.k), r.abgelehnt]).toEqual([[K], [{ k: '?', grund: 'Eingang beschaedigt: beiseitegelegt, nur die gueltigen Vorlagen bleiben' }]]);
     expect(w.u.ablage.daten.get(EINGANG_BESCHAEDIGT)).toBe('{kaputt');
     expect((await eingangLesen(w.u.ablage)).map((e) => e.k)).toEqual([K]);
     expect(w.kasten).toEqual([]);
+  });
+
+  // N8 der zweiten Nachpruefung von #248
+  test('ist nur ein Eintrag beschaedigt, bleiben die uebrigen', async () => {
+    const w = welt();
+    for (const nr of [1, 2]) await vorlageSenden(w.u, nr === 1 ? ZAHLT : FREMD, EMPF, vorlage(kNr(nr)));
+    await runde(w.u, wallet, messer);
+    const gut = JSON.parse(w.u.ablage.daten.get(EINGANG)!) as EingangEintrag[];
+    const kaputt = JSON.stringify([gut[0], { ...gut[0], zeit: 1 }, { ...gut[1], k: kNr(9) }, 7, gut[1]]);
+    w.u.ablage.daten.set(EINGANG, kaputt);
+    await vorlageSenden(w.u, ZAHLT, EMPF, vorlage());
+    const r = await runde(w.u, wallet, messer);
+    expect([r.vorlagen.map((x) => x.k), r.abgelehnt.length]).toEqual([[K], 1]);
+    expect((await eingangLesen(w.u.ablage)).slice(0, 2)).toEqual(gut);
+    expect((await eingangLesen(w.u.ablage)).map((e) => e.k)).toEqual([gut[0].k, gut[1].k, K]);
+    expect(w.u.ablage.daten.get(EINGANG_BESCHAEDIGT)).toBe(kaputt);
+  });
+
+  test('liest die Ablage erst Falsches und dann den gueltigen Eingang, bleibt er, und der Brief auch', async () => {
+    const w = welt();
+    await vorlageSenden(w.u, ZAHLT, EMPF, vorlage(kNr(1)));
+    await runde(w.u, wallet, messer);
+    const vorher = w.u.ablage.daten.get(EINGANG);
+    await vorlageSenden(w.u, ZAHLT, EMPF, vorlage());
+    const lesen = w.u.ablage.lesen;
+    let einmal = true;
+    w.u.ablage.lesen = async (k) => {
+      if (k !== EINGANG || !einmal) return lesen(k);
+      einmal = false;
+      return '[';
+    };
+    await expect(runde(w.u, wallet, messer)).rejects.toThrow('zweimal Verschiedenes');
+    expect([w.u.ablage.daten.get(EINGANG), w.u.ablage.daten.has(EINGANG_BESCHAEDIGT), w.kasten.length]).toEqual([vorher, false, 1]);
+    await runde(w.u, wallet, messer);
+    expect((await eingangLesen(w.u.ablage)).map((e) => e.k)).toEqual([kNr(1), K]);
   });
 
   test('laesst sich der Eingang nur gerade nicht lesen, bleibt er unberuehrt und der Brief im Kasten', async () => {

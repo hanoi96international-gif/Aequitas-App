@@ -32,9 +32,10 @@
 // verdraengt; der Absender schickt seine Vorlage spaeter noch einmal.
 //
 // BESCHAEDIGT: Ist der Eingang nicht lesbar (Fehler des Geraets), legt ihn die
-// naechste eintreffende Vorlage beiseite (EINGANG_BESCHAEDIGT) und beginnt einen
-// neuen. Sonst ginge ab da jede Vorlage verloren. Was darin lag, kommt mit der
-// naechsten Sendung seines Absenders wieder, solange sein Token lebt.
+// naechste eintreffende Vorlage beiseite (EINGANG_BESCHAEDIGT) und behaelt die
+// Eintraege, die fuer sich gelten. Sonst ginge ab da jede Vorlage verloren. Die
+// uebrigen kommen mit der naechsten Sendung ihrer Absender wieder, solange deren
+// Token leben.
 //
 // Geheim ist die Vorlage nicht: Einloesen kann sie nur die Annahmestelle, deren
 // Adresse bei der Ausgabe des Tokens steht. Sie liegt darum in der Ablage.
@@ -86,6 +87,39 @@ function vorlageText(text: string): { text: string; vorlage: Vorlage } {
   return { text: JSON.stringify(validatoren ? { k, b, x, vorlage, validatoren } : { k, b, x, vorlage }), vorlage: v };
 }
 
+/** Ein Eintrag, streng gelesen; null = beschaedigt. Wer die Form aendert, stellt vorhandene Eintraege um, sonst gelten sie als beschaedigt. */
+function eintragAus(e: unknown): EingangEintrag | null {
+  const x = (e && typeof e === 'object' && !Array.isArray(e) ? e : {}) as Record<string, unknown>;
+  if (Object.keys(x).sort().join(',') !== 'an,k,von,vorlage,zeit') return null;
+  const { an, von, zeit, vorlage } = x;
+  if (typeof an !== 'string' || !ADRESSE.test(an) || typeof von !== 'string' || !ADRESSE.test(von) || !Number.isSafeInteger(zeit) || (zeit as number) <= 0 || typeof vorlage !== 'string') return null;
+  try {
+    const { k } = vorlageText(vorlage).vorlage;
+    return k === x.k ? { an, von, zeit: zeit as number, vorlage, k } : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Die Liste und was an ihr nicht stimmt: `gut` ist jeder Eintrag, der fuer sich gilt (der erste je Wallet, Absender und Token). */
+function eingangAus(roh: string): { gut: EingangEintrag[]; heil: boolean } {
+  let o: unknown = null;
+  try {
+    o = roh.length <= EINGANG_TEXT_MAX ? JSON.parse(roh) : null;
+  } catch {
+    // unten: keine Liste
+  }
+  if (!Array.isArray(o)) return { gut: [], heil: false };
+  const gesehen = new Set<string>();
+  const gut = o.slice(0, EINGANG_MAX).map(eintragAus).filter((e): e is EingangEintrag => {
+    const schl = e && `${e.an}|${e.von}|${e.k}`;
+    if (!schl || gesehen.has(schl)) return false;
+    gesehen.add(schl);
+    return true;
+  });
+  return { gut, heil: gut.length === o.length };
+}
+
 /**
  * Der Eingang im Geraet, streng gelesen. Ist er beschaedigt, wirft es: Eine
  * leere Liste hiesse, eine erhaltene Vorlage still zu verlieren.
@@ -93,30 +127,9 @@ function vorlageText(text: string): { text: string; vorlage: Vorlage } {
 export async function eingangLesen(ablage: Speicher): Promise<EingangEintrag[]> {
   const roh = await ablage.lesen(EINGANG);
   if (roh === null) return [];
-  if (roh.length > EINGANG_TEXT_MAX) fehler('Eingang beschaedigt', 'geraet');
-  let o: unknown;
-  try {
-    o = JSON.parse(roh);
-  } catch {
-    fehler('Eingang beschaedigt', 'geraet');
-  }
-  if (!Array.isArray(o) || o.length > EINGANG_MAX) fehler('Eingang beschaedigt', 'geraet');
-  const gesehen = new Set<string>();
-  return (o as unknown[]).map((e) => {
-    const x = (e && typeof e === 'object' && !Array.isArray(e) ? e : {}) as Record<string, unknown>;
-    if (Object.keys(x).sort().join(',') !== 'an,k,von,vorlage,zeit') fehler('Eingang beschaedigt', 'geraet');
-    if (typeof x.an !== 'string' || !ADRESSE.test(x.an) || typeof x.von !== 'string' || !ADRESSE.test(x.von) || !Number.isSafeInteger(x.zeit) || (x.zeit as number) <= 0 || typeof x.vorlage !== 'string') fehler('Eingang beschaedigt', 'geraet');
-    let k: string;
-    try {
-      k = vorlageText(x.vorlage as string).vorlage.k;
-    } catch {
-      fehler('Eingang beschaedigt', 'geraet');
-    }
-    const schl = `${x.an}|${x.von}|${k}`;
-    if (k !== x.k || gesehen.has(schl)) fehler('Eingang beschaedigt', 'geraet');
-    gesehen.add(schl);
-    return { an: x.an, von: x.von, zeit: x.zeit as number, vorlage: x.vorlage as string, k };
-  });
+  const { gut, heil } = eingangAus(roh);
+  if (!heil) fehler('Eingang beschaedigt', 'geraet');
+  return gut;
 }
 
 /**
@@ -165,21 +178,20 @@ export async function vorlageAufnehmen(u: { ablage: Speicher; jetzt: () => numbe
 }
 
 /**
- * Einen beschaedigten Eingang beiseitelegen und mit einem leeren beginnen; true =
- * das war noetig. Erst beiseite, dann loeschen: Endet die App dazwischen, laeuft
- * es noch einmal.
+ * Einen beschaedigten Eingang beiseitelegen und nur mit den Eintraegen
+ * weitermachen, die fuer sich gelten; true = das war noetig. Erst beiseite, dann
+ * ersetzen: Endet die App dazwischen, laeuft es noch einmal. Liest die Ablage beim
+ * zweiten Mal etwas anderes, wirft es und aendert nichts.
  */
 function eingangErneuern(ablage: Speicher): Promise<boolean> {
   return nacheinander(async () => {
-    try {
-      await eingangLesen(ablage);
-      return false;
-    } catch (e) {
-      if (!(e instanceof QuantenSFehler)) throw e; // Die Ablage selbst: nichts anfassen.
-    }
-    const roh = (await ablage.lesen(EINGANG)) ?? '';
+    const roh = await ablage.lesen(EINGANG);
+    if (roh === null) return false;
+    const { gut, heil } = eingangAus(roh);
+    if (heil) return false;
+    if ((await ablage.lesen(EINGANG)) !== roh) fehler('Eingang: Die Ablage liest zweimal Verschiedenes', 'geraet');
     await ablage.schreiben(EINGANG_BESCHAEDIGT, roh.slice(0, EINGANG_TEXT_MAX), false);
-    await ablage.loeschen(EINGANG);
+    await ablage.schreiben(EINGANG, JSON.stringify(gut), false);
     return true;
   });
 }
@@ -188,7 +200,7 @@ function eingangErneuern(ablage: Speicher): Promise<boolean> {
  * Die Vorlagen unter den fertigen Nachrichten eines Kastens aufnehmen; andere
  * Arten uebergeht es. Aufrufen, BEVOR die Liste der erledigten Huellen gesichert
  * und quittiert wird. Eine Vorlage, die der Eingang ablehnt, steht mit dem Grund
- * in `abgelehnt`, ebenso, dass ein beschaedigter Eingang neu beginnt. Wirft die Ablage selbst, wirft es auch: Dann ist nichts
+ * in `abgelehnt`, ebenso, dass ein beschaedigter Eingang beiseitegelegt wurde. Wirft die Ablage selbst, wirft es auch: Dann ist nichts
  * erledigt, und der Brief kommt wieder.
  */
 export async function vorlagenAufnehmen(
@@ -198,7 +210,7 @@ export async function vorlagenAufnehmen(
 ): Promise<{ neu: { k: string; von: string }[]; wiederholt: string[]; abgelehnt: string[] }> {
   const aus = { neu: [] as { k: string; von: string }[], wiederholt: [] as string[], abgelehnt: [] as string[] };
   const vorlagen = fertig.filter((m) => m.art === 'vorlage');
-  if (vorlagen.length > 0 && (await eingangErneuern(u.ablage))) aus.abgelehnt.push('Eingang beschaedigt: beiseitegelegt und neu begonnen');
+  if (vorlagen.length > 0 && (await eingangErneuern(u.ablage))) aus.abgelehnt.push('Eingang beschaedigt: beiseitegelegt, nur die gueltigen Vorlagen bleiben');
   for (const m of vorlagen) {
     try {
       const r = await vorlageAufnehmen(u, an, m);
