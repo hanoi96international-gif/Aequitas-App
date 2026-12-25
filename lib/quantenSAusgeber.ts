@@ -38,7 +38,8 @@ import { REGISTER_MAX, holePraepPfandAb, holeRegister, type Register } from './q
 import type { Zufall } from './quantenSPraeparieren';
 
 const DOM_BESTELLEN = 'aequitas-quanten-s-bestellen-v1';
-const ZUSTAND = 'aequitas.quantenS.ausgeber.zustand';
+/** Der laufende Auftrag des Ausgebers in Weg B (Ablage). */
+export const ZUSTAND = 'aequitas.quantenS.ausgeber.zustand';
 /** Rahmen der Aufträge und die Antworten je Geloster (B4b-4c-2c, lib/quantenSAusgeberRunde.ts). */
 export const RAHMEN = 'aequitas.quantenS.ausgeber.rahmen';
 export const ANTWORT = 'aequitas.quantenS.ausgeber.antwort.';
