@@ -68,6 +68,7 @@ import {
   type Bestellung,
   type QuantenSArt,
 } from './quantenS';
+import { bedarfFuer } from './quantenSDeckung';
 import { DECKUNG_MIN, schluesselAus, type AusgeberZustand, type WalletSchluessel } from './quantenSAusgeber';
 import {
   ANTWORTEN_MAX,
@@ -403,9 +404,10 @@ async function abholenMoeglich(u: Umgebung, z: AusgabeZustand): Promise<void> {
   if (!s || adresseVon(s) !== z.bestellung!.inhaberin) throw new AusgabeGescheitert('der Schluessel der Inhaberin liegt nicht mehr im Geraet', 'reihenfolge');
 }
 
+/** Reicht das Guthaben fuer Deckung UND Pfand? Ohne das Pfand liesse sich der Token nie binden, und die Deckung laege fest. */
 async function gedeckt(w: AusgabeWege, ausgeber: string, deckung: number): Promise<void> {
   const da = await w.kontostand(ausgeber);
-  if (!Number.isSafeInteger(da) || da < deckung) fehler('Guthaben der Wallet reicht nicht fuer die Deckung', 'kette');
+  if (!Number.isSafeInteger(da) || da < bedarfFuer(deckung)) fehler('Guthaben der Wallet reicht nicht fuer Deckung und Pfand', 'kette');
 }
 
 // ------------------------------------------------------------ Ablauf

@@ -23,6 +23,8 @@ const JETZT = 1_800_000_000;
 const AUSGEBER = '99'.repeat(32);
 const VAL = ['61', '62', '63', '64', '65'].map((b) => b.repeat(32));
 const DECKUNG = 3_000_000;
+/** Deckung und Pfand (Deckung + 10 %) */
+const BEDARF = 6_300_000;
 const stelle = (b: string) => ({ adresse: adresseVon(b.repeat(32)), schluessel: pubVon(b.repeat(32)) });
 const STELLEN: Freigabe['stellen'] = [stelle('31'), stelle('32')];
 
@@ -476,10 +478,10 @@ describe('Angriffe und Fehlerfaelle: nie etwas anderes als freigegeben', () => {
   test('Guthaben inzwischen zu klein: nicht eingereicht, abbrechbar; mit Guthaben geht es weiter', async () => {
     const w = welt();
     await bis(w, 'beantwortet');
-    w.guthaben = DECKUNG - 1;
+    w.guthaben = BEDARF - 1; // die Deckung allein reicht nicht: Ohne Pfand waere der Token nie zu binden
     expect(await art(ausgabeSchritt(w.u, w.w))).toBe('kette');
     expect((await ausgabeLesen(w.u))!.stand).toBe('beantwortet');
-    w.guthaben = DECKUNG;
+    w.guthaben = BEDARF;
     await durch(w);
     await genauEiner(w);
   });
@@ -540,6 +542,7 @@ describe('Beginnen', () => {
     ['kein registrierter Mensch', (w) => void (w.mensch = false), 'kette'],
     ['mehr Validatoren, als die Ablage traegt', (w) => void (w.f.validatoren = Array.from({ length: V_DIENST_MAX + 1 }, (_, i) => ({ adresse: '0x' + String(i + 1).repeat(40), api: 'https://v1.test/api' }))), 'eingabe'],
     ['Guthaben zu klein', (w) => void (w.guthaben = DECKUNG - 1), 'kette'],
+    ['Guthaben reicht fuer die Deckung, nicht fuer das Pfand', (w) => void (w.guthaben = BEDARF - 1), 'kette'],
     ['zweimal dieselbe Annahmestelle', (w) => void (w.f.stellen = [STELLEN[0], STELLEN[0]]), 'eingabe'],
     ['Schluessel einer anderen Annahmestelle', (w) => void (w.f.stellen = [{ ...STELLEN[0], schluessel: STELLEN[1].schluessel }, STELLEN[1]]), 'eingabe'],
     ['kein Validator', (w) => void (w.f.validatoren = []), 'eingabe'],

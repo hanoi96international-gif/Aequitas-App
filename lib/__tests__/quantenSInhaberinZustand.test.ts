@@ -818,6 +818,9 @@ describe('Nr. 140 Teil 1: feste Codes der Lesefehler', () => {
         // QA3a: die Ausgabe ueber den Validator-Dienst.
         'lib/quantenSDienstAusgabe.ts|type QuantenSArt,',
         'lib/quantenSDienstAusgabe.ts|function fehler(text: string, art: QuantenSArt): never {',
+        // QA3a Teil 2: die Deckung, auch aus dem Tresor.
+        "lib/quantenSDeckung.ts|import { QuantenSFehler, type QuantenSArt } from './quantenS';",
+        'lib/quantenSDeckung.ts|function fehler(text: string, art: QuantenSArt): never {',
       ].sort(),
     );
     // Nur der Konstruktor von QuantenSFehler setzt art und code. Die zwei
@@ -853,6 +856,7 @@ describe('Nr. 140 Teil 1: feste Codes der Lesefehler', () => {
         'lib/quantenSHuelle.ts|throw new QuantenSFehler(text, art);',
         'lib/quantenSStelle.ts|throw new QuantenSFehler(text, art);',
         'lib/quantenSDienstAusgabe.ts|throw new QuantenSFehler(text, art);',
+        'lib/quantenSDeckung.ts|throw new QuantenSFehler(text, art);',
         "lib/quantenSDienstAusgabe.ts|if (!(await bestellungPasst(u, z))) throw new AusgabeGescheitert('die Bestellung zu dieser Ausgabe liegt nicht mehr im Geraet', 'reihenfolge');",
         "lib/quantenSDienstAusgabe.ts|if (!STAENDE.includes(z.stand)) throw new AusgabeVerloren('Ausgabe im Geraet unlesbar', 'geraet');",
         "lib/quantenSDienstAusgabe.ts|if (Math.floor(u.jetzt() / 1000) > z.zeit! + AUFTRAG_ALT - SENDEN_RESERVE) throw new AusgabeGescheitert('die Ausgabezeit ist abgelaufen, es ist nichts gebunden', 'kette');",
