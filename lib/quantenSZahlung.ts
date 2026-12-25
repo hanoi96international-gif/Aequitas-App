@@ -111,6 +111,7 @@ import {
   zustandAnzeigen,
   zustandLesen as inhaberinLesen,
   type Stelle,
+  type Speicher,
   type Umgebung,
   type ValidatorAngabe,
   type Vorlage,
@@ -859,6 +860,23 @@ export function zahlungRunde(u: Umgebung, w: ZahlungWege, melden?: (e: ZahlungSc
 
 // ------------------------------------------------------------ Eine Abfrage je Zahlung
 
+/** Liest der naechste Schritt dieser Zahlung den Schluessel der Inhaberin? Ab der Zustellung braucht sie ihn nicht mehr. */
+export function brauchtSchluessel(z: Zahlung | null): boolean {
+  return z !== null && ['ausgabe', 'bezahlen', 'zurueckholen'].includes(z.stand);
+}
+
+/**
+ * Der Schluessel der Inhaberin ist nicht gemerkt; ihn zu lesen, fragte die Person.
+ * Kein QuantenSFehler, wie eine abgebrochene Abfrage: Einen solchen naehme die
+ * Ausgabe als Nachweis, dass der Schluessel fehlt (abholenMoeglich in
+ * lib/quantenSDienstAusgabe.ts).
+ */
+export class SchluesselGesperrt extends Error {
+  constructor() {
+    super('Der Schluessel des Tokens ist gesperrt');
+  }
+}
+
 /**
  * Dieselbe Umgebung, die den Schluessel der Inhaberin nach dem ersten Lesen oder
  * Anlegen im Arbeitsspeicher behaelt. Sonst fragte das Geraet waehrend einer
@@ -867,8 +885,11 @@ export function zahlungRunde(u: Umgebung, w: ZahlungWege, melden?: (e: ZahlungSc
  * zahlungRunde, sobald die Zahlung nicht von allein weitergeht. Ein Lesen, das
  * dann noch laeuft, merkt sich nichts mehr. Schreibt oder loescht eine andere
  * Umgebung den Schluessel (schluesselFassung), gilt der gemerkte nicht mehr.
+ *
+ * still ist dieselbe Umgebung fuer den Lauf im Hintergrund: Sie fragt die Person
+ * nie. Ist der Schluessel nicht gemerkt, wirft sie beim Lesen SchluesselGesperrt.
  */
-export function mitGemerktemSchluessel(u: Umgebung): { u: Umgebung; leeren: () => void } {
+export function mitGemerktemSchluessel(u: Umgebung): { u: Umgebung; still: Umgebung; leeren: () => void } {
   let wert: string | null = null;
   let fassung = 0;
   let lauf = 0;
@@ -882,15 +903,19 @@ export function mitGemerktemSchluessel(u: Umgebung): { u: Umgebung; leeren: () =
     if (meiner === lauf) [wert, fassung] = [aus(r), zuBeginn];
     return r;
   };
+  const gemerkt = (): string | null => (fassung === schluesselFassung() ? wert : null);
+  const speicher: Speicher = {
+    lesen: async (key) => (key === SCHLUESSEL ? gemerkt() : null) ?? merken(key, () => s.lesen(key), (r) => r),
+    schreiben: (key, w, geheim) => merken(key, () => s.schreiben(key, w, geheim), () => w),
+    loeschen: (key) => merken(key, () => s.loeschen(key), () => null),
+  };
+  const lesenStill = async (key: string): Promise<string | null> => {
+    if (key === SCHLUESSEL && gemerkt() === null) throw new SchluesselGesperrt();
+    return speicher.lesen(key);
+  };
   return {
-    u: {
-      ...u,
-      speicher: {
-        lesen: async (key) => (key === SCHLUESSEL && wert !== null && fassung === schluesselFassung() ? wert : merken(key, () => s.lesen(key), (r) => r)),
-        schreiben: (key, w, geheim) => merken(key, () => s.schreiben(key, w, geheim), () => w),
-        loeschen: (key) => merken(key, () => s.loeschen(key), () => null),
-      },
-    },
+    u: { ...u, speicher },
+    still: { ...u, speicher: { ...speicher, lesen: lesenStill } },
     leeren: () => {
       lauf++;
       wert = null;

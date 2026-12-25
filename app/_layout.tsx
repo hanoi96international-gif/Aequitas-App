@@ -10,6 +10,7 @@ import { theme } from '@/constants/aequitas-theme';
 import { WalletProvider, useWallet } from '@/contexts/WalletContext';
 import { LanguageProvider, useLanguage } from '@/contexts/LanguageContext';
 import { BindungsanfragenProvider } from '@/contexts/BindungsanfragenContext';
+import { QuantengeldProvider } from '@/contexts/QuantengeldContext';
 import { appKit } from '@/lib/walletconnect';
 import { WalletConnectErrorBoundary } from '@/components/WalletConnectErrorBoundary';
 import NetworkSetupOverlay from '@/components/NetworkSetupOverlay';
@@ -108,7 +109,9 @@ export default function RootLayout() {
     <LanguageProvider>
       <WalletProvider>
         <BindungsanfragenProvider>
-          <AppShell />
+          <QuantengeldProvider>
+            <AppShell />
+          </QuantengeldProvider>
         </BindungsanfragenProvider>
       </WalletProvider>
     </LanguageProvider>
