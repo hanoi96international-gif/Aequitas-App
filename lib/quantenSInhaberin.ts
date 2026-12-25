@@ -1218,12 +1218,21 @@ async function zustandRest(u: Umgebung): Promise<boolean> {
  * Laeuft eine Ausgabe fuer diese Bestellung (AUSGABE_ANKER), loescht vergessen
  * sie nicht: Ohne sie waere der Token, den die Ausgabe gerade bezahlt,
  * verloren. Erst abbrechen (quantenSDienstAusgabe.ts) gibt sie frei.
+ * nur: Raeumt ein Ablauf ohne Rueckfrage auf, sagt er hier, was ihm gehoert.
+ * vergessen fragt es in der Reihe, mit dem Zustand, den es dann vorfindet (null =
+ * keiner, oder keiner, der wiederherzustellen ist), und loescht bei false nichts.
+ * Vorher entschieden, traefe es eine Bestellung, die inzwischen entstanden ist.
  */
-export function vergessen(u: Umgebung, opt?: { verlorenAufraeumen?: boolean }): Promise<void> {
+export function vergessen(u: Umgebung, opt?: VergessenOption): Promise<void> {
   return zustandNacheinander(() => vergessenJetzt(u, opt));
 }
 
-async function vergessenJetzt(u: Umgebung, opt?: { verlorenAufraeumen?: boolean }): Promise<void> {
+export interface VergessenOption {
+  verlorenAufraeumen?: boolean;
+  nur?: (z: Zustand | null) => boolean;
+}
+
+async function vergessenJetzt(u: Umgebung, opt?: VergessenOption): Promise<void> {
   const aufraeumen = opt?.verlorenAufraeumen === true;
   let z: Zustand | null;
   try {
@@ -1232,6 +1241,7 @@ async function vergessenJetzt(u: Umgebung, opt?: { verlorenAufraeumen?: boolean 
     if (!(aufraeumen && e instanceof ZustandVerloren)) throw e;
     z = null;
   }
+  if (opt?.nur && !opt.nur(z)) return;
   const st = z?.k ? await stand(u, z.k) : null;
   if (st && st.tot !== true) fehler('der Token steht noch auf der Kette -- erst einloesen', 'reihenfolge');
   if (z && (await u.speicher.lesen(AUSGABE_ANKER)) !== null) fehler('fuer diese Bestellung laeuft eine Ausgabe -- erst diese abbrechen', 'reihenfolge');

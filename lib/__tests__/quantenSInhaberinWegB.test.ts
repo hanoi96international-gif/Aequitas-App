@@ -8,7 +8,7 @@ jest.mock('../config', () => ({ API_BASE: 'https://knoten.test/api' }));
 
 import { ethers } from 'ethers';
 import { abschnitt, adresseVon, basenHash, hexZuBits, pubVon } from '../quantenS';
-import { neuWegB, zustandAnzeigen, zustandLesen, type Umgebung } from '../quantenSInhaberin';
+import { SCHLUESSEL, neuWegB, zustandAnzeigen, zustandLesen, zustandNacheinander, type Umgebung } from '../quantenSInhaberin';
 import { basenOeffnen } from '../quantenSPraepAuftrag';
 import { drbg } from '../quantenSPraepTresor';
 
@@ -79,6 +79,20 @@ describe('B4b-4c-2b: Inhaberin verschlüsselt an die Gelosten', () => {
     }
     // Keine zweite Bestellung über die erste.
     await expect(neuWegB(w.u, N, K, STELLEN)).rejects.toThrow('schon eine Bestellung');
+  });
+
+  test('neuWegB schreibt erst, wenn der vorige Aufruf fertig ist (Reihe des Zustands); zwei zugleich: nur eine Bestellung, und ihr Schlüssel liegt im Gerät', async () => {
+    const w = welt();
+    let weiter!: () => void;
+    const voriger = zustandNacheinander(() => new Promise<void>((r) => (weiter = r)));
+    const beide = Promise.allSettled([neuWegB(w.u, N, K, STELLEN), neuWegB(w.u, N, K, STELLEN)]);
+    for (let i = 0; i < 100; i++) await Promise.resolve();
+    expect(w.speicher.size + w.ablage.size).toBe(0);
+    weiter();
+    await voriger;
+    const gut = (await beide).filter((r) => r.status === 'fulfilled');
+    expect(gut).toHaveLength(1);
+    expect(adresseVon(w.speicher.get(SCHLUESSEL)!)).toBe(gut[0].value.inhaberin);
   });
 
   test('Missbrauch: der Knoten setzt für eine Geloste einen fremden Schlüssel ein -- nichts verschlüsselt', async () => {

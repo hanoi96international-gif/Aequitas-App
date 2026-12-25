@@ -18,7 +18,7 @@ import { ANTWORT, BESTAETIGUNG, RAHMEN, bestellPfand, losRunde, vergessen, zusta
 import { ANTWORTEN_MAX, antwortenStand, rahmenPruefen, auftraegeSenden, auftragBauen, beauftragen, ausgeben, bestaetigenAnfrageBauen, paketSenden, bestaetigungenAnfordern, bestaetigungenStand, sAusgabeNachricht, type Rahmen } from '../quantenSAusgeberRunde';
 import { EINGANG, eingangLesen } from '../quantenSEingang';
 import { Zusammensetzer, einpacken, oeffnen, type Nachricht } from '../quantenSHuelle';
-import { PAKET_GESEHEN, PAKET_NACH, einloesen, neuWegB, zustandLesen as inhaberinZustand, type Speicher, type Umgebung } from '../quantenSInhaberin';
+import { PAKET_GESEHEN, PAKET_NACH, einloesen, neu, neuWegB, vergessen as inhaberinVergessen, zustandLesen as inhaberinZustand, zustandNacheinander, zustandSchreiben as inhaberinSchreiben, type Speicher, type Umgebung } from '../quantenSInhaberin';
 import { ANNAHME as STELLE_ANNAHME, ANTWORT as STELLE_ANTWORT, PAKET as STELLE_PAKET, annahmeWegBStand, annehmenWegB, oeffnungenAnfordern, oeffnungenSammeln } from '../quantenSStelleWegB';
 import { paketAbholen } from '../quantenSInhaberinPaket';
 import { runde, type Messer, type PraepUmgebung } from '../quantenSPraepAblauf';
@@ -853,6 +853,119 @@ describe('B4b-4c-2f: Paket an die Inhaberin', () => {
     expect(r.stand).toBe('warten');
     expect((r as { abgewiesen: string[] }).abgewiesen.join()).toContain('Wurzel');
     expect((await inhaberinZustand(w.ui))!.k).toBeUndefined();
+  });
+});
+
+describe('Pruefung von App #250, N5: Das Abholen des Pakets aendert nur die Bestellung, zu der es gehoert', () => {
+  // Bis zum gesendeten Paket dauert es Sekunden: einmal aufbauen, je Test Geraet und Kasten zuruecksetzen.
+  let aufbau: Awaited<ReturnType<typeof bisAusgegeben>> & { stand: [Map<string, string>, Map<string, string>, { id: number; von: string; an: string; inhalt: string }[]] };
+  beforeAll(async () => {
+    const w = await bisAusgegeben();
+    await paketSenden(w.ua, wallet(AUSGEBER));
+    aufbau = { ...w, stand: [new Map(w.sp.daten), new Map(w.ab.daten), [...w.k.kasten]] };
+  });
+  function frisch() {
+    const { sp, ab, k, stand } = aufbau;
+    for (const [ort, von] of [[sp.daten, stand[0]], [ab.daten, stand[1]]] as const) {
+      ort.clear();
+      von.forEach((wert, name) => ort.set(name, wert));
+    }
+    k.kasten.splice(0, k.kasten.length, ...stand[2]);
+    return aufbau;
+  }
+
+  /** Vor (davor) oder nach der ersten Anfrage an diese Adresse geschieht etwas anderes im Geraet. */
+  function dazwischen(ui: Umgebung, weg: string, davor: boolean, was: () => Promise<unknown>): Umgebung {
+    let offen = true;
+    const jetzt = async (url: string) => {
+      if (!offen || !String(url).endsWith(weg)) return;
+      offen = false;
+      await was();
+    };
+    return {
+      ...ui,
+      fetchFn: (async (url: string, init?: RequestInit) => {
+        if (davor) await jetzt(url);
+        const r = await ui.fetchFn(url, init);
+        if (!davor) await jetzt(url);
+        return r;
+      }) as typeof fetch,
+    };
+  }
+
+  const neue: [string, (ui: Umgebung) => Promise<unknown>][] = [
+    ['eine Bestellung in Weg A', (ui) => neu(ui, 1104, 1, INHABERIN_STELLEN)],
+    ['eine zweite Bestellung zu demselben K', (ui) => neuWegB(ui, N, K, INHABERIN_STELLEN)],
+  ];
+  test.each(neue)('Die Person vergisst waehrend der Anfragen und beginnt %s: Sie bleibt unberuehrt', async (_, beginnen) => {
+    for (const [weg, davor] of [['/briefkasten/abholen', true], ['/briefkasten/abholen', false]] as const) {
+      const w = frisch();
+      let da: [Map<string, string>, Map<string, string>] | undefined;
+      const ui = dazwischen(w.ui, weg, davor, async () => {
+        await inhaberinVergessen(w.ui);
+        await beginnen(w.ui);
+        da = [new Map(w.sp.daten), new Map(w.ab.daten)];
+      });
+      await expect(paketAbholen(ui)).rejects.toThrow('nicht mehr im Geraet');
+      // Weder Zustand noch Schluessel, Zaehler oder erledigte Briefe der neuen Bestellung sind angefasst.
+      expect([w.sp.daten, w.ab.daten]).toEqual(da);
+      expect((await inhaberinZustand(w.ui))!.k).toBeUndefined();
+    }
+  });
+
+  test('Vergisst die Person erst beim Quittieren, faengt die neue Bestellung mit einem leeren Zaehler an', async () => {
+    const w = frisch();
+    w.k.kasten.length = 0;
+    // Ein Brief, der sich nicht oeffnen laesst: Er wird quittiert, die Bestellung wartet weiter.
+    w.k.einwerfen(adresseVon(FREMD), w.best.inhaberin, 'ab');
+    const ui = dazwischen(w.ui, '/briefkasten/quittieren', false, async () => {
+      await inhaberinVergessen(w.ui);
+      await neu(w.ui, 1104, 1, INHABERIN_STELLEN);
+    });
+    await expect(paketAbholen(ui)).rejects.toThrow('nicht mehr im Geraet');
+    expect([w.ab.daten.has(PAKET_NACH), w.ab.daten.has(PAKET_GESEHEN)]).toEqual([false, false]);
+  });
+
+  test('Gesichert wird erst, wenn ein anderer Aufruf mit dem Zustand fertig ist (Reihe des Zustands)', async () => {
+    const w = frisch();
+    let weiter!: () => void;
+    let voriger: Promise<void> | undefined;
+    // Ab dem Abholen haelt ein anderer Aufruf die Reihe.
+    const ui = dazwischen(w.ui, '/briefkasten/abholen', true, async () => {
+      voriger = zustandNacheinander(() => new Promise<void>((r) => (weiter = r)));
+    });
+    const lauf = paketAbholen(ui);
+    while (!voriger) await Promise.resolve();
+    for (let i = 0; i < 1000; i++) await Promise.resolve();
+    expect([w.sp.daten, w.ab.daten]).toEqual([aufbau.stand[0], aufbau.stand[1]]);
+    weiter();
+    await voriger;
+    expect((await lauf).stand).toBe('angenommen');
+  });
+
+  test('Laesst sich der angenommene Token nicht sichern, ist der Brief nicht erledigt: Der naechste Abruf nimmt ihn an', async () => {
+    const w = frisch();
+    const voll = { ...w.ab, schreiben: async () => { throw new Error('voll'); } };
+    await expect(paketAbholen({ ...w.ui, ablage: voll })).rejects.toThrow('voll');
+    expect(w.ab.daten.has(PAKET_GESEHEN)).toBe(false);
+    expect(w.k.kasten.filter((b) => b.an === w.best.inhaberin).length).toBeGreaterThan(0);
+    expect((await paketAbholen(w.ui)).stand).toBe('angenommen');
+    expect((await inhaberinZustand(w.ui))!.k).toBe(K);
+  });
+
+  test('Zwei Abrufe zugleich: Der zweite laesst stehen, was seit dem ersten dazukam; ein anderer Token im Geraet bleibt', async () => {
+    const w = frisch();
+    const mitMaske = dazwischen(w.ui, '/briefkasten/abholen', false, async () => {
+      expect((await paketAbholen(w.ui)).stand).toBe('angenommen');
+      await inhaberinSchreiben(w.ui, { ...(await inhaberinZustand(w.ui))!, z: 1 });
+    });
+    expect((await paketAbholen(mitMaske)).stand).toBe('angenommen');
+    expect(await inhaberinZustand(w.ui)).toMatchObject({ k: K, z: 1 });
+
+    const x = frisch();
+    const anderer = { ...(await inhaberinZustand(x.ui))!, k: 'd7'.repeat(32), x: '00' };
+    await expect(paketAbholen(dazwischen(x.ui, '/briefkasten/abholen', false, () => inhaberinSchreiben(x.ui, anderer)))).rejects.toThrow('schon einen anderen');
+    expect((await inhaberinZustand(x.ui))!.k).toBe(anderer.k);
   });
 });
 

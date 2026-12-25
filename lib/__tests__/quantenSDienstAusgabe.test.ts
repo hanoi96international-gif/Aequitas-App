@@ -417,6 +417,23 @@ describe('Angriffe und Fehlerfaelle: nie etwas anderes als freigegeben', () => {
     expect([await ausgabeLesen(w.u), (await zustandAnzeigen(w.u)) !== null]).toEqual([null, true]);
   });
 
+  test('Pruefung von #250, N4: Ersetzt die Person die Bestellung, waehrend abbrechen aufraeumt, bleibt die neue', async () => {
+    const w = welt();
+    w.gemessen = false;
+    await beginnen(w.u, w.w, w.f);
+    await ausgabeSchritt(w.u, w.w);
+    const { loeschen } = w.u.speicher;
+    w.u.speicher.loeschen = async (key) => {
+      await loeschen(key);
+      if (key !== AUSGABE_ANKER) return;
+      w.u.speicher.loeschen = loeschen;
+      await vergessen(w.u);
+      await neu(w.u, 1104, 1, STELLEN, w.f.validatoren);
+    };
+    await abbrechen(w.u);
+    expect([await ausgabeLesen(w.u), (await zustandAnzeigen(w.u))?.stellen]).toEqual([null, STELLEN.map((s) => s.adresse)]);
+  });
+
   test('Pruefung von #250, M3: { zu } bricht nur die Ausgabe mit dieser Kennung ab', async () => {
     const w = welt();
     await beginnen(w.u, w.w, { ...w.f, zu: 'eine' });

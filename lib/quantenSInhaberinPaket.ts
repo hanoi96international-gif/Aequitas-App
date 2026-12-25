@@ -10,7 +10,7 @@ import { ethers } from 'ethers';
 import { abholen as briefeAbholen, quittieren } from './briefkasten';
 import { QuantenSFehler, adresseVon, annehmen, bitsZuHex, fehlerMeldung, unterschreiben, type PaketAbschnitt, type QuantenSArt } from './quantenS';
 import { Zusammensetzer, oeffnen, type Nachricht } from './quantenSHuelle';
-import { PAKET_GESEHEN, PAKET_NACH, bestellungAus, schluesselLesen, stand, zustandLesen, zustandSchreiben, type Umgebung } from './quantenSInhaberin';
+import { PAKET_GESEHEN, PAKET_NACH, bestellungAus, schluesselLesen, stand, zustandLesen, zustandNacheinander, zustandSchreiben, type Umgebung, type Zustand } from './quantenSInhaberin';
 
 /** Jeder Fehler dieser Datei nennt seine Art (Nr. 140 Teil 2b, Arten in lib/quantenS.ts). */
 function fehler(text: string, art: QuantenSArt): never {
@@ -46,6 +46,19 @@ function paketLesen(m: Nachricht, K: string, v: number): PaketAbschnitt[] {
     if (!ab || typeof ab !== 'object' || Array.isArray(ab) || Object.keys(ab).sort().join(',') !== felder) fehler('Paket: Abschnitt, Felder', 'antwort');
   }
   return p.abschnitte as PaketAbschnitt[];
+}
+
+/**
+ * f in der Reihe des Zustands, mit dem Stand von jetzt, und nur, wenn im Geraet
+ * noch dieselbe Bestellung liegt: Waehrend der Anfragen kann die Person sie
+ * vergessen und eine andere begonnen haben.
+ */
+function solangeDa(u: Umgebung, z: Zustand, f: (da: Zustand) => Promise<void>): Promise<void> {
+  return zustandNacheinander(async () => {
+    const da = await zustandLesen(u);
+    if (!da || da.wegB !== z.wegB || da.basenHash?.join(',') !== z.basenHash?.join(',')) fehler('die Bestellung liegt nicht mehr im Geraet', 'reihenfolge');
+    await f(da);
+  });
 }
 
 /**
@@ -110,20 +123,26 @@ export async function paketAbholen(u: Umgebung): Promise<{ stand: 'angenommen'; 
     }
     if (!r.mehr) break;
   }
-  await u.ablage.schreiben(PAKET_GESEHEN, JSON.stringify(zs.gesehenListe()), false);
   let angenommen = false;
   for (const { m } of fertig) {
     if (angenommen || m.art !== 'paket') continue;
+    let x: string;
     try {
       const abschnitte = paketLesen(m, K, z.v);
-      const erg = annehmen({ schluessel: schl, bestellung: best, validatoren: z.verschluesseltAn, K, stand: st, abschnitte });
-      // Erst sichern, dann quittieren.
-      await zustandSchreiben(u, { ...z, k: K, x: bitsZuHex(erg.x), validatoren: z.verschluesseltAn });
-      angenommen = true;
+      x = bitsZuHex(annehmen({ schluessel: schl, bestellung: best, validatoren: z.verschluesseltAn, K, stand: st, abschnitte }).x);
     } catch (e) {
       abgewiesen.push(fehlerMeldung(e).slice(0, 200));
+      continue;
     }
+    // Erst sichern, dann den Brief als erledigt merken und quittieren: Scheitert das Sichern, kommt er beim naechsten Mal wieder.
+    await solangeDa(u, z, async (da) => {
+      if (da.k !== undefined && da.k !== K) fehler('es gibt schon einen anderen angenommenen Token', 'reihenfolge');
+      if (da.k === undefined) await zustandSchreiben(u, { ...da, k: K, x, validatoren: z.verschluesseltAn });
+    });
+    angenommen = true;
   }
+  const { ablage } = u;
+  await solangeDa(u, z, () => ablage.schreiben(PAKET_GESEHEN, JSON.stringify(zs.gesehenListe()), false));
   // Quittieren bis zum letzten Brief, vor dem alles erledigt ist (kaputt oder fertig).
   const fertigeSchl = new Set(fertig.map((f) => f.schl));
   let bis = nachStart;
@@ -133,7 +152,7 @@ export async function paketAbholen(u: Umgebung): Promise<{ stand: 'angenommen'; 
   }
   if (bis > nachStart) {
     await quittieren(ich, bis, signer, jetzt(), u.fetchFn, u.apiBasis);
-    await u.ablage.schreiben(PAKET_NACH, String(bis), false);
+    await solangeDa(u, z, () => ablage.schreiben(PAKET_NACH, String(bis), false));
   }
   if (angenommen) return { stand: 'angenommen', k: K, n: z.n };
   return { stand: 'warten', warten: fertig.length ? 'ungueltig' : 'keins', abgewiesen };
