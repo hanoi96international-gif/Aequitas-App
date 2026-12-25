@@ -10,8 +10,8 @@ import {
   bestellungAnzeigen,
   einloesen,
   neu,
-  ipfandZurueck,
   pfaenderHolen,
+  pfandHolen,
   pfandVorBindung,
   neuWegB,
   standardUmgebung,
@@ -267,7 +267,7 @@ export default function QuantenToken() {
   // Von Hand, wenn es von allein nicht ging: Die Meldung nennt dann den Grund.
   const pfandZurueckholen = (kPfand: string) =>
     schritt('ipfand', async () => {
-      await ipfandZurueck(u, kPfand);
+      await pfandHolen(u, kPfand);
       setPfandGeholt(true);
     });
   // Eingabehilfen: der Validator-Dienst des eigenen Knotens (C1) und das eigene Konto.

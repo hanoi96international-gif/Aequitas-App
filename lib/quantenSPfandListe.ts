@@ -5,7 +5,7 @@
 // Knoten zeigt einen beendeten Token aber nur fuer etwa acht Tage sicher. Darum
 // merkt sich das Geraet jedes K, bevor es bindet (einloesen in
 // lib/quantenSInhaberin.ts), und vergisst es erst, wenn das Pfand zurueck ist
-// (pfaenderHolen ebendort) oder die Kette es an 30 Tagen nicht mehr kannte.
+// (pfaenderHolen ebendort) oder die Kette an 30 Tagen kein Pfand dazu kannte.
 // Das zweite ist noetig, denn nicht jedes kommt zurueck: Besteht ein Nachweis
 // einer Faelschung, bekommt es die andere Annahmestelle.
 //
@@ -28,7 +28,7 @@ export interface PfandEintrag {
   betrag: number;
   /** Sekunden: erst danach zahlt die Kette zurueck; 0 = der Token lief zuletzt noch */
   nach: number;
-  /** Sekunden: zuletzt bei der Kette nachgesehen; 0 = noch nie */
+  /** Sekunden: zuletzt bei der Kette nachgesehen oder es versucht; 0 = noch nie. Wer am laengsten nicht dran war, kommt zuerst. */
   zuletzt: number;
   /** wie oft (hoechstens einmal am Tag) die Kette kein Pfand mehr kannte */
   leer: number;

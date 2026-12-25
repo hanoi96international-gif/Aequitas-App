@@ -8,7 +8,7 @@ jest.mock('expo-crypto', () => ({ getRandomBytes: () => new Uint8Array(0) }));
 jest.mock('../config', () => ({ API_BASE: 'https://knoten.test/api' }));
 
 import { QuantenSFehler, adresseVon, pubVon } from '../quantenS';
-import { PFAENDER_JE_RUNDE, PFAND_LEER_TAGE, neu, pfaenderHolen, vergessen, zustandAnzeigen, zustandLesen, zustandSchreiben, type Speicher, type Umgebung } from '../quantenSInhaberin';
+import { PFAENDER_JE_RUNDE, PFAND_LEER_TAGE, ipfandZurueck, neu, pfaenderHolen, pfandHolen, vergessen, zustandAnzeigen, zustandLesen, zustandSchreiben, type Speicher, type Umgebung } from '../quantenSInhaberin';
 import { PFAENDER, PFAENDER_MAX, pfaenderLesen, pfandMerken, pfandSetzen } from '../quantenSPfandListe';
 import { drbg } from '../quantenSPraepTresor';
 
@@ -42,6 +42,8 @@ function welt() {
     bucht: true,
     /** HTTP-Status fuer jede Rueckgabe (sonst entscheidet die Kette) */
     status: 0,
+    /** Mit dieser Regel lehnt die Kette jede faellige Rueckgabe ab. */
+    regel: '',
     netz: new Set<string>(),
     speicher: speicher(),
     ablage: speicher(),
@@ -60,7 +62,12 @@ function welt() {
     expect([url, q]).toEqual([`${API}/quanten-w/s_ipfand_zurueck`, { wallet: '', zeit: 0, quanten_w: { k } }]);
     w.rueckgaben.push(k);
     if (w.status) return antwort(w.status);
-    if (!e?.pfand || !e.nach || w.zeit <= e.nach) return antwort(409);
+    // Der Text wie beim Knoten (handleQuantenW, quantenSIPfandZurueckBescheidLocked).
+    const nein = (regel: string) => antwort(409, { error: `rejected: ${regel}: zu ${k.slice(0, 12)}` });
+    if (!e?.pfand) return nein('quanten_s_pfand_unbekannt');
+    if (!e.nach) return nein('quanten_s_pfand_gebunden');
+    if (w.zeit <= e.nach) return nein('quanten_s_pfand_frist');
+    if (w.regel) return nein(w.regel);
     if (w.bucht) delete e.pfand;
     return antwort(200);
   }) as unknown as typeof fetch;
@@ -113,8 +120,25 @@ describe('Zurueckholen von allein', () => {
     await pfandMerken(w.ablage, K);
     w.kette.set(K, { tot: true, weg: true, pfand: P, nach: w.zeit - 1 });
     expect((await pfaenderHolen(w.u)).geholt).toEqual([K]);
+    // Ob gebucht ist, sieht man dann nur an der Antwort auf eine zweite Anforderung.
     await pfaenderHolen(w.u);
-    expect([await ks(w), w.rueckgaben]).toEqual([[], [K]]);
+    expect([await ks(w), w.rueckgaben]).toEqual([[], [K, K]]);
+  });
+
+  test('N2: angenommen, nie gebucht, und der Knoten zeigt den Token nicht mehr: Das K bleibt, bis die Kette kein Pfand mehr kennt', async () => {
+    const w = welt();
+    w.bucht = false;
+    await pfandMerken(w.ablage, K);
+    w.kette.set(K, { tot: true, weg: true, pfand: P, nach: w.zeit - 1 });
+    for (let i = 0; i < 2 * PFAND_LEER_TAGE; i++) {
+      await pfaenderHolen(w.u);
+      expect(await ks(w)).toEqual([K]);
+      w.zeit += TAG;
+    }
+    w.bucht = true;
+    await pfaenderHolen(w.u);
+    await pfaenderHolen(w.u);
+    expect([w.kette.get(K)!.pfand, await ks(w)]).toEqual([undefined, []]);
   });
 
   test('angenommen, aber nie auf der Kette: Es fordert noch einmal an', async () => {
@@ -141,6 +165,46 @@ describe('Zurueckholen von allein', () => {
     expect((await pfaenderHolen(w.u)).geholt).toEqual([K]);
   });
 
+  test.each(['quanten_s_pfand_gebunden', 'quanten_s_pfand_empfaenger', 'quanten_s_pfand_inaktiv'])('N3: Lehnt die Kette mit %s ab, liegt das Pfand noch: Das K bleibt, auch wenn der Knoten den Token nicht mehr zeigt', async (regel) => {
+    const w = welt();
+    await pfandMerken(w.ablage, K);
+    w.kette.set(K, { tot: true, weg: true, pfand: P, nach: w.zeit - 1 });
+    w.regel = regel;
+    for (let tag = 0; tag < 2 * PFAND_LEER_TAGE; tag++) {
+      await pfaenderHolen(w.u);
+      w.zeit += TAG;
+    }
+    expect((await pfaenderLesen(w.ablage))[0]).toMatchObject({ k: K, leer: 0 });
+    w.regel = '';
+    expect((await pfaenderHolen(w.u)).geholt).toEqual([K]);
+  });
+
+  test('wird eine angenommene Rueckgabe danach abgelehnt, steht das Pfand wieder als offen da', async () => {
+    const w = welt();
+    w.bucht = false;
+    await pfandMerken(w.ablage, K);
+    w.kette.set(K, { tot: true, pfand: P, nach: w.zeit - 1 });
+    expect(await pfaenderHolen(w.u)).toEqual({ geholt: [K], offen: [] });
+    w.regel = 'quanten_s_pfand_gebunden';
+    expect((await pfaenderHolen(w.u)).offen).toMatchObject([{ k: K, betrag: P, geholt: false }]);
+  });
+
+  test('N5: von Hand und von allein zugleich: eine Rueckgabe; danach vergisst die naechste Runde das K', async () => {
+    const w = welt();
+    await pfandMerken(w.ablage, K);
+    w.kette.set(K, { tot: true, pfand: P, nach: w.zeit - 1 });
+    await Promise.all([pfandHolen(w.u, K), pfandHolen(w.u, K), pfaenderHolen(w.u), pfandHolen(w.u, K)]);
+    await pfandHolen(w.u, K); // nicht mehr in der Liste: nichts zu tun
+    expect([w.rueckgaben, await ks(w)]).toEqual([[K], []]);
+    await pfandMerken(w.ablage, K);
+    await expect(pfandHolen(w.u, K)).rejects.toThrow('kennt dieses Pfand nicht');
+    w.kette.set(K, { tot: true, pfand: P, nach: w.zeit });
+    expect(await art(pfandHolen(w.u, K))).toBe('kette');
+    w.netz.add(K);
+    expect(await art(pfandHolen(w.u, K))).toBe('netz');
+    expect((await pfaenderLesen(w.ablage))[0].geholt).toBe(false);
+  });
+
   test('den gebundenen Token im Geraet nimmt es selbst auf, einen ungebundenen nicht', async () => {
     const w = welt();
     await imGeraet(w, K, false);
@@ -161,7 +225,7 @@ describe('Zurueckholen von allein', () => {
     expect((await pfaenderHolen(w.u)).geholt).toEqual([kNr(1)]);
   });
 
-  test('Netzfehler: der Eintrag bleibt, wie er ist, und die uebrigen kommen dran', async () => {
+  test('Netzfehler: der Eintrag bleibt, zaehlt keinen Tag, und die uebrigen kommen dran', async () => {
     const w = welt();
     for (const i of [1, 2, 3]) {
       await pfandMerken(w.ablage, kNr(i));
@@ -169,13 +233,13 @@ describe('Zurueckholen von allein', () => {
     }
     w.netz.add(kNr(1));
     expect((await pfaenderHolen(w.u)).geholt).toEqual([kNr(2), kNr(3)]);
-    expect((await pfaenderLesen(w.ablage))[0]).toEqual({ k: kNr(1), betrag: 0, nach: 0, zuletzt: 0, leer: 0, geholt: false });
+    expect((await pfaenderLesen(w.ablage))[0]).toEqual({ k: kNr(1), betrag: 0, nach: 0, zuletzt: w.zeit, leer: 0, geholt: false });
     w.netz.clear();
     // Auch, wenn erst die Rueckgabe scheitert und der Knoten den Token nicht mehr zeigt: Das ist kein Nein.
     w.status = 503;
     w.kette.get(kNr(1))!.weg = true;
     await pfaenderHolen(w.u);
-    expect((await pfaenderLesen(w.ablage))[0]).toMatchObject({ k: kNr(1), zuletzt: 0, leer: 0 });
+    expect((await pfaenderLesen(w.ablage))[0]).toMatchObject({ k: kNr(1), leer: 0, geholt: false });
     w.status = 0;
     expect((await pfaenderHolen(w.u)).geholt).toEqual([kNr(1)]);
   });
@@ -225,6 +289,77 @@ describe('Angriffe und Fehler', () => {
       w.kette.set(K, { tot: true, pfand: P, nach: w.zeit + 5 });
       expect((await pfaenderHolen(w.u)).offen).toMatchObject([{ k: K, leer: 0 }]);
     }
+  });
+
+  test('M1: nennt ein Knoten eine Frist in ferner Zukunft, fragt es nach acht Tagen wieder', async () => {
+    for (const nach of [Number.MAX_SAFE_INTEGER, 4_000_000_000]) {
+      const w = welt();
+      await pfandMerken(w.ablage, K);
+      const echt = w.zeit + FRIST;
+      w.kette.set(K, { tot: true, pfand: P, nach });
+      await pfaenderHolen(w.u);
+      w.kette.set(K, { tot: true, pfand: P, nach: echt }); // danach wieder ehrlich
+      w.fragen = [];
+      w.zeit += 8 * TAG;
+      await pfaenderHolen(w.u);
+      expect(w.fragen).toEqual([]);
+      w.zeit++;
+      expect((await pfaenderHolen(w.u)).geholt).toEqual([K]);
+    }
+  });
+
+  test('N1: die Liste ist voll, und der Token im Geraet steht nicht darin: Die faelligen kommen trotzdem zurueck, dann ist Platz fuer ihn', async () => {
+    const w = welt();
+    await imGeraet(w, K, true);
+    w.kette.set(K, { pfand: P });
+    for (let i = 1; i <= PFAENDER_MAX; i++) {
+      await pfandMerken(w.ablage, kNr(i));
+      w.kette.set(kNr(i), { tot: true, pfand: P, nach: w.zeit - 1 });
+    }
+    expect((await pfaenderHolen(w.u)).geholt).toHaveLength(PFAENDER_JE_RUNDE);
+    // Erst fordert es alle an, dann vergisst es die ersten, und der Token kommt hinein.
+    for (let i = 0; i < PFAENDER_MAX / PFAENDER_JE_RUNDE + 1; i++) await pfaenderHolen(w.u);
+    expect([w.rueckgaben.length, (await ks(w)).includes(K)]).toEqual([PFAENDER_MAX, true]);
+  });
+
+  test('schreibt die Ablage nicht, ist das ein Fehler und kein "voll"', async () => {
+    const w = welt();
+    await imGeraet(w, K, true);
+    w.ablage.schreiben = async () => { throw new Error('gesperrt'); };
+    await expect(pfaenderHolen(w.u)).rejects.toThrow('gesperrt');
+  });
+
+  test.each([0, 3])('N4: acht Pfaender, die immer scheitern, halten das neunte nicht auf (%i Tage ohne Pfand)', async (leer) => {
+    const w = welt();
+    for (let i = 1; i <= PFAENDER_JE_RUNDE + 1; i++) {
+      await pfandMerken(w.ablage, kNr(i));
+      await pfandSetzen(w.ablage, kNr(i), { k: kNr(i), betrag: P, nach: w.zeit - 1, zuletzt: w.zeit - 2 * TAG, leer, geholt: false });
+      if (i <= PFAENDER_JE_RUNDE) w.netz.add(kNr(i));
+    }
+    const neuntes = kNr(PFAENDER_JE_RUNDE + 1);
+    w.kette.set(neuntes, { tot: true, pfand: P, nach: w.zeit - 1 });
+    expect((await pfaenderHolen(w.u)).geholt).toEqual([]);
+    expect((await pfaenderHolen(w.u)).geholt).toEqual([neuntes]);
+    // Kommt das Netz wieder, sind sie gleich dran, und kein Tag hat gezaehlt.
+    expect((await pfaenderLesen(w.ablage)).filter((e) => e.k !== neuntes).map((e) => e.leer)).toEqual(Array(PFAENDER_JE_RUNDE).fill(leer));
+    w.netz.clear();
+    for (let i = 1; i <= PFAENDER_JE_RUNDE; i++) w.kette.set(kNr(i), { tot: true, pfand: P, nach: w.zeit - 1 });
+    const jetzt = [...(await pfaenderHolen(w.u)).geholt, ...(await pfaenderHolen(w.u)).geholt];
+    expect(jetzt).toHaveLength(PFAENDER_JE_RUNDE);
+  });
+
+  test('nur die Regel quanten_s_pfand_unbekannt heisst: kein Pfand mehr', async () => {
+    const w = welt();
+    w.kette.set(K, {});
+    expect(await ipfandZurueck(w.u, K)).toBe(false);
+    const echt = w.u.fetchFn;
+    for (const error of ['rejected: quanten_s_pfand_frist: quanten_s_pfand_unbekannt', 'quanten_s_pfand_unbekannt', '', 'rejected: quanten_s_pfand_unbekannt_x: y', `${'x'.repeat(300)}rejected: quanten_s_pfand_unbekannt: y`]) {
+      w.u.fetchFn = (async () => ({ ok: false, status: 409, text: async () => JSON.stringify({ error }) })) as unknown as typeof fetch;
+      expect(await art(ipfandZurueck(w.u, K))).toBe('kette');
+    }
+    w.u.fetchFn = (async () => ({ ok: false, status: 503, text: async () => 'rejected: quanten_s_pfand_unbekannt: x' })) as unknown as typeof fetch;
+    expect(await art(ipfandZurueck(w.u, K))).toBe('netz');
+    w.u.fetchFn = echt;
   });
 
   test('ist wirklich keines (mehr) da, vergisst es das K nach PFAND_LEER_TAGE Tagen', async () => {

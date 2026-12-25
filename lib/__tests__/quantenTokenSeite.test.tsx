@@ -88,14 +88,14 @@ jest.mock('@/lib/quantenSInhaberin', () => {
     // P3/P5b: Pfand der Inhaberin.
     pfandVorBindung: (...a: any[]) => (mockPfandVor as any)(...a),
     pfaenderHolen: (...a: any[]) => (mockPfaender as any)(...a),
-    ipfandZurueck: (...a: any[]) => (mockIPfandZurueck as any)(...a),
+    pfandHolen: (...a: any[]) => (mockPfandHolen as any)(...a),
   };
   return new Proxy(ersatz, { get: (z, k: string) => (k in z ? z[k] : echt[k]) });
 });
 const mockVergessen = jest.fn(async (_u: any, _opt?: { verlorenAufraeumen?: boolean }) => {});
 const mockPfandVor = jest.fn(async (_u: any): Promise<any> => ({ noetig: false, betrag: 0 }));
 const mockPfaender = jest.fn(async (_u: any): Promise<any> => ({ geholt: [], offen: [] }));
-const mockIPfandZurueck = jest.fn(async (_u: any, _k: string) => {});
+const mockPfandHolen = jest.fn(async (_u: any, _k: string) => {});
 
 jest.mock('@/lib/quantenSStelle', () => ({
   ...jest.requireActual('@/lib/quantenSStelle'),
@@ -527,7 +527,7 @@ test('Pfand der Inhaberin (P5b): vor der Bindung genannt, nur nach Bestaetigung;
   mockPfaender.mockResolvedValue({ geholt: [], offen: [offen(K, 1000)] });
   root = await zeigen();
   await act(async () => knoepfe(root, 'node.qtPfandZurueckBtn')[0].props.onPress());
-  expect(mockIPfandZurueck.mock.calls[0][1]).toBe(K);
+  expect(mockPfandHolen.mock.calls[0][1]).toBe(K);
   // Von allein zurueckgeholt: Die Seite sagt es, auch ohne Token im Geraet.
   mockZustand.mockResolvedValue(null);
   mockPfaender.mockResolvedValue({ geholt: [K], offen: [] });
