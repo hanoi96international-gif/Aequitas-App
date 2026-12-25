@@ -380,14 +380,16 @@ describe('Angriffe', () => {
     expect(angemeldet()).toEqual(welten.map((_w, i) => (i < ANNAHMEN_JE_RUNDE ? 0 : 1)));
   });
 
-  test('Eine Vorlage an eine andere eigene Wallet bleibt liegen, aber nicht fuer immer', async () => {
-    const { w, g } = await bezahlt();
-    g.schluessel = '34'.repeat(32);
-    g.zeit = FREMD_BIS;
-    expect([await runde(g), await eingang(g), g.anfragen.length]).toEqual([{ fertig: [], offen: [] }, 1, 0]);
-    g.zeit = FREMD_BIS + 1;
-    await runde(g);
-    expect([await eingang(g), w.angemeldet.length]).toEqual([0, 0]);
+  test('Eine Vorlage an eine andere eigene Wallet bleibt liegen, aber nicht fuer immer; eine verstellte Uhr macht es nicht ewig', async () => {
+    for (const richtung of [1, -1]) {
+      const { w, g } = await bezahlt();
+      g.schluessel = '34'.repeat(32);
+      g.zeit = richtung * FREMD_BIS;
+      expect([await runde(g), await eingang(g), g.anfragen.length]).toEqual([{ fertig: [], offen: [] }, 1, 0]);
+      g.zeit = richtung * (FREMD_BIS + 1);
+      await runde(g);
+      expect([await eingang(g), w.angemeldet.length]).toEqual([0, 0]);
+    }
   });
 
   test('Ist der Eingang beschaedigt, wirft die Runde, statt ihn als leer zu lesen', async () => {
