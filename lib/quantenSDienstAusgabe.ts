@@ -797,6 +797,21 @@ export function abbrechen(u: Umgebung, opt?: { verlorenAufraeumen?: boolean; tok
   });
 }
 
+/**
+ * Ist der Token der Ausgabe { zu } auf der Kette beendet? Dann nur ihren Zustand
+ * loeschen und true; Bestellung und Token im Geraet bleiben, wie sie sind. Fuer
+ * die Zahlung (lib/quantenSZahlung.ts), die K kennt und damit allein zu Ende
+ * geht, wenn der Zustand der Inhaberin fehlt.
+ */
+export function beendeteVergessen(u: Umgebung, zu: string): Promise<boolean> {
+  return nacheinander(async () => {
+    const z = await ausgabeLesen(u);
+    if (z?.zu !== zu || z.k === undefined || (await standAufKette(u, z.k))?.tot !== true) return false;
+    await loeschen(u);
+    return true;
+  });
+}
+
 /** Wie aufKette, aber ein K, das fremd belegt ist, ist nicht der eigene Token, auch wenn die Ausgabe noch gelten kann. */
 async function eigenerAufKette(u: Umgebung, z: AusgabeZustand): Promise<boolean> {
   rahmenAus(z); // Passt schon der eigene Zustand nicht, sagt das nichts ueber die Kette: Dann wirft es.
