@@ -1365,18 +1365,39 @@ describe('Ausweg, wenn der Token nicht mehr zu verwenden ist', () => {
     genauEineZahlung(w);
   });
 
-  test('Passt die Zahlung mit den Validatoren nicht in den sicheren Speicher, wird nichts eingereicht, und sie laesst sich abbrechen', async () => {
-    const w = zahlungsWelt();
-    const { api } = w.f.validatoren[0];
-    const lang = `https://v1.test/${'a'.repeat(2048)}`;
-    const innen = w.u.fetchFn;
-    w.u.fetchFn = ((url: string, init?: RequestInit) => innen(url.replace(lang, api), init)) as unknown as typeof fetch;
-    w.f.validatoren[0].api = lang;
-    await freigeben(w);
-    expect(await art(zahlungRunde(w.u, w.z)())).toBe('geraet');
-    expect([(await zahlungLesen(w.u))!.k, w.ausgaben.length, w.guthaben]).toEqual([undefined, 0, 10_000_000]);
-    await zahlungAbbrechen(w.u);
-    expect([(await zahlungLesen(w.u))?.ergebnis, await ausgabeLesen(w.u)]).toEqual(['abgebrochen', null]);
+  test('N4: Passt die Zahlung mit K und den Validatoren nicht mit Reserve in den sicheren Speicher, wird nichts eingereicht, und sie laesst sich abbrechen; passt sie gerade, geht sie bis zum Ende', async () => {
+    const mitApi = (laenge: number): ZWelt => {
+      const w = zahlungsWelt();
+      const { api } = w.f.validatoren[0];
+      const lang = api.padEnd(laenge, 'a');
+      const innen = w.u.fetchFn;
+      w.u.fetchFn = ((url: string, init?: RequestInit) => innen(url.replace(lang, api), init)) as unknown as typeof fetch;
+      w.f.validatoren[0].api = lang;
+      return w;
+    };
+    const eins = mitApi(0);
+    await ausgegeben(eins);
+    const grenze = eins.f.validatoren[0].api.length + 2048 - 256 - eins.u.speicher.daten.get(ZAHLUNG)!.length;
+    for (const zurueck of [false, true]) {
+      const w = mitApi(grenze);
+      await ausgegeben(w);
+      expect(w.u.speicher.daten.get(ZAHLUNG)).toHaveLength(2048 - 256);
+      if (zurueck) {
+        await zahlungZurueckholen(w.u);
+        expect(await bisZurueck(w)).toBe('zurueckgeholt');
+      } else {
+        await bisZugestellt(w, 0);
+        genauEineZahlung(w);
+      }
+    }
+    for (const laenge of [grenze + 1, 4096]) {
+      const w = mitApi(laenge);
+      await freigeben(w);
+      expect(await art(zahlungRunde(w.u, w.z)())).toBe('geraet');
+      expect([(await zahlungLesen(w.u))!.k, w.ausgaben.length, w.guthaben]).toEqual([undefined, 0, 10_000_000]);
+      await zahlungAbbrechen(w.u);
+      expect([(await zahlungLesen(w.u))?.ergebnis, await ausgabeLesen(w.u)]).toEqual(['abgebrochen', null]);
+    }
   });
 
   test('Abgeholt, die App endet vor dem Aufraeumen der Ausgabe, und deren Zustand geht verloren: Nichts bleibt haengen', async () => {

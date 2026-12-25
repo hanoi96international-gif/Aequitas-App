@@ -135,6 +135,8 @@ export const OEFFNUNG_STILL = 3600;
 /** So lange wartet ein Schritt hoechstens auf Bindung oder Wahl; danach kommt der naechste, und Abbrechen und Anzeigen kommen dran. */
 const BINDEN_WARTEN_MS = 60_000;
 const ZAHLUNG_TEXT_MAX = 2048;
+/** Beim Sichern von K muss so viel frei bleiben: fuer die Felder, die danach noch dazukommen. */
+const ZAHLUNG_RESERVE = 256;
 const ID = /^[0-9a-f]{32}$/;
 const HEX64 = /^[0-9a-f]{64}$/;
 const ADRESSE = /^0x[0-9a-f]{40}$/;
@@ -249,9 +251,9 @@ export async function zahlungLesen(u: Umgebung): Promise<Zahlung | null> {
   return z as Zahlung;
 }
 
-async function schreiben(u: Umgebung, z: Zahlung): Promise<Zahlung> {
+async function schreiben(u: Umgebung, z: Zahlung, reserve = 0): Promise<Zahlung> {
   const roh = JSON.stringify(z);
-  if (roh.length > ZAHLUNG_TEXT_MAX) fehler('Zahlung zu gross fuer den Speicher', 'geraet');
+  if (roh.length > ZAHLUNG_TEXT_MAX - reserve) fehler('Zahlung zu gross fuer den Speicher', 'geraet');
   await u.speicher.schreiben(ZAHLUNG, roh, false);
   return z;
 }
@@ -392,7 +394,9 @@ export function zahlungSchritt(u: Umgebung, w: ZahlungWege): Promise<ZahlungSchr
 async function ausgabeMerken(u: Umgebung, z: Zahlung, a: AusgabeZustand): Promise<Zahlung> {
   const bestellung = bestellungMerkmal(a.bestellung?.basen_verschluesselt?.map(basenHash)) ?? z.bestellung;
   if (bestellung === z.bestellung && a.k === z.k && z.ende === undefined) return z;
-  return schreiben(u, { ...z, bestellung, k: a.k, validatoren: a.k === undefined ? undefined : a.validatoren.map(({ adresse, api }) => ({ adresse, api })), ende: undefined });
+  const validatoren = a.k === undefined ? undefined : a.validatoren.map(({ adresse, api }) => ({ adresse, api }));
+  // Ist K neu, ist noch nichts eingereicht: Reicht der Platz nicht, laesst sich die Zahlung noch abbrechen.
+  return schreiben(u, { ...z, bestellung, k: a.k, validatoren, ende: undefined }, a.k === z.k ? 0 : ZAHLUNG_RESERVE);
 }
 
 /** Soll fuer diese Zahlung nichts mehr eingereicht werden? Dann das Ergebnis, mit dem sie endet, sonst null. */
