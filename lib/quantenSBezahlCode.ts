@@ -56,6 +56,19 @@ export function codeLesen(roh: unknown): BezahlCode | null {
   }
 }
 
+/** Ein eingetippter Betrag in AEQ als Mikro-AEQ, ohne Rundung; null: keiner, zu klein oder zu genau. */
+export function betragLesen(text: string): number | null {
+  const m = /^([0-9]{1,9})(?:[.,]([0-9]{1,6}))?$/.exec(text.trim());
+  const mikro = m ? Number(m[1]) * 1_000_000 + Number((m[2] ?? '').padEnd(6, '0')) : 0;
+  return betragGut(mikro) ? mikro : null;
+}
+
+/** Mikro-AEQ genau, ohne Nullen am Ende (aeqText in lib/quantenW.ts rundet). */
+export function aeqGenau(mikro: number): string {
+  const rest = String(mikro % 1_000_000).padStart(6, '0').replace(/0+$/, '');
+  return `${Math.floor(mikro / 1_000_000)}${rest && `.${rest}`} AEQ`;
+}
+
 /** Die eigene Wallet als empfangende Stelle, wenn die App ihren Schluessel schon kennt; sonst null. Fragt nie. */
 export async function eigeneStelle(ablage: Speicher, wallet: string): Promise<Stelle | null> {
   const schluessel = await ablage.lesen(EIGENER_SCHLUESSEL);

@@ -5,7 +5,7 @@ jest.mock('../config', () => ({ API_BASE: 'https://knoten.test/api' }));
 import { ethers } from 'ethers';
 import { DECKUNG_MIN } from '../quantenSAusgeber';
 import { WalletGesperrt } from '../quantenSAutomatik';
-import { CODE_MAX, EIGENER_SCHLUESSEL, codeLesen, codeText, eigeneStelle, eigeneStelleMerken } from '../quantenSBezahlCode';
+import { CODE_MAX, EIGENER_SCHLUESSEL, aeqGenau, betragLesen, codeLesen, codeText, eigeneStelle, eigeneStelleMerken } from '../quantenSBezahlCode';
 
 const wallet = (n: number) => {
   const privat = '0x' + String(n).repeat(64).slice(0, 64);
@@ -85,4 +85,12 @@ test('Nie ein fremder Schluessel: nicht nach einem Wechsel der Wallet, nicht bes
   await expect(eigeneStelleMerken(s, A.stelle.adresse, { entsperren: async () => ({ privateKey: B.privat }) })).rejects.toThrow('gehoert nicht');
   await expect(eigeneStelleMerken(s, A.stelle.adresse, { entsperren: async () => { throw new WalletGesperrt(); } })).rejects.toThrow(WalletGesperrt);
   expect(s.daten.size).toBe(0);
+});
+
+test('Ein eingetippter Betrag wird genau gelesen und gezeigt, nie gerundet', () => {
+  const gut: [string, number, string][] = [['1', 1_000_000, '1 AEQ'], [' 12,5 ', 12_500_000, '12.5 AEQ'], ['1.000001', 1_000_001, '1.000001 AEQ'], ['0100.10', 100_100_000, '100.1 AEQ'], ['999999999.999999', 999_999_999_999_999, '999999999.999999 AEQ']];
+  for (const [text, mikro, zeigt] of gut) expect([betragLesen(text), aeqGenau(mikro)]).toEqual([mikro, zeigt]);
+  for (const x of ['', ' ', '0', '0,999999', '1,0000001', '1.', '.5', '1,2,3', '1.000,5', '1e3', '+1', '-1', '١', '1 0', '1000000000', 'NaN', '9'.repeat(400)]) expect([x, betragLesen(x)]).toEqual([x, null]);
+  // Jeder gelesene Betrag passt in den Code und kommt genauso wieder heraus.
+  for (const [, mikro] of gut) expect(codeLesen(codeText({ an: A.stelle, betrag: mikro }))).toEqual({ an: A.stelle, betrag: mikro });
 });
