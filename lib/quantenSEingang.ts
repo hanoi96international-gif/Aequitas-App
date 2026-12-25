@@ -111,8 +111,8 @@ function eingangAus(roh: string): { gut: EingangEintrag[]; heil: boolean } {
   }
   if (!Array.isArray(o)) return { gut: [], heil: false };
   const gesehen = new Set<string>();
-  const gut = o.slice(0, EINGANG_MAX).map(eintragAus).filter((e): e is EingangEintrag => {
-    const schl = e && `${e.an}|${e.von}|${e.k}`;
+  const gut = o.slice(0, EINGANG_MAX).map(eintragAus).filter((ein): ein is EingangEintrag => {
+    const schl = ein && `${ein.an}|${ein.von}|${ein.k}`;
     if (!schl || gesehen.has(schl)) return false;
     gesehen.add(schl);
     return true;
