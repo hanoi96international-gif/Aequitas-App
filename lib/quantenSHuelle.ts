@@ -1,5 +1,6 @@
 // Quantengeld Weg B (B4b-4b, Teil 3): die Hülle der Nachrichten zwischen
-// Präparatorinnen, Ausgeber und Inhaberin über den Briefkasten der Knoten.
+// Präparatorinnen, Ausgeber und Inhaberin über den Briefkasten der Knoten, und
+// die Hülle der Vorlage beim Bezahlen (lib/quantenSEingang.ts).
 //
 // Der Knoten ist nicht vertrauenswürdig: Er sieht nur Chiffrat, und was er
 // über den Absender sagt (`von` beim Abholen), zählt nicht. Darum trägt jede
@@ -48,8 +49,12 @@ export const OFFEN_MAX = 32;
 export const OFFEN_BYTES_MAX = 8 * 1024 * 1024;
 export const GESEHEN_MAX = 16384;
 
-/** Was über die Hülle läuft (B4b-4b; `paket` vom Ausgeber an die Inhaberin, B4b-4c-2f): nichts sonst wird angenommen. */
-export const ARTEN = ['auftrag', 'antwort', 'buendel', 'bestaetigung', 'oeffnung', 'paket'] as const;
+/**
+ * Was über die Hülle läuft: nichts sonst wird angenommen. Weg B (B4b-4b): die
+ * ersten fünf, `paket` vom Ausgeber an die Inhaberin (B4b-4c-2f). `vorlage`
+ * (QA3b): von der Person, die bezahlt, an die, die empfängt.
+ */
+export const ARTEN = ['auftrag', 'antwort', 'buendel', 'bestaetigung', 'oeffnung', 'paket', 'vorlage'] as const;
 export type Art = (typeof ARTEN)[number];
 
 const ADRESSE = /^0x[0-9a-f]{40}$/;
