@@ -18,7 +18,7 @@ import { ANTWORT, BESTAETIGUNG, RAHMEN, bestellPfand, losRunde, vergessen, zusta
 import { ANTWORTEN_MAX, antwortenStand, rahmenPruefen, auftraegeSenden, auftragBauen, beauftragen, ausgeben, bestaetigenAnfrageBauen, paketSenden, bestaetigungenAnfordern, bestaetigungenStand, sAusgabeNachricht, type Rahmen } from '../quantenSAusgeberRunde';
 import { EINGANG, eingangLesen } from '../quantenSEingang';
 import { Zusammensetzer, einpacken, oeffnen, type Nachricht } from '../quantenSHuelle';
-import { PAKET_GESEHEN, PAKET_NACH, einloesen, neuWegB, zustandLesen as inhaberinZustand, type Speicher, type Umgebung } from '../quantenSInhaberin';
+import { PAKET_GESEHEN, PAKET_NACH, einloesen, neu as neuInhaberin, neuWegB, vergessen as vergessenInhaberin, zustandLesen as inhaberinZustand, type Speicher, type Umgebung } from '../quantenSInhaberin';
 import { ANNAHME as STELLE_ANNAHME, ANTWORT as STELLE_ANTWORT, PAKET as STELLE_PAKET, annahmeWegBStand, annehmenWegB, oeffnungenAnfordern, oeffnungenSammeln } from '../quantenSStelleWegB';
 import { paketAbholen } from '../quantenSInhaberinPaket';
 import { runde, type Messer, type PraepUmgebung } from '../quantenSPraepAblauf';
@@ -837,6 +837,64 @@ describe('B4b-4c-2f: Paket an die Inhaberin', () => {
     // Die falschen sind erledigt (quittiert); das echte Paket wird angenommen -- auch von einem anderen Absender wäre es gültig.
     await paketSenden(w.ua, wallet(AUSGEBER));
     expect((await paketAbholen(w.ui)).stand).toBe('angenommen');
+  });
+
+  /** Bei der ersten Abfrage des Briefkastens laeuft erst f. */
+  const dazwischen = (ui: Umgebung, f: () => Promise<unknown>): Umgebung => {
+    let einmal = true;
+    return {
+      ...ui,
+      fetchFn: (async (url: string, init?: RequestInit) => {
+        if (einmal && url.includes('/briefkasten/')) {
+          einmal = false;
+          await f();
+        }
+        return ui.fetchFn(url, init);
+      }) as typeof fetch,
+    };
+  };
+
+  test('Missbrauch: Waehrend des Abholens vergessen und neu bestellt -- die neue Bestellung bleibt unberuehrt', async () => {
+    const w = await bisAusgegeben();
+    await paketSenden(w.ua, wallet(AUSGEBER));
+    let neue: unknown;
+    const u = dazwischen(w.ui, async () => {
+      await vergessenInhaberin(w.ui);
+      await neuInhaberin(w.ui, N, 1, INHABERIN_STELLEN);
+      neue = [...w.sp.daten, ...w.ab.daten];
+    });
+    await expect(paketAbholen(u)).rejects.toThrow('nicht mehr im Geraet');
+    expect([...w.sp.daten, ...w.ab.daten]).toEqual(neue);
+    // Quittiert ist nichts: Der Brief liegt noch da.
+    expect(w.k.kasten.filter((b) => b.an === w.best.inhaberin).length).toBeGreaterThan(0);
+  });
+
+  test('Zwei Abrufe zugleich: Der zweite ueberschreibt die Maske einer inzwischen gebundenen Annahme nicht', async () => {
+    const w = await bisAusgegeben();
+    await paketSenden(w.ua, wallet(AUSGEBER));
+    const briefe = [...w.k.kasten];
+    let maske: number | undefined;
+    const u = dazwischen(w.ui, async () => {
+      expect((await paketAbholen(w.ui)).stand).toBe('angenommen');
+      await einloesen(w.ui, 0);
+      maske = (await inhaberinZustand(w.ui))!.z;
+      for (const b of briefe) if (!w.k.kasten.includes(b)) w.k.kasten.push(b); // der erste Abruf quittierte erst danach
+      w.ab.daten.delete(PAKET_GESEHEN);
+    });
+    expect((await paketAbholen(u)).stand).toBe('angenommen');
+    expect([typeof maske, (await inhaberinZustand(w.ui))!.z]).toEqual(['number', maske]);
+  });
+
+  test('Scheitert das Sichern des Tokens, ist der Brief nicht erledigt: Beim naechsten Mal klappt es', async () => {
+    const w = await bisAusgegeben();
+    await paketSenden(w.ua, wallet(AUSGEBER));
+    const { schreiben } = w.sp;
+    w.sp.schreiben = async () => {
+      throw new Error('Speicher voll');
+    };
+    await expect(paketAbholen(w.ui)).rejects.toThrow('Speicher voll');
+    w.sp.schreiben = schreiben;
+    expect(await paketAbholen(w.ui)).toEqual({ stand: 'angenommen', k: K, n: N });
   });
 
   test('Missbrauch: Paket vor der Ausgabe wird nicht gesendet; Token auf der Kette passt nicht -- nicht angenommen', async () => {

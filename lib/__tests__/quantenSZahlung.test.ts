@@ -10,10 +10,10 @@ jest.mock('../config', () => ({ API_BASE: 'https://knoten.test/api' }));
 import { ethers } from 'ethers';
 import { QuantenSFehler, adresseVon, bindenNachricht, pubVon, unterschreiben, unterschriftVon, vorlageText, wahlNachricht } from '../quantenS';
 import { bedarfFuer, pfandFuer } from '../quantenSDeckung';
-import { NICHT_MEHR, ausgabeLesen, ausgabeSchritt, beginnen } from '../quantenSDienstAusgabe';
+import { NICHT_MEHR, abbrechen, ausgabeLesen, ausgabeSchritt, beginnen } from '../quantenSDienstAusgabe';
 import { oeffnen } from '../quantenSHuelle';
 import { PFAENDER, PFAENDER_MAX, pfaenderLesen, pfandMerken } from '../quantenSPfandListe';
-import { SCHLUESSEL, einloesen, ipfandNachricht, neu, vergessen, zustandAnzeigen, zustandLesen, type Speicher } from '../quantenSInhaberin';
+import { AUSGABE_ANKER, SCHLUESSEL, einloesen, ipfandNachricht, neu, vergessen, zustandAnzeigen, zustandLesen, type Speicher } from '../quantenSInhaberin';
 import {
   ENDE_PRUEFEN,
   FREIGABE_GILT,
@@ -700,6 +700,177 @@ describe('Angriffe', () => {
   });
 });
 
+const takte = async (): Promise<void> => {
+  for (let i = 0; i < 30; i++) await new Promise((r) => setImmediate(r));
+};
+
+describe('Nachpruefung von #250', () => {
+  const eigeneStellen: typeof STELLEN = [AN, { adresse: adresseVon(AUSGEBER), schluessel: pubVon(AUSGEBER) }];
+  /** Bestellung im Geraet: ihre Basen und der Schluessel der Inhaberin. */
+  const bestellung = async (w: ZWelt) => [(await zustandLesen(w.u))?.basenHash, w.u.speicher.daten.get(SCHLUESSEL)];
+
+  test('N4: Eine Bestellung, die gerade entsteht, raeumt die endende Zahlung nicht weg', async () => {
+    const w = zahlungsWelt();
+    await bis(w, 'zugestellt');
+    const k = token(w).k;
+    w.kette.set(k, { k, tot: true, urteil: 'eingeloest' });
+    expect((await zahlungSchritt(w.u, w.z)).weiter).toBe('warten');
+    w.zeit += ENDE_PRUEFEN;
+    await vergessen(w.u);
+    // neu wartet noch auf den Schluessel des Validators, waehrend die Zahlung aufraeumt.
+    const innen = w.u.fetchFn;
+    let weiter = () => {};
+    const tor = new Promise<void>((r) => (weiter = r));
+    w.u.fetchFn = (async (url: string, init?: RequestInit) => {
+      if (url.endsWith('/validator/schluessel')) await tor;
+      return innen(url, init);
+    }) as typeof fetch;
+    const neue = neu(w.u, 1104, 1, STELLEN, w.f.validatoren);
+    await takte();
+    const ende = zahlungSchritt(w.u, w.z);
+    await takte();
+    weiter();
+    const { inhaberin } = await neue;
+    expect((await ende).stand).toBe('beendet');
+    const [basen, schl] = await bestellung(w);
+    expect([basen?.length, adresseVon(schl as string)]).toEqual([1, inhaberin]);
+  });
+
+  test('N4: abbrechen raeumt nur seine Bestellung weg, nicht die, die von Hand an ihre Stelle trat', async () => {
+    const w = zahlungsWelt();
+    await beginnen(w.u, w.w, { ...w.f, stellen: eigeneStellen });
+    await ausgabeSchritt(w.u, w.w);
+    const alte = await bestellung(w);
+    // Sobald die Ausgabe geloescht ist, darf die Person die Bestellung vergessen und eine neue anlegen.
+    const { loeschen } = w.u.speicher;
+    let neue: Promise<unknown> | null = null;
+    w.u.speicher.loeschen = async (key) => {
+      await loeschen(key);
+      if (key === AUSGABE_ANKER) neue ??= Promise.all([vergessen(w.u), neu(w.u, 1104, 1, eigeneStellen, w.f.validatoren)]);
+    };
+    await abbrechen(w.u);
+    await neue;
+    const da = await bestellung(w);
+    expect(neue).not.toBeNull();
+    expect([typeof alte[1], typeof da[1], da[1] === alte[1], await ausgabeLesen(w.u)]).toEqual(['string', 'string', false, null]);
+  });
+
+  test('Die Reihe: zwei Bestellungen zugleich, und vergessen waehrend einer Bestellung: Zustand und Schluessel gehoeren immer zusammen', async () => {
+    const w = zahlungsWelt();
+    const [a, b] = await Promise.allSettled([1, 2].map(() => neu(w.u, 1104, 1, STELLEN, w.f.validatoren)));
+    expect([a.status, b.status]).toEqual(['fulfilled', 'rejected']);
+    expect(adresseVon(w.u.speicher.daten.get(SCHLUESSEL)!)).toBe((a as PromiseFulfilledResult<{ inhaberin: string }>).value.inhaberin);
+
+    const x = zahlungsWelt();
+    const { schreiben } = x.u.speicher;
+    let weg: Promise<void> | null = null;
+    x.u.speicher.schreiben = async (key, v, g) => {
+      await schreiben(key, v, g);
+      if (key !== SCHLUESSEL) return;
+      weg = vergessen(x.u);
+      await takte();
+    };
+    await neu(x.u, 1104, 1, STELLEN, x.f.validatoren);
+    await weg;
+    expect([await zustandAnzeigen(x.u), x.u.speicher.daten.has(SCHLUESSEL)]).toEqual([null, false]);
+  });
+
+  test('Ein Rest ohne Anker bleibt, wenn diese Zahlung keine Bestellung hatte', async () => {
+    const w = zahlungsWelt();
+    await freigeben(w);
+    const z = JSON.parse(w.u.speicher.daten.get(ZAHLUNG)!);
+    await zahlungAbbrechen(w.u);
+    await neu(w.u, 1104, 1, STELLEN, w.f.validatoren);
+    w.u.speicher.daten.delete('aequitas.quantenS.inhaberin.anker');
+    const da = [w.u.speicher.daten.get(SCHLUESSEL), ...w.u.ablage.daten.keys()];
+    w.u.speicher.daten.set(ZAHLUNG, JSON.stringify({ ...z, stand: 'aufgeben', ergebnis: 'abgebrochen' }));
+    expect((await zahlungSchritt(w.u, w.z)).ergebnis).toBe('abgebrochen');
+    expect([w.u.speicher.daten.get(SCHLUESSEL), ...w.u.ablage.daten.keys()]).toEqual(da);
+    await expect(zustandAnzeigen(w.u)).rejects.toThrow('Anker fehlt');
+  });
+
+  test('Abgebrochen gleich nach der Bestellung, und die App endet an jedem Loeschen: Danach ist das Geraet frei', async () => {
+    // Die Bestellung liegt im Geraet, die Zahlung kennt ihr Merkmal noch nicht.
+    const bestellt = async () => {
+      const w = zahlungsWelt();
+      await freigeben(w);
+      await zahlungSchritt(w.u, w.z);
+      expect([(await zahlungLesen(w.u))?.bestellung, w.u.speicher.daten.has(SCHLUESSEL)]).toEqual([undefined, true]);
+      return w;
+    };
+    const zahl = await bestellt();
+    const ab = zahl.loeschzahl;
+    await zahlungAbbrechen(zahl.u);
+    expect(zahl.loeschzahl - ab).toBeGreaterThan(3);
+    for (let nr = ab + 1; nr <= zahl.loeschzahl; nr++) {
+      const w = await bestellt();
+      w.loeschfehler = nr;
+      await expect(zahlungAbbrechen(w.u)).rejects.toThrow('App beendet');
+      expect([nr, await zahlungRunde(w.u, w.z)()]).toEqual([nr, 'fertig']);
+      expect([nr, (await zahlungLesen(w.u))?.ergebnis, await zustandAnzeigen(w.u), await ausgabeLesen(w.u), w.u.speicher.daten.has(SCHLUESSEL)]).toEqual([nr, 'abgebrochen', null, null, false]);
+      await freigeben(w);
+    }
+  });
+
+  test('Beginnt waehrend der Freigabe von Hand eine Ausgabe, scheitert die Freigabe und laesst sie stehen', async () => {
+    const w = zahlungsWelt();
+    // Zwischen dem Blick auf das Geraet und dem Sichern der Zahlung.
+    const { schreiben } = w.u.speicher;
+    let fremd = '';
+    w.u.speicher.schreiben = async (key, v, g) => {
+      if (key === ZAHLUNG && !fremd) {
+        fremd = 'beginnt';
+        await beginnen(w.u, w.w, { ...w.f, stellen: eigeneStellen });
+        await ausgabeSchritt(w.u, w.w);
+        fremd = w.u.speicher.daten.get(SCHLUESSEL)!;
+      }
+      return schreiben(key, v, g);
+    };
+    expect(await art(freigeben(w))).toBe('reihenfolge');
+    expect([await zahlungLesen(w.u), (await ausgabeLesen(w.u))?.stand, w.u.speicher.daten.get(SCHLUESSEL)]).toEqual([null, 'vormerken', fremd]);
+  });
+
+  test('Eine Ausgabe mit derselben Kennung, aber dem Geld einer anderen Wallet gilt nicht als eigene', async () => {
+    const w = zahlungsWelt();
+    await freigeben(w);
+    const z = w.u.speicher.daten.get(ZAHLUNG)!;
+    await zahlungAbbrechen(w.u);
+    const wallet = { entsperren: async () => ({ privateKey: '0x' + '33'.repeat(32) }) } as unknown as ZahlungWege['wallet'];
+    await beginnen(w.u, { ...w.w, wallet }, { ...w.f, stellen: eigeneStellen, zu: JSON.parse(z).id });
+    w.u.speicher.daten.set(ZAHLUNG, z);
+    expect(await art(zahlungSchritt(w.u, w.z))).toBe('reihenfolge');
+  });
+
+  test('Aendert sich der Schluessel, waehrend er gelesen wird, gilt der gelesene nicht weiter', async () => {
+    const w = zahlungsWelt();
+    const m = mitGemerktemSchluessel(w.u);
+    await neu(w.u, 1104, 1, STELLEN, w.f.validatoren);
+    const erster = w.u.speicher.daten.get(SCHLUESSEL)!;
+    const { lesen } = w.u.speicher;
+    let einmal = true;
+    w.u.speicher.lesen = async (key) => {
+      const r = await lesen(key);
+      if (key === SCHLUESSEL && einmal) {
+        einmal = false;
+        await vergessen(w.u);
+        await neu(w.u, 1104, 1, STELLEN, w.f.validatoren);
+      }
+      return r;
+    };
+    expect(await m.u.speicher.lesen(SCHLUESSEL)).toBe(erster);
+    const zweiter = w.u.speicher.daten.get(SCHLUESSEL)!;
+    expect([await m.u.speicher.lesen(SCHLUESSEL), zweiter === erster]).toEqual([zweiter, false]);
+
+    // Ebenso, wenn neu einen Schluessel ersetzt, der ohne Bestellung liegen blieb.
+    const x = zahlungsWelt();
+    const n = mitGemerktemSchluessel(x.u);
+    x.u.speicher.daten.set(SCHLUESSEL, '77'.repeat(32));
+    expect(await n.u.speicher.lesen(SCHLUESSEL)).toBe('77'.repeat(32));
+    await neu(x.u, 1104, 1, STELLEN, x.f.validatoren);
+    expect(await n.u.speicher.lesen(SCHLUESSEL)).toBe(x.u.speicher.daten.get(SCHLUESSEL));
+  });
+});
+
 describe('Pruefung von #250', () => {
   const eigeneStellen: typeof STELLEN = [AN, { adresse: adresseVon(AUSGEBER), schluessel: pubVon(AUSGEBER) }];
   const schluesselDa = (w: ZWelt) => w.u.speicher.daten.has(SCHLUESSEL);
@@ -856,11 +1027,37 @@ describe('Pruefung von #250', () => {
     expect([(await zahlungLesen(w.u))?.ergebnis, (await ausgabeLesen(w.u))?.stand, schluesselDa(w)]).toEqual(['abgebrochen', 'eingereicht', true]);
   });
 
+  /** Jede neu gewuerfelte Maske ist die andere: Eine ueberschriebene faellt immer auf. */
+  function wechselnd(w: ZWelt): void {
+    const { zufall } = w.u;
+    let bit = 0;
+    w.u.zufall = (n) => (n === 1 ? Uint8Array.of((bit ^= 1)) : zufall(n));
+  }
+
+  test('M4: Band ihn waehrend der eigenen Abfrage ein anderer Aufruf, gilt dessen Maske', async () => {
+    const w = zahlungsWelt();
+    await bis(w, 'bezahlen');
+    wechselnd(w);
+    const innen = w.u.fetchFn;
+    let erste = true;
+    let andere: unknown;
+    w.u.fetchFn = (async (url: string, init?: RequestInit) => {
+      if (erste && url.includes('/note?k=')) {
+        erste = false;
+        andere = await vonHand(w, 0);
+      }
+      return innen(url, init);
+    }) as typeof fetch;
+    expect(await vonHand(w, 0)).toEqual(andere);
+    expect([w.gebunden.length, w.gewaehlt.length, token(w).c]).toEqual([1, 1, (await zustandLesen(w.u))!.z]);
+  });
+
   test('M4: Zahlung und Token-Seite binden zugleich, um beliebig viele Takte versetzt: eine Maske, und der Token bleibt einloesbar', async () => {
     let zusammen = 0;
     for (let takte = 0; takte <= 60; takte += 4) {
       const w = zahlungsWelt();
       await bis(w, 'bezahlen');
+      wechselnd(w);
       const a = zahlungSchritt(w.u, w.z).catch((e) => e);
       for (let i = 0; i < takte; i++) await Promise.resolve();
       const b = vonHand(w, 0).catch((e) => e);

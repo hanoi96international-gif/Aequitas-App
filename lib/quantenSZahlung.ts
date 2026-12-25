@@ -46,9 +46,12 @@
 //
 // WANN EIN TOKEN ALS BEENDET GILT: Erst wenn der Knoten es ueber ENDE_PRUEFEN
 // Sekunden hinweg sagt, loescht das Geraet Schluessel und Vorlage; eine einzelne
-// falsche Antwort kostet nichts. Einen Token, den dieses Geraet nie gebunden hat,
-// kann die Kette nicht beenden (anmelden geht erst nach Bindung und Wahl). Sagt
-// der Knoten es trotzdem, ist das ein Fehler, und nichts wird geloescht.
+// falsche Antwort kostet nichts. Hat das Geraet fuer den Token noch keine Maske
+// gewuerfelt, ist er sicher nicht gebunden, und die Kette kann ihn nicht beenden
+// (anmelden geht erst nach Bindung und Wahl). Sagt der Knoten es trotzdem, ist das
+// ein Fehler, und nichts wird geloescht. Danach muss das Geraet dem Knoten
+// glauben: Verschluckt er eine Bindung und sagt dann ENDE_PRUEFEN lang, der Token
+// sei beendet, loescht es den Schluessel eines Tokens, der noch lebt.
 //
 // DAS PFAND kommt nicht mit dem Ende der Zahlung zurueck, sondern sieben Tage
 // spaeter. Sein K steht dann in der Liste der Pfaender
@@ -348,7 +351,7 @@ async function ausgeben(u: Umgebung, w: ZahlungWege, vorher: Zahlung): Promise<Z
   if (z.k !== undefined) return tokenDa(u, z);
   const vorueber = await abgelaufen(u, z);
   if (vorueber || z.versuche >= VERSUCHE_MAX) return aufgebenMit(u, z, vorueber ? 'abgelaufen' : 'gescheitert');
-  if (z.versuche > 0) await resteWeg(u, z, await inhaberinLesen(u));
+  if (z.versuche > 0) await resteWeg(u, z);
   await ausgabeBeginnen(u, w, z, await schluesselVon(w, z.ausgeber));
   return { stand: 'ausgabe', weiter: 'sofort' };
 }
@@ -473,23 +476,25 @@ async function inhaberinZustand(u: Umgebung): Promise<Zustand | null> {
  * Was die Zahlung im Geraet der Inhaberin zurueckliess, wegraeumen: die
  * Bestellung einer Ausgabe, die nichts gebunden hat, oder den Token z.k, der auf
  * der Kette beendet ist (das prueft vergessen noch einmal). Etwas anderes bleibt,
- * auch ein Token, den dieses Geraet nie gebunden hat: Er kann nicht beendet
- * sein, auch wenn der Knoten ihn nicht kennt; was mit ihm geschieht, entscheidet
- * die Person auf der Token-Seite.
+ * auch ein Token, fuer den dieses Geraet noch keine Maske hat, den es also nie
+ * gebunden hat: Er kann nicht beendet sein, auch wenn der Knoten ihn nicht kennt;
+ * was mit ihm geschieht, entscheidet die Person auf der Token-Seite.
  * i = null: Es gibt keinen lesbaren Zustand. Endete die App mitten in vergessen,
- * liegt noch ein Rest ohne Anker da, der jede neue Bestellung sperrt. Hatte diese
- * Zahlung eine Bestellung, ist er von ihr, denn bei der Freigabe war das Geraet
- * leer. Darum ohne Rueckfrage.
+ * liegt noch ein Rest ohne Anker da, der jede neue Bestellung sperrt; nach einer
+ * Neuinstallation ist er nicht wiederherzustellen. Hatte diese Zahlung eine
+ * Bestellung, ist er von ihr, denn bei der Freigabe war das Geraet leer. Darum
+ * ohne Rueckfrage. Entschieden wird in der Reihe (vergessen mit nur): Eine
+ * Bestellung, die inzwischen von Hand entstand, bleibt.
  */
-async function resteWeg(u: Umgebung, z: Zahlung, i: Zustand | null): Promise<void> {
-  const eigen = !i ? z.bestellung !== undefined : i.k === undefined ? gehoertDazu(i, z) : i.k === z.k && i.z !== undefined;
-  if (eigen) await vergessen(u, { verlorenAufraeumen: true });
+async function resteWeg(u: Umgebung, z: Zahlung): Promise<void> {
+  const eigen = (i: Zustand | null): boolean => (!i ? z.bestellung !== undefined : i.k === undefined ? gehoertDazu(i, z) : i.k === z.k && i.z !== undefined);
+  await vergessen(u, { verlorenAufraeumen: true, nur: eigen });
 }
 
 /** Der Token ist auf der Kette beendet: sein K fuer das Pfand merken (auch wenn vom Token im Geraet nichts mehr zu lesen ist), das Geraet fuer die naechste Zahlung freimachen, dann das Ergebnis sichern. */
 async function beenden(u: Umgebung, z: Zahlung, ergebnis: ZahlungErgebnis): Promise<ZahlungSchritt> {
   await pfandMerken(ablageVon(u), z.k!);
-  await resteWeg(u, z, await inhaberinZustand(u));
+  await resteWeg(u, z);
   await ablageVon(u).loeschen(ZAHLUNG_VORLAGE);
   await schreiben(u, { ...z, stand: 'beendet', ergebnis });
   return { stand: 'beendet', weiter: 'fertig', k: z.k, ergebnis };
@@ -509,7 +514,7 @@ async function aufgeben(u: Umgebung, vorher: Zahlung): Promise<ZahlungSchritt> {
     if (i && i.k === undefined && bestellungVon(a, i)) z = await schreiben(u, { ...z, bestellung: bestellungMerkmal(i.basenHash) });
     await abbrechen(u, { zu: z.id });
   }
-  await resteWeg(u, z, await inhaberinLesen(u));
+  await resteWeg(u, z);
   await schreiben(u, { ...z, stand: 'beendet' });
   return { stand: 'beendet', weiter: 'fertig', ergebnis: z.ergebnis };
 }

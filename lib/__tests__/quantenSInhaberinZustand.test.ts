@@ -1087,6 +1087,7 @@ describe('Nr. 140 Teil 1: feste Codes der Lesefehler', () => {
         "lib/quantenSInhaberinPaket.ts|'Zaehler beschaedigt'|'geraet'",
         "lib/quantenSInhaberinPaket.ts|'es gibt schon einen anderen angenommenen Token'|'reihenfolge'",
         "lib/quantenSInhaberinPaket.ts|'keine Bestellung in Weg B'|'reihenfolge'",
+        "lib/quantenSInhaberinPaket.ts|'die Bestellung liegt nicht mehr im Geraet'|'reihenfolge'",
         "lib/quantenSInhaberinPaket.ts|'ohne Ablage kein Weg B'|'geraet'",
         "lib/quantenSNachweis.ts|'BEFUND: die offengelegte Praeparation ergibt nicht die Wurzel der Ausgabe'|'pruefung'",
         "lib/quantenSNachweis.ts|'BEFUND: die offengelegten Salze ergeben nicht die Proben der Ausgabe'|'pruefung'",

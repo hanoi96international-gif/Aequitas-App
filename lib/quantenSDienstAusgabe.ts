@@ -783,7 +783,8 @@ export function abbrechen(u: Umgebung, opt?: { verlorenAufraeumen?: boolean; tok
       }
     }
     await loeschen(u);
-    if (da && !abgeholt && bestellungVon(z, da)) await vergessen(u);
+    const ausgabe = z;
+    await vergessen(u, { nur: (i) => i !== null && i.k === undefined && bestellungVon(ausgabe, i) });
   });
 }
 

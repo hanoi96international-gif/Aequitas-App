@@ -142,6 +142,19 @@ describe('App als Inhaberin: Ablauf', () => {
 });
 
 describe('App als Inhaberin: Missbrauch', () => {
+  test('vergessen waehrend des Abholens wartet und loescht den abgeholten Token nicht', async () => {
+    const w = welt();
+    await bestellt(w);
+    let weg: Promise<unknown> | null = null;
+    w.antwort = (url) => {
+      if (url.includes('/validator/fuer-inhaberin')) weg ??= vergessen(w.u).then(() => 'geloescht', (e: Error) => e.message);
+      return null;
+    };
+    await abholen(w.u, V.k, VAL);
+    expect(await weg).toContain('steht noch auf der Kette');
+    expect(await einloesen(w.u, V.stelle)).toEqual(V.vorlage); // Schluessel und Basen sind noch da
+  });
+
   test('Bestellung: falscher Schluessel der Stelle, dieselbe Stelle zweimal, Groessen', async () => {
     const w = welt();
     const [a, b] = (w as any).stellen;
