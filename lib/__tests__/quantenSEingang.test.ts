@@ -167,6 +167,23 @@ describe('Aufnehmen', () => {
     expect(r).toEqual({ k: K, art: 'wiederholt' });
   });
 
+  test('gespeichert wird die feste Form, auch mit den Gelosten aus Weg B', async () => {
+    const x = u();
+    const v = { ...vorlage(), validatoren: [vonNr(1), vonNr(2)] };
+    await vorlageAufnehmen(x, nachricht(` ${JSON.stringify({ validatoren: v.validatoren, ...vorlage() })} `));
+    expect((await eingangLesen(x.ablage))[0].vorlage).toBe(JSON.stringify(v));
+    expect((await vorlageAufnehmen(x, nachricht(JSON.stringify(v)))).art).toBe('wiederholt');
+  });
+
+  test('ein Fehler beim Sichern haelt die naechste Vorlage nicht auf', async () => {
+    const x = u();
+    const schreiben = x.ablage.schreiben;
+    x.ablage.schreiben = async () => { throw new Error('Speicher voll'); };
+    await expect(vorlageAufnehmen(x, nachricht(JSON.stringify(vorlage())))).rejects.toThrow('Speicher voll');
+    x.ablage.schreiben = schreiben;
+    expect((await vorlageAufnehmen(x, nachricht(JSON.stringify(vorlage())))).art).toBe('neu');
+  });
+
   test('ein Absender fuellt den Eingang nicht: hoechstens zwei Vorlagen, die der anderen kommen an', async () => {
     const x = u();
     for (let i = 1; i <= EINGANG_JE_ABSENDER; i++) await vorlageAufnehmen(x, nachricht(JSON.stringify(vorlage(kNr(i))), adresseVon(FREMD)));
@@ -203,7 +220,7 @@ describe('Aufnehmen', () => {
   test('zu gross, zu viele Stellen, andere Art, kein UTF-8: abgelehnt, nichts gespeichert', async () => {
     const x = u();
     for (const m of [
-      nachricht(new Uint8Array(VORLAGE_TEXT_MAX + 1).fill(0x20)),
+      nachricht(JSON.stringify(vorlage()).padEnd(VORLAGE_TEXT_MAX + 1)),
       nachricht(JSON.stringify(vorlage(K, '0'.repeat(N_MAX + 1)))),
       nachricht(JSON.stringify(vorlage()), adresseVon(ZAHLT), 'paket'),
       nachricht(new Uint8Array([0xff, 0xfe])),
@@ -224,6 +241,8 @@ describe('Eingang im Geraet', () => {
     ['Absender', [{ ...gut, von: 'x' }]],
     ['Zeit', [{ ...gut, zeit: 0 }]],
     ['anderes K als in der Vorlage', [{ ...gut, k: kNr(1) }]],
+    ['Vorlage zu gross', [{ ...gut, vorlage: gut.vorlage.padEnd(VORLAGE_TEXT_MAX + 1) }]],
+    ['Text zu gross', JSON.stringify([gut]).padEnd(EINGANG_MAX * (VORLAGE_TEXT_MAX + 512) + 1)],
     ['Vorlage unlesbar', [{ ...gut, vorlage: 'x', k: '' }]],
     ['doppelt', [gut, gut]],
     ['zu viele', Array.from({ length: EINGANG_MAX + 1 }, (_, i) => ({ ...gut, von: vonNr(i + 1) }))],

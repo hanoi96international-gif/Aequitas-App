@@ -103,11 +103,12 @@ export async function eingangLesen(ablage: Speicher): Promise<EingangEintrag[]> 
 
 /**
  * Lesen, aendern, schreiben: immer nacheinander, sonst ginge ein Eintrag
- * verloren, wenn der Briefkasten geleert wird, waehrend ein anderer geht.
+ * verloren, wenn der Briefkasten geleert wird, waehrend ein anderer geht. Ein
+ * Fehler haelt die naechsten nicht auf.
  */
 let reihe: Promise<unknown> = Promise.resolve();
 function nacheinander<T>(f: () => Promise<T>): Promise<T> {
-  const lauf = reihe.then(f, f);
+  const lauf = reihe.then(f);
   reihe = lauf.catch(() => undefined);
   return lauf;
 }
@@ -119,7 +120,6 @@ function nacheinander<T>(f: () => Promise<T>): Promise<T> {
  */
 export async function vorlageAufnehmen(u: { ablage: Speicher; jetzt: () => number }, m: Nachricht): Promise<{ k: string; art: 'neu' | 'wiederholt' }> {
   if (m.art !== 'vorlage') fehler('keine Vorlage', 'eingabe');
-  if (m.nutzlast.length > VORLAGE_TEXT_MAX) fehler('Vorlage zu gross', 'eingabe');
   let roh: string;
   try {
     roh = ethers.toUtf8String(m.nutzlast);
