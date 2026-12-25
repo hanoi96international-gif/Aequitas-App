@@ -13,11 +13,12 @@ import { bedarfFuer, pfandFuer } from '../quantenSDeckung';
 import { NICHT_MEHR, abbrechen, ausgabeLesen, ausgabeSchritt, beginnen } from '../quantenSDienstAusgabe';
 import { oeffnen } from '../quantenSHuelle';
 import { PFAENDER, PFAENDER_MAX, pfaenderLesen, pfandMerken } from '../quantenSPfandListe';
-import { AUSGABE_ANKER, SCHLUESSEL, einloesen, ipfandNachricht, neu, vergessen, zustandAnzeigen, zustandLesen, type Speicher } from '../quantenSInhaberin';
-import { anmeldenNachricht, nachweiseGesichert } from '../quantenSStelle';
+import { AUSGABE_ANKER, SCHLUESSEL, abholen, einloesen, ipfandNachricht, neu, vergessen, zustandAnzeigen, zustandLesen, type Speicher } from '../quantenSInhaberin';
+import { OeffnungFehltNoch, anmeldenNachricht, nachweiseGesichert } from '../quantenSStelle';
 import {
   ENDE_PRUEFEN,
   FREIGABE_GILT,
+  OEFFNUNG_STILL,
   SENDEN_ALLE,
   VERSUCHE_MAX,
   ZAHLUNG,
@@ -787,6 +788,57 @@ describe('Zurueckholen', () => {
     expect(w.angemeldet).toHaveLength(1);
   });
 
+  test('Eine einzelne falsche Angabe des Knotens haelt nichts auf: Der naechste Schritt rechnet neu', async () => {
+    const w = await bezahlbar();
+    await zahlungZurueckholen(w.u);
+    await zahlungSchritt(w.u, w.z);
+    delete token(w).anmeldung; // die Frist der Offenlegung lief ab
+    token(w).fehl = 1;
+    expect(await art(zahlungSchritt(w.u, w.z))).toBe('pruefung');
+    expect((await zahlungLesen(w.u))?.untauglich).toBe('offen');
+    token(w).fehl = 0;
+    await zahlungSchritt(w.u, w.z);
+    expect([w.angemeldet.length, (await zahlungLesen(w.u))?.untauglich]).toEqual([2, undefined]);
+    expect(await art(zahlungZurueckholen(w.u, { trotzdem: token(w).k }))).toBe('eingabe');
+    // Nennt er bei der Anmeldung zu viele Fehlversuche, zaehlt danach die kleinere Zahl.
+    delete token(w).anmeldung;
+    await w.u.speicher.schreiben(ZAHLUNG, JSON.stringify({ ...(await zahlungLesen(w.u))!, angemeldet: 2 }), false);
+    await zahlungSchritt(w.u, w.z);
+    expect([w.angemeldet.length, (await zahlungLesen(w.u))?.angemeldet]).toEqual([3, 0]);
+    urteilen(w);
+    expect(await bisZurueck(w)).toBe('zurueckgeholt');
+  });
+
+  test('Nennt der Knoten nach der eigenen Anmeldung die Wahl fuer die empfangende Person, bleibt es beim Zurueckholen', async () => {
+    const w = await bezahlbar();
+    await zahlungZurueckholen(w.u);
+    await zahlungSchritt(w.u, w.z);
+    const e = token(w);
+    delete e.anmeldung;
+    e.c = 1 - e.c;
+    const vorher = [...w.u.speicher.daten, ...w.u.ablage.daten];
+    expect(await art(zahlungSchritt(w.u, w.z))).toBe('antwort');
+    expect([...w.u.speicher.daten, ...w.u.ablage.daten]).toEqual(vorher);
+    e.c = 1 - e.c;
+    expect(await bisZurueck(w)).toBe('zurueckgeholt');
+    expect([w.gebunden.length, w.gewaehlt.length, w.angemeldet.map((f) => f.b), w.briefe]).toEqual([1, 1, ['1', '1'], []]);
+  });
+
+  test('Gibt ein Validator die Oeffnung auf Dauer nicht heraus, nennt es nach einer Stunde den Grund und versucht es weiter', async () => {
+    const w = await bezahlbar();
+    await zahlungZurueckholen(w.u);
+    const innen = w.u.fetchFn;
+    w.u.fetchFn = (async (url: string, init?: RequestInit) => (url.includes('/validator/oeffnung?') ? ({ ok: false, status: 409, text: async () => '{}' } as Response) : innen(url, init))) as typeof fetch;
+    w.zeit = (await zahlungLesen(w.u))!.seit! + OEFFNUNG_STILL;
+    expect(await zahlungSchritt(w.u, w.z)).toMatchObject({ stand: 'zurueckholen', weiter: 'warten' });
+    w.zeit += 1;
+    for (let i = 0; i < 2; i++) await expect(zahlungSchritt(w.u, w.z)).rejects.toThrow(OeffnungFehltNoch);
+    expect(w.angemeldet).toHaveLength(0);
+    w.u.fetchFn = innen;
+    expect(await bisZurueck(w)).toBe('zurueckgeholt');
+    await genauZurueck(w);
+  });
+
   test('Schluessel weg: vor der Vorlage nur der Ausweg nach der Rueckfrage, danach geht es ohne ihn zu Ende', async () => {
     const w = await bezahlbar();
     const k = token(w).k;
@@ -947,11 +999,195 @@ describe('Ausweg, wenn der Token nicht mehr zu verwenden ist', () => {
       const { k } = (await ausgabeLesen(w.u))!;
       w.u.ablage.daten.clear();
       await expect(zahlungSchritt(w.u, w.z)).rejects.toThrow();
-      for (const opt of [undefined, { tokenAufgeben: FREMD }]) expect(await art(zahlungAbbrechen(w.u, opt))).toBe('geraet');
+      for (const opt of [undefined, { tokenAufgeben: k }]) expect(await art(zahlungAbbrechen(w.u, opt))).toBe('geraet');
+      // Sie kann eingereicht sein: Die Rueckfrage nennt deshalb ihr K.
+      expect(await art(zahlungAbbrechen(w.u, { verlorenAufraeumen: true }))).toBe('reihenfolge');
+      expect(await art(zahlungAbbrechen(w.u, { verlorenAufraeumen: true, tokenAufgeben: FREMD }))).toBe('eingabe');
       expect((await zahlungLesen(w.u))?.stand).toBe('ausgabe');
-      await zahlungAbbrechen(w.u, { verlorenAufraeumen: true });
+      await zahlungAbbrechen(w.u, { verlorenAufraeumen: true, tokenAufgeben: k });
+      expect((await pfaenderLesen(w.u.ablage)).map((e) => e.k)).toEqual([k]);
       await freiFuerNeue(w, k);
     }
+  });
+
+  test('Gleich nach der Freigabe alles in der Ablage weg: nach der Rueckfrage ist das Geraet frei', async () => {
+    const w = zahlungsWelt();
+    await freigeben(w);
+    w.u.ablage.daten.clear();
+    expect(await art(zahlungAbbrechen(w.u))).toBe('geraet');
+    await zahlungAbbrechen(w.u, { verlorenAufraeumen: true });
+    await freiFuerNeue(w, undefined);
+  });
+
+  test('Ist der Zustand einer fremden Ausgabe verloren, raeumt ihn die Zahlung nicht weg', async () => {
+    const w = zahlungsWelt();
+    await bis(w, 'bezahlen');
+    const k = token(w).k;
+    schluesselWeg(w);
+    await w.u.speicher.schreiben(AUSGABE_ANKER, 'kaputt', false);
+    expect(await art(zahlungAbbrechen(w.u, { verlorenAufraeumen: true, tokenAufgeben: k }))).toBe('geraet');
+    expect([w.u.speicher.daten.get(AUSGABE_ANKER), (await zahlungLesen(w.u))?.stand]).toEqual(['kaputt', 'bezahlen']);
+  });
+
+  /** Nur der Zustand der Ausgabe ist weg; Bestellung, Chiffrate und Schluessel der Inhaberin bleiben. */
+  const ausgabeWeg = (w: ZWelt) => {
+    const da = [...w.u.ablage.daten.keys()].filter((x) => x.startsWith('aequitas.quantenS.ausgabe.zustand.'));
+    expect(da.length).toBeGreaterThan(0);
+    for (const x of da) w.u.ablage.daten.set(x, 'kaputt');
+  };
+  const bleibtAlles = async (w: ZWelt, opts: Parameters<typeof zahlungAbbrechen>[1][]) => {
+    const vorher = [...w.u.speicher.daten, ...w.u.ablage.daten];
+    for (const opt of opts) expect(await art(zahlungAbbrechen(w.u, opt))).toBe('reihenfolge');
+    expect([...w.u.speicher.daten, ...w.u.ablage.daten]).toEqual(vorher);
+  };
+
+  test.each([false, true])('Nur der Zustand der Ausgabe weg, der Token steht auf der Kette: Er wird nie aufgegeben, sondern abgeholt (zurueck: %s)', async (zurueck) => {
+    const w = zahlungsWelt();
+    await ausgegeben(w);
+    ausgabeWeg(w);
+    const k = token(w).k;
+    await bleibtAlles(w, [{ verlorenAufraeumen: true }, { verlorenAufraeumen: true, tokenAufgeben: k }]);
+    if (zurueck) {
+      await zahlungZurueckholen(w.u);
+      for (let i = 0; i < 9 && !w.angemeldet.length; i++) await zahlungSchritt(w.u, w.z);
+      expect([w.ausgaben.length, w.gebunden.length, w.angemeldet.map((f) => f.b)]).toEqual([1, 1, ['1']]);
+    } else {
+      await bisZugestellt(w, 0);
+      genauEineZahlung(w);
+    }
+  });
+
+  test('Ebenso, wenn die App dabei an jedem Schreiben oder Loeschen endet', async () => {
+    const bereit = async () => {
+      const w = zahlungsWelt();
+      await ausgegeben(w);
+      ausgabeWeg(w);
+      return w;
+    };
+    const zahl = await bereit();
+    const [ab, abLoeschen] = [zahl.schreibzahl, zahl.loeschzahl];
+    await bisZugestellt(zahl, 0);
+    for (const [feld, von, nach] of [['schreibfehler', ab, zahl.schreibzahl], ['loeschfehler', abLoeschen, zahl.loeschzahl]] as const) {
+      expect(nach).toBeGreaterThan(von);
+      for (let nr = von + 1; nr <= nach; nr++) {
+        const w = await bereit();
+        Object.assign(w, { [feld]: nr });
+        expect(await bisZugestellt(w)).toBeLessThanOrEqual(1); // manches Loeschen darf scheitern
+        genauEineZahlung(w);
+      }
+    }
+  });
+
+  test('Zustand der Ausgabe weg, der Token steht (noch) nicht auf der Kette: Es wartet das Fenster der Kette ab, danach abgebrochen; kommt er doch, geht es weiter', async () => {
+    const w = zahlungsWelt();
+    await eingereicht(w);
+    ausgabeWeg(w);
+    const { k } = (await zahlungLesen(w.u))!;
+    const { zeit } = (await zahlungLesen(w.u))!;
+    for (const jetzt of [w.zeit, zeit + FREIGABE_GILT + NICHT_MEHR]) {
+      w.zeit = jetzt;
+      expect(await art(zahlungSchritt(w.u, w.z))).toBe('geraet');
+      await bleibtAlles(w, [{ verlorenAufraeumen: true }, { verlorenAufraeumen: true, tokenAufgeben: k }]);
+    }
+    w.zeit += 1;
+    // Endet die App dabei, braucht es die Rueckfrage noch einmal.
+    w.loeschfehler = w.loeschzahl + 1;
+    await expect(zahlungAbbrechen(w.u, { verlorenAufraeumen: true })).rejects.toThrow('App beendet');
+    for (const rest of [zahlungAbbrechen(w.u), zahlungSchritt(w.u, w.z)]) expect(await art(rest)).toBe('geraet');
+    expect((await zahlungLesen(w.u))?.stand).toBe('aufgeben');
+    await zahlungAbbrechen(w.u, { verlorenAufraeumen: true });
+    expect([(await zahlungLesen(w.u))?.ergebnis, await zustandAnzeigen(w.u), await ausgabeLesen(w.u), w.ausgaben.length]).toEqual(['abgebrochen', null, null, 0]);
+
+    // Der Knoten kannte den Token nur eine Weile nicht.
+    const x = zahlungsWelt();
+    await ausgegeben(x);
+    ausgabeWeg(x);
+    const st = token(x);
+    x.kette.clear();
+    expect(await art(zahlungSchritt(x.u, x.z))).toBe('geraet');
+    await bleibtAlles(x, [{ verlorenAufraeumen: true, tokenAufgeben: st.k }]);
+    x.kette.set(st.k, st);
+    await bisZugestellt(x, 0);
+    genauEineZahlung(x);
+  });
+
+  test('Zustand der Ausgabe und Chiffrate der Bestellung weg: Abholen geht nicht mehr, also nach der Rueckfrage mit K', async () => {
+    const w = zahlungsWelt();
+    await ausgegeben(w);
+    ausgabeWeg(w);
+    const chiffrate = 'aequitas.quantenS.inhaberin.chiffrate';
+    const c = w.u.ablage.daten.get(chiffrate)!;
+    const k = token(w).k;
+    for (const kaputt of [undefined, 'kaputt', '[]', c.replace(/[0-9a-f]"\]$/, (x) => (x[0] === '0' ? '1' : '0') + x.slice(1)), 'null']) {
+      if (kaputt === undefined) w.u.ablage.daten.delete(chiffrate);
+      else w.u.ablage.daten.set(chiffrate, kaputt);
+      expect([kaputt, await art(zahlungSchritt(w.u, w.z))]).toEqual([kaputt, 'geraet']);
+      expect(await art(zahlungAbbrechen(w.u, { verlorenAufraeumen: true }))).toBe('reihenfolge');
+    }
+    await zahlungAbbrechen(w.u, { verlorenAufraeumen: true, tokenAufgeben: k });
+    await freiFuerNeue(w, k);
+  });
+
+  test('Ist der Token schon beendet, gibt ihn niemand auf: Die Zahlung nennt, was daraus wurde', async () => {
+    for (const [dahin, vorlage, ergebnis] of [['zugestellt', true, 'eingeloest'], ['zugestellt', false, 'eingeloest'], ['bezahlen', false, 'unbekannt']] as const) {
+      const w = zahlungsWelt();
+      await bis(w, dahin);
+      schluesselWeg(w);
+      if (!vorlage) w.u.ablage.daten.delete(ZAHLUNG_VORLAGE);
+      const k = token(w).k;
+      w.kette.set(k, { k, tot: true, urteil: 'eingeloest', ende: w.zeit });
+      if (dahin === 'bezahlen') zustandWeg(w); // sonst nennt es den Knoten unglaubwuerdig: nie gebunden
+      expect(await art(zahlungAbbrechen(w.u, { tokenAufgeben: k }))).toBe('reihenfolge');
+      await zuEnde(w, ergebnis);
+    }
+  });
+
+  test('Von Hand abgeholt und verwendet, bevor die Zahlung ihn abholte, danach ging der Zustand verloren: Die Zahlung endet trotzdem', async () => {
+    for (const auch of [() => undefined, ausgabeWeg]) {
+      const w = zahlungsWelt();
+      await ausgegeben(w);
+      const k = token(w).k;
+      await abholen(w.u, k, w.f.validatoren);
+      zustandWeg(w);
+      auch(w);
+      w.kette.set(k, { k, tot: true, urteil: 'eingeloest', ende: w.zeit });
+      expect(await art(zahlungAbbrechen(w.u, { tokenAufgeben: k, verlorenAufraeumen: true }))).toBe('reihenfolge');
+      expect(await zahlungSchritt(w.u, w.z)).toMatchObject({ stand: 'bezahlen', weiter: 'sofort' });
+      await zuEnde(w, 'unbekannt');
+      expect([await zustandAnzeigen(w.u), await ausgabeLesen(w.u)]).toEqual([null, null]);
+    }
+  });
+
+  test('Abgeholt, die App endet vor dem Aufraeumen der Ausgabe, und deren Zustand geht verloren: Nichts bleibt haengen', async () => {
+    const w = zahlungsWelt();
+    await ausgegeben(w);
+    const k = token(w).k;
+    await abholen(w.u, k, w.f.validatoren);
+    expect([(await zustandAnzeigen(w.u))?.k, (await ausgabeLesen(w.u))?.k]).toEqual([k, k]);
+    ausgabeWeg(w);
+    await bleibtAlles(w, [{ verlorenAufraeumen: true }, { verlorenAufraeumen: true, tokenAufgeben: k }]);
+    await bisZugestellt(w, 0);
+    genauEineZahlung(w);
+  });
+
+  test('Der Knoten kennt den Token beim Abbrechen erst nicht und dann doch: Er kommt auf die eigene Wallet zurueck', async () => {
+    const w = zahlungsWelt();
+    await ausgegeben(w);
+    const st = token(w);
+    w.zeit = (await ausgabeLesen(w.u))!.zeit! + NICHT_MEHR + 1;
+    let gefragt = 0;
+    w.stoeren = (_nr, url) => {
+      if (!url.includes('/note?k=')) return null;
+      if (gefragt++) w.kette.set(st.k, st);
+      else w.kette.clear();
+      return null;
+    };
+    expect(await art(zahlungAbbrechen(w.u))).toBe('reihenfolge');
+    w.stoeren = () => null;
+    expect(await zahlungLesen(w.u)).toMatchObject({ stand: 'ausgabe', k: st.k, zurueck: true });
+    expect((await zahlungLesen(w.u))!.ergebnis).toBeUndefined();
+    expect(await bisZurueck(w)).toBe('zurueckgeholt');
+    expect([w.ausgaben.length, w.gebunden.length, w.angemeldet.map((f) => f.b), w.briefe]).toEqual([1, 1, ['1'], []]);
   });
 
   test('Token abgeholt, aber noch nicht als abgeholt gesichert, und der Zustand weg: ebenso', async () => {

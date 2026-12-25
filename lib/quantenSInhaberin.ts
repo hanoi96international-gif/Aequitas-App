@@ -847,6 +847,19 @@ export async function chiffrateSichern(u: Umgebung, chiffrate: string[]): Promis
   if ((await u.ablage.lesen(CHIFFRATE)) !== soll) await u.ablage.schreiben(CHIFFRATE, soll, false);
 }
 
+/** Die Chiffrate der Bestellung aus der Ablage; null, wenn sie fehlen oder nicht genau zu den Hashes im geschuetzten Zustand passen (sonst haette sie jemand getauscht). */
+export async function chiffrateLesen(u: Umgebung, z: Zustand): Promise<string[] | null> {
+  const roh = u.ablage ? await u.ablage.lesen(CHIFFRATE) : null;
+  let c: unknown;
+  try {
+    c = roh ? JSON.parse(roh) : null;
+  } catch {
+    c = null;
+  }
+  const gut = Array.isArray(c) && c.length === z.v && c.every((e, i) => typeof e === 'string' && e.length <= BASEN_CHIFFRAT_MAX && /^[0-9a-f]+$/.test(e) && basenHash(e) === z.basenHash?.[i]);
+  return gut ? (c as string[]) : null;
+}
+
 /** Die Bestellung aus dem Zustand (auch fuer quantenSInhaberinPaket.ts). */
 export async function bestellungAus(u: Umgebung, z: Zustand, schl: string): Promise<Bestellung> {
   const y = hexZuBits(z.y, z.n);
@@ -857,22 +870,9 @@ export async function bestellungAus(u: Umgebung, z: Zustand, schl: string): Prom
   }
   let teil: Pick<Bestellung, 'basen' | 'basen_verschluesselt'> = { basen };
   if (z.basenHash) {
-    // Die Chiffrate liegen in der Ablage; sie muessen genau zu den Hashes im
-    // geschuetzten Zustand passen (sonst haette sie jemand getauscht).
-    const roh = u.ablage ? await u.ablage.lesen(CHIFFRATE) : null;
-    let c: unknown;
-    try {
-      c = roh ? JSON.parse(roh) : null;
-    } catch {
-      c = null;
-    }
-    if (
-      !Array.isArray(c) || c.length !== z.v ||
-      c.some((e, i) => typeof e !== 'string' || e.length > BASEN_CHIFFRAT_MAX || !/^[0-9a-f]+$/.test(e) || basenHash(e) !== z.basenHash![i])
-    ) {
-      fehler('Chiffrate der Bestellung fehlen oder passen nicht', 'pruefung');
-    }
-    teil = { basen_verschluesselt: c as string[] };
+    const c = await chiffrateLesen(u, z);
+    if (!c) fehler('Chiffrate der Bestellung fehlen oder passen nicht', 'pruefung');
+    teil = { basen_verschluesselt: c };
   }
   return {
     n: z.n,
