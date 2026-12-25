@@ -298,8 +298,10 @@ describe('Erhalten heisst es nur, wenn es sicher ist', () => {
   test('Ohne Urteil der Kette oder nach dem Wegraeumen des Eintrags: unklar', async () => {
     const ohneUrteil = await bezahlt();
     await runde(ohneUrteil.g);
+    await runde(ohneUrteil.g);
     ohneUrteil.w.kette.set(ohneUrteil.k, { k: ohneUrteil.k, tot: true });
     await gilt(ohneUrteil.g, 'unklar');
+    expect([(await erster(ohneUrteil.g)).gesehen, await nachweiseGesichert(ohneUrteil.g.u)]).toEqual([true, [ohneUrteil.k]]);
     const weg = await bezahlt();
     await runde(weg.g);
     weg.w.kette.delete(weg.k);
@@ -329,6 +331,19 @@ describe('Erhalten heisst es nur, wenn es sicher ist', () => {
       await gilt(g, 'unklar');
       expect(await nachweiseGesichert(g.u)).toEqual([k]);
     }
+  });
+
+  test('Eine fremde Anmeldung nach dem eigenen Fehlversuch nimmt der eigenen nichts: abgewiesen, kein zweiter Versuch', async () => {
+    const { w, g } = await bezahlt();
+    await runde(g);
+    await runde(g); // sieht die eigene auf der Kette
+    w.besteht = () => false;
+    urteilen(w);
+    token(w).anmeldung = { b: 1, stelle: ZAHLT, x: '0' };
+    await runde(g);
+    delete token(w).anmeldung;
+    await gilt(g, 'abgewiesen');
+    expect(w.angemeldet).toHaveLength(1);
   });
 
   test('M2: Eine unlesbare offene Anmeldung ist keine fremde', async () => {
@@ -431,6 +446,16 @@ describe('M1: Eine einzelne falsche oder veraltete Antwort beendet nichts', () =
     expect((await erster(g)).vorlaeufig).toBeUndefined();
   });
 
+  test('Lehnte die eigene Rechnung ab, als die Uhr vorging, wartet es danach nicht auf jene Zeit', async () => {
+    const { w, g } = await bezahlt();
+    g.zeit = 5 * 86400;
+    await einmal(w, g, falschesD);
+    expect(w.angemeldet).toHaveLength(0);
+    g.zeit = 0;
+    await runde(g);
+    expect(w.angemeldet).toHaveLength(1);
+  });
+
   test.each<[string, Luege, Luege, EmpfangErgebnis]>([
     ['erst tot, dann eingeloest', ersetzt({ tot: true, urteil: 'tot' }), ersetzt({ tot: true, urteil: 'eingeloest' }), 'erhalten'],
     ['erst ein Fehlversuch mehr, dann tot', geaendert({ anmeldung: undefined, fehl: 1 }), ersetzt({ tot: true, urteil: 'tot' }), 'abgewiesen'],
@@ -492,9 +517,12 @@ describe('M1: Eine einzelne falsche oder veraltete Antwort beendet nichts', () =
     await runde(g);
     ersetzt({ tot: true, urteil: 'tot' })(w);
     await gilt(g, 'abgewiesen');
-    w.kette.set(k, heil);
+    w.kette.set(k, { ...heil, gewaehlt: false });
     g.zeit = 0;
     await legen(g, text);
+    await runde(g);
+    expect([w.angemeldet.length, await liste(g)]).toEqual([1, ['laeuft']]); // laeuft wieder, auch wenn gerade nichts zu tun ist
+    w.kette.set(k, heil);
     await runde(g);
     expect([w.angemeldet.length, await liste(g)]).toEqual([2, ['laeuft']]);
   });
@@ -568,17 +596,20 @@ describe('N2: Eine Anmeldung ohne Vorlage laeuft weiter', () => {
     expect(await runde(g)).toEqual({ fertig: [], offen: [] }); // fragt nicht mehr nach der Wallet
   });
 
-  test('Viele: je Runde hoechstens VERFOLGT_JE_RUNDE Nachfragen, auch nach einem Neustart jede einmal', async () => {
-    const g = geraet(zahlungsWelt());
+  test.each([false, true])('Viele: je Runde hoechstens VERFOLGT_JE_RUNDE Nachfragen, reihum, auch nach einem Neustart (die Token leben: %s)', async (leben) => {
+    const { w, k } = await bezahlt();
+    const g = geraet(w);
     const viele = Array.from({ length: 3 * VERFOLGT_JE_RUNDE }, (_x, i): Empfang => ({
       k: i.toString(16).padStart(64, '0'), an: ICH, von: ZAHLT, deckung: 1, stand: 'laeuft', versuche: 1, fehl: 0, gesendet: true, gesehen: true, zeit: JETZT,
     }));
+    if (leben) for (const m of viele) w.kette.set(m.k, { ...w.kette.get(k)!, k: m.k, anmeldung: { b: 0, stelle: ICH, x: '0' } });
     g.u.ablage.daten.set(EMPFANG, JSON.stringify(viele));
-    for (let i = 1; i <= 3; i++) {
+    for (let i = 1; i <= 6; i++) {
       await runde(g);
-      expect(new Set(g.anfragen).size).toBe(i * VERFOLGT_JE_RUNDE);
       expect(g.anfragen).toHaveLength(i * VERFOLGT_JE_RUNDE);
     }
+    expect(new Set(g.anfragen.slice(0, viele.length)).size).toBe(viele.length);
+    expect(g.anfragen.slice(viele.length)).toEqual(g.anfragen.slice(0, viele.length));
   });
 });
 
@@ -658,6 +689,20 @@ describe('Angriffe', () => {
       Object.assign(token(w), heil);
       await runde(g);
       expect(w.angemeldet).toHaveLength(1);
+    }
+  });
+
+  test('Bleiben die Fehlversuche ueber die Frist hinaus unlesbar, ist das kein Ergebnis, sondern ein Grund', async () => {
+    for (const fehl of ['1', undefined, 1.5]) {
+      const { w, g } = await bezahlt();
+      await runde(g);
+      await runde(g);
+      Object.assign(token(w), { anmeldung: undefined, fehl });
+      for (const pause of [0, ENDE_PRUEFEN, ENDE_PRUEFEN]) {
+        g.zeit += pause;
+        const r = await runde(g);
+        expect([r.fertig, r.offen[0].grund !== undefined, (await erster(g)).vorlaeufig, w.angemeldet.length]).toEqual([[], true, undefined, 1]);
+      }
     }
   });
 

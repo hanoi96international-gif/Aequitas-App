@@ -262,7 +262,7 @@ function falsch(vorlage: string, an: string, st: KettenStand): boolean {
 const vergessen = (ablage: Speicher, m: Empfang, jetzt: number): Promise<Empfang> => merken(ablage, { ...m, stand: 'unklar', vorlaeufig: undefined, zeit: jetzt });
 
 /** Hat die Kette die eigene Anmeldung abgewiesen? Sicher ist es, wenn sie dort stand; sonst nimmt es das nach VERSUCHE_MAX Anmeldungen an. */
-const abgelehnt = (m: Empfang, fehl: number): boolean => m.versuche > 0 && fehl > m.fehl && (m.gesehen || m.versuche >= VERSUCHE_MAX);
+const abgelehnt = (m: Empfang, fehl: number): boolean => fehl > m.fehl && (m.gesehen || m.versuche >= VERSUCHE_MAX);
 
 /** Eine Vorlage oder Anmeldung weiterbringen. 'offen': laeuft weiter; null: weg ohne (neues) Ergebnis; sonst das Ergebnis. */
 async function eine(u: Umgebung, e: Posten, jetzt: number, pruefen: () => Promise<Awaited<ReturnType<typeof annahmeVorbereiten>> | null>): Promise<Empfang | 'offen' | null> {
