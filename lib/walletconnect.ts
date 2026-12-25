@@ -373,9 +373,17 @@ export function useWalletConnect() {
     };
   }, [client]);
 
+  // AppKit kann ein Konto weiter melden, dessen Verbindung beendet ist:
+  // Scheitert ein Trennen (kein Netz), hat es seine Listener schon entfernt
+  // (ConnectionsController.disconnect) und erfaehrt ein spaeteres Ende von der
+  // Wallet aus nicht mehr. Jedes weitere Trennen kehrt dann ohne Wirkung
+  // zurueck, bis die App neu startet. Darum entscheidet der SignClient: Fuehrt
+  // er die Sitzung nicht mehr, ist die Wallet getrennt. Ohne Provider ebenso --
+  // ueber eine solche Verbindung geht keine Anfrage mehr.
+  const beendet = !provider || (!!topic && !!client?.session?.get && !sitzung());
   const sitzungsAdresse = adresseDerSitzung(sitzung());
   const address: string | undefined = adresseEinheitlich(konto.address) || sitzungsAdresse || undefined;
-  const isConnected = !!address && (!!konto.isConnected || !!sitzungsAdresse);
+  const isConnected = !beendet && !!address && (!!konto.isConnected || !!sitzungsAdresse);
 
   // Anfrage an die Wallet ueber den SignClient: genau diese Kette als
   // Leitweg, keine Sonderbehandlung durch den UniversalProvider (der
@@ -526,5 +534,10 @@ export function useWalletConnect() {
     return stand !== 'traegtNicht' && !(stand === 'gefragt' && istMetaMask(sitzung()));
   };
 
-  return { open, close, disconnect, address, isConnected, signer, ensureNetwork, vonVorn, netzNutzbar, topic };
+  // Immer die Auswahl der Wallets. Ohne Vorgabe zeigte AppKit das alte Konto,
+  // solange es eine beendete Verbindung noch fuehrt (siehe beendet); eine neue
+  // Verbindung ersetzt sie dort.
+  const auswahlOeffnen = () => open({ view: 'Connect' });
+
+  return { open: auswahlOeffnen, close, disconnect, address, isConnected, signer, ensureNetwork, vonVorn, netzNutzbar, topic };
 }

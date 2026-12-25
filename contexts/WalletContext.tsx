@@ -23,6 +23,7 @@ export const TRENNEN_FRIST_MS = 10_000;
 const FENSTER_PAUSE_MS = 600;
 
 interface WCState {
+  /** Oeffnet die Auswahl der Wallets. */
   open: () => void;
   close: () => void;
   disconnect: () => void;

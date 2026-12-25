@@ -58,12 +58,26 @@ function mockWelt(anfang: Art) {
     };
   };
   let trennenEnde: (() => void) | null = null;
+  // Was AppKit von der Verbindung weiss. Nach einem gescheiterten Trennen hoert
+  // es nicht mehr zu: Endet die Sitzung danach, fuehrt es sie weiter (verwaist)
+  // und jedes Trennen kehrt ohne Wirkung zurueck, bis eine neue Verbindung sie
+  // ersetzt.
+  let hoertZu = true;
+  let verwaist: any = null;
   const welt: any = {
     netze,
     /** Beim naechsten Verbinden waehlt die Person eine andere Wallet. */
     set art(a: Art) { art = a; kaputt = !!a.rechtKaputt; },
     /** Die Sitzung endet von selbst (die Wallet trennt). */
-    endet: () => { sitzung = null; neu(); },
+    endet: () => {
+      const alt = sitzung;
+      sitzung = null;
+      if (!hoertZu) verwaist = alt;
+      ereignisse.session_delete?.forEach((h) => h({ topic: alt.topic }));
+      neu();
+    },
+    /** AppKit liest seinen verwaisten Eintrag neu und findet keinen Provider mehr. */
+    providerWeg: false,
     open: jest.fn(),
     trennenGeht: true,
     /** Das Netz ist weg: Das Trennen endet erst mit trennenEnden(). */
@@ -71,7 +85,7 @@ function mockWelt(anfang: Art) {
     trennenEnden: () => { trennenEnde?.(); },
     /** Antworten auf Unterschriften, die der Test selbst beendet. */
     unterschriftHaengt: null as null | Promise<never>,
-    appKitKonto: () => (art.appKitKonto && sitzung?.namespaces.eip155.chains.includes(AEQ) ? ADRESSE : undefined),
+    appKitKonto: () => (art.appKitKonto && welt.stand()?.namespaces.eip155.chains.includes(AEQ) ? ADRESSE : undefined),
     /** Die Freigabe der Wallet trifft verspaetet ein. */
     freigeben() {
       konto[AEQ] = !!art.mitKonto;
@@ -83,10 +97,14 @@ function mockWelt(anfang: Art) {
       const ketten = ['eip155:1926', 'eip155:19260930', 'eip155:1'].filter((k) => netze.has(k));
       konto = Object.fromEntries(ketten.map((k) => [k, true]));
       setzen(ketten);
+      hoertZu = true;
+      verwaist = null;
+      welt.providerWeg = false;
       neu();
     },
     disconnect: jest.fn(async () => {
-      if (!welt.trennenGeht) return;
+      if (verwaist) return;
+      if (!welt.trennenGeht) { hoertZu = false; return; }
       if (welt.trennenHaengt) await new Promise<void>((fertig) => { trennenEnde = fertig; });
       // Wie AppKit: An seinem Ende entfernt es die Verbindung, die es gerade
       // fuehrt, auch wenn das inzwischen eine neue ist.
@@ -96,7 +114,7 @@ function mockWelt(anfang: Art) {
       setTimeout(neu, 30);
     }),
     abonnieren: (h: () => void) => { hoerer.add(h); return () => { hoerer.delete(h); }; },
-    stand: () => sitzung,
+    stand: () => sitzung ?? verwaist,
     client: {
       session: { get: (t: string) => { if (sitzung?.topic !== t) throw new Error('No matching key'); return sitzung; } },
       on: (n: string, h: (e: any) => void) => { (ereignisse[n] ??= new Set()).add(h); },
@@ -160,7 +178,7 @@ jest.mock('@reown/appkit-react-native', () => {
     },
     useProvider: () => {
       const session = useSitzung();
-      return { provider: session ? { client: mockW.client, session, request: jest.fn() } : undefined };
+      return { provider: session && !mockW.providerWeg ? { client: mockW.client, session, request: jest.fn() } : undefined };
     },
   };
 });
@@ -266,7 +284,7 @@ describe('Registrieren mit einer fremden Wallet, die das Aequitas-Netz noch nich
     expect(texte()).toContain('network.reconnectDesc');
     await druecke('netz-haupt');
     expect(mockW.disconnect).toHaveBeenCalledTimes(1);
-    expect(mockW.open).toHaveBeenCalledTimes(1);
+    expect(mockW.open.mock.calls).toEqual([[{ view: 'Connect' }]]);
     expect(w.mode).toBe('none');
 
     const vorher = methoden().length;
@@ -526,6 +544,42 @@ describe('Trennen', () => {
     await druecke('netz-trennen');
     expect(w.mode).toBe('none');
     expect(mockW.open).not.toHaveBeenCalled();
+  });
+
+  // Nachpruefung von #244, M1: AppKit meldet das Konto einer beendeten Verbindung weiter.
+  it.each<[string, Art, string]>([
+    ['aus dem Fenster heraus', { name: 'MetaMask Wallet', appKitKonto: true }, 'reconnect'],
+    ['bei nutzbarer Verbindung', { name: 'Andere Wallet', mitKonto: true, appKitKonto: true }, 'ready'],
+  ])('erst scheitert das Trennen, dann trennt die Wallet selbst: Die App laesst los und verbindet neu (%s)', async (_n, art, stand) => {
+    await starte(art);
+    expect(w.networkStatus).toBe(stand);
+    mockW.trennenGeht = false;
+    await act(async () => { w.disconnectWallet().catch(() => {}); });
+    await warte(2_000);
+    expect(w.mode).toBe('walletconnect');
+    mockW.trennenGeht = true;
+    await act(async () => { mockW.endet(); });
+    await warte(100);
+    expect(mockW.appKitKonto()).toBe(ADRESSE);
+    expect([w.mode, w.networkStatus, w.networkError, w.signer]).toEqual(['none', 'idle', null, null]);
+    // AppKit fuehrt das alte Konto noch; geoeffnet wird trotzdem die Auswahl.
+    await act(async () => { await w.openWalletConnect(); });
+    expect(mockW.open.mock.calls).toEqual([[{ view: 'Connect' }]]);
+    await verbinde();
+    expect([w.mode, w.networkStatus]).toEqual(['walletconnect', 'ready']);
+    await expect(registriere()).resolves.toBe('0xsig');
+  });
+
+  it('dasselbe, wenn AppKit zum alten Konto keinen Provider mehr liefert', async () => {
+    await starte({ name: 'Andere Wallet', mitKonto: true, appKitKonto: true });
+    mockW.trennenGeht = false;
+    await act(async () => { w.disconnectWallet().catch(() => {}); });
+    await warte(2_000);
+    mockW.providerWeg = true;
+    await act(async () => { mockW.endet(); });
+    await warte(100);
+    expect(mockW.appKitKonto()).toBe(ADRESSE);
+    expect([w.mode, w.signer]).toEqual(['none', null]);
   });
 
   it('von der Wallet-Seite aus: Es wirft, und die Wallet bleibt angezeigt, ohne Fenster', async () => {

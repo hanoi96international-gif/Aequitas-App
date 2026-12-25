@@ -80,4 +80,23 @@ describe('Wallet entfernen', () => {
     expect(mockWallet.disconnectWallet).toHaveBeenCalledTimes(1);
     expect(alert).toHaveBeenCalledTimes(1);
   });
+
+  it.each([['gelingt', false], ['scheitert', true]])('zeigt bis zum Ende, dass es laeuft, und nimmt so lange kein zweites Tippen an (%s)', async (_n, scheitert) => {
+    let ende!: () => void;
+    mockWallet = {
+      address: '0x' + '11'.repeat(20), mode: 'walletconnect', balance: null, signer: null, refreshBalance: jest.fn(),
+      disconnectWallet: jest.fn(() => new Promise<void>((ja, nein) => { ende = scheitert ? () => nein(new Error('common.failedTryAgain')) : ja; })),
+    };
+    const r = await tab();
+    const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+    const knopf = () => r.root.find((n: any) => n.props?.testID === 'wallet-entfernen' && n.props.onPress);
+    expect([knopf().props.disabled, knopf().props.accessibilityState.busy]).toEqual([false, false]);
+    await act(async () => { knopf().props.onPress(); });
+    const los = (alert.mock.calls[0] as any[])[2].find((k: any) => k.style === 'destructive');
+    await act(async () => { void los.onPress(); });
+    expect([knopf().props.disabled, knopf().props.accessibilityState.busy]).toEqual([true, true]);
+    await act(async () => { ende(); });
+    expect([knopf().props.disabled, knopf().props.accessibilityState.busy]).toEqual([false, false]);
+    expect(alert.mock.calls[1][0]).toBe(scheitert ? 'wallet.disconnectTitle' : 'wallet.resetTitle');
+  });
 });

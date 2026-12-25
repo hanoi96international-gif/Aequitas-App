@@ -47,6 +47,8 @@ export default function Wallet() {
   const [faucetBusy, setFaucetBusy] = useState(false);
   const [faucetStatus, setFaucetStatus] = useState('');
   const [scannerOffen, setScannerOffen] = useState(false);
+  // Das Trennen einer fremden Wallet kann ohne Netz bis zu 10 s dauern.
+  const [trennt, setTrennt] = useState(false);
   const [konto, setKonto] = useState<WirtschaftKonto | null>(null);
   const [regeln, setRegeln] = useState<WirtschaftRegeln | null>(null);
   // Fach Konto (Tresor): was der Tab fuer die Wallet fuer gelesen hat. Gehoert
@@ -354,6 +356,7 @@ export default function Wallet() {
           style: 'destructive',
           onPress: async () => {
             const wasWalletConnect = mode === 'walletconnect';
+            setTrennt(true);
             try {
               await disconnectWallet();
             } catch {
@@ -372,6 +375,8 @@ export default function Wallet() {
                 t('common.failedTryAgain'),
               );
               return;
+            } finally {
+              setTrennt(false);
             }
             // A wedged WalletConnect session can leave stale listeners alive
             // in the current JS process even after its keys are removed from
@@ -644,8 +649,17 @@ export default function Wallet() {
           ) : null}
         </View>
 
-        <TouchableOpacity style={S.btnDanger} onPress={confirmDisconnect} activeOpacity={0.8} testID="wallet-entfernen">
-          <Text style={S.btnDangerText}>{mode === 'local' ? t('wallet.removeWallet') : t('wallet.disconnect')}</Text>
+        <TouchableOpacity
+          style={[S.btnDanger, trennt && { opacity: 0.5 }]}
+          onPress={confirmDisconnect}
+          disabled={trennt}
+          activeOpacity={0.8}
+          accessibilityRole="button"
+          accessibilityLabel={mode === 'local' ? t('wallet.removeWallet') : t('wallet.disconnect')}
+          accessibilityState={{ disabled: trennt, busy: trennt }}
+          testID="wallet-entfernen"
+        >
+          {trennt ? <ActivityIndicator color={theme.text} /> : <Text style={S.btnDangerText}>{mode === 'local' ? t('wallet.removeWallet') : t('wallet.disconnect')}</Text>}
         </TouchableOpacity>
       </ScrollView>
       <QrScanner visible={scannerOffen} onScanned={onScan} onClose={() => setScannerOffen(false)} />
