@@ -665,6 +665,21 @@ describe('Pruefung von #245', () => {
     expect((await zustandAnzeigen(w.u))?.k).toBe(FREMD);
   });
 
+  test('Pruefung von #250, P1: Holt die Person zu der eigenen Bestellung einen Token ab, sobald der Anker weg ist, bleibt er', async () => {
+    const w = welt();
+    await beginnen(w.u, w.w, w.f);
+    await ausgabeSchritt(w.u, w.w);
+    const { loeschen } = w.u.speicher;
+    w.u.speicher.loeschen = async (key) => {
+      await loeschen(key);
+      if (key !== AUSGABE_ANKER) return;
+      w.u.speicher.loeschen = loeschen;
+      await abgeholt(w, FREMD);
+    };
+    await abbrechen(w.u);
+    expect([await ausgabeLesen(w.u), (await zustandAnzeigen(w.u))?.k]).toEqual([null, FREMD]);
+  });
+
   test('N4: Ebenso nach dem Einreichen, aber erst, wenn die Ausgabe nicht mehr gelten kann', async () => {
     const { w, zeit } = await eingereicht();
     await abgeholt(w, FREMD);
