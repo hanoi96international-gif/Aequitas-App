@@ -13,7 +13,7 @@ import { QuantenSFehler, abschnitt, adresseVon, kNote, pubVon, unterschreiben } 
 import { WalletGesperrt, automatikStarten } from '../quantenSAutomatik';
 import { ANTWORTEN_MAX } from '../quantenSAusgeberRunde';
 import { NICHT_MEHR, AusgabeGescheitert, AusgabeVerloren, TokenAufKette, V_DIENST_MAX, abbrechen, abbrechenAb, ausgabeLesen, ausgabeRunde, ausgabeSchritt, beginnen, groesseFuer, vormerkNachricht } from '../quantenSDienstAusgabe';
-import { abholen, chiffrateSichern, neu, vergessen, zustandAnzeigen, zustandLesen, zustandSchreiben } from '../quantenSInhaberin';
+import { AUSGABE_ANKER, abholen, chiffrateSichern, neu, vergessen, zustandAnzeigen, zustandLesen, zustandSchreiben, type Stelle, type ValidatorAngabe } from '../quantenSInhaberin';
 import { AUFTRAG_ALT } from '../quantenSPraepAuftrag';
 import { AUSGEBER, BEDARF, DECKUNG, JETZT, STELLEN, VAL, stelle, welt, type Welt } from './hilfe/dienstWelt';
 
@@ -379,9 +379,80 @@ describe('Angriffe und Fehlerfaelle: nie etwas anderes als freigegeben', () => {
   test('Eine fremde Bestellung im Geraet wird nicht verwendet', async () => {
     const w = welt();
     await beginnen(w.u, w.w, w.f);
-    await neu(w.u, 1104, 1, [stelle('41'), stelle('42')], w.f.validatoren);
+    // Von Hand geht neben einer Ausgabe keine mehr (Pruefung von #250, M3).
+    expect(await art(neu(w.u, 1104, 1, [stelle('41'), stelle('42')], w.f.validatoren))).toBe('reihenfolge');
+    expect(await zustandAnzeigen(w.u)).toBeNull();
+    await neu(w.u, 1104, 1, [stelle('41'), stelle('42')], w.f.validatoren, true);
     expect(await art(ausgabeSchritt(w.u, w.w))).toBe('reihenfolge');
     expect(w.anfragen.some((a) => a.endsWith('vormerken'))).toBe(false);
+    // Und abbrechen raeumt sie nicht weg.
+    await abbrechen(w.u);
+    expect([await ausgabeLesen(w.u), (await zustandAnzeigen(w.u))?.stellen[0]]).toEqual([null, stelle('41').adresse]);
+  });
+
+  test('Pruefung von #250, M3: abbrechen loescht nur die Bestellung dieser Ausgabe', async () => {
+    const mit = (o: Partial<{ n: number; stellen: [Stelle, Stelle]; validatoren: ValidatorAngabe[] }>) => async (w: Welt) => {
+      await beginnen(w.u, w.w, w.f);
+      await neu(w.u, o.n ?? 1104, 1, o.stellen ?? STELLEN, o.validatoren ?? w.f.validatoren, true);
+    };
+    const v2 = [{ adresse: adresseVon(VAL[1]), api: 'https://v2.test/api' }];
+    for (const [fremd, bleibt] of [[mit({}), false], [mit({ n: 1096 }), true], [mit({ stellen: [STELLEN[0], stelle('42')] }), true], [mit({ stellen: [stelle('42'), STELLEN[1]] }), true], [mit({ validatoren: v2 }), true]] as const) {
+      const w = welt(2);
+      w.f.validatoren = [w.f.validatoren[0]];
+      await fremd(w);
+      await abbrechen(w.u);
+      expect([await ausgabeLesen(w.u), (await zustandAnzeigen(w.u)) !== null]).toEqual([null, bleibt]);
+    }
+    // Ab `vormerken` zaehlen die Basen: dieselben Stellen, aber eine andere Bestellung.
+    const w = welt();
+    w.gemessen = false;
+    await beginnen(w.u, w.w, w.f);
+    await ausgabeSchritt(w.u, w.w);
+    const anker = w.u.speicher.daten.get(AUSGABE_ANKER)!;
+    w.u.speicher.daten.delete(AUSGABE_ANKER);
+    await vergessen(w.u);
+    await neu(w.u, 1104, 1, STELLEN, w.f.validatoren);
+    w.u.speicher.daten.set(AUSGABE_ANKER, anker);
+    await abbrechen(w.u);
+    expect([await ausgabeLesen(w.u), (await zustandAnzeigen(w.u)) !== null]).toEqual([null, true]);
+  });
+
+  test('Pruefung von #250, M3: { zu } bricht nur die Ausgabe mit dieser Kennung ab', async () => {
+    const w = welt();
+    await beginnen(w.u, w.w, { ...w.f, zu: 'eine' });
+    await abbrechen(w.u, { zu: 'andere' });
+    expect((await ausgabeLesen(w.u))?.zu).toBe('eine');
+    await abbrechen(w.u, { zu: 'eine' });
+    expect(await ausgabeLesen(w.u)).toBeNull();
+    await beginnen(w.u, w.w, w.f); // ohne Kennung
+    await abbrechen(w.u, { zu: 'eine' });
+    expect(await ausgabeLesen(w.u)).not.toBeNull();
+  });
+
+  test('Pruefung von #250, M3: Entsteht eine Bestellung, waehrend beginnen noch prueft, beginnt keine Ausgabe', async () => {
+    const w = welt();
+    const { istMensch } = w.w;
+    w.w.istMensch = async (a) => {
+      await neu(w.u, 1104, 1, STELLEN, w.f.validatoren);
+      return istMensch(a);
+    };
+    expect(await art(beginnen(w.u, w.w, w.f))).toBe('reihenfolge');
+    expect([await ausgabeLesen(w.u), (await zustandAnzeigen(w.u)) !== null]).toEqual([null, true]);
+  });
+
+  test('Pruefung von #250, N1: nichtSenden sieht nur nach, ob die eingereichte Ausgabe gilt', async () => {
+    const w = welt();
+    w.annahme = () => 503;
+    await beginnen(w.u, w.w, w.f);
+    await expect(ausgabeRunde(w.u, w.w)()).rejects.toThrow();
+    const gesendet = () => w.anfragen.filter((a) => a.endsWith('/s_ausgeben')).length;
+    expect([(await ausgabeLesen(w.u))?.stand, gesendet()]).toEqual(['eingereicht', 1]);
+    w.annahme = () => 200;
+    expect(await ausgabeSchritt(w.u, w.w, { nichtSenden: true })).toMatchObject({ stand: 'eingereicht', weiter: 'warten' });
+    expect([gesendet(), w.ausgaben.length]).toEqual([1, 0]);
+    // Gilt sie doch, geht es weiter; ohne die Angabe sendet es wieder.
+    expect((await ausgabeSchritt(w.u, w.w)).stand).toBe('ausgegeben');
+    expect([gesendet(), w.ausgaben.length]).toEqual([2, 1]);
   });
 });
 
@@ -797,7 +868,7 @@ describe('Pruefung von #245', () => {
     const w = welt(2);
     w.f.validatoren = [w.f.validatoren[0]];
     await beginnen(w.u, w.w, w.f);
-    await neu(w.u, 1104, 1, STELLEN, [{ adresse: adresseVon(VAL[1]), api: 'https://v2.test/api' }]);
+    await neu(w.u, 1104, 1, STELLEN, [{ adresse: adresseVon(VAL[1]), api: 'https://v2.test/api' }], true);
     expect(await art(ausgabeSchritt(w.u, w.w))).toBe('reihenfolge');
     expect(w.anfragen.some((a) => a.endsWith('vormerken'))).toBe(false);
   });

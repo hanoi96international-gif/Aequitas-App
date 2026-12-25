@@ -99,10 +99,12 @@ import {
   vergessen,
   zustandAnzeigen,
   zustandLesen as inhaberinLesen,
+  zustandNacheinander,
   type Speicher,
   type Stelle,
   type Umgebung,
   type ValidatorAngabe,
+  type Zustand,
 } from './quantenSInhaberin';
 import { AUFTRAG_ALT, AUFTRAG_VORAUS } from './quantenSPraepAuftrag';
 import { holeProbeV2Ab } from './quantenSPraeparator';
@@ -177,6 +179,8 @@ export interface Freigabe {
   validatoren: ValidatorAngabe[];
   /** Schwelle: so viele Validatoren zusammen kennen das Geheimnis (Vorgabe: mehr als die Haelfte) */
   t?: number;
+  /** Kennung des Auftrags, zu dem sie gehoert (die Zahlung in quantenSZahlung.ts); steht danach in AusgabeZustand.zu */
+  zu?: string;
 }
 
 /** Zustand der Ausgabe im Geraet (nichts Geheimes). */
@@ -189,6 +193,7 @@ export interface AusgabeZustand {
   tol: number;
   validatoren: ValidatorAngabe[];
   stellen: [Stelle, Stelle];
+  zu?: string;
   /** ab `vormerken` */
   bestellung?: Bestellung;
   /** ab `beauftragt`: K, Ausgabezeit (Sekunden) und Schluessel der Validatoren */
@@ -379,6 +384,16 @@ export async function schluesselVon(w: { wallet: WalletSchluessel }, ausgeber: s
   return s;
 }
 
+/** Merkmal einer Bestellung: der Hash ueber die Hashes ihrer verschluesselten Basen; undefined, wenn sie offen sind. */
+export const bestellungMerkmal = (hashes: string[] | undefined): string | undefined => (hashes ? sha(hashes.join(',')) : undefined);
+
+/** Gehoert die Bestellung i zur Ausgabe z? Ab `vormerken` an den Basen, vorher (die App endete nach neu()) an Groesse, Stellen und Validatoren. */
+export function bestellungVon(z: AusgabeZustand, i: Zustand): boolean {
+  const soll = bestellungMerkmal(z.bestellung?.basen_verschluesselt?.map(basenHash));
+  if (soll) return bestellungMerkmal(i.basenHash) === soll;
+  return i.n === z.n && i.stellen.every((s, x) => s === z.stellen[x].adresse) && i.verschluesseltAn?.join(',') === adressen(z).join(',');
+}
+
 /**
  * Liegt die Bestellung dieser Ausgabe noch im Geraet, mit genau diesen Basen?
  * Ohne sie kaeme niemand an den Token. Fragt nichts ab.
@@ -457,7 +472,10 @@ export function beginnen(u: Umgebung, w: AusgabeWege, f: Freigabe): Promise<Ausg
     if ((await w.istMensch(ausgeber)) !== true) fehler('die Wallet ist kein registrierter Mensch', 'kette');
     await gedeckt(w, ausgeber, f.deckung);
     await resteLoeschen(u);
-    return schreiben(u, { stand: 'angelegt', ausgeber, deckung: f.deckung, n, t, tol, validatoren, stellen });
+    return zustandNacheinander(async () => {
+      if (await zustandAnzeigen(u)) fehler('inzwischen gibt es eine Bestellung auf diesem Geraet', 'reihenfolge');
+      return schreiben(u, { stand: 'angelegt', ausgeber, deckung: f.deckung, n, t, tol, validatoren, stellen, zu: f.zu });
+    });
   });
 }
 
@@ -473,9 +491,11 @@ export interface SchrittErgebnis {
 /**
  * Ein Schritt der laufenden Ausgabe. Nach jedem Abbruch (Netz, App beendet)
  * einfach wieder aufrufen: Jeder Schritt laesst sich wiederholen, ohne eine
- * zweite Ausgabe zu erzeugen.
+ * zweite Ausgabe zu erzeugen. nichtSenden: Eine schon eingereichte Ausgabe
+ * sendet es nicht noch einmal, sondern sieht nur nach, ob sie gilt (die Freigabe
+ * der Person ist abgelaufen).
  */
-export function ausgabeSchritt(u: Umgebung, w: AusgabeWege): Promise<SchrittErgebnis> {
+export function ausgabeSchritt(u: Umgebung, w: AusgabeWege, opt?: { nichtSenden?: boolean }): Promise<SchrittErgebnis> {
   return nacheinander(async () => {
     const z = await ausgabeLesen(u);
     if (!z) fehler('keine laufende Ausgabe', 'reihenfolge');
@@ -489,7 +509,7 @@ export function ausgabeSchritt(u: Umgebung, w: AusgabeWege): Promise<SchrittErge
       case 'beantwortet':
         return bestaetigenUndEinreichen(u, w, z);
       case 'eingereicht':
-        return einreichen(u, w, z);
+        return einreichen(u, w, z, opt?.nichtSenden);
       case 'ausgegeben':
         return tokenHolen(u, z);
     }
@@ -501,7 +521,7 @@ async function bestellen(u: Umgebung, z: AusgabeZustand): Promise<SchrittErgebni
   // aus einem Versuch, der nach neu() abbrach. Sie muss passen: Groesse,
   // Annahmestellen und die Validatoren, an die sie verschluesselt ist.
   const da = await bestellungAnzeigen(u);
-  const b = da ?? (await neu(u, z.n, z.validatoren.length, z.stellen, z.validatoren));
+  const b = da ?? (await neu(u, z.n, z.validatoren.length, z.stellen, z.validatoren, true));
   const an = (await inhaberinLesen(u))?.verschluesseltAn?.join(',');
   const passt = an === adressen(z).join(',') && b.n === z.n && b.basen === undefined && b.basen_verschluesselt?.length === z.validatoren.length &&
     b.stellen.every((s, i) => s.adresse === z.stellen[i].adresse && s.schluessel === z.stellen[i].schluessel);
@@ -647,9 +667,12 @@ async function aufKette(u: Umgebung, z: AusgabeZustand): Promise<boolean> {
   return true;
 }
 
+/** Die Uhr des Knotens in Sekunden. */
+export const knotenZeit = async (u: Umgebung): Promise<number> => (await registerStand(u)).zeit;
+
 /** Ist die Zeit `bis` (Sekunden) vorbei? Nur wenn die Uhr des Geraets und die des Knotens es sagen: Eine verstellte Uhr allein gibt nichts frei. */
 export async function vorbei(u: Umgebung, bis: number): Promise<boolean> {
-  return Math.floor(u.jetzt() / 1000) > bis && (await registerStand(u)).zeit > bis;
+  return Math.floor(u.jetzt() / 1000) > bis && (await knotenZeit(u)) > bis;
 }
 
 /** Kann die Ausgabe nicht mehr in einen Block kommen (NICHT_MEHR)? */
@@ -665,13 +688,13 @@ async function fertig(u: Umgebung, z: AusgabeZustand): Promise<SchrittErgebnis> 
   return { stand: 'fertig', weiter: 'fertig', k: z.k };
 }
 
-async function einreichen(u: Umgebung, w: AusgabeWege, z: AusgabeZustand): Promise<SchrittErgebnis> {
+async function einreichen(u: Umgebung, w: AusgabeWege, z: AusgabeZustand, nichtSenden = false): Promise<SchrittErgebnis> {
   const { r, a } = rahmenAus(z);
   if (await schonAbgeholt(u, z)) return fertig(u, z);
   if (!(await aufKette(u, z))) {
     const alter = Math.floor(u.jetzt() / 1000) - z.zeit!;
     if (await nichtMehr(u, z)) throw new AusgabeGescheitert('die Kette hat die Ausgabe nicht angenommen, es ist nichts gebunden', 'kette');
-    if (alter > AUFTRAG_ALT - SENDEN_RESERVE) return { stand: 'eingereicht', weiter: 'warten', k: z.k };
+    if (nichtSenden || alter > AUFTRAG_ALT - SENDEN_RESERVE) return { stand: 'eingereicht', weiter: 'warten', k: z.k };
     // Vor jedem Senden: Liegen Bestellung und Basen noch da? Sonst wuerde ein
     // Token bezahlt, an den niemand kommt. Kein AusgabeGescheitert, denn ein
     // frueheres Einreichen kann noch gelten. Den Schluessel der Inhaberin prueft
@@ -723,6 +746,8 @@ export function abbrechenAb(z: AusgabeZustand): number | null {
  * Ausgabe, dann die Bestellung: Endet die App dazwischen, bleibt eine
  * Bestellung ohne Ausgabe, nie eine Ausgabe ohne Bestellung. Gibt es die
  * Bestellung nicht mehr, ist nichts zu schuetzen, und es geht in jedem Stand.
+ * Eine Bestellung, die nicht zu dieser Ausgabe gehoert, bleibt.
+ * { zu }: nur die Ausgabe mit dieser Kennung; eine andere bleibt unberuehrt.
  *
  * Hat die Person zu dieser Bestellung schon von Hand einen Token abgeholt,
  * bleibt er im Geraet, und nur die Ausgabe geht weg: sofort, wenn es der Token
@@ -738,7 +763,7 @@ export function abbrechenAb(z: AusgabeZustand): number | null {
  * schon auf der Kette, dann laesst er sich mit K noch von Hand abholen. Was
  * mit ihr geschieht, entscheidet danach vergessen().
  */
-export function abbrechen(u: Umgebung, opt?: { verlorenAufraeumen?: boolean; tokenAufgeben?: string }): Promise<void> {
+export function abbrechen(u: Umgebung, opt?: { verlorenAufraeumen?: boolean; tokenAufgeben?: string; zu?: string }): Promise<void> {
   return nacheinander(async () => {
     let z: AusgabeZustand | null;
     try {
@@ -747,7 +772,7 @@ export function abbrechen(u: Umgebung, opt?: { verlorenAufraeumen?: boolean; tok
       if (opt?.verlorenAufraeumen !== true || !(e instanceof AusgabeVerloren)) throw e;
       return loeschen(u);
     }
-    if (!z) return;
+    if (!z || (opt?.zu !== undefined && z.zu !== opt.zu)) return;
     const da = await inhaberinLesen(u);
     const abgeholt = da?.k !== undefined;
     if (da && da.k !== z.k && (z.stand === 'eingereicht' || z.stand === 'ausgegeben')) {
@@ -758,7 +783,7 @@ export function abbrechen(u: Umgebung, opt?: { verlorenAufraeumen?: boolean; tok
       }
     }
     await loeschen(u);
-    if (da && !abgeholt) await vergessen(u);
+    if (da && !abgeholt && bestellungVon(z, da)) await vergessen(u);
   });
 }
 

@@ -828,7 +828,7 @@ describe('Nr. 140 Teil 1: feste Codes der Lesefehler', () => {
         "lib/quantenSPfandListe.ts|import { QuantenSFehler, type QuantenSArt } from './quantenS';",
         'lib/quantenSPfandListe.ts|function fehler(text: string, art: QuantenSArt): never {',
         // QA3b Teil 2: die Zahlung.
-        "lib/quantenSZahlung.ts|import { QuantenSFehler, adresseVon, pubVon, unterschreiben, unterschriftVon, vorlageText, type QuantenSArt } from './quantenS';",
+        "lib/quantenSZahlung.ts|import { QuantenSFehler, adresseVon, basenHash, pubVon, unterschreiben, unterschriftVon, vorlageText, type KettenStand, type QuantenSArt } from './quantenS';",
         'lib/quantenSZahlung.ts|function fehler(text: string, art: QuantenSArt): never {',
       ].sort(),
     );
@@ -895,6 +895,9 @@ describe('Nr. 140 Teil 1: feste Codes der Lesefehler', () => {
       [
         'lib/quantenS.ts|export class QuantenSFehler extends Error {',
         'lib/quantenS.ts|if (e instanceof QuantenSFehler && e.constructor === QuantenSFehler && e.art === undefined && e.code === undefined) {',
+        // Bindung oder Wahl steht noch nicht im Block: nur die Automatik der Zahlung
+        // liest sie und kommt wieder, ohne etwas aufzugeben (Pruefung von #250).
+        'lib/quantenSInhaberin.ts|export class NochNichtAufKette extends QuantenSFehler {}',
         'lib/quantenSInhaberin.ts|export class ZustandVerloren extends QuantenSFehler {}',
         'lib/quantenSDienstAusgabe.ts|export class AusgabeGescheitert extends QuantenSFehler {}',
         'lib/quantenSDienstAusgabe.ts|export class TokenAufKette extends QuantenSFehler {',
@@ -950,6 +953,7 @@ describe('Nr. 140 Teil 1: feste Codes der Lesefehler', () => {
         "fehler|'Annahmestelle: Schluessel gehoert nicht zur Adresse'|'eingabe'",
         "fehler|'Annahmestelle: kein Punkt der Kurve'|'eingabe'",
         "fehler|'Annahmestellen: zweimal dieselbe'|'eingabe'",
+        "fehler|'es laeuft eine Ausgabe -- sie legt ihre Bestellung selbst an'|'reihenfolge'",
         "fehler|'fuer diese Bestellung laeuft eine Ausgabe -- erst diese abbrechen'|'reihenfolge'",
         "fehler|'Antwort zu gross'|'antwort'",
         "fehler|'BEFUND: der Token ist gebunden, aber im Geraet fehlt die Maske'|'geraet'",
@@ -1001,6 +1005,7 @@ describe('Nr. 140 Teil 1: feste Codes der Lesefehler', () => {
         "fehler|'der Token ist bereits eingeloest -- diese Vorlage gilt nicht mehr'|'kette'",
         "fehler|'der Token ist schon gebunden -- weiter mit Einloesen'|'reihenfolge'",
         "fehler|'der Token ist tot (Urteil der Kette) -- diese Vorlage gilt nicht mehr'|'kette'",
+        "fehler|'der Token liegt nicht mehr im Geraet'|'reihenfolge'",
         "fehler|'der Token steht nicht (mehr) auf der Kette -- eingeloest oder tot'|'kette'",
         "fehler|'der Token steht nicht (mehr) auf der Kette -- eingeloest oder tot'|'kette'",
         "fehler|'der Token steht noch auf der Kette -- erst einloesen'|'reihenfolge'",
@@ -1022,7 +1027,6 @@ describe('Nr. 140 Teil 1: feste Codes der Lesefehler', () => {
         "fehler|`${vorne}HTTP ${status}`|'antwort'",
         "fehler|`${vorne}HTTP ${status}`|'kette'",
         "fehler|`${vorne}HTTP ${status}`|'netz'",
-        "fehler|`${was}: nicht in ${WARTEN_MAX_MS / 60_000} Minuten auf der Kette`|'kette'",
         "fehler|`Geloste ${konto} nicht (eindeutig) im Register`|'antwort'",
         "fehler|`gewaehlt ist die andere Stelle; eine Vorlage fuer Stelle ${b} waere eine Doppelvorlage -- nicht unterschrieben`|'kette'",
         "fehler|`v = ${v}, aber ${verschluesseln.length} Validatoren zum Verschluesseln`|'eingabe'",
