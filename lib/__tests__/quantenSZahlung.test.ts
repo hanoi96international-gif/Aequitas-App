@@ -1101,6 +1101,27 @@ describe('Ausweg, wenn der Token nicht mehr zu verwenden ist', () => {
     expect(await bisZurueck(w)).toBe('zurueckgeholt');
   });
 
+  test('Kommt der Zustand der Ausgabe wieder, beginnt die Frist neu', async () => {
+    const w = zahlungsWelt();
+    await eingereicht(w);
+    const vorher = new Map(w.u.ablage.daten);
+    ausgabeWeg(w);
+    const auf = { verlorenAufraeumen: true };
+    w.zeit = (await zahlungLesen(w.u))!.zeit + FREIGABE_GILT + NICHT_MEHR + 1;
+    await nochNicht(w, auf);
+    expect((await zahlungLesen(w.u))!.ende).toBe(w.zeit);
+    const zerstoert = new Map(w.u.ablage.daten);
+    for (const [k, v] of vorher) w.u.ablage.daten.set(k, v);
+    w.stoeren = () => 'davor';
+    await expect(zahlungSchritt(w.u, w.z)).rejects.toThrow();
+    w.stoeren = () => null;
+    expect((await zahlungLesen(w.u))!.ende).toBeUndefined();
+    w.u.ablage.daten.clear();
+    for (const [k, v] of zerstoert) w.u.ablage.daten.set(k, v);
+    w.zeit += ENDE_PRUEFEN;
+    await nochNicht(w, auf);
+  });
+
   test('N3: Heute andere Validatoren oder keine Antwort: Abgeholt wird bei denen der Ausgabe, mit der Schnittstelle von heute', async () => {
     const neueWelt = async () => {
       const w = zahlungsWelt();
@@ -1876,6 +1897,19 @@ describe('Pruefung von #250', () => {
     await zahlungZurueckholen(w.u);
     await vonHand(w, stelle);
     w.kette.set(k, { k, tot: true, urteil: 'eingeloest' });
+    await zuEnde(w, 'unbekannt');
+  });
+
+  test('Holt die Person die Zahlung zurueck, waehrend das Geraet das Ende nachfragt, beginnt die Frist neu', async () => {
+    const w = zahlungsWelt();
+    await bis(w, 'bezahlen');
+    const { k } = token(w);
+    await vonHand(w, 1);
+    w.kette.set(k, { k, tot: true, urteil: 'eingeloest' });
+    expect(await zahlungSchritt(w.u, w.z)).toMatchObject({ stand: 'bezahlen', weiter: 'warten' });
+    w.zeit += ENDE_PRUEFEN;
+    expect(await zahlungZurueckholen(w.u)).toMatchObject({ stand: 'zurueckholen' });
+    expect((await zahlungLesen(w.u))!.ende).toBeUndefined();
     await zuEnde(w, 'unbekannt');
   });
 
