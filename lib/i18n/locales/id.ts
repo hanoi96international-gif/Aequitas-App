@@ -195,7 +195,7 @@ const id: Translations = {
     reconnectTitle: 'HUBUNGKAN SEKALI LAGI',
     reconnectDesc: 'Wallet Anda sekarang mengenal jaringan Aequitas, tetapi koneksi ini belum dapat memakainya. Hubungkan ulang sekali dan pilih wallet yang sama.',
     reconnectBtn: 'HUBUNGKAN ULANG',
-    withoutWallet: 'Bisa juga tanpa wallet eksternal: ketuk “PUTUSKAN” lalu buat wallet baru di aplikasi ini dari layar awal.',
+    withoutWallet: 'Bisa juga tanpa wallet eksternal: ketuk “PUTUSKAN” lalu buat wallet baru di aplikasi ini dari layar awal. Saldo dan pendaftaran wallet Anda yang sekarang tetap berada di wallet itu.',
   },
   trade: {
     heroTitle: '🔄 Tukar AEQ ↔ tUSD',

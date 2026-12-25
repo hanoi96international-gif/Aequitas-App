@@ -189,13 +189,13 @@ const tr: Translations = {
   },
   network: {
     settingUpTitle: 'AĞ AYARLANIYOR',
-    settingUpDesc: 'Lütfen cüzdan uygulamanızda Aequitas ağını ekleme ve bu ağa geçiş yapma işlemini onaylayın.',
+    settingUpDesc: 'Lütfen cüzdan uygulamanda Aequitas ağını eklemeyi ve bu ağa geçmeyi onayla.',
     settingUpSlow: 'Hâlâ çalışıyor — bazı cüzdanların yanıt vermesi biraz daha uzun sürebilir.',
     errorTitle: 'Ağ kurulumu başarısız oldu',
     reconnectTitle: 'BİR KEZ DAHA BAĞLAN',
     reconnectDesc: 'Cüzdanın artık Aequitas ağını tanıyor, ancak bu bağlantı onu henüz kullanamıyor. Bir kez yeniden bağlan ve aynı cüzdanı seç.',
     reconnectBtn: 'YENİDEN BAĞLAN',
-    withoutWallet: 'Harici cüzdan olmadan da olur: “BAĞLANTIYI KES” düğmesine dokun ve başlangıç ekranında bu uygulamada yeni bir cüzdan oluştur.',
+    withoutWallet: 'Harici cüzdan olmadan da olur: “BAĞLANTIYI KES” düğmesine dokun ve başlangıç ekranında bu uygulamada yeni bir cüzdan oluştur. Şimdiki cüzdanındaki bakiye ve kayıt o cüzdanda kalır.',
   },
   trade: {
     heroTitle: '🔄 AEQ ↔ tUSD Takas Et',

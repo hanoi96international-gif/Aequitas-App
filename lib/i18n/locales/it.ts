@@ -195,7 +195,7 @@ const it: Translations = {
     reconnectTitle: 'COLLEGA ANCORA UNA VOLTA',
     reconnectDesc: 'Il tuo wallet ora conosce la rete Aequitas, ma questa connessione non può ancora usarla. Ricollegalo una volta e scegli lo stesso wallet.',
     reconnectBtn: 'RICOLLEGA',
-    withoutWallet: 'Funziona anche senza un wallet esterno: tocca «DISCONNETTI» e crea un nuovo wallet in questa app dalla schermata iniziale.',
+    withoutWallet: 'Funziona anche senza un wallet esterno: tocca «DISCONNETTI» e crea un nuovo wallet in questa app dalla schermata iniziale. Il saldo e la registrazione del tuo wallet attuale restano in quel wallet.',
   },
   trade: {
     heroTitle: '🔄 Scambia AEQ ↔ tUSD',

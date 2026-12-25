@@ -4,15 +4,19 @@ import { CHAIN_ID_ALT, CHAIN_ID_NEU, NATIVE_CURRENCY, RPC_URL, WALLETCONNECT_PRO
 import { AEQUITAS_CAIPS, chainCaip, chainIdHex, istAequitasCaip, kettenAngabenFuer } from './kette';
 import { signierChainId } from './ketteLive';
 import { walletConnectAufbauBeginnt } from './globalErrorHandler';
-import { istEigenerSchluessel } from './eigeneAblage';
+import { EIGENER_PRAEFIX, eigeneAblage, istEigenerSchluessel } from './eigeneAblage';
 import {
   NeuVerbinden,
   WALLET_ANTWORTET_NICHT,
   adresseDerSitzung,
+  adresseEinheitlich,
   aequitasNetzEinrichten,
   istAbgelehnt,
+  istRechtKaputt,
   kettenDerSitzung,
+  mitMeldungNeuVerbinden,
   walletConnectSigner,
+  warteBis,
   withTimeout,
   type AequitasSigner,
 } from './signer';
@@ -202,6 +206,54 @@ export async function resetWalletConnectStorage(): Promise<void> {
   if (fremd.length > 0) await AsyncStorage.multiRemove(fremd);
 }
 
+/**
+ * Was die App ueber eine Verbindung weiss und ihr in der Sitzung nicht ansieht:
+ * - 'gefragt': Die Wallet wurde gebeten, das Aequitas-Netz ueber diese
+ *   Verbindung anzulegen. Steht die Kette danach in der Sitzung, kam sie so
+ *   hinein (bei MetaMask ohne Konto, siehe ensureNetwork).
+ * - 'traegtNicht': Die Wallet hat ueber die freigegebene Kette eine
+ *   Unterschrift abgewiesen, weil der Verbindung das Recht oder das Konto fehlt.
+ *
+ * Gemerkt wird ein einziger Eintrag, der zur Kennung der Verbindung (Topic)
+ * gehoert; eine neue Verbindung hat eine neue Kennung. Er liegt auch in der
+ * eigenen Ablage, damit ein Neustart der App ihn nicht vergisst. Er waehlt nur,
+ * ob die App um eine neue Verbindung bittet. Laesst er sich nicht lesen oder
+ * schreiben, entscheidet wie ohne ihn die Unterschrift.
+ */
+type VerbindungsStand = 'gefragt' | 'traegtNicht';
+export const VERBINDUNG_SCHLUESSEL = `${EIGENER_PRAEFIX}walletconnect.verbindung`;
+let standHier: { topic: string; stand: VerbindungsStand | null } | null = null;
+
+async function verbindungsStand(topic: string): Promise<VerbindungsStand | null> {
+  if (standHier?.topic === topic) return standHier.stand;
+  let stand: VerbindungsStand | null = null;
+  try {
+    const roh = await eigeneAblage().lesen(VERBINDUNG_SCHLUESSEL);
+    const o = typeof roh === 'string' && roh.length <= 300 ? JSON.parse(roh) : null;
+    if (o?.topic === topic && (o.stand === 'gefragt' || o.stand === 'traegtNicht')) stand = o.stand;
+  } catch {
+    // Unlesbar: wie ohne Eintrag.
+  }
+  // Waehrend des Lesens kann ein neuerer Stand gemerkt worden sein.
+  const inzwischen = standHier as { topic: string; stand: VerbindungsStand | null } | null;
+  return inzwischen?.topic === topic ? inzwischen.stand : stand;
+}
+
+async function standMerken(topic: string, stand: VerbindungsStand | null): Promise<void> {
+  standHier = { topic, stand };
+  try {
+    if (stand) await eigeneAblage().schreiben(VERBINDUNG_SCHLUESSEL, JSON.stringify({ topic, stand }));
+    else await eigeneAblage().loeschen(VERBINDUNG_SCHLUESSEL);
+  } catch {
+    // Dann gilt er nur bis zum Ende der App.
+  }
+}
+
+/** Nur fuer Tests: vergisst, was im Arbeitsspeicher steht, wie ein Neustart der App. */
+export function _verbindungsStandNeustartFuerTest(): void {
+  standHier = null;
+}
+
 // Anfragen, bei denen der Mensch in der Wallet etwas bestaetigen muss.
 const BRAUCHT_WALLET = new Set([
   'personal_sign',
@@ -316,7 +368,7 @@ export function useWalletConnect() {
   }, [client]);
 
   const sitzungsAdresse = adresseDerSitzung(sitzung());
-  const address: string | undefined = konto.address || sitzungsAdresse || undefined;
+  const address: string | undefined = adresseEinheitlich(konto.address) || sitzungsAdresse || undefined;
   const isConnected = !!address && (!!konto.isConnected || !!sitzungsAdresse);
 
   // Anfrage an die Wallet ueber den SignClient: genau diese Kette als
@@ -355,13 +407,20 @@ export function useWalletConnect() {
     : null;
 
   // chainId: die live gemeldete ID (signer.ts / ensureNetwork), nie fest.
-  const einrichten = (chainId: number) =>
-    aequitasNetzEinrichten({
+  // 'gefragt' steht fest, bevor die Anfrage hinausgeht: Beendet das Telefon die
+  // App, waehrend die Wallet offen ist, weiss sie es nach dem Neustart noch.
+  const einrichten = async (chainId: number) => {
+    const t = liveRef.current.topic;
+    if (t && !ketten().includes(chainCaip(chainId)) && (await verbindungsStand(t)) !== 'traegtNicht') {
+      await standMerken(t, 'gefragt');
+    }
+    return aequitasNetzEinrichten({
       senden,
       ketten,
       walletKette: () => walletKetteRef.current,
       kette: kettenAngabenFuer(chainId),
     });
+  };
 
   // Wallet hat Aequitas freigegeben, steht aber auf einem anderen Netz und
   // lehnt ab (aeltere MetaMask): einmal ausdruecklich umschalten.
@@ -377,6 +436,7 @@ export function useWalletConnect() {
         return;
       } catch (e) {
         if (istAbgelehnt(e) || (e as any)?.message === WALLET_ANTWORTET_NICHT) throw e;
+        if (istRechtKaputt(e)) throw new NeuVerbinden(e, true);
         letzter = e;
       }
     }
@@ -397,8 +457,15 @@ export function useWalletConnect() {
     return () => sub.remove();
   }, []);
 
+  // Weist die Wallet eine Unterschrift ab, weil diese Verbindung sie nicht
+  // traegt, bleibt das gemerkt. Eine alte Anfrage, die erst nach einer neuen
+  // Verbindung scheitert, sagt ueber die neue nichts.
   const signer: AequitasSigner | null =
-    isConnected && address && rawRequest ? walletConnectSigner(address, rawRequest, ketten, einrichten, umschalten) : null;
+    isConnected && address && rawRequest
+      ? mitMeldungNeuVerbinden(walletConnectSigner(address, rawRequest, ketten, einrichten, umschalten), (e) => {
+          if (e.traegtNicht && topic && topic === liveRef.current.topic) void standMerken(topic, 'traegtNicht');
+        })
+      : null;
 
   // Beim Verbinden: Netz einrichten -- fuer die Chain-ID, die der Knoten
   // jetzt meldet (ohne bestaetigte ID: Fehler, keine Anfrage an die Wallet).
@@ -409,15 +476,34 @@ export function useWalletConnect() {
   // Recht der Verbindung es ohne Konto (ab 8.18), und jede Unterschrift
   // darueber scheitert: "must provide an Ethereum address"
   // (github.com/MetaMask/metamask-mobile/issues/40127). In der Sitzung ist das
-  // nicht zu sehen. Darum gleich NeuVerbinden, statt erst nach der
-  // Gesichtsaufnahme zu scheitern. `schonNeuVerbunden`: Der Mensch hat gerade
-  // neu verbunden; dann nicht noch einmal darum bitten. Scheitert die
-  // Unterschrift trotzdem, meldet der Signer NeuVerbinden selbst.
+  // nicht zu sehen; die App merkt sich deshalb, dass sie gefragt hat
+  // (VerbindungsStand), auch ueber einen Neustart. Darum gleich NeuVerbinden,
+  // statt erst nach der Gesichtsaufnahme zu scheitern. `schonNeuVerbunden`: Der
+  // Mensch hat gerade neu verbunden; dann nicht noch einmal darum bitten, auch
+  // spaeter nicht. Scheitert die Unterschrift trotzdem, meldet der Signer
+  // NeuVerbinden selbst, und von da an gilt das fuer diese Verbindung immer.
   const ensureNetwork = async (schonNeuVerbunden = false) => {
     if (!liveRef.current.provider) throw new Error('No active WalletConnect provider');
-    const gefragt = await einrichten(await signierChainId());
-    if (gefragt && !schonNeuVerbunden && istMetaMask(sitzung())) throw new NeuVerbinden();
+    const chainId = await signierChainId();
+    const t = liveRef.current.topic;
+    if (t && (await verbindungsStand(t)) === 'traegtNicht') throw new NeuVerbinden();
+    await einrichten(chainId);
+    if (!t || (await verbindungsStand(t)) !== 'gefragt') return;
+    if (schonNeuVerbunden) await standMerken(t, null);
+    else if (istMetaMask(sitzung())) throw new NeuVerbinden();
   };
 
-  return { open, close, disconnect, address, isConnected, signer, ensureNetwork, topic };
+  // Nachsehen ohne Anfrage an die Wallet: Hat sie die Kette inzwischen
+  // freigegeben (die Meldung kann nach der Rueckkehr aus der Wallet einige
+  // Sekunden brauchen), und spricht nichts gegen diese Verbindung?
+  const netzNutzbar = async (): Promise<boolean> => {
+    const t = liveRef.current.topic;
+    if (!t) return false;
+    const caip = chainCaip(await signierChainId());
+    if (!(await warteBis(() => ketten().includes(caip), 5_000)) || t !== liveRef.current.topic) return false;
+    const stand = await verbindungsStand(t);
+    return stand !== 'traegtNicht' && !(stand === 'gefragt' && istMetaMask(sitzung()));
+  };
+
+  return { open, close, disconnect, address, isConnected, signer, ensureNetwork, netzNutzbar, topic };
 }

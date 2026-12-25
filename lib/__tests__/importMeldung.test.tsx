@@ -12,6 +12,7 @@ const TestRenderer: any = require('react-test-renderer');
 const { act } = TestRenderer;
 
 const mockAblage = new Map<string, string>();
+const mockVerbinden = jest.fn(async () => {});
 jest.mock('expo-secure-store', () => ({
   canUseBiometricAuthentication: jest.fn(() => false),
   getItemAsync: jest.fn(async (k: string) => mockAblage.get(k) ?? null),
@@ -37,8 +38,8 @@ jest.mock('@/contexts/WalletContext', () => ({
   useWallet: () => ({
     importLocalWallet: (s: string) => require('@/lib/wallet').importWallet(s),
     createLocalWallet: (m: string) => require('@/lib/wallet').persistMnemonic(m),
-    walletConnectAvailable: false,
-    openWalletConnect: jest.fn(),
+    walletConnectAvailable: true,
+    openWalletConnect: () => mockVerbinden(),
   }),
 }));
 
@@ -197,4 +198,22 @@ describe('Import der Wallet: Meldung', () => {
     expect(text).not.toContain('aequitas_wallet');
     expect(text).not.toContain('Could not');
   });
+});
+
+// Laeuft das Trennen der vorigen Verbindung noch, lehnt openWalletConnect ab
+// (contexts/WalletContext.tsx). Der Knopf darf dann nicht stumm bleiben.
+it('Verbinden: Scheitert es, steht eine Meldung zum Wiederholen da, und der naechste Versuch raeumt sie weg', async () => {
+  let r: any;
+  await act(async () => { r = TestRenderer.create(<Onboarding />); });
+  const druecke = () => act(async () => {
+    r.root.findAll((n: any) => n.props.testID === 'wallet-verbinden' && typeof n.props.onPress === 'function')[0].props.onPress();
+  });
+  mockVerbinden.mockRejectedValueOnce(new Error('geheim'));
+  await druecke();
+  expect(JSON.stringify(r.toJSON())).toContain('common.failedTryAgain');
+  expect(JSON.stringify(r.toJSON())).not.toContain('geheim');
+  await druecke();
+  expect(JSON.stringify(r.toJSON())).not.toContain('common.failedTryAgain');
+  expect(mockVerbinden).toHaveBeenCalledTimes(2);
+  await act(async () => { r.unmount(); });
 });

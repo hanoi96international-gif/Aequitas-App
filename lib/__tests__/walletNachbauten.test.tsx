@@ -31,7 +31,15 @@ type Art = {
   kenntNetz?: boolean;
   /** Fehler statt wallet_addEthereumChain. */
   addFehler?: Error;
+  /** Nach der Freigabe meldet AppKit das Konto selbst, in der Schreibweise der Wallet. */
+  appKitKonto?: boolean;
+  /** Steht auf einem anderen Netz und kann nicht umschalten: Das Recht ist ungueltig. */
+  falschesNetz?: boolean;
 };
+
+let mockTopicNr = 0;
+const mockAblage = new Map<string, string>();
+let mockAblageKaputt = false;
 
 function mockWelt(art: Art) {
   const hoerer = new Set<() => void>();
@@ -39,22 +47,34 @@ function mockWelt(art: Art) {
   const netze = new Set(['eip155:1', ...(art.kenntNetz ? [AEQ] : [])]);
   let sitzung: any = null;
   let konto: Record<string, boolean> = {};
-  let nr = 0;
   let kaputt = !!art.rechtKaputt;
   const neu = () => hoerer.forEach((h) => h());
   const setzen = (ketten: string[]) => {
     sitzung = {
-      topic: String(nr).repeat(64),
+      topic: mockTopicNr.toString(16).padStart(64, '0'),
       peer: { metadata: { name: art.name } },
       namespaces: { eip155: { chains: ketten, accounts: ketten.map((k) => `${k}:${ADRESSE}`), methods: [], events: [] } },
     };
   };
-  const welt = {
+  let trennenEnde: (() => void) | null = null;
+  const welt: any = {
     netze,
     open: jest.fn(),
     trennenGeht: true,
+    /** Das Netz ist weg: Das Trennen endet erst mit trennenEnden(). */
+    trennenHaengt: false,
+    trennenEnden: () => { trennenEnde?.(); },
+    /** Antworten auf Unterschriften, die der Test selbst beendet. */
+    unterschriftHaengt: null as null | Promise<never>,
+    appKitKonto: () => (art.appKitKonto && sitzung?.namespaces.eip155.chains.includes(AEQ) ? ADRESSE : undefined),
+    /** Die Freigabe der Wallet trifft verspaetet ein. */
+    freigeben() {
+      konto[AEQ] = !!art.mitKonto;
+      setzen([...sitzung.namespaces.eip155.chains, AEQ]);
+      ereignisse.session_update?.forEach((h) => h({ topic: sitzung.topic }));
+    },
     verbinden() {
-      nr++;
+      mockTopicNr++;
       const ketten = ['eip155:1926', 'eip155:19260930', 'eip155:1'].filter((k) => netze.has(k));
       konto = Object.fromEntries(ketten.map((k) => [k, true]));
       setzen(ketten);
@@ -62,6 +82,9 @@ function mockWelt(art: Art) {
     },
     disconnect: jest.fn(async () => {
       if (!welt.trennenGeht) return;
+      if (welt.trennenHaengt) await new Promise<void>((fertig) => { trennenEnde = fertig; });
+      // Wie AppKit: An seinem Ende entfernt es die Verbindung, die es gerade
+      // fuehrt, auch wenn das inzwischen eine neue ist.
       sitzung = null;
       kaputt = false;
       neu();
@@ -86,7 +109,12 @@ function mockWelt(art: Art) {
           ereignisse.session_update?.forEach((h) => h({ topic: sitzung.topic }));
           return null;
         }
-        if (request.method === 'wallet_switchEthereumChain') return null;
+        if (request.method === 'wallet_switchEthereumChain') {
+          if (art.falschesNetz) throw fehler(-32603, RECHT_FEHLER);
+          return null;
+        }
+        if (welt.unterschriftHaengt) return welt.unterschriftHaengt;
+        if (art.falschesNetz) throw fehler(-32000, 'Invalid chainId');
         if (!konto[chainId]) throw fehler(-32602, 'Invalid parameters: must provide an Ethereum address.');
         return '0xsig';
       }),
@@ -101,7 +129,17 @@ jest.mock('../config', () => ({ ...jest.requireActual('../config'), WALLETCONNEC
 jest.mock('@walletconnect/react-native-compat', () => ({}));
 jest.mock('@react-native-async-storage/async-storage', () => ({
   __esModule: true,
-  default: { getItem: jest.fn(async () => null), setItem: jest.fn(async () => {}), getAllKeys: jest.fn(async () => []), multiGet: jest.fn(async () => []), multiRemove: jest.fn(async () => {}), removeItem: jest.fn(async () => {}) },
+  default: {
+    getItem: jest.fn(async (k: string) => {
+      if (mockAblageKaputt) throw new Error('Ablage nicht lesbar');
+      return mockAblage.get(k) ?? null;
+    }),
+    setItem: jest.fn(async (k: string, v: string) => { mockAblage.set(k, v); }),
+    getAllKeys: jest.fn(async () => [...mockAblage.keys()]),
+    multiGet: jest.fn(async () => []),
+    multiRemove: jest.fn(async (ks: string[]) => { ks.forEach((k) => mockAblage.delete(k)); }),
+    removeItem: jest.fn(async (k: string) => { mockAblage.delete(k); }),
+  },
 }));
 jest.mock('@reown/appkit-react-native', () => {
   const { useSyncExternalStore } = require('react');
@@ -109,7 +147,11 @@ jest.mock('@reown/appkit-react-native', () => {
   return {
     createAppKit: () => ({}),
     useAppKit: () => ({ open: mockW.open, close: jest.fn(), disconnect: mockW.disconnect }),
-    useAccount: () => ({ address: undefined, isConnected: false }),
+    useAccount: () => {
+      useSitzung();
+      const address = mockW.appKitKonto();
+      return { address, isConnected: !!address };
+    },
     useProvider: () => {
       const session = useSitzung();
       return { provider: session ? { client: mockW.client, session, request: jest.fn() } : undefined };
@@ -127,9 +169,12 @@ jest.mock('../../contexts/LanguageContext', () => {
   return { useLanguage: () => ({ t, lang: 'de' }) };
 });
 
+import { AppState, Modal, Platform } from 'react-native';
+import { FullWindowOverlay } from 'react-native-screens';
 import NetworkSetupOverlay from '../../components/NetworkSetupOverlay';
-import { WalletProvider, useWallet } from '../../contexts/WalletContext';
+import { TRENNEN_FRIST_MS, WalletProvider, useWallet } from '../../contexts/WalletContext';
 import { NeuVerbinden } from '../signer';
+import { VERBINDUNG_SCHLUESSEL, _verbindungsStandNeustartFuerTest } from '../walletconnect';
 
 let w: ReturnType<typeof useWallet>;
 let baum: any;
@@ -137,6 +182,14 @@ function Sonde() {
   w = useWallet();
   return null;
 }
+const vordergrund = new Set<(s: string) => void>();
+/** Rueckkehr aus der Wallet in die App. */
+const zurueckInDieApp = async (ms = 1_000) => {
+  await act(async () => { [...vordergrund].forEach((h) => h('active')); });
+  await warte(ms);
+};
+const knoepfe = () => ['netz-haupt', 'netz-neu', 'netz-trennen'].flatMap((id) =>
+  baum.root.findAll((n: any) => n.props.testID === id && typeof n.props.onPress === 'function').slice(0, 1));
 const warte = (ms: number) => act(async () => { await jest.advanceTimersByTimeAsync(ms); });
 const druecke = async (testID: string) => {
   const knopf = baum.root.findAll((n: any) => n.props.testID === testID && typeof n.props.onPress === 'function')[0];
@@ -153,13 +206,33 @@ const registriere = () => w.signer!.signTypedData(
   { x: 1n },
 );
 
+const oeffneApp = async () => {
+  await act(async () => { baum = TestRenderer.create(<WalletProvider><Sonde /><NetworkSetupOverlay /></WalletProvider>); });
+};
 async function starte(art: Art) {
   mockW = mockWelt(art);
-  await act(async () => { baum = TestRenderer.create(<WalletProvider><Sonde /><NetworkSetupOverlay /></WalletProvider>); });
+  await oeffneApp();
   await verbinde();
 }
-beforeEach(() => { jest.useFakeTimers(); });
-afterEach(async () => { await act(async () => { baum.unmount(); }); jest.useRealTimers(); });
+/** Das Telefon beendet die App; Sitzung und Ablage bleiben. */
+async function neustart() {
+  await act(async () => { baum.unmount(); });
+  _verbindungsStandNeustartFuerTest();
+  await oeffneApp();
+  await warte(1_000);
+}
+beforeEach(() => {
+  jest.useFakeTimers();
+  mockAblage.clear();
+  mockAblageKaputt = false;
+  _verbindungsStandNeustartFuerTest();
+  vordergrund.clear();
+  jest.spyOn(AppState, 'addEventListener').mockImplementation(((_e: string, h: any) => {
+    vordergrund.add(h);
+    return { remove: () => { vordergrund.delete(h); } };
+  }) as any);
+});
+afterEach(async () => { await act(async () => { baum.unmount(); }); jest.useRealTimers(); jest.restoreAllMocks(); });
 
 describe('Registrieren mit einer fremden Wallet, die das Aequitas-Netz noch nicht kennt', () => {
   it.each<[string, Art]>([
@@ -262,4 +335,246 @@ describe('Grenzen des Neuverbindens', () => {
     await druecke('netz-haupt');
     expect(mockW.open).toHaveBeenCalledTimes(1);
   });
+});
+
+it('iOS: Das Fenster liegt ueber allem, auch ueber der Seite der Registrierung', async () => {
+  jest.replaceProperty(Platform, 'OS', 'ios');
+  await starte({ name: 'MetaMask Wallet' });
+  expect(baum.root.findByType(FullWindowOverlay).findAll((n: any) => n.props.testID === 'netz-haupt').length).toBeGreaterThan(0);
+  expect(baum.root.findAllByType(Modal)).toHaveLength(0);
+});
+
+describe('Was die App ueber eine Verbindung weiss', () => {
+  const ohneKonto: Art = { name: 'MetaMask Wallet' };
+
+  it('Neustart bei "neu verbinden": Die Bitte bleibt, ohne neue Anfrage an die Wallet', async () => {
+    await starte(ohneKonto);
+    expect(w.networkStatus).toBe('reconnect');
+    await neustart();
+    expect(w.networkStatus).toBe('reconnect');
+    expect(methoden()).toEqual(['wallet_addEthereumChain']);
+    await druecke('netz-haupt');
+    await verbinde();
+    expect(w.networkStatus).toBe('ready');
+    await neustart();
+    expect(w.networkStatus).toBe('ready'); // die neue Verbindung ist gut
+    await expect(registriere()).resolves.toBe('0xsig');
+  });
+
+  it('das Telefon beendet die App, waehrend die Wallet offen ist: Nach dem Neustart weiss sie es noch', async () => {
+    mockW = mockWelt(ohneKonto);
+    await oeffneApp();
+    const echt = mockW.client.request.getMockImplementation()!;
+    mockW.client.request.mockImplementation((a: any) => { echt(a); return new Promise(() => {}); });
+    await act(async () => { mockW.verbinden(); });
+    await warte(100);
+    expect(methoden()).toEqual(['wallet_addEthereumChain']);
+    mockW.client.request.mockImplementation(echt);
+    await neustart();
+    expect(w.networkStatus).toBe('reconnect');
+  });
+
+  it('AppKit meldet dasselbe Konto in anderer Schreibweise: kein neuer Lauf, die Bitte bleibt', async () => {
+    await starte({ ...ohneKonto, appKitKonto: true });
+    await warte(5_000);
+    expect(w.networkStatus).toBe('reconnect');
+    expect(w.address).toBe('0x52908400098527886E0F7030069857D2E4169EE7');
+    expect(methoden()).toEqual(['wallet_addEthereumChain']);
+  });
+
+  it('eine abgewiesene Unterschrift bleibt gemerkt, auch bei anderen Wallets und nach dem Neuverbinden', async () => {
+    await starte({ name: 'Andere Wallet' });
+    expect(w.networkStatus).toBe('ready');
+    await act(async () => { await expect(registriere()).rejects.toMatchObject({ traegtNicht: true }); });
+    const vorher = methoden().length;
+    await neustart();
+    expect(w.networkStatus).toBe('reconnect');
+    expect(methoden()).toHaveLength(vorher);
+    // Dasselbe gilt fuer die Verbindung danach, nicht nur fuer die erste.
+    await druecke('netz-haupt');
+    mockW.netze.delete(AEQ);
+    await verbinde();
+    expect(w.networkStatus).toBe('ready');
+    await act(async () => { await expect(registriere()).rejects.toBeInstanceOf(NeuVerbinden); });
+    await neustart();
+    expect(w.networkStatus).toBe('reconnect');
+  });
+
+  it('nach dem Neuverbinden bittet auch ein Neustart nicht noch einmal vorsorglich', async () => {
+    await starte(ohneKonto);
+    await druecke('netz-haupt');
+    mockW.netze.delete(AEQ);
+    await verbinde();
+    expect(w.networkStatus).toBe('ready');
+    await neustart();
+    expect(w.networkStatus).toBe('ready');
+  });
+
+  it('eine spaetere Verbindung ohne eigenes Neuverbinden wird wieder geprueft', async () => {
+    await starte(ohneKonto);
+    await druecke('netz-haupt');
+    await verbinde();
+    expect(w.networkStatus).toBe('ready');
+    mockW.netze.delete(AEQ);
+    await verbinde(); // die Wallet ersetzt die Verbindung selbst
+    expect(w.networkStatus).toBe('reconnect');
+  });
+
+  it.each<[string, () => void]>([
+    ['nicht lesbar', () => { mockAblageKaputt = true; }],
+    ['kein JSON', () => { mockAblage.set(VERBINDUNG_SCHLUESSEL, '{'); }],
+    ['zu lang', () => { mockAblage.set(VERBINDUNG_SCHLUESSEL, mockAblage.get(VERBINDUNG_SCHLUESSEL) + ' '.repeat(300)); }],
+    ['fremder Stand', () => { mockAblage.set(VERBINDUNG_SCHLUESSEL, JSON.stringify({ ...JSON.parse(mockAblage.get(VERBINDUNG_SCHLUESSEL)!), stand: 'x' })); }],
+    ['andere Verbindung', () => { mockAblage.set(VERBINDUNG_SCHLUESSEL, JSON.stringify({ topic: 'f'.repeat(64), stand: 'traegtNicht' })); }],
+  ])('Eintrag %s: Die Unterschrift entscheidet', async (_n, stoere) => {
+    await starte(ohneKonto);
+    stoere();
+    await neustart();
+    expect(w.networkStatus).toBe('ready');
+    await act(async () => { await expect(registriere()).rejects.toBeInstanceOf(NeuVerbinden); });
+    expect(w.networkStatus).toBe('reconnect');
+  });
+
+  it('steht die Wallet auf einem anderen Netz und kann nicht umschalten, erscheint das Fenster nach einer Anfrage', async () => {
+    await starte({ name: 'Andere Wallet', mitKonto: true, falschesNetz: true });
+    expect(w.networkStatus).toBe('ready');
+    await act(async () => { await expect(registriere()).rejects.toMatchObject({ name: 'NeuVerbinden', traegtNicht: true }); });
+    expect(w.networkStatus).toBe('reconnect');
+    expect(methoden().filter((m: string) => m === 'wallet_switchEthereumChain')).toHaveLength(1);
+  });
+});
+
+describe('Die Freigabe der Wallet kommt verspaetet', () => {
+  it('Rueckkehr in die App: Es geht ohne neue Verbindung und ohne Anfrage weiter', async () => {
+    await starte({ name: 'Andere Wallet', ohneUpdate: true, mitKonto: true });
+    await warte(40_000);
+    expect(w.networkStatus).toBe('reconnect');
+    const vorher = methoden().length;
+    await zurueckInDieApp(6_000);
+    expect(w.networkStatus).toBe('reconnect'); // noch nichts freigegeben
+    await act(async () => { [...vordergrund].forEach((h) => h('active')); });
+    await warte(2_000);
+    await act(async () => { mockW.freigeben(); });
+    await warte(1_000);
+    expect(w.networkStatus).toBe('ready');
+    expect(methoden()).toHaveLength(vorher);
+    await expect(registriere()).resolves.toBe('0xsig');
+  });
+
+  it('bei MetaMask kam das Netz so ohne Konto in die Verbindung: Die Bitte bleibt', async () => {
+    await starte({ name: 'MetaMask Wallet' });
+    await zurueckInDieApp(6_000);
+    expect(w.networkStatus).toBe('reconnect');
+  });
+
+  it('nach einer abgewiesenen Unterschrift bleibt die Bitte bei jeder Wallet', async () => {
+    await starte({ name: 'Andere Wallet' });
+    await act(async () => { await expect(registriere()).rejects.toBeInstanceOf(NeuVerbinden); });
+    await zurueckInDieApp(6_000);
+    expect(w.networkStatus).toBe('reconnect');
+  });
+});
+
+describe('Das Trennen haengt (kein Netz)', () => {
+  const haengt = async () => {
+    await starte({ name: 'MetaMask Wallet' });
+    mockW.trennenHaengt = true;
+    await druecke('netz-haupt');
+  };
+
+  it('nach der Frist ist das Fenster wieder bedienbar; ein zweiter Versuch wartet auf dasselbe Trennen', async () => {
+    await haengt();
+    expect(knoepfe().every((k: any) => k.props.disabled && k.props.accessibilityState.busy)).toBe(true);
+    await warte(TRENNEN_FRIST_MS);
+    expect(w.networkStatus).toBe('reconnect');
+    expect(w.networkError).toBe('common.failedTryAgain');
+    expect(knoepfe().some((k: any) => k.props.disabled)).toBe(false);
+    await druecke('netz-haupt');
+    expect(mockW.disconnect).toHaveBeenCalledTimes(1);
+    expect(mockW.open).not.toHaveBeenCalled();
+
+    await act(async () => { mockW.trennenEnden(); });
+    await warte(300);
+    expect(mockW.open).not.toHaveBeenCalled(); // erst schliesst das eigene Fenster
+    await warte(1_000);
+    expect(mockW.open).toHaveBeenCalledTimes(1);
+    await verbinde();
+    await warte(120_000);
+    expect(w.networkStatus).toBe('ready');
+    expect(w.mode).toBe('walletconnect');
+    await expect(registriere()).resolves.toBe('0xsig');
+  });
+
+  it('endet es erst nach der Frist, steht der Startbildschirm da, und die naechste Verbindung bleibt', async () => {
+    await haengt();
+    await warte(TRENNEN_FRIST_MS + 20_000);
+    await act(async () => { mockW.trennenEnden(); });
+    await warte(1_000);
+    expect(w.mode).toBe('none');
+    expect(w.networkStatus).toBe('idle');
+    await act(async () => { await w.openWalletConnect(); });
+    expect(mockW.open).toHaveBeenCalledTimes(1);
+    await verbinde();
+    await warte(120_000);
+    expect(w.networkStatus).toBe('ready');
+    expect(w.address).not.toBeNull();
+  });
+
+  it('solange es laeuft, oeffnet auch der Startbildschirm keine Verbindung', async () => {
+    await haengt();
+    let meldung = '';
+    await act(async () => { w.openWalletConnect().catch((e: Error) => { meldung = e.message; }); });
+    await warte(TRENNEN_FRIST_MS);
+    expect(meldung).toBe('common.failedTryAgain');
+    expect(mockW.open).not.toHaveBeenCalled();
+    expect(mockW.disconnect).toHaveBeenCalledTimes(1);
+  });
+
+  it('Android: Die Zurueck-Taste trennt wie der Knopf und ist dabei gesperrt', async () => {
+    jest.replaceProperty(Platform, 'OS', 'android');
+    await starte({ name: 'MetaMask Wallet' });
+    mockW.trennenHaengt = true;
+    const zurueck = () => baum.root.findByType(Modal).props.onRequestClose();
+    await act(async () => { zurueck(); });
+    await act(async () => { zurueck(); });
+    await druecke('netz-haupt');
+    expect(mockW.disconnect).toHaveBeenCalledTimes(1);
+    await warte(TRENNEN_FRIST_MS);
+    expect(knoepfe().some((k: any) => k.props.disabled)).toBe(false);
+    await act(async () => { mockW.trennenEnden(); });
+    await warte(1_000);
+    expect(w.mode).toBe('none');
+    expect(mockW.open).not.toHaveBeenCalled(); // nur getrennt, nicht neu verbunden
+  });
+
+  it('Android: Die Zurueck-Taste waehrend eines Versuchs gibt den naechsten nicht zu frueh frei', async () => {
+    jest.replaceProperty(Platform, 'OS', 'android');
+    await haengt(); // druecke wartet jeweils 2 s mit
+    await warte(TRENNEN_FRIST_MS - 3_000);
+    await act(async () => { baum.root.findByType(Modal).props.onRequestClose(); });
+    await warte(1_000);
+    await druecke('netz-haupt'); // zweiter Versuch, wieder bis zur Frist gesperrt
+    await warte(TRENNEN_FRIST_MS - 2_500);
+    expect(knoepfe().every((k: any) => k.props.disabled)).toBe(true);
+    await warte(500);
+    expect(knoepfe().some((k: any) => k.props.disabled)).toBe(false);
+  });
+});
+
+it('eine alte Unterschrift, die spaet scheitert, stoert die neue Verbindung nicht', async () => {
+  await starte({ name: 'Andere Wallet', mitKonto: true });
+  let abweisen!: (e: Error) => void;
+  mockW.unterschriftHaengt = new Promise<never>((_r, rej) => { abweisen = rej; });
+  const alt = registriere();
+  const ende = expect(alt).rejects.toBeInstanceOf(NeuVerbinden);
+  await warte(100);
+  mockW.unterschriftHaengt = null;
+  await verbinde();
+  expect(w.networkStatus).toBe('ready');
+  await act(async () => { abweisen(fehler(-32602, 'Invalid parameters: must provide an Ethereum address.')); await ende; });
+  await warte(100);
+  expect(w.networkStatus).toBe('ready');
+  await neustart();
+  expect(w.networkStatus).toBe('ready');
+  await expect(registriere()).resolves.toBe('0xsig');
 });

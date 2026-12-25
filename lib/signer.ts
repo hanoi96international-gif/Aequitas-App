@@ -24,16 +24,20 @@ export const NETZ_NICHT_FREIGEGEBEN =
  * dieselbe Verbindung aendert daran nichts. Hilft: trennen und neu verbinden.
  * Kennt die Wallet das Netz dann schon, gibt sie es beim Verbinden mit dem
  * Konto zusammen frei. `code` und `grund` sind Code und Meldung der Wallet,
- * wenn sie welche nannte.
+ * wenn sie welche nannte. `traegtNicht`: Die Wallet hat eine Anfrage ueber die
+ * freigegebene Kette abgewiesen; das gilt, solange diese Verbindung besteht
+ * (sonst fehlte nur die Freigabe, und die kann noch kommen).
  */
 export class NeuVerbinden extends Error {
   readonly code: unknown;
   readonly grund: string;
-  constructor(ursache?: unknown) {
+  readonly traegtNicht: boolean;
+  constructor(ursache?: unknown, traegtNicht = false) {
     const grund = ursache === undefined ? '' : walletMeldung(ursache);
     super(grund ? `${NETZ_NICHT_FREIGEGEBEN} (Wallet: ${grund})` : NETZ_NICHT_FREIGEGEBEN);
     this.name = 'NeuVerbinden';
     this.grund = grund;
+    this.traegtNicht = traegtNicht;
     this.code = (ursache as any)?.code;
   }
 }
@@ -45,7 +49,7 @@ export class NeuVerbinden extends Error {
  * mehr gueltig, lehnt sie jede neue Kette ab, auch wenn das Netz laengst
  * angelegt ist. Kein Leitweg und keine Wiederholung hilft dann.
  */
-function istRechtKaputt(e: unknown): boolean {
+export function istRechtKaputt(e: unknown): boolean {
   const text = String((e as any)?.message ?? e ?? '');
   return /endowment:caip25|invalid merged permissions/i.test(text);
 }
@@ -102,14 +106,20 @@ export function adresseDerSitzung(sitzung: unknown): string | null {
   const konten = (sitzung as any)?.namespaces?.eip155?.accounts;
   for (const a of Array.isArray(konten) ? konten : []) {
     const m = typeof a === 'string' ? /^eip155:[0-9]+:(0x[0-9a-fA-F]{40})$/.exec(a) : null;
-    if (!m) continue;
-    try {
-      return ethers.getAddress(m[1].toLowerCase());
-    } catch {
-      // ungueltig -> naechstes Konto
-    }
+    const adresse = m ? adresseEinheitlich(m[1]) : null;
+    if (adresse) return adresse;
   }
   return null;
+}
+
+/**
+ * Eine Adresse immer in derselben Schreibweise (mit Pruefsumme), sonst null.
+ * AppKit und die Sitzung koennen dasselbe Konto verschieden schreiben; ohne
+ * das saehe ein Wechsel der Quelle aus wie ein Wechsel des Kontos.
+ */
+export function adresseEinheitlich(adresse: unknown): string | null {
+  if (typeof adresse !== 'string' || !/^0x[0-9a-fA-F]{40}$/.test(adresse)) return null;
+  return ethers.getAddress(adresse.toLowerCase());
 }
 
 /** Lehnt die Wallet ab, weil in ihr ein anderes Netz ausgewaehlt ist? */
@@ -212,7 +222,7 @@ export async function walletAufAequitasSchalten(
 }
 
 /** Wartet hoechstens `ms`, bis `bedingung()` wahr ist. */
-async function warteBis(bedingung: () => boolean, ms: number, schrittMs = 250): Promise<boolean> {
+export async function warteBis(bedingung: () => boolean, ms: number, schrittMs = 250): Promise<boolean> {
   const ende = Date.now() + ms;
   while (!bedingung()) {
     if (Date.now() >= ende) return false;
@@ -273,6 +283,7 @@ export async function aequitasNetzEinrichten(o: {
       break;
     } catch (e) {
       if (istAbgelehnt(e) || (e as any)?.message === WALLET_ANTWORTET_NICHT) throw e;
+      if (istRechtKaputt(e)) throw new NeuVerbinden(e);
       letzterFehler = e;
     }
   }
@@ -356,7 +367,7 @@ export function walletConnectSigner(
     } catch (e) {
       const klar = args.method !== 'eth_sendTransaction' || walletLehntAb(e) || istFalscheKette(e) || istUnbekannteKette(e);
       if (!klar) throw new SendenUnklar(e);
-      throw istKontoNichtFreigegeben(e) || istRechtKaputt(e) ? new NeuVerbinden(e) : e;
+      throw istKontoNichtFreigegeben(e) || istRechtKaputt(e) ? new NeuVerbinden(e, true) : e;
     }
   };
   const aufAequitas = async (args: { method: string; params: unknown[] }, cid: number) => {

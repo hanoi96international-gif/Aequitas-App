@@ -1,8 +1,10 @@
 import React, { useEffect, useState } from 'react';
-import { ActivityIndicator, Modal, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { ActivityIndicator, Modal, Platform, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { FullWindowOverlay } from 'react-native-screens';
 import { LinearGradient } from 'expo-linear-gradient';
-import { useWallet } from '@/contexts/WalletContext';
+import { TRENNEN_FRIST_MS, useWallet } from '@/contexts/WalletContext';
 import { useLanguage } from '@/contexts/LanguageContext';
+import { withTimeout } from '@/lib/signer';
 import { theme } from '@/constants/aequitas-theme';
 
 // FIX (2026-07-12, "feels frozen" pass): ensureNetwork can legitimately take
@@ -12,6 +14,24 @@ import { theme } from '@/constants/aequitas-theme';
 // from a genuine hang. A reassuring second line after a few seconds says the
 // wait itself is expected, not broken.
 const SETUP_SLOW_MS = 8_000;
+
+/**
+ * Die Huelle des Fensters. iOS zeigt ein Modal vom Bildschirm aus, in dem es
+ * steht, hier also von der Wurzel; liegt darueber schon eine Seite wie die
+ * Registrierung (presentation: 'modal' in app/_layout.tsx), erscheint es nicht.
+ * FullWindowOverlay liegt dort ueber allem. Android zeigt das Modal immer oben
+ * und braucht es fuer die Zurueck-Taste.
+ */
+function Huelle({ zurueck, children }: { zurueck: () => void; children: React.ReactNode }) {
+  if (Platform.OS === 'ios') {
+    return (
+      <FullWindowOverlay>
+        <View style={StyleSheet.absoluteFill} accessibilityViewIsModal>{children}</View>
+      </FullWindowOverlay>
+    );
+  }
+  return <Modal visible transparent animationType="fade" statusBarTranslucent onRequestClose={zurueck}>{children}</Modal>;
+}
 
 /**
  * Shown whenever a WalletConnect session is live but the connected wallet
@@ -46,17 +66,26 @@ export default function NetworkSetupOverlay() {
   const isError = networkStatus === 'error';
   const nurNeu = networkStatus === 'reconnect';
 
-  const neuVerbinden = async () => {
+  // Waehrend des Trennens sind alle Knoepfe und die Zurueck-Taste gesperrt.
+  const beimTrennen = async (was: () => Promise<void>) => {
+    if (trennt) return;
     setTrennt(true);
     try {
-      await reconnectWallet();
+      await was();
+    } catch {
+      // Das Fenster bleibt stehen, bis die Verbindung weg ist; ein neuer
+      // Versuch wartet auf dasselbe Trennen (WalletContext).
     } finally {
       setTrennt(false);
     }
   };
+  const neuVerbinden = () => beimTrennen(reconnectWallet);
+  const trennen = () => beimTrennen(() => withTimeout(disconnectWallet(), TRENNEN_FRIST_MS, t('common.failedTryAgain')));
+  const hauptText = t(nurNeu ? 'network.reconnectBtn' : 'identity.retryBtn');
+  const sperre = { disabled: trennt, accessibilityState: { disabled: trennt, busy: trennt } };
 
   return (
-    <Modal visible transparent animationType="fade" statusBarTranslucent onRequestClose={disconnectWallet}>
+    <Huelle zurueck={trennen}>
       <View style={S.backdrop}>
         <View style={S.card}>
           {isError || nurNeu ? (
@@ -66,7 +95,9 @@ export default function NetworkSetupOverlay() {
               {networkError ? <Text style={nurNeu ? S.slowDesc : S.desc}>{networkError}</Text> : null}
               <TouchableOpacity
                 testID="netz-haupt"
-                disabled={trennt}
+                accessibilityRole="button"
+                accessibilityLabel={hauptText}
+                {...sperre}
                 onPress={nurNeu ? neuVerbinden : retryNetworkSetup}
                 activeOpacity={0.85}
                 style={S.fullWidth}>
@@ -78,17 +109,17 @@ export default function NetworkSetupOverlay() {
                   {trennt ? (
                     <ActivityIndicator color="#fff" />
                   ) : (
-                    <Text style={S.btnPrimaryText}>{t(nurNeu ? 'network.reconnectBtn' : 'identity.retryBtn')}</Text>
+                    <Text style={S.btnPrimaryText}>{hauptText}</Text>
                   )}
                 </LinearGradient>
               </TouchableOpacity>
               {isError ? (
-                <TouchableOpacity testID="netz-neu" disabled={trennt} style={S.btnSecond} onPress={neuVerbinden} activeOpacity={0.8}>
+                <TouchableOpacity testID="netz-neu" accessibilityRole="button" {...sperre} style={S.btnSecond} onPress={neuVerbinden} activeOpacity={0.8}>
                   <Text style={S.btnSecondText}>{t('network.reconnectBtn')}</Text>
                 </TouchableOpacity>
               ) : null}
               <Text style={S.ohne}>{t('network.withoutWallet')}</Text>
-              <TouchableOpacity testID="netz-trennen" disabled={trennt} style={S.btnDanger} onPress={disconnectWallet} activeOpacity={0.8}>
+              <TouchableOpacity testID="netz-trennen" accessibilityRole="button" {...sperre} style={S.btnDanger} onPress={trennen} activeOpacity={0.8}>
                 <Text style={S.btnDangerText}>{t('wallet.disconnect')}</Text>
               </TouchableOpacity>
             </>
@@ -102,7 +133,7 @@ export default function NetworkSetupOverlay() {
           )}
         </View>
       </View>
-    </Modal>
+    </Huelle>
   );
 }
 

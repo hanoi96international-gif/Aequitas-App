@@ -195,7 +195,7 @@ const de: Translations = {
     reconnectTitle: 'NOCH EINMAL VERBINDEN',
     reconnectDesc: 'Deine Wallet kennt das Aequitas-Netz jetzt, aber diese Verbindung kann es noch nicht nutzen. Verbinde sie einmal neu und wähle wieder dieselbe Wallet.',
     reconnectBtn: 'NEU VERBINDEN',
-    withoutWallet: 'Es geht auch ohne fremde Wallet: Tippe auf „TRENNEN“ und erstelle auf dem Startbildschirm eine neue Wallet in dieser App.',
+    withoutWallet: 'Es geht auch ohne fremde Wallet: Tippe auf „TRENNEN“ und erstelle auf dem Startbildschirm eine neue Wallet in dieser App. Guthaben und Registrierung deiner bisherigen Wallet bleiben bei ihr.',
   },
   trade: {
     heroTitle: '🔄 AEQ ↔ tUSD tauschen',

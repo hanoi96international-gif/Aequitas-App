@@ -9,7 +9,7 @@ jest.mock('../ketteLive', () => ({
 }));
 
 import { sendeFehlerText } from '../ueberweisung';
-import { DOMAENE_FALSCHE_KETTE, NETZ_NICHT_FREIGEGEBEN, sitzungsKetten, withTimeout, walletConnectSigner } from '../signer';
+import { DOMAENE_FALSCHE_KETTE, NETZ_NICHT_FREIGEGEBEN, adresseEinheitlich, sitzungsKetten, withTimeout, walletConnectSigner } from '../signer';
 
 const AEQUITAS_CAIP = 'eip155:1926';
 beforeEach(() => { mockCid = 1926; });
@@ -17,6 +17,12 @@ beforeEach(() => { mockCid = 1926; });
 const MIT_AEQUITAS = () => ['eip155:1', AEQUITAS_CAIP];
 const NUR_ETHEREUM = () => ['eip155:1'];
 const V8_DOMAIN = { name: 'Aequitas', version: '8', chainId: 1926, verifyingContract: '0x20D271028f32577FCd07b4583A8e0E4eBBdB4F78', salt: '0x' + '11'.repeat(32) };
+
+it('adresseEinheitlich: jede Schreibweise ergibt dieselbe Adresse, anderes keine', () => {
+  const soll = '0x52908400098527886E0F7030069857D2E4169EE7';
+  for (const a of [soll, soll.toLowerCase(), '0x' + soll.slice(2).toUpperCase()]) expect(adresseEinheitlich(a)).toBe(soll);
+  for (const a of [undefined, null, '', 7, {}, soll + '0', soll.slice(2), `eip155:1:${soll}`, soll + '\n']) expect(adresseEinheitlich(a)).toBeNull();
+});
 
 describe('withTimeout', () => {
   it('resolves with the underlying promise\'s value when it settles before the timeout', async () => {
@@ -319,6 +325,16 @@ describe('aequitasNetzEinrichten', () => {
   const fehler = (message: string, code?: number) => Object.assign(new Error(message), code ? { code } : {});
   const schnell = { zeitJeAnfrageMs: 2_000, freigabeWarteMs: 600 };
 
+  it('scheitert das Umschalten am ungueltigen Recht, geht nur eine solche Anfrage hinaus', async () => {
+    const senden = jest.fn(async (m: string) => {
+      if (m === 'wallet_switchEthereumChain') throw new Error('endowment:caip25 error: x');
+      return null;
+    });
+    await expect(aequitasNetzEinrichten({ senden, ketten: () => ['eip155:1', 'eip155:10', 'eip155:137'], kette: KETTE, ...schnell }))
+      .rejects.toMatchObject({ name: 'NeuVerbinden', grund: 'endowment:caip25 error: x' });
+    expect(senden.mock.calls.filter(([m]) => m === 'wallet_switchEthereumChain')).toHaveLength(1);
+  });
+
   it('Aequitas schon freigegeben: keine Anfrage an die Wallet', async () => {
     const senden = jest.fn();
     await aequitasNetzEinrichten({ senden, ketten: MIT_AEQUITAS, kette: KETTE, ...schnell });
@@ -536,7 +552,20 @@ describe('walletConnectSigner: Fehler beim Senden', () => {
 
   it('personal_sign ohne freigegebenes Konto: neu verbinden', async () => {
     const signer = walletConnectSigner('0xABC', jest.fn().mockRejectedValue(mitCode(-32602, 'Invalid parameters: must provide a permitted Ethereum address.')), MIT_AEQUITAS);
-    await expect(signer.signMessage('hallo')).rejects.toMatchObject({ name: 'NeuVerbinden' });
+    await expect(signer.signMessage('hallo')).rejects.toMatchObject({ name: 'NeuVerbinden', traegtNicht: true });
+  });
+
+  it('eine Unterschrift scheitert am ungueltigen Recht: neu verbinden, fuer diese Verbindung endgueltig', async () => {
+    const signer = walletConnectSigner('0xABC', jest.fn().mockRejectedValue(mitCode(-32603, 'endowment:caip25 error: x')), MIT_AEQUITAS);
+    await expect(signer.signMessage('hallo')).rejects.toMatchObject({ name: 'NeuVerbinden', traegtNicht: true, grund: 'endowment:caip25 error: x' });
+  });
+
+  it('die Kette fehlt auch nach dem Einrichten: neu verbinden, aber die Freigabe kann noch kommen; nichts geht hinaus', async () => {
+    const request = jest.fn();
+    const signer = walletConnectSigner('0xABC', request, NUR_ETHEREUM, async () => true);
+    await expect(signer.signTypedData(V8_DOMAIN, { Register: [{ name: 'nonce', type: 'uint256' }] }, { nonce: 0n }))
+      .rejects.toMatchObject({ name: 'NeuVerbinden', traegtNicht: false });
+    expect(request).not.toHaveBeenCalled();
   });
 
   it('eine Unterschrift sendet nichts: ihr Fehler bleibt, wie er ist', async () => {

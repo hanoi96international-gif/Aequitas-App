@@ -195,7 +195,7 @@ const zh: Translations = {
     reconnectTitle: '请再连接一次',
     reconnectDesc: '你的钱包现在已认识 Aequitas 网络，但当前连接还不能使用它。请重新连接一次，并选择同一个钱包。',
     reconnectBtn: '重新连接',
-    withoutWallet: '不用外部钱包也可以：点击“断开连接”，然后在开始界面用本应用创建新钱包。',
+    withoutWallet: '不用外部钱包也可以：点击“断开连接”，然后在开始界面用本应用创建新钱包。你现有钱包的余额和注册仍保留在该钱包中。',
   },
   trade: {
     heroTitle: '🔄 兑换 AEQ ↔ tUSD',

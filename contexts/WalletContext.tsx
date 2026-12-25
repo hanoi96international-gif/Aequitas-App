@@ -14,8 +14,11 @@ type WalletMode = 'none' | 'local' | 'walletconnect';
 /** 'reconnect': Nur eine neue Verbindung hilft (NeuVerbinden, lib/signer.ts). */
 export type NetworkStatus = 'idle' | 'pending' | 'ready' | 'error' | 'reconnect';
 
-/** So lange wartet das Neuverbinden hoechstens auf das Trennen. */
-const TRENNEN_FRIST_MS = 10_000;
+/**
+ * So lange wartet die App hoechstens auf das Trennen, bevor sie wieder bedienbar
+ * ist. Das Trennen selbst laeuft weiter; WalletConnect begrenzt es (60 s).
+ */
+export const TRENNEN_FRIST_MS = 10_000;
 /** Pause zwischen dem Schliessen des eigenen Fensters und dem Oeffnen von AppKits: Zwei Fenster zugleich zeigt das Telefon nicht verlaesslich. */
 const FENSTER_PAUSE_MS = 600;
 
@@ -27,6 +30,8 @@ interface WCState {
   isConnected: boolean;
   signer: AequitasSigner | null;
   ensureNetwork: (schonNeuVerbunden?: boolean) => Promise<void>;
+  /** Traegt die Verbindung das Netz inzwischen? Fragt die Wallet nicht. */
+  netzNutzbar: () => Promise<boolean>;
   topic?: string;
 }
 
@@ -77,6 +82,8 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
   const [hydrating, setHydrating] = useState(true);
   const [networkStatus, setNetworkStatus] = useState<NetworkStatus>('idle');
   const [networkError, setNetworkError] = useState<string | null>(null);
+  const wcStateRef = useRef(wcState);
+  wcStateRef.current = wcState;
 
   const [ladeFehler, setLadeFehler] = useState(false);
   const laden = useCallback(async () => {
@@ -229,8 +236,17 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
     const sub = AppState.addEventListener('change', (state) => {
       // Nur nach einem Fehler neu anstossen -- nie, solange eine Anfrage
       // noch bei der Wallet liegt (siehe setupLaeuftRef).
-      if (state === 'active' && wcState && networkStatus === 'error' && !setupLaeuftRef.current) {
-        runNetworkSetup(wcState);
+      if (state !== 'active' || !wcState || setupLaeuftRef.current) return;
+      if (networkStatus === 'error') runNetworkSetup(wcState);
+      // Bittet die App um eine neue Verbindung, fragt sie die Wallet nicht
+      // noch einmal. Ist die Freigabe nur verspaetet gekommen, geht es weiter.
+      if (networkStatus === 'reconnect') {
+        const gen = setupGenRef.current;
+        wcState.netzNutzbar().then((ja) => {
+          if (!ja || gen !== setupGenRef.current || wcStateRef.current !== wcState || trennenRef.current) return;
+          setNetworkError(null);
+          setNetworkStatus('ready');
+        }, () => {});
       }
     });
     return () => sub.remove();
@@ -241,14 +257,17 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
   const signer: AequitasSigner | null = useMemo(() => {
     if (mode === 'walletconnect') {
       if (!wcState?.signer) return null;
+      // Nur fuer die Verbindung, zu der dieser Signer gehoert: Eine alte
+      // Unterschrift kann spaet scheitern, wenn laengst eine neue steht.
       return mitMeldungNeuVerbinden(wcState.signer, (e) => {
+        if (wcStateRef.current !== wcState) return;
         setNetworkError(e.grund || null);
         setNetworkStatus('reconnect');
       });
     }
     if (mode === 'local' && localAddress) return localWalletSigner(localAddress);
     return null;
-  }, [mode, localAddress, wcState?.signer]);
+  }, [mode, localAddress, wcState]);
 
   // true/false fuer den Takt (lib/abfrageTakt.ts): ein Fehlschlag verlaengert
   // die Pause bis zur naechsten Abfrage.
@@ -296,19 +315,35 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
     setMode('local');
   }, []);
 
-  const disconnectWallet = useCallback(async () => {
-    if (mode === 'walletconnect') {
+  // Es laeuft hoechstens ein Trennen. Ist das Netz weg, haengt es bis zu 60 s,
+  // und an seinem Ende raeumt nicht nur diese App auf: AppKit entfernt dann die
+  // Verbindung, die es gerade fuehrt, auch wenn es laengst eine neue ist. Darum
+  // wartet jeder weitere Aufruf auf das laufende Trennen, und bis zu dessen
+  // Ende oeffnet die App keine neue Verbindung (reconnectWallet,
+  // openWalletConnect).
+  const trennenRef = useRef<Promise<void> | null>(null);
+  const wcTrennen = useCallback((): Promise<void> => {
+    if (trennenRef.current) return trennenRef.current;
+    const lauf = (async () => {
       // Best-effort tell the wallet/relay first, then always remove the
       // WalletConnect and AppKit keys from AsyncStorage (the app's own
       // "aequitas." keys stay) — see resetWalletConnectStorage's own
       // comment for why the SDK's disconnect() alone isn't reliable enough
       // to guarantee a clean slate for the next connection.
       try {
-        await wcState?.disconnect();
+        await wcStateRef.current?.disconnect();
       } catch {
         // the key removal below still runs even if the SDK-side disconnect itself failed
       }
       await resetWalletConnectStorage();
+    })().finally(() => { trennenRef.current = null; });
+    trennenRef.current = lauf;
+    return lauf;
+  }, []);
+
+  const disconnectWallet = useCallback(async () => {
+    if (mode === 'walletconnect') {
+      await wcTrennen();
       // FIX (Monster Audit follow-up, 2026-07-12, P1): this used to
       // unconditionally set mode to 'none', leaving localAddress (a
       // still-valid local wallet, if one exists alongside the WalletConnect
@@ -336,7 +371,7 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
       setMode('none');
     }
     setBalance(null);
-  }, [mode, wcState, localAddress]);
+  }, [mode, wcTrennen, localAddress]);
 
   const openWalletConnect = useCallback(async () => {
     // Real-device report: repeated connection attempts fail with
@@ -351,17 +386,16 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
     // keys stay) removes any chance of stale state from an earlier
     // attempt blocking this one, instead of leaving the user to
     // rediscover "just retry a few times" on their own each time.
+    if (trennenRef.current) await withTimeout(trennenRef.current, TRENNEN_FRIST_MS, t('common.failedTryAgain'));
     await resetWalletConnectStorage();
     wcState?.open();
-  }, [wcState]);
+  }, [wcState, t]);
 
   // Eine neue Verbindung statt eines weiteren Versuchs ueber die alte: Kennt
   // die Wallet das Aequitas-Netz schon, gibt sie es beim Verbinden mit dem
   // Konto zusammen frei. Haelt AppKit die alte Verbindung nach dem Trennen
   // noch, zeigte sein Fenster das alte Konto statt der Auswahl; dann bleibt
   // es bei der Meldung, und der Mensch kann es noch einmal versuchen.
-  const wcStateRef = useRef(wcState);
-  wcStateRef.current = wcState;
   const neuVerbindenLaeuftRef = useRef(false);
   const reconnectWallet = useCallback(async () => {
     if (neuVerbindenLaeuftRef.current) return;
