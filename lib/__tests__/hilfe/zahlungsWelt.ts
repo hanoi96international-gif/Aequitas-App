@@ -128,5 +128,7 @@ export function urteilen(w: ZWelt): void {
   const gut = w.besteht(e.k, b, x);
   if (!gut && ++e.fehl < 3) return;
   if (gut && wer === adresseVon(AUSGEBER)) w.guthaben += e.deckung;
-  w.kette.set(e.k, { k: e.k, tot: true, urteil: gut ? 'eingeloest' : 'tot', ende: w.zeit });
+  // Wie quantenSNachweisAnsicht im Knoten: die Stelle, die nicht eingeloest hat, und bis wann sie es beweisen kann.
+  const nachweis = gut ? { nachweis_stelle: 1 - b, nachweis_bis: w.zeit + 7 * 86400, nachweis_fehl: 0 } : {};
+  w.kette.set(e.k, { k: e.k, tot: true, urteil: gut ? 'eingeloest' : 'tot', ende: w.zeit, ...nachweis });
 }

@@ -115,7 +115,7 @@ describe('Ablauf', () => {
     const { w, g, k } = await bezahlt();
     expect(await runde(g)).toEqual({ fertig: [], offen: [{ k, von: ZAHLT }] });
     expect(w.angemeldet).toHaveLength(1);
-    expect(await empfangLesen(g.u.ablage)).toEqual([{ k, an: ICH, von: ZAHLT, deckung: DECKUNG, stand: 'laeuft', versuche: 1, fehl: 0, gesendet: true, gesehen: false, zeit: JETZT }]);
+    expect(await empfangLesen(g.u.ablage)).toEqual([{ k, an: ICH, b: 0, von: ZAHLT, deckung: DECKUNG, stand: 'laeuft', versuche: 1, fehl: 0, gesendet: true, gesehen: false, zeit: JETZT }]);
     expect(await nachweiseGesichert(g.u)).toEqual([k]);
     // Das Urteil steht aus: nichts Neues, keine zweite Anmeldung.
     expect((await runde(g)).fertig).toEqual([]);
@@ -127,7 +127,7 @@ describe('Ablauf', () => {
     expect(await nachweiseGesichert(g.u)).toEqual([k]);
     g.zeit += ENDE_PRUEFEN;
     const r = await runde(g);
-    expect(r).toEqual({ fertig: [{ k, an: ICH, von: ZAHLT, deckung: DECKUNG, stand: 'erhalten', versuche: 1, fehl: 0, gesendet: true, gesehen: true, zeit: JETZT + 60 + ENDE_PRUEFEN }], offen: [] });
+    expect(r).toEqual({ fertig: [{ k, an: ICH, b: 0, von: ZAHLT, deckung: DECKUNG, stand: 'erhalten', versuche: 1, fehl: 0, gesendet: true, gesehen: true, zeit: JETZT + 60 + ENDE_PRUEFEN }], offen: [] });
     expect([await eingang(g), await liste(g), await nachweiseGesichert(g.u)]).toEqual([0, ['erhalten'], []]);
     const vorher = g.anfragen.length;
     expect([await runde(g), g.anfragen.length]).toEqual([{ fertig: [], offen: [] }, vorher]);
@@ -361,7 +361,7 @@ describe('Erhalten heisst es nur, wenn es sicher ist', () => {
     expect(await nachweiseGesichert(g.u)).toEqual([k]);
   });
 
-  test('M2: Hiess es faelschlich „mehr Fehlversuche“ und steht die eigene Anmeldung wieder offen da, zaehlt sie; der Nachweis bleibt trotzdem', async () => {
+  test('M2: Hiess es faelschlich „mehr Fehlversuche“ und steht die eigene Anmeldung wieder offen da, zaehlt sie', async () => {
     const { w, g, k } = await bezahlt();
     await runde(g);
     await runde(g);
@@ -371,10 +371,10 @@ describe('Erhalten heisst es nur, wenn es sicher ist', () => {
     expect((await erster(g)).ueberholt).toBe(true);
     w.kette.set(k, heil);
     await runde(g);
-    expect(await erster(g)).toMatchObject({ gesehen: true, ueberholt: false });
-    urteilen(w);
+    expect(await erster(g)).toEqual(expect.objectContaining({ gesehen: true }));
+    expect((await erster(g)).ueberholt).toBeUndefined();
+    w.kette.set(k, { k, tot: true, urteil: 'eingeloest', ende: w.zeit });
     await gilt(g, 'erhalten');
-    expect(await nachweiseGesichert(g.u)).toEqual([k]);
   });
 
   test('M2: „Mehr Fehlversuche“ bleibt gemerkt, auch wenn der Knoten danach erst weniger und dann wieder den alten Stand nennt', async () => {
@@ -403,7 +403,7 @@ describe('Erhalten heisst es nur, wenn es sicher ist', () => {
   });
 
   test('M2: Nach „mehr Fehlversuche“ zaehlt eine neue eigene Anmeldung beim alten Stand erst, wenn der Knoten sie annimmt', async () => {
-    for (const [netz, wie, ueberholt] of [['davor', 'unklar', true], [null, 'erhalten', false]] as const) {
+    for (const [netz, wie, ueberholt] of [['davor', 'unklar', true], [null, 'erhalten', undefined]] as const) {
       const { w, g, k } = await bezahlt();
       await runde(g);
       const heil = { ...structuredClone(token(w)), anmeldung: undefined };
@@ -414,7 +414,8 @@ describe('Erhalten heisst es nur, wenn es sicher ist', () => {
       w.kette.set(k, heil);
       g.netz = (_n, url) => (url.endsWith('/s_anmelden') ? netz : null);
       await runde(g);
-      expect(await erster(g)).toMatchObject({ fehl: 0, versuche: 1, gesendet: true, gesehen: false, ueberholt });
+      expect(await erster(g)).toMatchObject({ fehl: 0, versuche: 1, gesendet: true, gesehen: false });
+      expect((await erster(g)).ueberholt).toBe(ueberholt);
       w.kette.set(k, { k, tot: true, urteil: 'eingeloest', ende: w.zeit });
       await gilt(g, wie);
       expect(await nachweiseGesichert(g.u)).toEqual([k]);
@@ -448,12 +449,50 @@ describe('Erhalten heisst es nur, wenn es sicher ist', () => {
     await gilt(g, 'erhalten');
   });
 
-  test('M2: Angenommen, aber nie auf der Kette gesehen: erhalten, aber der Nachweis bleibt', async () => {
+  // Ohne Pfand der Inhaberin und nach der Frist fuer einen Nachweis nennt die Kette keine Stelle.
+  test.each([undefined, null, 2, '1', [1]])('Nennt die Kette keine Stelle (%j), zaehlt, was das Geraet gesehen hat; der Nachweis bleibt', async (nachweis_stelle) => {
+    for (const gesehen of [false, true]) {
+      const { w, g, k } = await bezahlt();
+      await runde(g);
+      if (gesehen) await runde(g);
+      w.kette.set(k, { k, tot: true, urteil: 'eingeloest', ende: w.zeit, nachweis_stelle });
+      await gilt(g, 'erhalten');
+      expect([(await erster(g)).gesehen, await nachweiseGesichert(g.u)]).toEqual([gesehen, [k]]);
+    }
+  });
+
+  // Angriff: Waehrend die App zu ist, scheitert die eigene Anmeldung, und die andere Stelle loest ein.
+  test('N8: Nennt die Kette die eigene Stelle als die, die nicht eingeloest hat, heisst es nie erhalten; der Nachweis bleibt', async () => {
     const { w, g, k } = await bezahlt();
     await runde(g);
-    urteilen(w);
-    await gilt(g, 'erhalten');
-    expect([(await erster(g)).gesehen, await nachweiseGesichert(g.u)]).toEqual([false, [k]]);
+    await runde(g);
+    expect(await erster(g)).toMatchObject({ gesendet: true, gesehen: true });
+    w.kette.set(k, { k, tot: true, urteil: 'eingeloest', ende: w.zeit, nachweis_stelle: 0 });
+    await gilt(g, 'unklar');
+    expect(await nachweiseGesichert(g.u)).toEqual([k]);
+  });
+
+  test('N8: Nennt sie die andere, ist es die eigene, auch wenn das Geraet nichts davon gesehen hat; ist der Token tot, trotzdem nicht', async () => {
+    for (const [urteil, wie] of [['eingeloest', 'erhalten'], ['tot', 'abgewiesen'], [undefined, 'unklar']] as const) {
+      const { w, g, k } = await bezahlt();
+      g.netz = (_n, url) => (url.endsWith('/s_anmelden') ? 'danach' : null);
+      await runde(g);
+      expect(await erster(g)).toMatchObject({ gesendet: false, gesehen: false });
+      w.kette.set(k, { k, tot: true, urteil, ende: w.zeit, nachweis_stelle: 1 });
+      await gilt(g, wie);
+      expect(await nachweiseGesichert(g.u)).toEqual(wie === 'erhalten' ? [] : [k]);
+    }
+  });
+
+  test('N8: Ohne Vorlage zaehlt die gemerkte eigene Stelle', async () => {
+    for (const [andere, wie] of [[0, 'erhalten'], [1, 'unklar']] as const) {
+      const { w, g, k } = await bezahlt();
+      await runde(g);
+      g.u.ablage.daten.delete(EINGANG);
+      g.u.ablage.daten.set(EMPFANG, JSON.stringify([{ ...(await erster(g)), b: 1 }]));
+      w.kette.set(k, { k, tot: true, urteil: 'eingeloest', ende: w.zeit, nachweis_stelle: andere });
+      await gilt(g, wie);
+    }
   });
 
   test('Schon beendet, ohne dass dieses Geraet angemeldet hat: weg ohne Ergebnis', async () => {
@@ -566,6 +605,45 @@ describe('M1: Eine einzelne falsche oder veraltete Antwort beendet nichts', () =
       g.zeit = ENDE_PRUEFEN;
       await runde(g);
       expect([w.angemeldet.length, await erster(g)]).toEqual([1, expect.objectContaining({ versuche: 1, fehl: 0, gesendet: true })]);
+    });
+
+    test('N9: Nennt der Knoten mitten in der Runde einen aelteren Stand, meldet es nichts an und vergisst nichts', async () => {
+      const { w, g, k } = await angemeldetBeiEins();
+      delete token(w).anmeldung; // ihre Frist lief ab
+      const vorher = await erster(g);
+      let mal = 0;
+      g.netz = (_n, url) => {
+        if (url.endsWith(`/note?k=${k}`) && ++mal === 2) token(w).fehl = 0;
+        return url.endsWith('/s_anmelden') ? 'davor' : null;
+      };
+      expect(await runde(g)).toEqual({ fertig: [], offen: [{ k, von: ZAHLT }] });
+      expect([mal, w.angemeldet.length, await erster(g)]).toEqual([2, 1, vorher]);
+      token(w).fehl = 1;
+      g.netz = () => null;
+      await runde(g);
+      expect([w.angemeldet.length, await erster(g)]).toEqual([2, expect.objectContaining({ stand: 'laeuft', versuche: 1, fehl: 1 })]);
+      urteilen(w);
+      await gilt(g, 'erhalten');
+    });
+
+    test('N10: Bestand die eigene Rechnung und wies der Knoten die Anmeldung ab, zaehlt ihr frueheres Nein nicht mehr', async () => {
+      for (const schonAngemeldet of [false, true]) {
+        const { w, g } = await bezahlt();
+        if (schonAngemeldet) {
+          await runde(g);
+          delete token(w).anmeldung; // ihre Frist lief ab
+        }
+        await einmal(w, g, falschesD);
+        expect(await erster(g)).toMatchObject({ vorlaeufig: { grund: 'rechnung', seit: JETZT } });
+        g.zeit = ENDE_PRUEFEN;
+        const vorher = g.u.fetchFn;
+        g.u.fetchFn = (async (url: string, init?: RequestInit) => (url.endsWith('/s_anmelden') ? ({ ok: false, status: 409, text: async () => '' } as Response) : vorher(url, init))) as typeof fetch;
+        await runde(g);
+        g.u.fetchFn = vorher;
+        expect((await empfangLesen(g.u.ablage)).map((e) => [e.versuche, e.vorlaeufig])).toEqual(schonAngemeldet ? [[1, undefined]] : []);
+        await einmal(w, g, falschesD);
+        expect(await erster(g)).toMatchObject({ stand: 'laeuft', vorlaeufig: { grund: 'rechnung', seit: JETZT + ENDE_PRUEFEN } });
+      }
     });
 
     test('Zwei kurze Rueckstaende zaehlen nicht zusammen', async () => {
@@ -783,7 +861,7 @@ describe('N2: Eine Anmeldung ohne Vorlage laeuft weiter', () => {
 
   test('Derselbe Token an eine andere eigene Wallet: Deren Eintrag bleibt unveraendert neben dem eigenen', async () => {
     const { g, k } = await bezahlt();
-    const andere: Empfang = { k, an: `0x${'9'.repeat(40)}`, von: ZAHLT, deckung: 7, stand: 'abgewiesen', versuche: 1, fehl: 1, gesendet: true, gesehen: true, zeit: JETZT };
+    const andere: Empfang = { k, an: `0x${'9'.repeat(40)}`, b: 1, von: ZAHLT, deckung: 7, stand: 'abgewiesen', versuche: 1, fehl: 1, gesendet: true, gesehen: true, zeit: JETZT };
     g.u.ablage.daten.set(EMPFANG, JSON.stringify([andere]));
     await runde(g);
     const danach = await empfangLesen(g.u.ablage);
@@ -796,7 +874,7 @@ describe('N2: Eine Anmeldung ohne Vorlage laeuft weiter', () => {
     const { w, k } = await bezahlt();
     const g = geraet(w);
     const viele = Array.from({ length: 3 * VERFOLGT_JE_RUNDE }, (_x, i): Empfang => ({
-      k: i.toString(16).padStart(64, '0'), an: ICH, von: ZAHLT, deckung: 1, stand: 'laeuft', versuche: 1, fehl: 0, gesendet: true, gesehen: true, zeit: JETZT,
+      k: i.toString(16).padStart(64, '0'), an: ICH, b: 0, von: ZAHLT, deckung: 1, stand: 'laeuft', versuche: 1, fehl: 0, gesendet: true, gesehen: true, zeit: JETZT,
     }));
     if (leben) for (const m of viele) w.kette.set(m.k, { ...w.kette.get(k)!, k: m.k, anmeldung: { b: 0, stelle: ICH, x: '0' } });
     g.u.ablage.daten.set(EMPFANG, JSON.stringify(viele));
@@ -1049,7 +1127,7 @@ describe('Angriffe', () => {
 });
 
 describe('Die Liste der Ergebnisse', () => {
-  const eintrag = (i: number, stand: Empfang['stand']): Empfang => ({ k: i.toString(16).padStart(64, '0'), an: ICH, von: ZAHLT, deckung: 1, stand, versuche: 1, fehl: 0, gesendet: true, gesehen: true, zeit: JETZT });
+  const eintrag = (i: number, stand: Empfang['stand']): Empfang => ({ k: i.toString(16).padStart(64, '0'), an: ICH, b: 0, von: ZAHLT, deckung: 1, stand, versuche: 1, fehl: 0, gesendet: true, gesehen: true, zeit: JETZT });
 
   test('Voll: Das aelteste Ergebnis faellt heraus, eine laufende Anmeldung erst, wenn alle laufen', async () => {
     for (const [laufend, faellt] of [[3, 3], [EMPFANG_MAX, 0]]) {
@@ -1063,17 +1141,26 @@ describe('Die Liste der Ergebnisse', () => {
     }
   });
 
+  test('Voll: Eine laufende Anmeldung ohne Vorlage, die eben herausfiel, haelt die Runde nicht auf', async () => {
+    const { w, g, k } = await bezahlt();
+    const voll = Array.from({ length: EMPFANG_MAX }, (_x, i) => eintrag(i, 'laeuft'));
+    for (const e of voll) w.kette.set(e.k, { k: e.k, fehl: 0, deckung: 1, anmeldung: { b: 0, stelle: ICH, x: '0' } });
+    g.u.ablage.daten.set(EMPFANG, JSON.stringify(voll));
+    expect((await runde(g)).offen.map((e) => e.k)).toEqual([k, ...voll.slice(1, VERFOLGT_JE_RUNDE).map((e) => e.k)]);
+    expect((await empfangLesen(g.u.ablage)).map((e) => e.k)).toEqual([...voll.slice(1).map((e) => e.k), k]);
+  });
+
   test('Beschaedigt: Was fuer sich gilt, bleibt; sie haelt keine Zahlung auf', async () => {
     const gut = eintrag(1, 'erhalten');
     const schlecht = [null, 5, [], { ...gut, k: 'x' }, { ...gut, an: 'x' }, { ...gut, von: 1 }, { ...gut, deckung: -1 }, { ...gut, stand: 'bezahlt' }, { ...gut, fehl: 0.5 }, { ...gut, gesendet: 1 }, { ...gut, gesehen: undefined }, { ...gut, zeit: null }, { ...gut, versuche: undefined },
-      { ...gut, ueberholt: 1 }, { ...gut, ueberholt: null }, { ...gut, rueckstand: '5' }, { ...gut, rueckstand: -1 },
+      { ...gut, b: 2 }, { ...gut, b: '0' }, { ...gut, b: undefined }, { ...gut, ueberholt: 1 }, { ...gut, ueberholt: null }, { ...gut, ueberholt: false }, { ...gut, rueckstand: '5' }, { ...gut, rueckstand: -1 },
       { ...gut, vorlaeufig: { stand: 'erhalten', grund: 'ende', seit: 1 } }, ...[null, 5, { stand: 'laeuft', grund: 'ende', seit: 1 }, { stand: 'erhalten', grund: 'x', seit: 1 }, { stand: 'erhalten', grund: 'ende' }].map((vorlaeufig) => ({ ...gut, stand: 'laeuft', vorlaeufig }))];
     const { w, g } = await bezahlt();
     for (const roh of ['{', '5', 'null', JSON.stringify([...schlecht, gut]).padEnd(EMPFANG_MAX * 512 + 1)]) {
       g.u.ablage.daten.set(EMPFANG, roh);
       expect(await empfangLesen(g.u.ablage)).toEqual([]);
     }
-    const mehr = { ...eintrag(2, 'laeuft'), ueberholt: false, rueckstand: 5 };
+    const mehr = { ...eintrag(2, 'laeuft'), b: 1, ueberholt: true, rueckstand: 5 };
     g.u.ablage.daten.set(EMPFANG, JSON.stringify([...schlecht, gut, mehr]));
     expect(await empfangLesen(g.u.ablage)).toEqual([gut, mehr]);
     g.u.ablage.daten.set(EMPFANG, JSON.stringify([...schlecht, gut]));

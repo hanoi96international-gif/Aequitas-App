@@ -24,13 +24,14 @@
 // noch einmal feststellt. Auch danach ist es nicht fuer immer: Kommt dieselbe
 // Vorlage nach NOCHMAL_AB wieder und lebt der Token, prueft die Runde neu.
 //
-// `erhalten` heisst: Der Knoten hat die Anmeldung dieses Geraets angenommen oder
-// auf der Kette gezeigt, danach beim selben Stand keine fremde und auch nicht
-// mehr Fehlversuche (dann hat die eigene Anmeldung den Token nicht eingeloest),
-// und nennt den Token eingeloest. Ist nicht sicher, wessen Anmeldung es war,
-// heisst es `unklar`; das Guthaben zeigt es dann. Den Stoff fuer einen Nachweis
-// loescht es nur, wenn die eigene Anmeldung auf der Kette stand und nie etwas
-// gegen sie sprach.
+// `erhalten` heisst: Der Token ist an der Stelle dieser Wallet eingeloest. Bis zum
+// Ende der Frist fuer einen Nachweis nennt die Kette zu einem Token mit Pfand der
+// Inhaberin die Stelle, die ihn NICHT eingeloest hat (`nachweis_stelle`); dann ist
+// es sicher. Nennt sie keine, zaehlt, was dieses Geraet gesehen hat: Der Knoten hat
+// seine Anmeldung angenommen oder auf der Kette gezeigt, danach beim selben Stand
+// keine fremde und auch nicht mehr Fehlversuche. War die App in der Zeit zu, kann
+// das dann falsch sein. Sonst heisst es `unklar`; das Guthaben zeigt es. Den Stoff
+// fuer einen Nachweis loescht es nur, wenn die Kette die eigene Stelle nennt.
 //
 // GRENZEN: hoechstens EINGANG_MAX Vorlagen (lib/quantenSEingang.ts; ist der
 // Eingang voll, kommt eine echte erst mit einer spaeteren Sendung), je Runde
@@ -84,6 +85,8 @@ export interface Empfang {
   k: string;
   /** eigene Wallet */
   an: string;
+  /** welche der beiden Stellen des Tokens sie ist */
+  b: 0 | 1;
   /** wer den Brief mit der Vorlage geschickt hat; ob diese Wallet auch bezahlt hat, prueft niemand */
   von: string;
   /** Mikro-AEQ: Deckung des Tokens, wie die Kette sie nannte */
@@ -100,8 +103,8 @@ export interface Empfang {
   gesendet: boolean;
   /** Sie stand auf der Kette. */
   gesehen: boolean;
-  /** true: Der Token lebte danach mit mehr Fehlversuchen; was dann eingeloest wird, ist nicht die eigene. false: So hiess es, aber danach stand die eigene wieder offen da, oder der Knoten nahm sie neu an. */
-  ueberholt?: boolean;
+  /** Der Token lebte danach mit mehr Fehlversuchen: Was dann eingeloest wird, ist nicht die eigene. */
+  ueberholt?: true;
   /** Sekunden: Seitdem nennt der Knoten weniger Fehlversuche als `fehl`. */
   rueckstand?: number;
   /** Sekunden: letzte Aenderung */
@@ -118,12 +121,12 @@ const ganz = (x: unknown): x is number => typeof x === 'number' && Number.isSafe
 
 function empfangAus(e: unknown): Empfang | null {
   const x = (e && typeof e === 'object' && !Array.isArray(e) ? e : {}) as Record<string, unknown>;
-  const { k, an, von, deckung, stand: s, versuche, fehl, gesendet, gesehen, zeit, vorlaeufig, ueberholt, rueckstand } = x;
-  if (typeof k !== 'string' || !HEX64.test(k) || typeof an !== 'string' || !ADRESSE.test(an) || typeof von !== 'string' || !ADRESSE.test(von)) return null;
+  const { k, an, b, von, deckung, stand: s, versuche, fehl, gesendet, gesehen, zeit, vorlaeufig, ueberholt, rueckstand } = x;
+  if (typeof k !== 'string' || !HEX64.test(k) || typeof an !== 'string' || !ADRESSE.test(an) || typeof von !== 'string' || !ADRESSE.test(von) || (b !== 0 && b !== 1)) return null;
   if (!ganz(deckung) || (s !== 'laeuft' && !ERGEBNISSE.includes(s as EmpfangErgebnis)) || !ganz(versuche) || !ganz(fehl) || typeof gesendet !== 'boolean' || typeof gesehen !== 'boolean' || !ganz(zeit)) return null;
-  if ((ueberholt !== undefined && typeof ueberholt !== 'boolean') || (rueckstand !== undefined && !ganz(rueckstand))) return null;
-  const aus: Empfang = { k, an, von, deckung, stand: s as EmpfangStand, versuche, fehl, gesendet, gesehen, zeit };
-  if (ueberholt !== undefined) aus.ueberholt = ueberholt;
+  if ((ueberholt !== undefined && ueberholt !== true) || (rueckstand !== undefined && !ganz(rueckstand))) return null;
+  const aus: Empfang = { k, an, b, von, deckung, stand: s as EmpfangStand, versuche, fehl, gesendet, gesehen, zeit };
+  if (ueberholt) aus.ueberholt = ueberholt;
   if (rueckstand !== undefined) aus.rueckstand = rueckstand;
   if (vorlaeufig === undefined) return aus;
   const v = vorlaeufig as Empfang['vorlaeufig'] | null;
@@ -160,9 +163,9 @@ async function merken(ablage: Speicher, neu: Empfang): Promise<Empfang> {
   return neu;
 }
 
-/** Zurueck zu dem, was vorher in der Liste stand. */
+/** Die Anmeldung kam sicher nicht an: zurueck zu der davor. Gab es keine, faellt der Eintrag weg; ein vorlaeufiges Ergebnis auch, denn die eigene Rechnung hat eben bestanden. */
 async function zurueck(ablage: Speicher, vorher: Empfang | undefined, e: { k: string; an: string }): Promise<void> {
-  if (vorher) await merken(ablage, vorher);
+  if (vorher && vorher.versuche > 0) await merken(ablage, { ...vorher, vorlaeufig: undefined });
   else await ablage.schreiben(EMPFANG, JSON.stringify((await empfangLesen(ablage)).filter((x) => !dasselbe(x, e))), false);
 }
 
@@ -284,6 +287,8 @@ const abgelehnt = (m: Empfang, fehl: number): boolean => fehl > m.fehl && (m.ges
 async function eine(u: Umgebung, e: Posten, jetzt: number, pruefen: () => Promise<Awaited<ReturnType<typeof annahmeVorbereiten>> | null>): Promise<Empfang | 'offen' | null> {
   const ablage = ablageVon(u);
   let m = (await empfangLesen(ablage)).find((x) => dasselbe(x, e));
+  if (!m && e.vorlage === undefined) return null; // Der Eintrag fiel in dieser Runde aus der vollen Liste.
+  const b = e.vorlage !== undefined ? (vorlageLesen(e.vorlage).b as 0 | 1) : m!.b;
   const beendet = m !== undefined && m.stand !== 'laeuft';
   if (beendet && jetzt >= m!.zeit && jetzt <= m!.zeit + NOCHMAL_AB) return null; // dieselbe Vorlage kam noch einmal
   const st = await stand(u, e.k);
@@ -308,9 +313,11 @@ async function eine(u: Umgebung, e: Posten, jetzt: number, pruefen: () => Promis
   if (st.tot === true) {
     if (!m) return null;
     if (st.urteil === 'tot') return ende(m, 'abgewiesen', 'ende');
-    const eigene = st.urteil === 'eingeloest' && (m.gesendet || m.gesehen) && m.ueberholt !== true;
+    const { nachweis_stelle: andere } = st as { nachweis_stelle?: unknown };
+    const hier = andere === 0 || andere === 1 ? andere !== b : null; // null: Die Kette sagt nicht, welche Stelle es war.
+    const eigene = st.urteil === 'eingeloest' && (hier ?? ((m.gesendet || m.gesehen) && !m.ueberholt));
     const r = await ende(m, eigene ? 'erhalten' : 'unklar', 'ende');
-    if (r !== 'offen' && r.stand === 'erhalten' && r.gesehen && r.ueberholt === undefined) await nachweisVergessen(u, e.k).catch(() => {});
+    if (r !== 'offen' && r.stand === 'erhalten' && hier) await nachweisVergessen(u, e.k).catch(() => {});
     return r;
   }
 
@@ -327,14 +334,14 @@ async function eine(u: Umgebung, e: Posten, jetzt: number, pruefen: () => Promis
     // Der Knoten hinkt hinterher, oder die hoehere Zahl stimmte nicht. Das zweite gilt erst nach der Frist; bis dahin bleibt die eigene Anmeldung, wie sie ist.
     if (m.rueckstand === undefined || m.rueckstand > jetzt) m = await merken(ablage, { ...m, rueckstand: jetzt });
     if (jetzt < m.rueckstand! + ENDE_PRUEFEN) return 'offen';
-  } else if (m && (m.rueckstand !== undefined || (m.versuche > 0 && fehl > m.fehl && m.ueberholt !== true))) {
+  } else if (m && (m.rueckstand !== undefined || (m.versuche > 0 && fehl > m.fehl && !m.ueberholt))) {
     m = await merken(ablage, { ...m, rueckstand: undefined, ueberholt: fehl > m.fehl ? true : m.ueberholt });
   }
   /** Der Eintrag zur eigenen Anmeldung bei f Fehlversuchen; ist es dieselbe noch einmal, bleibt, was schon bekannt ist. */
   const angemeldet = (f: number): Empfang => {
     const alt = m && m.versuche > 0 && m.fehl === f ? m : null;
     return {
-      k: e.k, an: e.an, von: m?.von ?? e.von, deckung, stand: 'laeuft', fehl: f, zeit: jetzt,
+      k: e.k, an: e.an, b, von: m?.von ?? e.von, deckung, stand: 'laeuft', fehl: f, zeit: jetzt,
       versuche: alt ? alt.versuche : (m?.versuche ?? 0) + 1, gesendet: alt?.gesendet === true, gesehen: alt?.gesehen === true, ueberholt: alt?.ueberholt,
     };
   };
@@ -342,10 +349,7 @@ async function eine(u: Umgebung, e: Posten, jetzt: number, pruefen: () => Promis
     const { stelle } = st.anmeldung as { stelle?: unknown };
     // Auch eine Anmeldung, die von Hand hinausging: Ihr Ausgang gehoert in die Liste.
     if (stelle === e.an) {
-      if (!(m?.gesehen && m.fehl === fehl) || m.ueberholt) {
-        const neu = angemeldet(fehl);
-        m = await merken(ablage, { ...neu, gesehen: true, ueberholt: neu.ueberholt && false });
-      }
+      if (!(m?.gesehen && m.fehl === fehl) || m.ueberholt) m = await merken(ablage, { ...angemeldet(fehl), gesehen: true, ueberholt: undefined });
     } else if (typeof stelle === 'string' && ADRESSE.test(stelle) && m && m.fehl === fehl && (m.gesendet || m.gesehen)) {
       m = await merken(ablage, { ...m, gesendet: false, gesehen: false, zeit: jetzt }); // Was jetzt eingeloest wird, ist nicht die eigene.
     }
@@ -358,7 +362,7 @@ async function eine(u: Umgebung, e: Posten, jetzt: number, pruefen: () => Promis
   if (v && jetzt >= v.seit && jetzt < v.seit + ENDE_PRUEFEN) return 'offen'; // Die eigene Rechnung wies sie ab; sie wiederholt es erst dann.
   try {
     const bereit = await pruefen();
-    if (!bereit) return 'offen';
+    if (!bereit || bereit.fehl < fehl) return 'offen'; // Weniger Fehlversuche als eben: Die zweite Antwort ist aelter als die erste.
     if (bereit.erg.vorab !== 'besteht') return ende(m ?? { ...angemeldet(bereit.fehl), versuche: 0 }, 'abgewiesen', 'rechnung');
     const neu = await merken(ablage, angemeldet(bereit.fehl));
     try {
@@ -368,7 +372,7 @@ async function eine(u: Umgebung, e: Posten, jetzt: number, pruefen: () => Promis
       if (f instanceof QuantenSFehler && f.art !== 'netz') await zurueck(ablage, m, e);
       throw f;
     }
-    await merken(ablage, { ...neu, gesendet: true, ueberholt: neu.ueberholt && false });
+    await merken(ablage, { ...neu, gesendet: true, ueberholt: undefined });
   } catch (f) {
     if (!(f instanceof OeffnungFehltNoch)) throw f;
   }
