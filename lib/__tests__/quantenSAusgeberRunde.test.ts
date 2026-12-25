@@ -892,7 +892,10 @@ describe('B4b-4c-2f: Paket an die Inhaberin', () => {
     const lauf = paketAbholen(dazwischen(w.ui, async () => {
       voriger = zustandNacheinander(() => new Promise<void>((r) => (weiter = r)));
     }));
-    while (!voriger) await Promise.resolve();
+    void lauf.catch(() => undefined);
+    // Mit einer Grenze: Scheitert der Lauf schon vorher, endet der Test, statt zu haengen.
+    for (let i = 0; !voriger && i < 5000; i++) await new Promise((r) => setTimeout(r, 1));
+    expect(voriger).toBeDefined();
     for (let i = 0; i < 1000; i++) await Promise.resolve();
     expect([...w.sp.daten, ...w.ab.daten]).toEqual(vorher);
     weiter();

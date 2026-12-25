@@ -1086,6 +1086,7 @@ describe('Nr. 140 Teil 1: feste Codes der Lesefehler', () => {
         "lib/quantenSInhaberinPaket.ts|'Paket: kein JSON'|'antwort'",
         "lib/quantenSInhaberinPaket.ts|'Zaehler beschaedigt'|'geraet'",
         "lib/quantenSInhaberinPaket.ts|'es gibt schon einen anderen angenommenen Token'|'reihenfolge'",
+        "lib/quantenSInhaberinPaket.ts|'es gibt schon einen anderen angenommenen Token'|'reihenfolge'",
         "lib/quantenSInhaberinPaket.ts|'keine Bestellung in Weg B'|'reihenfolge'",
         "lib/quantenSInhaberinPaket.ts|'die Bestellung liegt nicht mehr im Geraet'|'reihenfolge'",
         "lib/quantenSInhaberinPaket.ts|'ohne Ablage kein Weg B'|'geraet'",
