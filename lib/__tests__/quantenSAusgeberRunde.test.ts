@@ -18,7 +18,7 @@ import { ANTWORT, BESTAETIGUNG, RAHMEN, bestellPfand, losRunde, vergessen, zusta
 import { ANTWORTEN_MAX, antwortenStand, rahmenPruefen, auftraegeSenden, auftragBauen, beauftragen, ausgeben, bestaetigenAnfrageBauen, paketSenden, bestaetigungenAnfordern, bestaetigungenStand, sAusgabeNachricht, type Rahmen } from '../quantenSAusgeberRunde';
 import { EINGANG, eingangLesen } from '../quantenSEingang';
 import { Zusammensetzer, einpacken, oeffnen, type Nachricht } from '../quantenSHuelle';
-import { PAKET_GESEHEN, PAKET_NACH, einloesen, neuWegB, zustandLesen as inhaberinZustand, type Speicher, type Umgebung } from '../quantenSInhaberin';
+import { PAKET_GESEHEN, PAKET_NACH, einloesen, neu as neuInhaberin, neuWegB, vergessen as vergessenInhaberin, zustandLesen as inhaberinZustand, zustandNacheinander, zustandSchreiben as inhaberinSchreiben, type Speicher, type Umgebung } from '../quantenSInhaberin';
 import { ANNAHME as STELLE_ANNAHME, ANTWORT as STELLE_ANTWORT, PAKET as STELLE_PAKET, annahmeWegBStand, annehmenWegB, oeffnungenAnfordern, oeffnungenSammeln } from '../quantenSStelleWegB';
 import { paketAbholen } from '../quantenSInhaberinPaket';
 import { runde, type Messer, type PraepUmgebung } from '../quantenSPraepAblauf';
@@ -837,6 +837,118 @@ describe('B4b-4c-2f: Paket an die Inhaberin', () => {
     // Die falschen sind erledigt (quittiert); das echte Paket wird angenommen -- auch von einem anderen Absender wäre es gültig.
     await paketSenden(w.ua, wallet(AUSGEBER));
     expect((await paketAbholen(w.ui)).stand).toBe('angenommen');
+  });
+
+  /** Vor der ersten Anfrage an den Briefkasten (an diese Adresse) laeuft erst f. */
+  const dazwischen = (ui: Umgebung, f: () => Promise<unknown>, weg = '/briefkasten/'): Umgebung => {
+    let einmal = true;
+    return {
+      ...ui,
+      fetchFn: (async (url: string, init?: RequestInit) => {
+        if (einmal && url.includes(weg)) {
+          einmal = false;
+          await f();
+        }
+        return ui.fetchFn(url, init);
+      }) as typeof fetch,
+    };
+  };
+
+  test.each<[string, (ui: Umgebung) => Promise<unknown>]>([
+    ['mit offenen Basen', (ui) => neuInhaberin(ui, N, 1, INHABERIN_STELLEN)],
+    ['zu demselben K', (ui) => neuWegB(ui, N, K, INHABERIN_STELLEN)],
+  ])('Missbrauch: Waehrend des Abholens vergessen und neu bestellt (%s) -- die neue Bestellung bleibt unberuehrt', async (_, neuBestellen) => {
+    const w = await bisAusgegeben();
+    await paketSenden(w.ua, wallet(AUSGEBER));
+    let neue: unknown;
+    const u = dazwischen(w.ui, async () => {
+      await vergessenInhaberin(w.ui);
+      await neuBestellen(w.ui);
+      neue = [...w.sp.daten, ...w.ab.daten];
+    });
+    await expect(paketAbholen(u)).rejects.toThrow('nicht mehr im Geraet');
+    expect([...w.sp.daten, ...w.ab.daten]).toEqual(neue);
+    // Quittiert ist nichts: Der Brief liegt noch da.
+    expect(w.k.kasten.filter((b) => b.an === w.best.inhaberin).length).toBeGreaterThan(0);
+  });
+
+  test.each(['/briefkasten/abholen', '/briefkasten/quittieren'])('Ohne gueltiges Paket, vergessen und neu bestellt bei %s: Die neue Bestellung beginnt mit leerer Liste und leerem Zaehler', async (weg) => {
+    const w = await bisAusgegeben();
+    w.k.einwerfen(adresseVon(FREMD), w.best.inhaberin, 'ab'); // laesst sich nicht oeffnen, wird quittiert
+    const u = dazwischen(w.ui, async () => {
+      await vergessenInhaberin(w.ui);
+      await neuInhaberin(w.ui, N, 1, INHABERIN_STELLEN);
+    }, weg);
+    await expect(paketAbholen(u)).rejects.toThrow('nicht mehr im Geraet');
+    expect([w.ab.daten.has(PAKET_NACH), w.ab.daten.has(PAKET_GESEHEN)]).toEqual([false, false]);
+  });
+
+  test('Gesichert wird erst, wenn ein anderer Aufruf mit dem Zustand fertig ist (Reihe des Zustands)', async () => {
+    const w = await bisAusgegeben();
+    await paketSenden(w.ua, wallet(AUSGEBER));
+    const vorher = [...w.sp.daten, ...w.ab.daten];
+    let weiter!: () => void;
+    let voriger: Promise<void> | undefined;
+    const lauf = paketAbholen(dazwischen(w.ui, async () => {
+      voriger = zustandNacheinander(() => new Promise<void>((r) => (weiter = r)));
+    }));
+    void lauf.catch(() => undefined);
+    // Mit einer Grenze: Scheitert der Lauf schon vorher, endet der Test, statt zu haengen.
+    for (let i = 0; !voriger && i < 5000; i++) await new Promise((r) => setTimeout(r, 1));
+    expect(voriger).toBeDefined();
+    for (let i = 0; i < 1000; i++) await Promise.resolve();
+    expect([...w.sp.daten, ...w.ab.daten]).toEqual(vorher);
+    weiter();
+    await voriger;
+    expect((await lauf).stand).toBe('angenommen');
+  });
+
+  test('Zwei Abrufe zugleich: Der zweite ueberschreibt die Maske einer inzwischen gebundenen Annahme nicht', async () => {
+    const w = await bisAusgegeben();
+    await paketSenden(w.ua, wallet(AUSGEBER));
+    const briefe = [...w.k.kasten];
+    let maske: number | undefined;
+    const u = dazwischen(w.ui, async () => {
+      expect((await paketAbholen(w.ui)).stand).toBe('angenommen');
+      await einloesen(w.ui, 0);
+      maske = (await inhaberinZustand(w.ui))!.z;
+      for (const b of briefe) if (!w.k.kasten.includes(b)) w.k.kasten.push(b); // der erste Abruf quittierte erst danach
+      w.ab.daten.delete(PAKET_GESEHEN);
+    });
+    expect((await paketAbholen(u)).stand).toBe('angenommen');
+    expect([typeof maske, (await inhaberinZustand(w.ui))!.z]).toEqual(['number', maske]);
+  });
+
+  test('Pruefung von #250, P2: Liegt inzwischen ein anderer Token im Geraet, meldet das Abholen keinen Erfolg, und der Brief bleibt', async () => {
+    const w = await bisAusgegeben();
+    await paketSenden(w.ua, wallet(AUSGEBER));
+    const anderer = { ...(await inhaberinZustand(w.ui))!, k: 'd7'.repeat(32), x: '00' };
+    const briefe = [...w.k.kasten];
+    await expect(paketAbholen(dazwischen(w.ui, () => inhaberinSchreiben(w.ui, anderer)))).rejects.toThrow('schon einen anderen');
+    expect((await inhaberinZustand(w.ui))!.k).toBe(anderer.k);
+    expect([w.k.kasten, w.ab.daten.has(PAKET_GESEHEN), w.ab.daten.has(PAKET_NACH)]).toEqual([briefe, false, false]);
+  });
+
+  test('Pruefung von #250, P3: Hat ein anderer Abruf den Token angenommen und quittiert, meldet dieser ihn statt zu warten', async () => {
+    const w = await bisAusgegeben();
+    await paketSenden(w.ua, wallet(AUSGEBER));
+    const u = dazwischen(w.ui, async () => {
+      expect((await paketAbholen(w.ui)).stand).toBe('angenommen');
+      expect(w.k.kasten.filter((b) => b.an === w.best.inhaberin)).toEqual([]);
+    });
+    expect(await paketAbholen(u)).toEqual({ stand: 'angenommen', k: K, n: N });
+  });
+
+  test('Scheitert das Sichern des Tokens, ist der Brief nicht erledigt: Beim naechsten Mal klappt es', async () => {
+    const w = await bisAusgegeben();
+    await paketSenden(w.ua, wallet(AUSGEBER));
+    const { schreiben } = w.sp;
+    w.sp.schreiben = async () => {
+      throw new Error('Speicher voll');
+    };
+    await expect(paketAbholen(w.ui)).rejects.toThrow('Speicher voll');
+    w.sp.schreiben = schreiben;
+    expect(await paketAbholen(w.ui)).toEqual({ stand: 'angenommen', k: K, n: N });
   });
 
   test('Missbrauch: Paket vor der Ausgabe wird nicht gesendet; Token auf der Kette passt nicht -- nicht angenommen', async () => {

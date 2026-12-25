@@ -2,7 +2,8 @@ const expo = require('jest-expo/jest-preset');
 
 module.exports = {
   preset: 'jest-expo',
-  testPathIgnorePatterns: ['/node_modules/', '/android/', '/ios/'],
+  // lib/__tests__/hilfe: gemeinsame Hilfen der Tests, selbst keine Tests.
+  testPathIgnorePatterns: ['/node_modules/', '/android/', '/ios/', '/__tests__/hilfe/'],
   // Zeitgrenze je Test (OFFEN Nr. 151): 120 s statt Jests Vorgabe von 5 s.
   // Die langen Tests der Quantengeld-Bibliotheken rechnen unter Last bis etwa
   // 40 s. Die Vorgabe griff bei ihnen nur deshalb nicht, weil Jests Zeitgeber

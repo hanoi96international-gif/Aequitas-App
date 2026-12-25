@@ -9,163 +9,13 @@ jest.mock('expo-crypto', () => ({ getRandomBytes: () => new Uint8Array(0) }));
 jest.mock('../config', () => ({ API_BASE: 'https://knoten.test/api' }));
 
 import { ethers } from 'ethers';
-import { QuantenSFehler, abschnitt, adresseVon, basenHash, kNote, pubVon, unterschreiben, unterschriftVon } from '../quantenS';
+import { QuantenSFehler, abschnitt, adresseVon, kNote, pubVon, unterschreiben } from '../quantenS';
 import { WalletGesperrt, automatikStarten } from '../quantenSAutomatik';
-import { ANTWORTEN_MAX, paketAbschnittAus, sAusgabeNachricht } from '../quantenSAusgeberRunde';
-import { NICHT_MEHR, AusgabeGescheitert, AusgabeVerloren, TokenAufKette, V_DIENST_MAX, abbrechen, abbrechenAb, ausgabeLesen, ausgabeRunde, ausgabeSchritt, beginnen, groesseFuer, vormerkNachricht, type AusgabeWege, type Freigabe } from '../quantenSDienstAusgabe';
-import { abholen, chiffrateSichern, neu, vergessen, zustandAnzeigen, zustandLesen, zustandSchreiben, type Speicher, type Umgebung } from '../quantenSInhaberin';
-import { AUFTRAG_ALT, auftragNachricht, basenOeffnen } from '../quantenSPraepAuftrag';
-import { drbg } from '../quantenSPraepTresor';
-import { antwortBauen, bestaetigen, type AbschnittTresor, type Antwort } from '../quantenSPraeparieren';
-
-const API = 'https://knoten.test/api';
-const JETZT = 1_800_000_000;
-const AUSGEBER = '99'.repeat(32);
-const VAL = ['61', '62', '63', '64', '65'].map((b) => b.repeat(32));
-const DECKUNG = 3_000_000;
-/** Deckung und Pfand (Deckung + 10 %) */
-const BEDARF = 6_300_000;
-const stelle = (b: string) => ({ adresse: adresseVon(b.repeat(32)), schluessel: pubVon(b.repeat(32)) });
-const STELLEN: Freigabe['stellen'] = [stelle('31'), stelle('32')];
-
-type Merkspeicher = Speicher & { daten: Map<string, string> };
-
-interface Welt {
-  u: Umgebung & { speicher: Merkspeicher; ablage: Merkspeicher };
-  w: AusgabeWege;
-  f: Freigabe;
-  zeit: number;
-  gemessen: boolean;
-  /** Fehler der Messung: jede passende Stelle falsch */
-  kaputt: boolean;
-  guthaben: number;
-  mensch: boolean;
-  /** Uhr des Knotens geht so viele Sekunden anders als die des Geraets */
-  knotenUhr: number;
-  /** lebende Token im Netz, die nicht in `kette` stehen */
-  andere: number;
-  gesperrt: boolean;
-  schluessel: string;
-  kette: Map<string, Record<string, any>>;
-  ausgaben: Record<string, any>[];
-  /** verbrauchte Messungen (je K und Validator hoechstens eine) */
-  messungen: number;
-  anfragen: string[];
-  /** faengt eine Anfrage ab: vor dem Dienst (davor), nach ihm (danach) oder aendert die Antwort */
-  stoeren: (nr: number, url: string) => 'davor' | 'danach' | ((o: any) => unknown) | null;
-  /** wirft beim Schreiben oder Loeschen Nr. n (jeweils gezaehlt ueber beide Speicher) */
-  schreibfehler: number;
-  schreibzahl: number;
-  loeschfehler: number;
-  loeschzahl: number;
-  annahme: (q: any) => number;
-}
-
-function welt(v = 1): Welt {
-  const w = { zeit: JETZT, gemessen: true, kaputt: false, guthaben: 10_000_000, mensch: true, knotenUhr: 0, andere: 0, gesperrt: false, schluessel: AUSGEBER, kette: new Map(), ausgaben: [], messungen: 0,
-    anfragen: [], stoeren: () => null, schreibfehler: 0, schreibzahl: 0, loeschfehler: 0, loeschzahl: 0, annahme: () => 200 } as unknown as Welt;
-  const speicher = (): Merkspeicher => {
-    const daten = new Map<string, string>();
-    return {
-      daten,
-      lesen: async (k) => daten.get(k) ?? null,
-      schreiben: async (k, x) => {
-        if (++w.schreibzahl === w.schreibfehler) throw new Error('App beendet');
-        daten.set(k, x);
-      },
-      loeschen: async (k) => {
-        if (++w.loeschzahl === w.loeschfehler) throw new Error('App beendet');
-        daten.delete(k);
-      },
-    };
-  };
-  const schluessel = VAL.slice(0, v);
-  const eintraege = new Map<string, { auftrag: string; q: any; antwort: Antwort; tresor: AbschnittTresor }>();
-  const dienst = (i: number, weg: string, q: any): { status: number; o: unknown } => {
-    const ich = schluessel[i];
-    const nein = (error: string) => ({ status: 409, o: { error: `rejected: ${error}` } });
-    if (weg === 'schluessel') return { status: 200, o: { validator: adresseVon(ich), schluessel: pubVon(ich) } };
-    if (weg === 'vormerken') {
-      if (Object.keys(q).sort().join() !== 'basen,basen_verschluesselt,inhaberin,n,praeger,praeger_sig,validatoren,x,zeit' || q.basen !== '') return nein('Form');
-      if (!unterschriftVon(vormerkNachricht(q.praeger, q.n, q.x, q.validatoren, q.basen_verschluesselt, q.inhaberin, q.zeit), q.praeger_sig, q.praeger)) return nein('Unterschrift');
-      if (Math.abs(q.zeit - w.zeit) > 600) return nein('Zeit');
-      basenOeffnen(ich, q.basen_verschluesselt, q.n, q.validatoren, q.x, q.inhaberin);
-      return { status: 200, o: { validator: adresseVon(ich), x: q.x, status: w.gemessen ? 'gemessen' : 'wartet' } };
-    }
-    const id = `${q.k}|${i}`;
-    const e = eintraege.get(id);
-    if (weg === 'abschnitt') {
-      const m = auftragNachricht(q);
-      if (!unterschriftVon(m, q.praeger_sig, q.praeger) || q.probe_art !== 2) return nein('Auftrag');
-      if (q.zeit < w.zeit - AUFTRAG_ALT) return nein('Zeit');
-      if (e) return e.auftrag === m ? { status: 200, o: e.antwort } : nein('schon ein anderer Auftrag fuer dieses K');
-      const y = [...basenOeffnen(ich, q.basen_verschluesselt, q.n, q.validatoren, q.x, q.inhaberin)].map(Number);
-      const z = drbg(ethers.sha256(ethers.toUtf8Bytes(id)).slice(2));
-      w.messungen++;
-      const bits = (n: number) => Array.from(z(n), (b) => b & 1);
-      const uu = bits(y.length);
-      const t = bits(y.length);
-      const x = uu.map((b, j) => (b === y[j] ? (w.kaputt ? 1 - t[j] : t[j]) : (j * 7) % 2));
-      const a = abschnitt(q.n, q.validatoren.length, q.x)!;
-      const st = (b: number) => ({ adresse: q.stellen[b], pub: q.stellen_schluessel[b] });
-      const g = antwortBauen(ich, { K: q.k, x: q.x, t: q.t, von: a.von, bis: a.bis, schluessel: q.schluessel, stellen: [st(0), st(1)],
-        inhaberin: { adresse: q.inhaberin, pub: q.inhaberin_schluessel }, basenHash: basenHash(q.basen_verschluesselt) }, { y, u: uu, t, x }, z);
-      eintraege.set(id, { auftrag: m, q, ...g });
-      return { status: 200, o: g.antwort };
-    }
-    if (weg === 'bestaetigen') {
-      if (!e) return nein('kein Abschnitt zu diesem K');
-      const b = bestaetigen(q, { schluessel: ich, k: q.k, n: e.q.n, t: e.q.t, tol: e.q.tol, x: e.q.x, zeit: e.q.zeit, praeger: e.q.praeger, validatoren: e.q.validatoren, werte: e.tresor.werte, koeff: e.tresor.koeff, probeV2: true });
-      return { status: 200, o: { validator: adresseVon(ich), anker: '', bestaetigung: b.sig } };
-    }
-    throw new Error(`Dienst ${weg}`);
-  };
-  const kette = (url: string, koerper: any): { status: number; o: unknown } => {
-    if (url === `${API}/status`) return { status: 200, o: { quanten_w: { probe_v2_ab: JETZT - 10 } } };
-    if (url === `${API}/quanten-w/stand`) return { status: 200, o: { aktiv: true, token_s: w.andere + w.kette.size, stand: w.zeit + w.knotenUhr } };
-    const note = url.match(/\/note\?k=([0-9a-f]{64})$/);
-    if (note) return w.kette.has(note[1]) ? { status: 200, o: w.kette.get(note[1]) } : { status: 404, o: {} };
-    if (url === `${API}/quanten-w/s_ausgeben`) {
-      const q = koerper.quanten_w;
-      const m = sAusgabeNachricht(koerper.wallet, q.k, q.n, q.t, q.wurzel, q.validatoren, q.proben, q.annahme, q.inhaber, q.deckung, koerper.zeit, q.tol, q.probe_art);
-      if (!unterschriftVon(m, q.wallet_sig, koerper.wallet)) return { status: 409, o: { error: 'Unterschrift' } };
-      const status = w.annahme(q);
-      if (status !== 200) return { status, o: { error: 'abgelehnt' } };
-      if (w.kette.has(q.k)) return { status: 409, o: { error: 'quanten_w_doppelt' } };
-      w.ausgaben.push(koerper);
-      w.kette.set(q.k, { k: q.k, art: 's', n: q.n, t: q.t, v: q.validatoren.length, tol: q.tol, inhaber: q.inhaber, stellen: q.annahme, gebunden: false, gewaehlt: false, fehl: 0,
-        probe_art: q.probe_art, wurzel: q.wurzel, proben: q.proben, deckung: q.deckung });
-      return { status: 200, o: { ok: true } };
-    }
-    throw new Error(`Kette ${url}`);
-  };
-  const fetchFn = (async (url: string, init?: RequestInit) => {
-    w.anfragen.push(url);
-    const st = w.stoeren(w.anfragen.length, url);
-    if (st === 'davor') throw new Error('Netz');
-    const koerper = init?.body ? JSON.parse(init.body as string) : null;
-    const val = url.match(/^https:\/\/v(\d)\.test\/api\/quanten-w\/validator\/([a-z-]+)(?:\?k=([0-9a-f]{64}))?$/);
-    let a: { status: number; o: unknown };
-    if (val?.[2] === 'fuer-inhaberin') {
-      const e = eintraege.get(`${val[3]}|${Number(val[1]) - 1}`);
-      a = e && w.kette.has(val[3]) ? { status: 200, o: paketAbschnittAus(e.antwort) } : { status: 409, o: {} };
-    } else a = val ? dienst(Number(val[1]) - 1, val[2], koerper) : kette(url, koerper);
-    if (st === 'danach') throw new Error('Netz');
-    const o = typeof st === 'function' ? st(JSON.parse(JSON.stringify(a.o))) : a.o;
-    return { ok: a.status === 200, status: a.status, text: async () => (typeof o === 'string' ? o : JSON.stringify(o)) } as unknown as Response;
-  }) as unknown as typeof fetch;
-  w.u = { fetchFn, speicher: speicher(), ablage: speicher(), zufall: drbg('1a'.repeat(32)), apiBasis: API, warten: async () => {}, jetzt: () => w.zeit * 1000 };
-  w.w = {
-    wallet: { entsperren: async () => {
-      if (w.gesperrt) throw new WalletGesperrt();
-      return { privateKey: '0x' + w.schluessel };
-    } },
-    kontostand: async () => w.guthaben,
-    istMensch: async () => w.mensch,
-  };
-  w.f = { deckung: DECKUNG, stellen: STELLEN, validatoren: schluessel.map((s, i) => ({ adresse: adresseVon(s), api: `https://v${i + 1}.test/api` })) };
-  return w;
-}
+import { ANTWORTEN_MAX } from '../quantenSAusgeberRunde';
+import { NICHT_MEHR, AusgabeGescheitert, AusgabeVerloren, TokenAufKette, V_DIENST_MAX, abbrechen, abbrechenAb, ausgabeLesen, ausgabeRunde, ausgabeSchritt, beginnen, groesseFuer, vormerkNachricht } from '../quantenSDienstAusgabe';
+import { AUSGABE_ANKER, abholen, chiffrateSichern, neu, vergessen, zustandAnzeigen, zustandLesen, zustandSchreiben, type Stelle, type ValidatorAngabe } from '../quantenSInhaberin';
+import { AUFTRAG_ALT } from '../quantenSPraepAuftrag';
+import { AUSGEBER, BEDARF, DECKUNG, JETZT, STELLEN, VAL, stelle, welt, type Welt } from './hilfe/dienstWelt';
 
 /** Schritte bis fertig; ein Fehler zaehlt wie ein Neustart der App (hoechstens drei). */
 async function durch(w: Welt): Promise<number> {
@@ -529,9 +379,106 @@ describe('Angriffe und Fehlerfaelle: nie etwas anderes als freigegeben', () => {
   test('Eine fremde Bestellung im Geraet wird nicht verwendet', async () => {
     const w = welt();
     await beginnen(w.u, w.w, w.f);
-    await neu(w.u, 1104, 1, [stelle('41'), stelle('42')], w.f.validatoren);
+    // Von Hand geht neben einer Ausgabe keine mehr (Pruefung von #250, M3).
+    expect(await art(neu(w.u, 1104, 1, [stelle('41'), stelle('42')], w.f.validatoren))).toBe('reihenfolge');
+    expect(await zustandAnzeigen(w.u)).toBeNull();
+    await neu(w.u, 1104, 1, [stelle('41'), stelle('42')], w.f.validatoren, true);
     expect(await art(ausgabeSchritt(w.u, w.w))).toBe('reihenfolge');
     expect(w.anfragen.some((a) => a.endsWith('vormerken'))).toBe(false);
+    // Und abbrechen raeumt sie nicht weg.
+    await abbrechen(w.u);
+    expect([await ausgabeLesen(w.u), (await zustandAnzeigen(w.u))?.stellen[0]]).toEqual([null, stelle('41').adresse]);
+  });
+
+  test('Pruefung von #250, M3: abbrechen loescht nur die Bestellung dieser Ausgabe', async () => {
+    const mit = (o: Partial<{ n: number; stellen: [Stelle, Stelle]; validatoren: ValidatorAngabe[] }>) => async (w: Welt) => {
+      await beginnen(w.u, w.w, w.f);
+      await neu(w.u, o.n ?? 1104, 1, o.stellen ?? STELLEN, o.validatoren ?? w.f.validatoren, true);
+    };
+    const v2 = [{ adresse: adresseVon(VAL[1]), api: 'https://v2.test/api' }];
+    for (const [fremd, bleibt] of [[mit({}), false], [mit({ n: 1096 }), true], [mit({ stellen: [STELLEN[0], stelle('42')] }), true], [mit({ stellen: [stelle('42'), STELLEN[1]] }), true], [mit({ validatoren: v2 }), true]] as const) {
+      const w = welt(2);
+      w.f.validatoren = [w.f.validatoren[0]];
+      await fremd(w);
+      await abbrechen(w.u);
+      expect([await ausgabeLesen(w.u), (await zustandAnzeigen(w.u)) !== null]).toEqual([null, bleibt]);
+    }
+    // Ab `vormerken` zaehlen die Basen: dieselben Stellen, aber eine andere Bestellung.
+    const w = welt();
+    w.gemessen = false;
+    await beginnen(w.u, w.w, w.f);
+    await ausgabeSchritt(w.u, w.w);
+    const anker = w.u.speicher.daten.get(AUSGABE_ANKER)!;
+    w.u.speicher.daten.delete(AUSGABE_ANKER);
+    await vergessen(w.u);
+    await neu(w.u, 1104, 1, STELLEN, w.f.validatoren);
+    w.u.speicher.daten.set(AUSGABE_ANKER, anker);
+    await abbrechen(w.u);
+    expect([await ausgabeLesen(w.u), (await zustandAnzeigen(w.u)) !== null]).toEqual([null, true]);
+  });
+
+  test.each([
+    ['ohne eigene Bestellung, gleich angelegt', false, true],
+    ['mit eigener Bestellung, gleich angelegt', true, true],
+    ['ohne eigene Bestellung, mit offenen Basen', false, false],
+  ])('Pruefung von #250, P1: Vor dem Vormerken abgebrochen (%s): Eine Bestellung von Hand, sobald der Anker weg ist, bleibt', async (_, eigene, gleich) => {
+    const w = welt();
+    await beginnen(w.u, w.w, w.f);
+    if (eigene) await neu(w.u, 1104, 1, STELLEN, w.f.validatoren, true);
+    const alte = (await zustandLesen(w.u))?.basenHash;
+    const { loeschen } = w.u.speicher;
+    let neue: Awaited<ReturnType<typeof zustandLesen>> = null;
+    w.u.speicher.loeschen = async (key) => {
+      await loeschen(key);
+      if (key !== AUSGABE_ANKER) return;
+      w.u.speicher.loeschen = loeschen;
+      if (eigene) await vergessen(w.u);
+      await neu(w.u, 1104, 1, STELLEN, gleich ? w.f.validatoren : undefined);
+      neue = await zustandLesen(w.u);
+    };
+    await abbrechen(w.u);
+    expect(neue).not.toBeNull();
+    expect(neue!.basenHash?.length).toBe(gleich ? 1 : undefined);
+    if (eigene) expect(neue!.basenHash).not.toEqual(alte);
+    expect([await ausgabeLesen(w.u), await zustandLesen(w.u)]).toEqual([null, neue]);
+  });
+
+  test('Pruefung von #250, M3: { zu } bricht nur die Ausgabe mit dieser Kennung ab', async () => {
+    const w = welt();
+    await beginnen(w.u, w.w, { ...w.f, zu: 'eine' });
+    await abbrechen(w.u, { zu: 'andere' });
+    expect((await ausgabeLesen(w.u))?.zu).toBe('eine');
+    await abbrechen(w.u, { zu: 'eine' });
+    expect(await ausgabeLesen(w.u)).toBeNull();
+    await beginnen(w.u, w.w, w.f); // ohne Kennung
+    await abbrechen(w.u, { zu: 'eine' });
+    expect(await ausgabeLesen(w.u)).not.toBeNull();
+  });
+
+  test('Pruefung von #250, M3: Entsteht eine Bestellung, waehrend beginnen noch prueft, beginnt keine Ausgabe', async () => {
+    const w = welt();
+    const { istMensch } = w.w;
+    w.w.istMensch = async (a) => {
+      await neu(w.u, 1104, 1, STELLEN, w.f.validatoren);
+      return istMensch(a);
+    };
+    expect(await art(beginnen(w.u, w.w, w.f))).toBe('reihenfolge');
+    expect([await ausgabeLesen(w.u), (await zustandAnzeigen(w.u)) !== null]).toEqual([null, true]);
+  });
+
+  test('Pruefung von #250, N1: nichtSenden sieht nur nach, ob die eingereichte Ausgabe gilt', async () => {
+    const w = welt();
+    w.annahme = () => 503;
+    await beginnen(w.u, w.w, w.f);
+    await expect(ausgabeRunde(w.u, w.w)()).rejects.toThrow();
+    const gesendet = () => w.anfragen.filter((a) => a.endsWith('/s_ausgeben')).length;
+    expect([(await ausgabeLesen(w.u))?.stand, gesendet()]).toEqual(['eingereicht', 1]);
+    w.annahme = () => 200;
+    expect(await ausgabeSchritt(w.u, w.w, { nichtSenden: true })).toMatchObject({ stand: 'eingereicht', weiter: 'warten' });
+    expect([gesendet(), w.ausgaben.length]).toEqual([1, 0]);
+    // Gilt sie doch, geht es weiter; ohne die Angabe sendet es wieder.
+    expect((await ausgabeSchritt(w.u, w.w)).stand).toBe('ausgegeben');
+    expect([gesendet(), w.ausgaben.length]).toEqual([2, 1]);
   });
 });
 
@@ -716,6 +663,21 @@ describe('Pruefung von #245', () => {
     await abbrechen(w.u);
     expect(await ausgabeLesen(w.u)).toBeNull();
     expect((await zustandAnzeigen(w.u))?.k).toBe(FREMD);
+  });
+
+  test('Pruefung von #250, P1: Holt die Person zu der eigenen Bestellung einen Token ab, sobald der Anker weg ist, bleibt er', async () => {
+    const w = welt();
+    await beginnen(w.u, w.w, w.f);
+    await ausgabeSchritt(w.u, w.w);
+    const { loeschen } = w.u.speicher;
+    w.u.speicher.loeschen = async (key) => {
+      await loeschen(key);
+      if (key !== AUSGABE_ANKER) return;
+      w.u.speicher.loeschen = loeschen;
+      await abgeholt(w, FREMD);
+    };
+    await abbrechen(w.u);
+    expect([await ausgabeLesen(w.u), (await zustandAnzeigen(w.u))?.k]).toEqual([null, FREMD]);
   });
 
   test('N4: Ebenso nach dem Einreichen, aber erst, wenn die Ausgabe nicht mehr gelten kann', async () => {
@@ -947,7 +909,7 @@ describe('Pruefung von #245', () => {
     const w = welt(2);
     w.f.validatoren = [w.f.validatoren[0]];
     await beginnen(w.u, w.w, w.f);
-    await neu(w.u, 1104, 1, STELLEN, [{ adresse: adresseVon(VAL[1]), api: 'https://v2.test/api' }]);
+    await neu(w.u, 1104, 1, STELLEN, [{ adresse: adresseVon(VAL[1]), api: 'https://v2.test/api' }], true);
     expect(await art(ausgabeSchritt(w.u, w.w))).toBe('reihenfolge');
     expect(w.anfragen.some((a) => a.endsWith('vormerken'))).toBe(false);
   });

@@ -8,7 +8,7 @@ jest.mock('../config', () => ({ API_BASE: 'https://knoten.test/api' }));
 
 import { ethers } from 'ethers';
 import vektor from './vektoren/quanten_s_inhaberin_vektor.json';
-import { abholen, apiPruefen, einloesen, ipfandNachricht, ipfandZurueck, neu, pfandVorBindung, stelleSchluesselPruefen, vergessen, WARTEN_MAX_MS, zustandAnzeigen, type Speicher, type Umgebung } from '../quantenSInhaberin';
+import { abholen, apiPruefen, einloesen, ipfandNachricht, ipfandZurueck, neu, pfandVorBindung, stelleSchluesselPruefen, vergessen, WARTEN_MAX_MS, zustandAnzeigen, zustandNacheinander, type Speicher, type Umgebung } from '../quantenSInhaberin';
 import { pfaenderLesen } from '../quantenSPfandListe';
 
 const V = vektor as any;
@@ -85,6 +85,43 @@ async function bestellt(w: Welt) {
   return neu(w.u, V.n, V.v, (w as any).stellen);
 }
 
+// Zwei Seiten oder eine Seite und die Automatik rufen zugleich. Was den Zustand
+// liest und danach aendert, wartet, bis der vorige Aufruf fertig ist; erst dann
+// liest es (Pruefung von App #250, M4 und N6).
+describe('Die Reihe des Zustands', () => {
+  const rufe: [string, (w: Welt) => Promise<unknown>, (w: Welt) => Promise<unknown>][] = [
+    ['neu', async () => {}, (w) => bestellt(w)],
+    ['abholen', (w) => bestellt(w), (w) => abholen(w.u, V.k, VAL)],
+    ['vergessen', (w) => bestellt(w), (w) => vergessen(w.u)],
+    ['vergessen mit nur', (w) => bestellt(w), (w) => vergessen(w.u, { nur: () => true })],
+  ];
+  test.each(rufe)('%s beginnt erst, wenn der vorige Aufruf fertig ist', async (_, vorher, ruf) => {
+    const w = welt();
+    await vorher(w);
+    let zugriffe = 0;
+    for (const was of ['lesen', 'schreiben', 'loeschen'] as const) {
+      const innen = w.u.speicher[was] as (...a: unknown[]) => Promise<any>;
+      (w.u.speicher as any)[was] = (...a: unknown[]) => (zugriffe++, innen(...a));
+    }
+    let weiter!: () => void;
+    const voriger = zustandNacheinander(() => new Promise<void>((r) => (weiter = r)));
+    const lauf = ruf(w);
+    for (let i = 0; i < 100; i++) await Promise.resolve();
+    expect(zugriffe).toBe(0);
+    weiter();
+    await Promise.all([voriger, lauf]);
+    expect(zugriffe).toBeGreaterThan(0);
+  });
+
+  test('Scheitert ein Aufruf, geht der naechste trotzdem', async () => {
+    const w = welt();
+    const einer = zustandNacheinander(async () => { throw new Error('gescheitert'); });
+    const naechster = bestellt(w);
+    await expect(einer).rejects.toThrow('gescheitert');
+    expect((await naechster).inhaberin).toBe(V.inhaberin);
+  });
+});
+
 describe('App als Inhaberin: Ablauf', () => {
   test('neu, abholen, einloesen: genau die Bindung, Wahl und Vorlage des Knotens', async () => {
     const w = welt();
@@ -142,6 +179,19 @@ describe('App als Inhaberin: Ablauf', () => {
 });
 
 describe('App als Inhaberin: Missbrauch', () => {
+  test('vergessen waehrend des Abholens wartet und loescht den abgeholten Token nicht', async () => {
+    const w = welt();
+    await bestellt(w);
+    let weg: Promise<unknown> | null = null;
+    w.antwort = (url) => {
+      if (url.includes('/validator/fuer-inhaberin')) weg ??= vergessen(w.u).then(() => 'geloescht', (e: Error) => e.message);
+      return null;
+    };
+    await abholen(w.u, V.k, VAL);
+    expect(await weg).toContain('steht noch auf der Kette');
+    expect(await einloesen(w.u, V.stelle)).toEqual(V.vorlage); // Schluessel und Basen sind noch da
+  });
+
   test('Bestellung: falscher Schluessel der Stelle, dieselbe Stelle zweimal, Groessen', async () => {
     const w = welt();
     const [a, b] = (w as any).stellen;

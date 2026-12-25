@@ -60,7 +60,8 @@ import { pfaenderLesen, pfandMerken, pfandSetzen, type PfandEintrag } from './qu
 import { bestellungenLesen } from './quantenSPraepAuftrag';
 import { REGISTER_MAX, holePfaenderAb, registerLesen, sigNormal } from './quantenSPraeparator';
 
-const SCHLUESSEL = 'aequitas.quantenS.inhaberin.schluessel';
+/** Der geheime Schluessel der Inhaberin; er liegt nur im sicheren Speicher. */
+export const SCHLUESSEL = 'aequitas.quantenS.inhaberin.schluessel';
 /** Anker einer laufenden Ausgabe ueber den Validator-Dienst (quantenSDienstAusgabe.ts); solange er steht, loescht vergessen die Bestellung nicht. */
 export const AUSGABE_ANKER = 'aequitas.quantenS.ausgabe.anker';
 /** Schluessel der Annahmestelle, wenn das Geraet keine eigene Wallet hat (quantenSStelle.ts). */
@@ -513,12 +514,15 @@ export async function einreichen(u: Umgebung, schritt: keyof typeof SCHRITT_TEXT
   }
 }
 
-async function wartenAuf(u: Umgebung, K: string, fertig: (st: KettenStand | null) => boolean, was: string): Promise<KettenStand> {
-  const ende = u.jetzt() + WARTEN_MAX_MS;
+/** Bindung oder Wahl ist eingereicht, steht aber noch nicht auf der Kette: spaeter noch einmal. */
+export class NochNichtAufKette extends QuantenSFehler {}
+
+async function wartenAuf(u: Umgebung, K: string, fertig: (st: KettenStand | null) => boolean, was: string, maxMs: number): Promise<KettenStand> {
+  const ende = u.jetzt() + maxMs;
   for (;;) {
     const st = await stand(u, K);
     if (fertig(st)) return st as KettenStand;
-    if (u.jetzt() >= ende) fehler(`${was}: nicht in ${WARTEN_MAX_MS / 60_000} Minuten auf der Kette`, 'kette');
+    if (u.jetzt() >= ende) throw new NochNichtAufKette(`${was}: nicht in ${Math.round(maxMs / 60_000)} Minuten auf der Kette`, 'kette');
     await u.warten(TAKT_MS);
   }
 }
@@ -674,13 +678,34 @@ export function stelleSchluesselPruefen(s: Stelle): Stelle {
 
 // ------------------------------------------------------------ neu, abholen, einloesen
 
+let zustandLauf: Promise<unknown> = Promise.resolve();
+/**
+ * Was den Zustand der Inhaberin liest und danach aendert (neu, abholen,
+ * vergessen, die Maske in einloesen, beginnen in quantenSDienstAusgabe.ts),
+ * laeuft nacheinander, gleich welche Seite oder Automatik es ruft: Sonst
+ * ueberschriebe eine Aenderung die andere. Ein Fehler haelt den naechsten nicht
+ * auf. Nie ineinander aufrufen.
+ */
+export function zustandNacheinander<T>(f: () => Promise<T>): Promise<T> {
+  const lauf = zustandLauf.then(f);
+  zustandLauf = lauf.catch(() => undefined);
+  return lauf;
+}
+
+let fassung = 0;
+/** Aendert sich, sobald ein Schluessel der Inhaberin geschrieben oder geloescht wird: Ein gemerkter (mitGemerktemSchluessel in quantenSZahlung.ts) gilt dann nicht mehr. */
+export const schluesselFassung = (): number => fassung;
+
 /**
  * neu: Schluessel und Basen aus dem Zufall des Geraets; speichert beides und
  * gibt die Bestellung zurueck. Ein angenommener, noch nicht eingeloester Token
- * wird nicht ueberschrieben (er waere sonst verloren).
+ * wird nicht ueberschrieben (er waere sonst verloren). Laeuft eine Ausgabe
+ * (AUSGABE_ANKER), legt nur sie selbst eine Bestellung an (fuerAusgabe): Eine
+ * Bestellung neben ihr ist darum immer ihre.
  */
-export async function neu(u: Umgebung, n: number, v: number, stellen: [Stelle, Stelle], verschluesseln?: ValidatorAngabe[]): Promise<Bestellung> {
-  return neuMit(u, n, v, stellen, verschluesseln?.map((x) => x.adresse), verschluesseln && ((x) => validatorSchluessel(u, verschluesseln[x - 1].api)));
+export async function neu(u: Umgebung, n: number, v: number, stellen: [Stelle, Stelle], verschluesseln?: ValidatorAngabe[], fuerAusgabe = false): Promise<Bestellung> {
+  const an = verschluesseln?.map((x) => x.adresse);
+  return zustandNacheinander(() => neuMit(u, n, v, stellen, an, verschluesseln && ((x) => validatorSchluessel(u, verschluesseln[x - 1].api)), undefined, fuerAusgabe));
 }
 
 /**
@@ -697,6 +722,7 @@ async function neuMit(
   verschluesseln: string[] | undefined,
   pubFuer: ((x: number) => Promise<string>) | undefined,
   wegB?: string,
+  fuerAusgabe = false,
 ): Promise<Bestellung> {
   if (!Number.isInteger(n) || !Number.isInteger(v) || n < 2 || n > N_MAX || v < 1 || v > V_MAX || !abschnitt(n, v, v)) fehler('n oder v', 'eingabe');
   const an = verschluesseln?.map((x) => x.trim().toLowerCase());
@@ -710,6 +736,7 @@ async function neuMit(
   const alt = await zustandLesen(u);
   if (alt?.k) fehler('es gibt schon einen angenommenen Token -- erst einloesen', 'reihenfolge');
   if (alt) fehler('es gibt schon eine Bestellung -- erst abholen oder vergessen', 'reihenfolge');
+  if (!fuerAusgabe && (await u.speicher.lesen(AUSGABE_ANKER)) !== null) fehler('es laeuft eine Ausgabe -- sie legt ihre Bestellung selbst an', 'reihenfolge');
   // Passt der Zustand samt x nach dem Abholen in den Speicher (SecureStore:
   // 2048 Byte je Wert; mit Ablage verschluesselt dort, ZUSTAND_MAX)? Vorher
   // pruefen -- dann erst Zufall ziehen und schreiben.
@@ -753,6 +780,7 @@ async function neuMit(
     zustand.verschluesseltAn = an;
     await u.ablage!.schreiben(CHIFFRATE, JSON.stringify(chiffrate), false);
   }
+  fassung++;
   await u.speicher.schreiben(SCHLUESSEL, schl, true);
   await zustandSchreiben(u, zustand);
   return bestellungAus(u, zustand, schl);
@@ -787,7 +815,7 @@ export async function neuWegB(u: Umgebung, n: number, Kroh: string, stellen: [St
     if (e.length !== 1) fehler(`Geloste ${konto} nicht (eindeutig) im Register`, 'antwort');
     return e[0].pub;
   });
-  return neuMit(u, n, los.length, stellen, los, async (x) => pubs[x - 1], K);
+  return zustandNacheinander(() => neuMit(u, n, los.length, stellen, los, async (x) => pubs[x - 1], K));
 }
 
 /**
@@ -857,6 +885,10 @@ export async function abholen(u: Umgebung, Kroh: string, validatoren: ValidatorA
   const adressen = validatoren.map((v) => v.adresse.trim().toLowerCase());
   if (adressen.some((a) => !ADRESSE.test(a)) || new Set(adressen).size !== adressen.length) fehler('Validatoren: Adresse', 'eingabe');
   validatoren.forEach((v) => apiPruefen(v.api));
+  return zustandNacheinander(() => abholenVon(u, K, validatoren, adressen));
+}
+
+async function abholenVon(u: Umgebung, K: string, validatoren: ValidatorAngabe[], adressen: string[]): Promise<{ k: string; n: number }> {
   const z = await zustandLesen(u);
   if (!z) fehler('erst eine Bestellung anlegen', 'reihenfolge');
   if (z.k && z.k !== K) fehler('es gibt schon einen anderen angenommenen Token', 'reihenfolge');
@@ -1057,13 +1089,16 @@ async function pfaenderRunde(u: Umgebung): Promise<{ geholt: string[]; offen: Pf
 /**
  * einloesen: bindet und waehlt (je nur, wenn es noch nicht auf der Kette
  * steht) und unterschreibt die Vorlage fuer Stelle b. Ist die andere Stelle
- * gewaehlt, unterschreibt die App NICHT (Doppelvorlage = Fehlversuch).
+ * gewaehlt, unterschreibt die App NICHT (Doppelvorlage = Fehlversuch). Auf
+ * Bindung und Wahl wartet es je hoechstens wartenMs, dann wirft es
+ * NochNichtAufKette: spaeter noch einmal aufrufen.
  */
 export async function einloesen(
   u: Umgebung,
   b: 0 | 1,
   fortschritt: (schritt: 'binden' | 'waehlen' | 'vorlage') => void = () => {},
   pfand?: { betrag: number; geber: Pfandgeber },
+  wartenMs: number = WARTEN_MAX_MS,
 ): Promise<Vorlage> {
   if (b !== 0 && b !== 1) fehler('Stelle 0 oder 1', 'eingabe');
   const z = await zustandLesen(u);
@@ -1081,10 +1116,7 @@ export async function einloesen(
   if (st.anmeldung != null) fehler('eine Annahmestelle hat schon angemeldet -- erst ihr Urteil abwarten', 'kette');
   let zustand = z;
   if (st.gebunden !== true) {
-    if (zustand.z === undefined) {
-      zustand = { ...zustand, z: (u.zufall(1)[0] & 1) as 0 | 1 };
-      await zustandSchreiben(u, zustand); // ZUERST speichern: ohne z waere der Token nicht vorlegbar
-    }
+    zustand = await maskeFestlegen(u, K);
     fortschritt('binden');
     const d = binden(y, zustand.z!);
     const satz: Record<string, unknown> = { k: K, d, wallet_sig: unterschreiben(schl, bindenNachricht(inhaberin, K, d)) };
@@ -1103,21 +1135,39 @@ export async function einloesen(
       await pfandMerken(u.ablage, K); // ZUERST merken: ohne K kaeme das Pfand nie zurueck (pfaenderHolen)
     }
     await einreichen(u, 's_binden', inhaberin, satz);
-    st = await wartenAuf(u, K, (s) => s != null && s.gebunden === true, 'Bindung');
+    st = await wartenAuf(u, K, (s) => s != null && s.gebunden === true, 'Bindung', wartenMs);
   }
-  if (zustand.z === undefined) fehler('BEFUND: der Token ist gebunden, aber im Geraet fehlt die Maske', 'geraet');
+  if (zustand.z === undefined) zustand = (await zustandLesen(u)) ?? zustand; // vielleicht band ihn gerade ein anderer Aufruf
+  if (zustand.k !== K || zustand.z === undefined) fehler('BEFUND: der Token ist gebunden, aber im Geraet fehlt die Maske', 'geraet');
   const mz = zustand.z!;
   if (st.d !== binden(y, mz)) fehler('BEFUND: die Bindung auf der Kette passt nicht zum Geraet', 'pruefung');
   if (st.gewaehlt !== true) {
     fortschritt('waehlen');
     const c = String(b ^ mz);
     await einreichen(u, 's_waehlen', inhaberin, { k: K, c, wallet_sig: unterschreiben(schl, wahlNachricht(inhaberin, K, c)) });
-    st = await wartenAuf(u, K, (s) => s != null && s.gewaehlt === true, 'Wahl');
+    st = await wartenAuf(u, K, (s) => s != null && s.gewaehlt === true, 'Wahl', wartenMs);
   }
   if (st.c !== (b ^ mz)) fehler(`gewaehlt ist die andere Stelle; eine Vorlage fuer Stelle ${b} waere eine Doppelvorlage -- nicht unterschrieben`, 'kette');
   fortschritt('vorlage');
   const vorlage = unterschreiben(schl, mitArt('geraet', () => vorlageText(K, b, x)));
   return z.wegB && z.validatoren ? { k: K, b, x, vorlage, validatoren: [...z.validatoren] } : { k: K, b, x, vorlage };
+}
+
+/**
+ * Die Maske z des Tokens K, einmal gewuerfelt und gespeichert, BEVOR die Bindung
+ * hinausgeht: Ohne sie waere der Token nicht vorlegbar. Zwei Aufrufe zugleich
+ * (Automatik und Token-Seite) bekommen dieselbe; mit zwei verschiedenen passte
+ * die Bindung auf der Kette vielleicht nicht zum Geraet.
+ */
+function maskeFestlegen(u: Umgebung, K: string): Promise<Zustand> {
+  return zustandNacheinander(async () => {
+    const da = await zustandLesen(u);
+    if (da?.k !== K) fehler('der Token liegt nicht mehr im Geraet', 'reihenfolge');
+    if (da.z !== undefined) return da;
+    const mit: Zustand = { ...da, z: (u.zufall(1)[0] & 1) as 0 | 1 };
+    await zustandSchreiben(u, mit);
+    return mit;
+  });
 }
 
 /**
@@ -1168,8 +1218,21 @@ async function zustandRest(u: Umgebung): Promise<boolean> {
  * Laeuft eine Ausgabe fuer diese Bestellung (AUSGABE_ANKER), loescht vergessen
  * sie nicht: Ohne sie waere der Token, den die Ausgabe gerade bezahlt,
  * verloren. Erst abbrechen (quantenSDienstAusgabe.ts) gibt sie frei.
+ * nur: Raeumt ein Ablauf ohne Rueckfrage auf, sagt er hier, was ihm gehoert.
+ * vergessen fragt es in der Reihe, mit dem Zustand, den es dann vorfindet (null =
+ * keiner, oder keiner, der wiederherzustellen ist), und loescht bei false nichts.
+ * Vorher entschieden, traefe es eine Bestellung, die inzwischen entstanden ist.
  */
-export async function vergessen(u: Umgebung, opt?: { verlorenAufraeumen?: boolean }): Promise<void> {
+export function vergessen(u: Umgebung, opt?: VergessenOption): Promise<void> {
+  return zustandNacheinander(() => vergessenJetzt(u, opt));
+}
+
+export interface VergessenOption {
+  verlorenAufraeumen?: boolean;
+  nur?: (z: Zustand | null) => boolean;
+}
+
+async function vergessenJetzt(u: Umgebung, opt?: VergessenOption): Promise<void> {
   const aufraeumen = opt?.verlorenAufraeumen === true;
   let z: Zustand | null;
   try {
@@ -1178,6 +1241,7 @@ export async function vergessen(u: Umgebung, opt?: { verlorenAufraeumen?: boolea
     if (!(aufraeumen && e instanceof ZustandVerloren)) throw e;
     z = null;
   }
+  if (opt?.nur && !opt.nur(z)) return;
   const st = z?.k ? await stand(u, z.k) : null;
   if (st && st.tot !== true) fehler('der Token steht noch auf der Kette -- erst einloesen', 'reihenfolge');
   if (z && (await u.speicher.lesen(AUSGABE_ANKER)) !== null) fehler('fuer diese Bestellung laeuft eine Ausgabe -- erst diese abbrechen', 'reihenfolge');
@@ -1185,7 +1249,9 @@ export async function vergessen(u: Umgebung, opt?: { verlorenAufraeumen?: boolea
     fehler('Zustand im Geraet nicht lesbar: Anker fehlt, Chiffrat liegt noch in der Ablage', 'rest_ohne_anker');
   }
   if (z?.k && z.z !== undefined && u.ablage) await pfandMerken(u.ablage, z.k);
+  fassung++;
   await u.speicher.loeschen(SCHLUESSEL);
+  fassung++; // auch was waehrend des Loeschens noch gelesen wurde, gilt nicht mehr
   await zustandLoeschen(u);
   await u.ablage?.loeschen(CHIFFRATE);
   await u.ablage?.loeschen(PAKET_NACH);
