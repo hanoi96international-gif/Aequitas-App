@@ -6,11 +6,13 @@
 // schickt sie als Huelle der Art `vorlage` (lib/quantenSHuelle.ts) an die
 // Wallet der empfangenden Person: nur sie kann die Huelle oeffnen.
 //
-// Auf dem anderen Geraet lesen zwei Stellen den Kasten der Wallet: runde()
+// Auf dem anderen Geraet lesen drei Stellen den Kasten der Wallet: briefeHolen
+// (lib/quantenSBriefe.ts) von allein, dazu auf den Seiten von Weg B runde()
 // (lib/quantenSPraepAblauf.ts) und oeffnungenSammeln (lib/quantenSStelleWegB.ts).
-// Beide geben jede Huelle dieser Art hierher (vorlagenAufnehmen), BEVOR sie ihre
-// Liste der erledigten Huellen sichern: Endet die App dazwischen, kommt derselbe
-// Brief noch einmal, und die zweite Aufnahme aendert nichts. Einloesen tut die
+// Alle geben jede Huelle dieser Art hierher (vorlagenAufnehmen), BEVOR sie
+// quittieren und ihre Liste der erledigten Huellen sichern: Endet die App
+// dazwischen, kommt derselbe Brief noch einmal, und die zweite Aufnahme aendert
+// nichts. Einloesen tut die
 // Vorlage im EINGANG erst ein spaeterer Schritt (annehmenAlsStelle in
 // lib/quantenSStelle.ts).
 //

@@ -867,6 +867,7 @@ describe('Nr. 140 Teil 1: feste Codes der Lesefehler', () => {
         'lib/quantenSNachweis.ts|throw new QuantenSFehler(text, art);',
         'lib/quantenSStelleNachweis.ts|throw new QuantenSFehler(text, art);',
         'lib/quantenSStelleWegB.ts|throw new QuantenSFehler(text, art);',
+        "lib/quantenSHuelle.ts|super('Hülle: Zeit außerhalb des Fensters', 'pruefung');",
         'lib/quantenSHuelle.ts|throw new QuantenSFehler(text, art);',
         'lib/quantenSStelle.ts|throw new QuantenSFehler(text, art);',
         'lib/quantenSDienstAusgabe.ts|throw new QuantenSFehler(text, art);',
@@ -894,12 +895,14 @@ describe('Nr. 140 Teil 1: feste Codes der Lesefehler', () => {
     // AbweisungFehler und WalletGesperrt rufen super nur mit einer Meldung, ohne
     // Code. ZustandVerloren, AusgabeGescheitert und AusgabeVerloren haben keinen
     // eigenen Konstruktor; ihre Aufrufe mit Code oder Art stehen in der Liste davor.
-    // TokenAufKette hat einen: Seine Art steht fest, sein super steht in derselben Liste.
+    // TokenAufKette und HuelleZuFrueh haben einen: Ihre Art steht fest, ihr super steht in derselben Liste.
     // mitArt (Teil 2f) fasst nur genau QuantenSFehler an, keine Unterklasse:
     // AbweisungFehler und WalletGesperrt behalten so ihre Klasse.
     expect([...klasseSonst].sort()).toEqual(
       [
         'lib/quantenS.ts|export class QuantenSFehler extends Error {',
+        // Ein Brief, der erst noch lesbar wird, bleibt im Kasten: nur briefeHolen liest sie.
+        'lib/quantenSHuelle.ts|export class HuelleZuFrueh extends QuantenSFehler {',
         'lib/quantenS.ts|if (e instanceof QuantenSFehler && e.constructor === QuantenSFehler && e.art === undefined && e.code === undefined) {',
         // Bindung oder Wahl steht noch nicht im Block: nur die Automatik der Zahlung
         // liest sie und kommt wieder, ohne etwas aufzugeben (Pruefung von #250).

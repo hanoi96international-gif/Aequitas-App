@@ -413,7 +413,7 @@ function httpFehler(vorne: string, status: number): never {
   fehler(`${vorne}HTTP ${status}`, 'netz');
 }
 
-export async function holeJson(u: Umgebung, url: string, max: number): Promise<{ status: number; json: unknown }> {
+export async function holeJson(u: Pick<Umgebung, 'fetchFn'>, url: string, max: number): Promise<{ status: number; json: unknown }> {
   const ctrl = new AbortController();
   const t = setTimeout(() => ctrl.abort(), FRIST_MS);
   try {
@@ -448,7 +448,7 @@ export function beendetAbweisen(st: KettenStand): void {
   fehler('der Token ist beendet (eingeloest oder tot) -- diese Vorlage gilt nicht mehr', 'kette');
 }
 
-export async function stand(u: Umgebung, K: string): Promise<KettenStand | null> {
+export async function stand(u: Pick<Umgebung, 'fetchFn' | 'apiBasis'>, K: string): Promise<KettenStand | null> {
   const { status, json } = await holeJson(u, `${u.apiBasis}/quanten-w/note?k=${K}`, STAND_MAX);
   if (status === 404) return null;
   if (!json || typeof json !== 'object' || Array.isArray(json) || (json as KettenStand).k !== K) fehler('Stand: fremdes K', 'antwort');

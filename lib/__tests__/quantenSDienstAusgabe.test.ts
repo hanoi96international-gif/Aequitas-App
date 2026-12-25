@@ -99,6 +99,10 @@ describe('Ablauf', () => {
     for (let v = 1; v <= 16; v++) {
       for (let t = 1; t <= v; t++) {
         const n = groesseFuer(2, t, v);
+        // Bis zur Mehrheit passt ein Token immer unter die Grenze der Kette (N_NEU_MAX).
+        if (t <= Math.floor(v / 2) + 1) {
+          expect([v, t, n > 0 && n <= 3540]).toEqual([v, t, true]);
+        }
         if (n === 0) continue;
         let klein = 0;
         for (let x = 1; x <= v; x++) {

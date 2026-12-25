@@ -7,9 +7,8 @@ jest.mock('expo-secure-store', () => ({}));
 jest.mock('expo-crypto', () => ({ getRandomBytes: () => new Uint8Array(0) }));
 jest.mock('../config', () => ({ API_BASE: 'https://knoten.test/api' }));
 import { ethers } from 'ethers';
-import { abholenNachricht, quittierenNachricht } from '../briefkasten';
+import { ZEIT_SPIEL, abholenNachricht, quittierenNachricht } from '../briefkasten';
 import { adresseVon, pubVon, unterschriftVon } from '../quantenS';
-import { ZUSTAND as AUSGEBER_ZUSTAND } from '../quantenSAusgeber';
 import { WalletGesperrt } from '../quantenSAutomatik';
 import { BRIEFE_NACH, SEITEN_MAX, VON_VORN, briefeHolen } from '../quantenSBriefe';
 import { EINGANG, eingangLesen } from '../quantenSEingang';
@@ -35,6 +34,10 @@ function welt() {
     rufe: [] as string[],
     /** Konten im Register der Praeparatorinnen; null = der Knoten antwortet nicht */
     register: [] as string[] | null,
+    /** Ausgeber mit offener Bestellung beim Knoten */
+    ausgeber: [] as string[],
+    /** Token auf der Kette; beendet stehen sie dort noch eine Weile als tot */
+    token: {} as Record<string, { tot?: boolean }>,
     stoeren: (_ruf: string): 'davor' | 'danach' | null => null,
     schreibfehler: '',
     daten,
@@ -57,7 +60,12 @@ function welt() {
   const antwort = (url: string, k: any): unknown => {
     if (url === '/quanten-w/praeparatoren') {
       if (w.register === null) throw new Error('Netz');
-      return { aktiv: true, vorlauf: 1, nachlauf: 1, praeparatoren: w.register.map((s) => ({ konto: adresseVon(s), pub: pubVon(s), gemeldet: 1, im_los_ab: 1 })) };
+      const bestellungen = w.ausgeber.map((s, i) => ({ k: kNr(i), ausgeber: adresseVon(s), v: 4, t: 3, zeit: 1, frist: 2 }));
+      return { aktiv: true, vorlauf: 1, nachlauf: 1, bestellungen, praeparatoren: w.register.map((s) => ({ konto: adresseVon(s), pub: pubVon(s), gemeldet: 1, im_los_ab: 1 })) };
+    }
+    if (url.startsWith('/quanten-w/note?k=')) {
+      const k = url.split('=')[1];
+      return w.token[k] ? { k, ...w.token[k] } : null;
     }
     if (url === '/briefkasten/abholen') {
       if (!unterschriftVon(abholenNachricht(k.an, k.nach, k.zeit), k.sig, k.an)) throw new Error('Unterschrift');
@@ -80,17 +88,17 @@ function welt() {
       w.rufe.push(ruf);
       const st = w.stoeren(ruf);
       if (st === 'davor') throw new Error('Netz');
-      const text = JSON.stringify(antwort(wo, k));
+      const a = antwort(wo, k);
       if (st === 'danach') throw new Error('Netz');
-      return { ok: true, status: 200, text: async () => text } as unknown as Response;
+      return { ok: a !== null, status: a === null ? 404 : 200, text: async () => JSON.stringify(a) } as unknown as Response;
     }) as unknown as typeof fetch,
   };
   const einwerfen = (inhalt: string, von = ZAHLT, an = AN) => void w.kasten.push({ id: ++w.id, an, von: adresseVon(von), inhalt, zeit: w.zeit });
   return Object.assign(w, {
     u,
     einwerfen,
-    huelle: (art: Art, inhalt: string | Uint8Array, von = ZAHLT, an = ICH) =>
-      einpacken(von, { adresse: adresseVon(an), pub: pubVon(an) }, art, typeof inhalt === 'string' ? ethers.toUtf8Bytes(inhalt) : inhalt, w.zeit, zufall).forEach((b) => einwerfen(b, von, adresseVon(an))),
+    huelle: (art: Art, inhalt: string | Uint8Array, von = ZAHLT, an = ICH, voraus = 0) =>
+      einpacken(von, { adresse: adresseVon(an), pub: pubVon(an) }, art, typeof inhalt === 'string' ? ethers.toUtf8Bytes(inhalt) : inhalt, w.zeit + voraus, zufall).forEach((b) => einwerfen(b, von, adresseVon(an))),
     holen: () => {
       w.rufe.length = 0;
       return briefeHolen(u, w.wallet);
@@ -100,7 +108,13 @@ function welt() {
   });
 }
 type Welt = ReturnType<typeof welt>;
-const vorlage = (w: Welt, k: number, von = ZAHLT, an = ICH) => w.huelle('vorlage', JSON.stringify({ k: kNr(k), b: 0, x: '0110', vorlage: '0x' + '5c'.repeat(64) + '1b' }), von, an);
+const vorlage = (w: Welt, k: number, von = ZAHLT, an = ICH, voraus = 0) =>
+  w.huelle('vorlage', JSON.stringify({ k: kNr(k), b: 0, x: '0110', vorlage: '0x' + '5c'.repeat(64) + '1b' }), von, an, voraus);
+/** Dieses Geraet hat in Weg B fuer Token k Oeffnungen angefordert (oeffnungenAnfordern). */
+const annahme = (w: Welt, k: string) => {
+  const validatoren = [1, 2, 3, 4].map((i) => '0x' + String(i).repeat(40));
+  w.daten.set(ANNAHME, JSON.stringify({ k, b: 0, validatoren, vorlage: JSON.stringify({ k, b: 0, x: '0110', vorlage: '0x' + '5c'.repeat(64) + '1b', validatoren }) }));
+};
 
 describe('Vorlagen', () => {
   test('Sie liegen im Eingang, und der Kasten ist leer; ohne andere Briefe fragt es nicht nach dem Register', async () => {
@@ -149,6 +163,49 @@ describe('Vorlagen', () => {
     expect([await w.eingang(), w.ids()]).toEqual([[1], []]);
   });
 
+  test('Bricht das Netz auf einer spaeteren Seite ab, liegt die Vorlage der ersten schon im Eingang', async () => {
+    const w = welt();
+    vorlage(w, 1);
+    for (let i = 1; i < JE_SEITE; i++) w.einwerfen('00');
+    vorlage(w, 2, '44'.repeat(32));
+    w.stoeren = (r) => (r === `abholen ${JE_SEITE}` ? 'davor' : null);
+    await expect(w.holen()).rejects.toThrow();
+    expect([await w.eingang(), w.ids()]).toEqual([[1], [JE_SEITE + 1]]);
+    w.stoeren = () => null;
+    expect((await w.holen()).neu).toHaveLength(1);
+    expect([await w.eingang(), w.ids()]).toEqual([[1, 2], []]);
+  });
+
+  test('Lehnt der Eingang eine Vorlage ab, geht ihr Brief weg; mit der naechsten Sendung kommt sie an', async () => {
+    const w = welt();
+    for (const k of [1, 2, 3]) vorlage(w, k);
+    expect(await w.holen()).toMatchObject({ neu: [{ k: kNr(1) }, { k: kNr(2) }], abgelehnt: [expect.stringContaining('Eingang')] });
+    expect(w.ids()).toEqual([]);
+    w.daten.delete(EINGANG); // eingeloest
+    vorlage(w, 3);
+    expect((await w.holen()).neu).toMatchObject([{ k: kNr(3) }]);
+  });
+
+  test('Geht die Uhr des Absenders vor, wartet sein Brief, bis er lesbar ist; andere Vorlagen kommen sofort an', async () => {
+    const w = welt();
+    vorlage(w, 1);
+    vorlage(w, 2, '44'.repeat(32), ICH, 2 * ZEIT_SPIEL);
+    vorlage(w, 3, '55'.repeat(32));
+    for (let i = 0; i < SEITEN_MAX * JE_SEITE; i++) w.einwerfen('00');
+    const r = await w.holen();
+    // Weiter hinten liegt noch etwas, aber gleich noch einmal zu lesen braechte nichts.
+    expect([r.neu.length, r.mehr, r.abgelehnt[0]]).toEqual([2, false, 'Hülle: Zeit außerhalb des Fensters']);
+    expect([await w.eingang(), w.ids()[0], w.rufe.filter((x) => x.startsWith('quittieren'))]).toEqual([[1, 3], 2, ['quittieren 1']]);
+    expect(w.daten.has(BRIEFE_NACH)).toBe(false);
+    w.zeit += ZEIT_SPIEL - 1;
+    expect((await w.holen()).neu).toEqual([]);
+    expect(w.ids()[0]).toBe(2);
+    w.zeit += 1;
+    expect(await w.holen()).toMatchObject({ neu: [{ k: kNr(2) }], mehr: true });
+    await w.holen();
+    expect([await w.eingang(), w.ids()]).toEqual([[1, 3, 2], []]);
+  });
+
   test('Zwei Aufrufe zugleich laufen nacheinander', async () => {
     const w = welt();
     vorlage(w, 1);
@@ -168,9 +225,13 @@ describe('Vorlagen', () => {
 describe('Weg B behaelt seine Briefe', () => {
   const rollen: [string, (w: Welt) => void, (w: Welt) => void][] = [
     ['Praeparatorin', (w) => (w.register = [ZAHLT, ICH]), (w) => (w.register = [ZAHLT])],
-    ['Ausgeber', (w) => void w.daten.set(AUSGEBER_ZUSTAND, '{}'), (w) => void w.daten.delete(AUSGEBER_ZUSTAND)],
-    ['Annahmestelle', (w) => void w.daten.set(ANNAHME, 'kaputt'), (w) => void w.daten.delete(ANNAHME)],
+    ['Ausgeber', (w) => (w.ausgeber = [ZAHLT, ICH]), (w) => (w.ausgeber = [ZAHLT])],
+    // Den Eintrag loescht die App nach dem Einloesen nicht; dann lebt der Token nicht mehr.
+    ['Annahmestelle, Token danach weg', (w) => (annahme(w, kNr(77)), (w.token = { [kNr(77)]: {} })), (w) => (w.token = { [kNr(78)]: {} })],
+    ['Annahmestelle, Token danach beendet', (w) => (annahme(w, kNr(77)), (w.token = { [kNr(77)]: {} })), (w) => (w.token[kNr(77)].tot = true)],
+    ['Annahme im Geraet unlesbar', (w) => void w.daten.set(ANNAHME, 'kaputt'), (w) => void w.daten.delete(ANNAHME)],
     ['Der Knoten antwortet nicht', (w) => (w.register = null), (w) => (w.register = [])],
+    ['Der Knoten nennt zum Token nichts', (w) => (annahme(w, kNr(77)), (w.stoeren = (r) => (r.startsWith('note') ? 'davor' : null))), (w) => (w.stoeren = () => null)],
   ];
 
   test.each(rollen)('%s: Der fremde Brief und alles dahinter bleibt, die Vorlagen kommen trotzdem an; danach geht alles weg', async (_, an, aus) => {
@@ -205,9 +266,53 @@ describe('Weg B behaelt seine Briefe', () => {
     expect([w.ids(), w.rufe]).toEqual([[], ['abholen 0', 'praeparatoren', 'quittieren 2']]);
   });
 
+  test.each([
+    ['Register in falscher Form', { bestellungen: [] }],
+    ['ohne Bestellungen', { aktiv: true, vorlauf: 1, nachlauf: 1, praeparatoren: [] }],
+  ])('%s: Unklar heisst, dass jemand wartet', async (_, falsch) => {
+    const w = welt();
+    w.huelle('auftrag', '{}');
+    const innen = w.u.fetchFn;
+    w.u.fetchFn = (async (url: string, init?: RequestInit) =>
+      url.endsWith('/praeparatoren') ? { ok: true, status: 200, text: async () => JSON.stringify(falsch) } : innen(url, init)) as unknown as typeof fetch;
+    await w.holen();
+    expect([w.ids(), w.rufe]).toEqual([[1], ['abholen 0']]);
+  });
+
+  test('Der fremde Brief liegt auf der zweiten Seite: Die erste geht weg, gefragt wird einmal, der Zaehler gilt ab dort', async () => {
+    const w = welt();
+    w.register = [ICH];
+    for (let i = 0; i < JE_SEITE; i++) w.einwerfen('00');
+    for (let i = 0; i < JE_SEITE; i++) w.huelle('auftrag', '{}');
+    vorlage(w, 1);
+    expect((await w.holen()).neu).toHaveLength(1);
+    expect(w.rufe).toEqual(['abholen 0', 'quittieren 32', 'abholen 32', 'praeparatoren', 'abholen 64']);
+    expect([w.ids()[0], w.kasten.length, JSON.parse(w.daten.get(BRIEFE_NACH)!).nach]).toEqual([33, JE_SEITE + 1, 65]);
+  });
+
+  test('Wartet niemand, fragt es auch bei fremden Briefen auf mehreren Seiten nur einmal', async () => {
+    const w = welt();
+    for (let i = 0; i <= JE_SEITE; i++) w.huelle('auftrag', '{}');
+    await w.holen();
+    expect([w.ids(), w.rufe]).toEqual([[], ['abholen 0', 'praeparatoren', 'quittieren 32', 'abholen 32', 'quittieren 33']]);
+  });
+
+  test('Ein Brief, der erst noch lesbar wird, hinter einem fremden: Der Zaehler bleibt vor ihm stehen', async () => {
+    const w = welt();
+    w.register = [ICH];
+    w.huelle('auftrag', '{}');
+    vorlage(w, 1, ZAHLT, ICH, 2 * ZEIT_SPIEL);
+    vorlage(w, 2);
+    expect((await w.holen()).neu).toHaveLength(1);
+    expect(JSON.parse(w.daten.get(BRIEFE_NACH)!).nach).toBe(1);
+    w.zeit += ZEIT_SPIEL;
+    expect((await w.holen()).neu).toMatchObject([{ k: kNr(1) }]);
+    expect([w.rufe, JSON.parse(w.daten.get(BRIEFE_NACH)!).nach]).toEqual([['abholen 1'], 3]);
+  });
+
   test('Unlesbares gehoert niemandem: Es geht weg, auch wenn dieses Geraet in Weg B arbeitet', async () => {
     const w = welt();
-    w.daten.set(AUSGEBER_ZUSTAND, '{}');
+    w.register = [ICH];
     w.einwerfen('00ff');
     vorlage(w, 1);
     expect(await w.holen()).toMatchObject({ neu: [{ k: kNr(1) }] });
@@ -262,6 +367,14 @@ describe('Angriffe', () => {
     }
     vorlage(w, 1);
     expect(await w.holen()).toEqual({ neu: [{ k: kNr(1), von: adresseVon(ZAHLT) }], mehr: false, abgelehnt: [] });
+    expect(w.ids()).toEqual([]);
+  });
+
+  test('Eine erfundene Zeit weit in der Zukunft haelt den Kasten nicht auf', async () => {
+    const w = welt();
+    vorlage(w, 1, ZAHLT, ICH, 2 * ZEIT_SPIEL + 1);
+    vorlage(w, 2);
+    expect(await w.holen()).toMatchObject({ neu: [{ k: kNr(2) }], mehr: false, abgelehnt: ['Hülle: Zeit außerhalb des Fensters'] });
     expect(w.ids()).toEqual([]);
   });
 

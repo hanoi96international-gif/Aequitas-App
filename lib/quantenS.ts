@@ -40,7 +40,9 @@ export const N_MAX = 16384;
 /**
  * quantenSStellenHoechstens: So viele Stellen hat ein neuer Token hoechstens. Ab
  * dem Stichtag gibt die Kette keinen groesseren aus; das Pfand einer Bestellung
- * verfiele dann. Bei 2 % Toleranz reicht das fuer jede Zahl von Validatoren.
+ * verfiele dann. Bei 2 % Toleranz reicht das fuer jede Zahl von Validatoren, wenn
+ * hoechstens die Mehrheit fuer sie antworten muss (groesseFuer in
+ * lib/quantenSDienstAusgabe.ts).
  */
 export const N_NEU_MAX = 4096;
 export const V_MAX = 64;

@@ -31,6 +31,7 @@ import {
   BASEN_CHIFFRAT_MAX,
   CHAIN_ID,
   N_MAX,
+  N_NEU_MAX,
   QuantenSFehler,
   V_MAX,
   abschnitt,
@@ -234,8 +235,10 @@ export function auftragPruefen(q: AbschnittAuftrag, schluessel: string, bestellu
     if (!ADRESSE.test(s) || s === q.inhaberin || (b === 1 && s === q.stellen[0])) fehler(`Annahmestelle ${b}`);
     schluesselPruefen(q.stellen_schluessel[b], s);
   }
-  // Form des Tokens wie die Kette; jede Stelle bekommt mindestens k_note.
-  if (q.n < 2 || q.n > N_MAX || q.t < 1 || q.t > T_MAX || v < q.t || v > V_MAX || !toleranzBekannt(q.tol)) fehler('Größen');
+  // Form des Tokens wie die Kette fuer neue Token: Einen groesseren gaebe sie ab
+  // dem Stichtag nicht aus, die Messung waere umsonst. Jede Stelle bekommt
+  // mindestens k_note.
+  if (q.n < 2 || q.n > N_NEU_MAX || q.t < 1 || q.t > T_MAX || v < q.t || v > V_MAX || !toleranzBekannt(q.tol)) fehler('Größen');
   const kn = kNote(q.tol, q.t, v);
   let klein = 0;
   for (let x = 1; x <= v; x++) {

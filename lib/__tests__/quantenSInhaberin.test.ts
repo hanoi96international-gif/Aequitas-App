@@ -8,8 +8,10 @@ jest.mock('../config', () => ({ API_BASE: 'https://knoten.test/api' }));
 
 import { ethers } from 'ethers';
 import vektor from './vektoren/quanten_s_inhaberin_vektor.json';
-import { abholen, apiPruefen, einloesen, ipfandNachricht, ipfandZurueck, neu, pfandVorBindung, stelleSchluesselPruefen, vergessen, WARTEN_MAX_MS, zustandAnzeigen, zustandNacheinander, type Speicher, type Umgebung } from '../quantenSInhaberin';
+import { abholen, apiPruefen, einloesen, ipfandNachricht, ipfandZurueck, neu, pfandVorBindung, stelleSchluesselPruefen, vergessen, WARTEN_MAX_MS, zustandAnzeigen, zustandLesen, zustandNacheinander, zustandSchreiben, type Speicher, type Umgebung } from '../quantenSInhaberin';
+import { N_MAX, unterschriftVon, vorlageText } from '../quantenS';
 import { pfaenderLesen } from '../quantenSPfandListe';
+import { drbg } from '../quantenSPraepTresor';
 
 const V = vektor as any;
 const API = 'https://knoten.test/api';
@@ -147,6 +149,23 @@ describe('App als Inhaberin: Ablauf', () => {
     expect(roh.length).toBeLessThan(2048);
     expect(roh).not.toContain(V.inhaberin_schluessel_nur_test);
     expect(await zustandAnzeigen(w.u)).toEqual({ n: V.n, v: V.v, k: V.k, stellen: w.kette!.stellen, gebunden: true, wegB: false });
+  });
+
+  test('Ein vorhandener Token mit mehr Stellen, als neue haben duerfen, bleibt lesbar und laesst sich bezahlen', async () => {
+    const w = welt();
+    await bestellt(w);
+    await abholen(w.u, V.k, VAL);
+    const ablage = new Map<string, string>();
+    w.u.ablage = { lesen: async (k) => ablage.get(k) ?? null, schreiben: async (k, v) => void ablage.set(k, v), loeschen: async (k) => void ablage.delete(k) };
+    w.u.zufall = drbg('4d'.repeat(32));
+    // Wie ihn eine fruehere Fassung der App gesichert hat.
+    const gross = 'a5'.repeat(N_MAX / 8);
+    await zustandSchreiben(w.u, { ...(await zustandLesen(w.u))!, n: N_MAX, y: gross, x: gross });
+    w.kette!.n = N_MAX;
+    expect(await zustandAnzeigen(w.u)).toMatchObject({ n: N_MAX, k: V.k });
+    const vl = await einloesen(w.u, V.stelle);
+    expect([vl.x.length, w.kette!.d.length, w.posts.length]).toEqual([N_MAX, N_MAX, 2]);
+    expect(unterschriftVon(vorlageText(V.k, V.stelle, vl.x), vl.vorlage, V.inhaberin)).toBe(true);
   });
 
   test('keine Doppelvorlage: fuer die nicht gewaehlte Stelle keine Unterschrift', async () => {
