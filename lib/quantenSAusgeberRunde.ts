@@ -624,8 +624,8 @@ async function tokenAufKette(u: AusgeberUmgebung, K: string): Promise<Record<str
   return o as Record<string, unknown>;
 }
 
-/** Ist der Token auf der Kette genau diese Ausgabe? (sonst wirft es: K ist fremd belegt) */
-function tokenIstDieseAusgabe(o: Record<string, unknown>, z: AusgeberZustand, r: Rahmen): boolean {
+/** Ist der Token auf der Kette genau diese Ausgabe? (sonst wirft es: K ist fremd belegt; auch fuer quantenSDienstAusgabe.ts) */
+export function tokenIstDieseAusgabe(o: Record<string, unknown>, z: AusgeberZustand, r: Rahmen): boolean {
   const proben = o.proben;
   const stellen = o.stellen;
   const gleich = o.k === z.k && o.art === 's' && o.wurzel === z.wurzel && o.probe_art === 2 &&
