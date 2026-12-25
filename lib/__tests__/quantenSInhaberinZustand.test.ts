@@ -823,7 +823,8 @@ describe('Nr. 140 Teil 1: feste Codes der Lesefehler', () => {
     // QuantenSFehler, nur mit einem Text, den GRUND_TEXT oder ART_TEXT als
     // Schlüssel führt. Die Zeile aus lib/signer.ts kennzeichnet die
     // Zeitüberschreitung für fehlerArt (lib/ueberweisung.ts); der Fehler ist
-    // kein QuantenSFehler, grundAus nimmt seinen Code also nicht.
+    // kein QuantenSFehler, grundAus nimmt seinen Code also nicht. Ebenso
+    // NeuVerbinden dort: Es trägt den Code der fremden Wallet weiter.
     expect(anhaengen.sort()).toEqual(
       [
         'lib/quantenS.ts|this.art = art;',
@@ -834,6 +835,7 @@ describe('Nr. 140 Teil 1: feste Codes der Lesefehler', () => {
         'lib/biometricIdentity.ts|Object.assign(ergebnis, await lebensnachweisAnKette(nachweis));',
         'lib/biometricIdentity.ts|Object.assign(ergebnis, ketteAntwortDeuten(await submitLivenessRenewal(ergebnis.erneuerung)));',
         "lib/signer.ts|const timer = setTimeout(() => reject(Object.assign(new Error(timeoutMessage), { code: 'TIMEOUT' })), ms);",
+        'lib/signer.ts|this.code = (ursache as any)?.code;',
       ].sort(),
     );
     expect(zweitesArgument.sort()).toEqual(

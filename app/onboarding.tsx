@@ -65,6 +65,17 @@ export default function Onboarding() {
     }
   }
 
+  async function verbinden() {
+    setError('');
+    try {
+      await openWalletConnect();
+    } catch {
+      // Das Trennen der vorigen Verbindung laeuft noch, oder die Ablage laesst
+      // sich nicht lesen: einer zum Wiederholen.
+      setError(t('common.failedTryAgain'));
+    }
+  }
+
   async function doImport() {
     if (!importValue.trim()) return;
     setBusy(true);
@@ -118,7 +129,7 @@ export default function Onboarding() {
             </TouchableOpacity>
 
             {walletConnectAvailable && (
-              <TouchableOpacity style={S.btnWC} onPress={openWalletConnect} activeOpacity={0.85}>
+              <TouchableOpacity style={S.btnWC} testID="wallet-verbinden" onPress={verbinden} activeOpacity={0.85}>
                 <Text style={S.btnWCText}>{t('onboarding.connectWalletConnect')}</Text>
               </TouchableOpacity>
             )}

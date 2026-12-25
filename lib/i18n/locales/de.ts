@@ -192,6 +192,10 @@ const de: Translations = {
     settingUpDesc: 'Bitte bestätige in deiner Wallet-App, das Aequitas-Netzwerk hinzuzufügen bzw. zu wechseln.',
     settingUpSlow: 'Arbeitet noch — manche Wallets brauchen etwas länger zum Antworten.',
     errorTitle: 'Netzwerk-Einrichtung fehlgeschlagen',
+    reconnectTitle: 'NOCH EINMAL VERBINDEN',
+    reconnectDesc: 'Deine Wallet kennt das Aequitas-Netz jetzt, aber diese Verbindung kann es noch nicht nutzen. Verbinde sie einmal neu und wähle wieder dieselbe Wallet.',
+    reconnectBtn: 'NEU VERBINDEN',
+    withoutWallet: 'Es geht auch ohne fremde Wallet: Tippe auf „TRENNEN“ und erstelle auf dem Startbildschirm eine neue Wallet in dieser App. Guthaben und Registrierung deiner bisherigen Wallet bleiben bei ihr.',
   },
   trade: {
     heroTitle: '🔄 AEQ ↔ tUSD tauschen',

@@ -192,6 +192,10 @@ const id: Translations = {
     settingUpDesc: 'Harap setujui di aplikasi wallet Anda untuk menambahkan dan beralih ke jaringan Aequitas.',
     settingUpSlow: 'Masih berlangsung — beberapa dompet butuh waktu sedikit lebih lama untuk merespons.',
     errorTitle: 'Gagal menyiapkan jaringan',
+    reconnectTitle: 'HUBUNGKAN SEKALI LAGI',
+    reconnectDesc: 'Wallet Anda sekarang mengenal jaringan Aequitas, tetapi koneksi ini belum dapat memakainya. Hubungkan ulang sekali dan pilih wallet yang sama.',
+    reconnectBtn: 'HUBUNGKAN ULANG',
+    withoutWallet: 'Bisa juga tanpa wallet eksternal: ketuk “PUTUSKAN” lalu buat wallet baru di aplikasi ini dari layar awal. Saldo dan pendaftaran wallet Anda yang sekarang tetap berada di wallet itu.',
   },
   trade: {
     heroTitle: '🔄 Tukar AEQ ↔ tUSD',
