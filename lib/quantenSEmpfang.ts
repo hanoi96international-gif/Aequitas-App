@@ -6,7 +6,8 @@
 //     Annahmestelle (annahmeVorbereiten in lib/quantenSStelle.ts) und anmelden.
 //     Angemeldet wird nur, was nach der eigenen Rechnung besteht: Jeder
 //     Fehlversuch bringt den Token dem Ende naeher.
-//   - Es ist angemeldet: Das Urteil liest eine spaetere Runde.
+//   - Es ist angemeldet: Das Urteil liest eine spaetere Runde, auch wenn die
+//     Vorlage inzwischen nicht mehr im Eingang liegt.
 //   - Der Token ist beendet: Das Ergebnis kommt in die Liste EMPFANG, die Vorlage
 //     aus dem Eingang.
 //
@@ -17,54 +18,84 @@
 // REIHENFOLGE: Die Anmeldung ist gemerkt, bevor sie hinausgeht. Endet die App
 // dazwischen, meldet die naechste Runde noch einmal an oder liest das Urteil.
 //
-// `erhalten` heisst: Der Knoten hat die Anmeldung dieses Geraets angenommen, und
-// die Kette nennt den Token eingeloest. Ist nicht sicher, wessen Anmeldung es war
-// (die App endete beim Senden), heisst es `unklar`; das Guthaben zeigt es dann.
+// ERGEBNIS: Eine einzelne Antwort des Knotens kann falsch oder veraltet sein.
+// Jedes Ergebnis steht darum erst als `vorlaeufig` da und gilt, wenn eine Runde
+// es nach ENDE_PRUEFEN Sekunden (kennt der Knoten den Token nicht: UNBEKANNT_BIS)
+// noch einmal feststellt. Auch danach ist es nicht fuer immer: Kommt dieselbe
+// Vorlage nach NOCHMAL_AB wieder und lebt der Token, prueft die Runde neu.
 //
-// GRENZEN: hoechstens EINGANG_MAX Vorlagen (lib/quantenSEingang.ts), je Runde
-// hoechstens ANNAHMEN_JE_RUNDE volle Pruefungen (zuerst, wer am laengsten nicht
-// dran war), hoechstens EMPFANG_MAX gemerkte Ergebnisse. Was der Knoten nicht
-// kennt oder was nachweislich nicht zu dieser Wallet gehoert, macht seinen Platz
-// frei. Solange der Token lebt, schickt der Absender seine Vorlage immer wieder;
-// eine zu frueh entfernte kommt also noch einmal.
-import { QuantenSFehler, adresseVon, fehlerMeldung, unterschriftVon, vorlageText, type KettenStand } from './quantenS';
+// `erhalten` heisst: Der Knoten hat die Anmeldung dieses Geraets angenommen oder
+// auf der Kette gezeigt, danach beim selben Stand keine fremde, und nennt den
+// Token eingeloest. Ist nicht sicher, wessen Anmeldung es war, heisst es
+// `unklar`; das Guthaben zeigt es dann. Den Stoff fuer einen Nachweis loescht es
+// nur, wenn die eigene Anmeldung auf der Kette stand.
+//
+// GRENZEN: hoechstens EINGANG_MAX Vorlagen (lib/quantenSEingang.ts; ist der
+// Eingang voll, kommt eine echte erst mit einer spaeteren Sendung), je Runde
+// hoechstens ANNAHMEN_JE_RUNDE volle Pruefungen und VERFOLGT_JE_RUNDE Nachfragen
+// zu Anmeldungen ohne Vorlage (zuerst, wer am laengsten nicht dran war; das merkt
+// sich die Ablage), je Token hoechstens VERSUCHE_MAX eigene Anmeldungen, nach
+// denen ein Fehlversuch dazukam, und hoechstens EMPFANG_MAX Ergebnisse. Was der
+// Knoten nicht kennt oder was nachweislich nicht zu dieser Wallet gehoert, macht
+// seinen Platz frei. Solange der Token lebt, schickt der Absender seine Vorlage
+// immer wieder; eine zu frueh entfernte kommt also noch einmal.
+import { QuantenSFehler, adresseVon, fehlerMeldung, unterschriftVon, vorlageText, type KettenStand, type QuantenSArt } from './quantenS';
 import { schluesselAus } from './quantenSAusgeber';
-import { eingangEntfernen, eingangLesen, type EingangEintrag } from './quantenSEingang';
+import { EINGANG_MAX, eingangEntfernen, eingangLesen, type EingangEintrag } from './quantenSEingang';
 import { stand, type Speicher, type Umgebung, type ValidatorAngabe } from './quantenSInhaberin';
 import type { WalletSchluessel } from './quantenSPraepAblauf';
 import { OeffnungFehltNoch, annahmeVorbereiten, nachweisVergessen, vorlageLesen } from './quantenSStelle';
+import { ENDE_PRUEFEN } from './quantenSZahlung';
 
 export const EMPFANG = 'aequitas.quantenS.empfang';
-/** So viele Ergebnisse merkt sich das Geraet; die aeltesten fallen heraus, laufende nie. */
+/** Die Reihenfolge der Vorlagen und Anmeldungen: zuletzt, wer zuletzt dran war. */
+export const EMPFANG_REIHE = 'aequitas.quantenS.empfang.reihe';
+/** So viele Ergebnisse merkt sich das Geraet; die aeltesten fallen heraus, laufende erst, wenn alle laufen. */
 export const EMPFANG_MAX = 64;
 export const ANNAHMEN_JE_RUNDE = 4;
+/** So viele Anmeldungen, deren Vorlage nicht mehr im Eingang liegt, fragt eine Runde hoechstens ab. */
+export const VERFOLGT_JE_RUNDE = 4;
+/** So oft meldet dieses Geraet einen Token hoechstens an, wenn danach jedes Mal ein Fehlversuch dazukam, der auch der einer anderen Anmeldung sein kann. */
+export const VERSUCHE_MAX = 2;
 /** So lange (Sekunden) wartet eine Vorlage, deren Token der Knoten nicht kennt; er kann hinterherhinken. */
 export const UNBEKANNT_BIS = 3600;
-/** So lange (Sekunden) bleibt eine Vorlage an eine andere eigene Wallet liegen. */
+/** So lange (Sekunden) nach dem Ergebnis geht dieselbe Vorlage ohne Nachfrage weg. */
+export const NOCHMAL_AB = 3600;
+/** So lange (Sekunden) bleibt eine Vorlage an eine andere eigene Wallet liegen, und so lange verfolgt das Geraet eine Anmeldung ohne Vorlage oder einer anderen eigenen Wallet, an der sich nichts aendert. */
 export const FREMD_BIS = 30 * 86400;
 const EMPFANG_TEXT_MAX = EMPFANG_MAX * 512;
+const REIHE_MAX = EINGANG_MAX + EMPFANG_MAX;
 const HEX64 = /^[0-9a-f]{64}$/;
 const ADRESSE = /^0x[0-9a-f]{40}$/;
 
-export type EmpfangStand = 'angemeldet' | 'erhalten' | 'unklar' | 'abgewiesen';
-const STAENDE: EmpfangStand[] = ['angemeldet', 'erhalten', 'unklar', 'abgewiesen'];
+export type EmpfangErgebnis = 'erhalten' | 'unklar' | 'abgewiesen';
+export type EmpfangStand = 'laeuft' | EmpfangErgebnis;
+const ERGEBNISSE: EmpfangErgebnis[] = ['erhalten', 'unklar', 'abgewiesen'];
+
+/** Woran die Runde ein Ergebnis erkannte: am Ende auf der Kette, an einem Token, den der Knoten nicht kennt, an einem Fehlversuch nach der eigenen Anmeldung, an der eigenen Rechnung. */
+type Grund = 'ende' | 'weg' | 'fehl' | 'rechnung';
+const GRUENDE: Grund[] = ['ende', 'weg', 'fehl', 'rechnung'];
 
 export interface Empfang {
   /** Token */
   k: string;
   /** eigene Wallet */
   an: string;
-  /** wer bezahlt hat (Absender der Vorlage) */
+  /** wer den Brief mit der Vorlage geschickt hat; ob diese Wallet auch bezahlt hat, prueft niemand */
   von: string;
-  /** Mikro-AEQ: Deckung des Tokens, wie die Kette sie vor der Anmeldung nannte */
+  /** Mikro-AEQ: Deckung des Tokens, wie die Kette sie nannte */
   deckung: number;
-  /** angemeldet: Das Urteil steht aus. abgewiesen: Die Vorlage besteht nicht; dieses Geraet meldet den Token nicht mehr an. */
+  /** abgewiesen: Die Vorlage besteht nicht. */
   stand: EmpfangStand;
-  /** Fehlversuche des Tokens vor der eigenen Anmeldung */
+  /** nur bei `laeuft`: das Ergebnis, das seit `seit` (Sekunden) feststeht, aber noch nicht gilt */
+  vorlaeufig?: { stand: EmpfangErgebnis; grund: Grund; seit: number };
+  /** eigene Anmeldungen, jede bei einem anderen Stand der Fehlversuche; 0 = nie angemeldet */
+  versuche: number;
+  /** Fehlversuche des Tokens vor der letzten eigenen Anmeldung */
   fehl: number;
-  /** Der Knoten hat die Anmeldung angenommen. */
+  /** Der Knoten hat sie angenommen. */
   gesendet: boolean;
-  /** Die eigene Anmeldung stand auf der Kette. */
+  /** Sie stand auf der Kette. */
   gesehen: boolean;
   /** Sekunden: letzte Aenderung */
   zeit: number;
@@ -80,10 +111,14 @@ const ganz = (x: unknown): x is number => typeof x === 'number' && Number.isSafe
 
 function empfangAus(e: unknown): Empfang | null {
   const x = (e && typeof e === 'object' && !Array.isArray(e) ? e : {}) as Record<string, unknown>;
-  const { k, an, von, deckung, stand: s, fehl, gesendet, gesehen, zeit } = x;
+  const { k, an, von, deckung, stand: s, versuche, fehl, gesendet, gesehen, zeit, vorlaeufig } = x;
   if (typeof k !== 'string' || !HEX64.test(k) || typeof an !== 'string' || !ADRESSE.test(an) || typeof von !== 'string' || !ADRESSE.test(von)) return null;
-  if (!ganz(deckung) || !STAENDE.includes(s as EmpfangStand) || !ganz(fehl) || typeof gesendet !== 'boolean' || typeof gesehen !== 'boolean' || !ganz(zeit)) return null;
-  return { k, an, von, deckung, stand: s as EmpfangStand, fehl, gesendet, gesehen, zeit };
+  if (!ganz(deckung) || (s !== 'laeuft' && !ERGEBNISSE.includes(s as EmpfangErgebnis)) || !ganz(versuche) || !ganz(fehl) || typeof gesendet !== 'boolean' || typeof gesehen !== 'boolean' || !ganz(zeit)) return null;
+  const aus: Empfang = { k, an, von, deckung, stand: s as EmpfangStand, versuche, fehl, gesendet, gesehen, zeit };
+  if (vorlaeufig === undefined) return aus;
+  const v = vorlaeufig as Empfang['vorlaeufig'] | null;
+  if (s !== 'laeuft' || !v || !ERGEBNISSE.includes(v.stand) || !GRUENDE.includes(v.grund) || !ganz(v.seit)) return null;
+  return { ...aus, vorlaeufig: { stand: v.stand, grund: v.grund, seit: v.seit } };
 }
 
 /**
@@ -104,19 +139,23 @@ export async function empfangLesen(ablage: Speicher): Promise<Empfang[]> {
 
 const dasselbe = (a: { k: string; an: string }, b: { k: string; an: string }) => a.k === b.k && a.an === b.an;
 
-/** Einen Eintrag ersetzen oder anfuegen; ist die Liste voll, faellt das aelteste Ergebnis heraus. */
+/** Einen Eintrag ersetzen oder anfuegen; ist die Liste voll, faellt das aelteste Ergebnis heraus (laufen alle, der aelteste). */
 async function merken(ablage: Speicher, neu: Empfang): Promise<Empfang> {
   const liste = (await empfangLesen(ablage)).filter((e) => !dasselbe(e, neu));
   while (liste.length >= EMPFANG_MAX) {
-    const i = liste.findIndex((e) => e.stand !== 'angemeldet');
+    const i = liste.findIndex((e) => e.stand !== 'laeuft');
     liste.splice(Math.max(i, 0), 1);
   }
   await ablage.schreiben(EMPFANG, JSON.stringify([...liste, neu]), false);
   return neu;
 }
 
+function fehler(text: string, art: QuantenSArt): never {
+  throw new QuantenSFehler(text, art);
+}
+
 function ablageVon(u: Umgebung): Speicher {
-  if (!u.ablage) throw new QuantenSFehler('keine Ablage fuer den Empfang', 'geraet');
+  if (!u.ablage) fehler('keine Ablage fuer den Empfang', 'geraet');
   return u.ablage;
 }
 
@@ -128,43 +167,78 @@ export interface EmpfangRunde {
 }
 
 let reihe: Promise<unknown> = Promise.resolve();
-/** Wann eine Vorlage zuletzt voll geprueft wurde; nur fuer die Reihenfolge, darum nur im Arbeitsspeicher. */
-const zuletzt = new Map<string, number>();
-let zaehler = 0;
 
-/** Eine Runde ueber den Eingang. Runden laufen nacheinander; eine Vorlage, die scheitert, haelt die uebrigen nicht auf. Ohne Vorlagen fragt es weder das Netz noch nach der Wallet. */
+/**
+ * Eine Runde ueber den Eingang und die laufenden Anmeldungen. Runden laufen
+ * nacheinander; eine Vorlage, die scheitert, haelt die uebrigen nicht auf. Nur ein
+ * Fehler des Geraets (Ablage, Wallet) bricht die Runde ab. Gibt es nichts zu tun,
+ * fragt es weder das Netz noch nach der Wallet.
+ */
 export function empfangRunde(u: Umgebung, w: EmpfangWege): Promise<EmpfangRunde> {
   const lauf = reihe.then(() => runde(u, w));
   reihe = lauf.catch(() => undefined);
   return lauf;
 }
 
-const schluesselZu = (e: EingangEintrag) => `${e.an}|${e.von}|${e.k}`;
+/** Was eine Runde weiterbringt: eine Vorlage aus dem Eingang, oder eine Anmeldung, deren Vorlage nicht mehr da ist. */
+type Posten = Omit<EingangEintrag, 'vorlage'> & { vorlage?: string };
+const postenId = (e: { k: string; an: string; von: string }) => `${e.an}|${e.von}|${e.k}`;
+
+async function reiheLesen(ablage: Speicher): Promise<string[]> {
+  try {
+    const o: unknown = JSON.parse((await ablage.lesen(EMPFANG_REIHE)) ?? '[]');
+    return (Array.isArray(o) ? o : []).filter((x): x is string => typeof x === 'string').slice(0, REIHE_MAX);
+  } catch {
+    return []; // nur die Reihenfolge
+  }
+}
 
 async function runde(u: Umgebung, w: EmpfangWege): Promise<EmpfangRunde> {
   const ablage = ablageVon(u);
   const aus: EmpfangRunde = { fertig: [], offen: [] };
   const eingang = await eingangLesen(ablage);
-  if (eingang.length === 0) return aus;
+  const laufend = (await empfangLesen(ablage)).filter((m) => m.stand === 'laeuft');
+  if (eingang.length === 0 && laufend.length === 0) return aus;
   const s = schluesselAus((await w.wallet.entsperren()).privateKey);
   const ich = adresseVon(s);
   const jetzt = Math.floor(u.jetzt() / 1000);
   for (const e of eingang) if (e.an !== ich && Math.abs(jetzt - e.zeit) > FREMD_BIS) await eingangEntfernen(ablage, e.an, e.von, e.k);
-  const meine = eingang.filter((e) => e.an === ich).sort((a, b) => (zuletzt.get(schluesselZu(a)) ?? 0) - (zuletzt.get(schluesselZu(b)) ?? 0));
-  for (const id of [...zuletzt.keys()]) if (!meine.some((e) => schluesselZu(e) === id)) zuletzt.delete(id);
+  for (const m of laufend) if (m.an !== ich && Math.abs(jetzt - m.zeit) > FREMD_BIS) await vergessen(ablage, m, jetzt);
+  const meine = eingang.filter((e) => e.an === ich);
+  const verfolgt = laufend.filter((m) => m.an === ich && !meine.some((e) => dasselbe(e, m)));
+  const alle: Posten[] = [...meine, ...verfolgt.map(({ k, an, von, zeit }) => ({ k, an, von, zeit }))];
+  const ids = alle.map(postenId);
+  let folge = (await reiheLesen(ablage)).filter((id) => ids.includes(id));
+  const platz = new Map(ids.map((id) => [id, folge.indexOf(id)])); // -1: noch nie dran
+  alle.sort((a, b) => platz.get(postenId(a))! - platz.get(postenId(b))!);
+  /** Gesichert, bevor es losgeht: Endet die App dabei, ist beim naechsten Mal ein anderer zuerst dran. */
+  const dran = async (e: Posten) => {
+    folge = [...folge.filter((id) => id !== postenId(e)), postenId(e)];
+    await ablage.schreiben(EMPFANG_REIHE, JSON.stringify(folge), false);
+  };
+  let gefragt: Promise<ValidatorAngabe[]> | undefined;
+  const validatoren = () =>
+    (gefragt ??= (async () => w.validatoren())().catch((f) => (f instanceof QuantenSFehler ? Promise.reject(f) : fehler(fehlerMeldung(f), 'netz'))));
   let annahmen = 0;
-  for (const e of meine) {
+  let nachfragen = 0;
+  for (const e of alle) {
+    const { vorlage } = e;
+    if (vorlage === undefined) {
+      if (nachfragen >= VERFOLGT_JE_RUNDE) continue;
+      nachfragen++;
+      await dran(e);
+    }
     const pruefen = async () => {
-      if (annahmen >= ANNAHMEN_JE_RUNDE) return null;
+      if (vorlage === undefined || annahmen >= ANNAHMEN_JE_RUNDE) return null;
       annahmen++;
-      zuletzt.set(schluesselZu(e), ++zaehler);
-      return annahmeVorbereiten(u, s, e.vorlage, await w.validatoren(), undefined, 0);
+      await dran(e);
+      return annahmeVorbereiten(u, s, vorlage, await validatoren(), undefined, 0);
     };
     try {
       const r = await eine(u, e, jetzt, pruefen);
       if (r === 'offen') aus.offen.push({ k: e.k, von: e.von });
       else {
-        await eingangEntfernen(ablage, e.an, e.von, e.k);
+        if (vorlage !== undefined) await eingangEntfernen(ablage, e.an, e.von, e.k);
         if (r) aus.fertig.push(r);
       }
     } catch (f) {
@@ -175,57 +249,92 @@ async function runde(u: Umgebung, w: EmpfangWege): Promise<EmpfangRunde> {
   return aus;
 }
 
-/** Gehoert die Vorlage nachweislich nicht zu diesem Token, oder nicht zu dieser Wallet? */
-function falsch(e: EingangEintrag, st: KettenStand): boolean {
-  const v = vorlageLesen(e.vorlage);
+/** Gehoert die Vorlage nachweislich nicht zu diesem Token, oder nicht zu dieser Wallet? Eine unlesbare Antwort beweist nichts. */
+function falsch(vorlage: string, an: string, st: KettenStand): boolean {
+  const v = vorlageLesen(vorlage);
   const stellen = st.stellen as unknown;
-  if (!Array.isArray(stellen) || typeof st.inhaber !== 'string') return false; // eine unlesbare Antwort beweist nichts
-  return stellen[v.b] !== e.an || !unterschriftVon(vorlageText(v.k, v.b, v.x), v.vorlage, st.inhaber);
+  const adresse = (x: unknown): x is string => typeof x === 'string' && ADRESSE.test(x);
+  if (!Array.isArray(stellen) || stellen.length !== 2 || !stellen.every(adresse) || !adresse(st.inhaber)) return false;
+  return stellen[v.b] !== an || !unterschriftVon(vorlageText(v.k, v.b, v.x), v.vorlage, st.inhaber);
 }
 
-/** Eine Vorlage weiterbringen. 'offen': bleibt im Eingang; null: weg ohne Ergebnis; sonst das Ergebnis. */
-async function eine(u: Umgebung, e: EingangEintrag, jetzt: number, pruefen: () => Promise<Awaited<ReturnType<typeof annahmeVorbereiten>> | null>): Promise<Empfang | 'offen' | null> {
+/** Eine Anmeldung, an der sich FREMD_BIS lang nichts aenderte, nicht weiter verfolgen. */
+const vergessen = (ablage: Speicher, m: Empfang, jetzt: number): Promise<Empfang> => merken(ablage, { ...m, stand: 'unklar', vorlaeufig: undefined, zeit: jetzt });
+
+/** Hat die Kette die eigene Anmeldung abgewiesen? Sicher ist es, wenn sie dort stand; sonst nimmt es das nach VERSUCHE_MAX Anmeldungen an. */
+const abgelehnt = (m: Empfang, fehl: number): boolean => m.versuche > 0 && fehl > m.fehl && (m.gesehen || m.versuche >= VERSUCHE_MAX);
+
+/** Eine Vorlage oder Anmeldung weiterbringen. 'offen': laeuft weiter; null: weg ohne (neues) Ergebnis; sonst das Ergebnis. */
+async function eine(u: Umgebung, e: Posten, jetzt: number, pruefen: () => Promise<Awaited<ReturnType<typeof annahmeVorbereiten>> | null>): Promise<Empfang | 'offen' | null> {
   const ablage = ablageVon(u);
-  const m = (await empfangLesen(ablage)).find((x) => dasselbe(x, e));
-  if (m && m.stand !== 'angemeldet') return null; // schon beendet: dieselbe Vorlage kam noch einmal
-  const ende = (eintrag: Empfang, wie: EmpfangStand) => merken(ablage, { ...eintrag, stand: wie, zeit: jetzt });
+  let m = (await empfangLesen(ablage)).find((x) => dasselbe(x, e));
+  const beendet = m !== undefined && m.stand !== 'laeuft';
+  if (beendet && jetzt >= m!.zeit && jetzt <= m!.zeit + NOCHMAL_AB) return null; // dieselbe Vorlage kam noch einmal
   const st = await stand(u, e.k);
+  if (beendet && (!st || st.tot === true)) return null;
+
+  /** Das Ergebnis gilt, wenn es schon `frist` Sekunden lang dasselbe ist; sonst merkt es sich, seit wann. */
+  const ende = async (von: Empfang, wie: EmpfangErgebnis, grund: Grund, frist = ENDE_PRUEFEN): Promise<Empfang | 'offen'> => {
+    const v = von.vorlaeufig;
+    if (!v || v.stand !== wie || v.grund !== grund || v.seit > jetzt) {
+      await merken(ablage, { ...von, stand: 'laeuft', vorlaeufig: { stand: wie, grund, seit: jetzt }, zeit: jetzt });
+      return 'offen';
+    }
+    return jetzt < v.seit + frist ? 'offen' : merken(ablage, { ...von, stand: wie, vorlaeufig: undefined, zeit: jetzt });
+  };
+
   if (!st) {
-    if (Math.abs(jetzt - (m?.zeit ?? e.zeit)) <= UNBEKANNT_BIS) return 'offen';
-    return m ? ende(m, 'unklar') : null;
+    if (!m) return Math.abs(jetzt - e.zeit) <= UNBEKANNT_BIS ? 'offen' : null;
+    // Ein beendeter Token verschwindet irgendwann von der Kette; was sie vorher sagte, gilt weiter.
+    const v = m.vorlaeufig;
+    return v?.grund === 'ende' ? ende(m, v.stand, 'ende', UNBEKANNT_BIS) : ende(m, 'unklar', 'weg', UNBEKANNT_BIS);
   }
   if (st.tot === true) {
-    if (!m || st.urteil === 'tot') return m ? ende(m, 'abgewiesen') : null;
-    if (st.urteil !== 'eingeloest' || !(m.gesendet || m.gesehen)) return ende(m, 'unklar');
-    await nachweisVergessen(u, e.k).catch(() => {}); // eingeloest: einen Nachweis gibt es dann nicht
-    return ende(m, 'erhalten');
+    if (!m) return null;
+    if (st.urteil === 'tot') return ende(m, 'abgewiesen', 'ende');
+    const eigene = st.urteil === 'eingeloest' && (m.gesendet || m.gesehen);
+    const r = await ende(m, eigene ? 'erhalten' : 'unklar', 'ende');
+    if (r !== 'offen' && r.stand === 'erhalten' && r.gesehen) await nachweisVergessen(u, e.k).catch(() => {});
+    return r;
   }
-  if (falsch(e, st)) return null;
-  const eintrag = (fehl: number): Empfang => {
-    const alt = m?.fehl === fehl ? m : null; // dieselbe Anmeldung noch einmal
+
+  // Der Token lebt.
+  const { fehl, deckung } = st as { fehl?: unknown; deckung?: unknown };
+  if (!ganz(fehl) || !ganz(deckung)) fehler('Stand: Fehlversuche oder Deckung', 'antwort');
+  if (e.vorlage !== undefined && falsch(e.vorlage, e.an, st)) return null;
+  if (beendet && abgelehnt(m!, fehl)) return null;
+  const grund = m?.vorlaeufig?.grund;
+  if (m && (beendet || grund === 'ende' || grund === 'weg' || (grund === 'fehl' && !abgelehnt(m, fehl)))) {
+    m = await merken(ablage, { ...m, stand: 'laeuft', vorlaeufig: undefined, zeit: jetzt }); // Das Ergebnis stimmte nicht.
+  }
+  /** Der Eintrag zur eigenen Anmeldung bei f Fehlversuchen; ist es dieselbe noch einmal, bleibt, was schon bekannt ist. */
+  const angemeldet = (f: number): Empfang => {
+    const alt = m && m.versuche > 0 && m.fehl === f ? m : null;
     return {
-      k: e.k, an: e.an, von: m?.von ?? e.von, deckung: ganz(st.deckung) ? st.deckung : 0, stand: 'angemeldet', fehl,
-      gesendet: alt?.gesendet === true, gesehen: alt?.gesehen === true, zeit: jetzt,
+      k: e.k, an: e.an, von: m?.von ?? e.von, deckung, stand: 'laeuft', fehl: f, zeit: jetzt,
+      versuche: alt ? alt.versuche : (m?.versuche ?? 0) + 1, gesendet: alt?.gesendet === true, gesehen: alt?.gesehen === true,
     };
   };
   if (st.anmeldung != null) {
+    const { stelle } = st.anmeldung as { stelle?: unknown };
     // Auch eine Anmeldung, die von Hand hinausging: Ihr Ausgang gehoert in die Liste.
-    const eigene = (st.anmeldung as { stelle?: unknown }).stelle === e.an && ganz(st.fehl);
-    if (eigene && !(m?.gesehen && m.fehl === st.fehl)) await merken(ablage, { ...eintrag(st.fehl as number), gesehen: true });
-    return 'offen';
-  }
-  // Die Kette hat die eigene Anmeldung abgewiesen, obwohl sie nach der eigenen
-  // Rechnung bestand: nicht noch einmal. Einen Fehlversuch, der nicht sicher der
-  // eigene war, kann auch die zahlende Person verbraucht haben (mit einer Vorlage
-  // fuer ihre eigene Stelle); dann geht es weiter.
-  if (m?.gesehen && st.fehl !== m.fehl) return ende(m, 'abgewiesen');
+    if (stelle === e.an) {
+      if (!(m?.gesehen && m.fehl === fehl)) m = await merken(ablage, { ...angemeldet(fehl), gesehen: true });
+    } else if (typeof stelle === 'string' && ADRESSE.test(stelle) && m && m.fehl === fehl && (m.gesendet || m.gesehen)) {
+      m = await merken(ablage, { ...m, gesendet: false, gesehen: false, zeit: jetzt }); // Was jetzt eingeloest wird, ist nicht die eigene.
+    }
+  } else if (m && abgelehnt(m, fehl)) return ende(m, 'abgewiesen', 'fehl');
+  if (e.vorlage === undefined) return m && Math.abs(jetzt - m.zeit) > FREMD_BIS ? vergessen(ablage, m, jetzt) : 'offen';
+  if (st.anmeldung != null) return 'offen';
+  if (st.gebunden !== true || st.gewaehlt !== true) return 'offen';
   if (vorlageLesen(e.vorlage).validatoren !== undefined) return 'offen'; // Weg B
+  const v = m?.vorlaeufig;
+  if (v && jetzt >= v.seit && jetzt < v.seit + ENDE_PRUEFEN) return 'offen'; // Die eigene Rechnung wies sie ab; sie wiederholt es erst dann.
   try {
     const bereit = await pruefen();
     if (!bereit) return 'offen';
-    const neu = eintrag(bereit.fehl);
-    if (bereit.erg.vorab !== 'besteht') return ende(neu, 'abgewiesen');
-    await merken(ablage, neu);
+    if (bereit.erg.vorab !== 'besteht') return ende(m ?? { ...angemeldet(bereit.fehl), versuche: 0 }, 'abgewiesen', 'rechnung');
+    const neu = await merken(ablage, angemeldet(bereit.fehl));
     await bereit.anmelden();
     await merken(ablage, { ...neu, gesendet: true });
   } catch (f) {

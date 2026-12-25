@@ -829,6 +829,9 @@ describe('Nr. 140 Teil 1: feste Codes der Lesefehler', () => {
         // Nr. 224: die Liste der Pfaender.
         "lib/quantenSPfandListe.ts|import { QuantenSFehler, type QuantenSArt } from './quantenS';",
         'lib/quantenSPfandListe.ts|function fehler(text: string, art: QuantenSArt): never {',
+        // QA3b Teil 3: der Empfang.
+        "lib/quantenSEmpfang.ts|import { QuantenSFehler, adresseVon, fehlerMeldung, unterschriftVon, vorlageText, type KettenStand, type QuantenSArt } from './quantenS';",
+        'lib/quantenSEmpfang.ts|function fehler(text: string, art: QuantenSArt): never {',
         // QA3b Teil 2: die Zahlung.
         "lib/quantenSZahlung.ts|import { QuantenSFehler, adresseVon, basenHash, pubVon, unterschreiben, unterschriftVon, vorlageText, type KettenStand, type QuantenSArt } from './quantenS';",
         'lib/quantenSZahlung.ts|function fehler(text: string, art: QuantenSArt): never {',
@@ -871,7 +874,7 @@ describe('Nr. 140 Teil 1: feste Codes der Lesefehler', () => {
         "lib/quantenSDienstAusgabe.ts|if (!(await bestellungPasst(u, z))) throw new AusgabeGescheitert('die Bestellung zu dieser Ausgabe liegt nicht mehr im Geraet', 'reihenfolge');",
         "lib/quantenSDienstAusgabe.ts|if (!STAENDE.includes(z.stand)) throw new AusgabeVerloren('Ausgabe im Geraet unlesbar', 'geraet');",
         'lib/quantenSEingang.ts|throw new QuantenSFehler(text, art);',
-        "lib/quantenSEmpfang.ts|if (!u.ablage) throw new QuantenSFehler('keine Ablage fuer den Empfang', 'geraet');",
+        'lib/quantenSEmpfang.ts|throw new QuantenSFehler(text, art);',
         'lib/quantenSPfandListe.ts|throw new QuantenSFehler(text, art);',
         'lib/quantenSZahlung.ts|throw new QuantenSFehler(text, art);',
         "lib/quantenSDienstAusgabe.ts|if (Math.floor(u.jetzt() / 1000) > z.zeit! + AUFTRAG_ALT - SENDEN_RESERVE) throw new AusgabeGescheitert('die Ausgabezeit ist abgelaufen, es ist nichts gebunden', 'kette');",
