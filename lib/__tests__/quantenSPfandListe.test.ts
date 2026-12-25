@@ -179,6 +179,19 @@ describe('Zurueckholen von allein', () => {
     expect((await pfaenderHolen(w.u)).geholt).toEqual([K]);
   });
 
+  test('Knoten auf verschiedenem Stand: Sagt einer, das Pfand liegt noch, zaehlen die Tage ohne Pfand von vorn', async () => {
+    const w = welt();
+    await pfandMerken(w.ablage, K);
+    w.kette.set(K, { tot: true, weg: true, pfand: P, nach: w.zeit - 1 });
+    for (let tag = 0; tag < 2 * PFAND_LEER_TAGE; tag++) {
+      w.regel = tag % 2 ? 'quanten_s_pfand_gebunden' : 'quanten_s_pfand_unbekannt';
+      await pfaenderHolen(w.u);
+      w.zeit += TAG;
+    }
+    w.regel = '';
+    expect((await pfaenderHolen(w.u)).geholt).toEqual([K]);
+  });
+
   test('wird eine angenommene Rueckgabe danach abgelehnt, steht das Pfand wieder als offen da', async () => {
     const w = welt();
     w.bucht = false;
@@ -242,6 +255,17 @@ describe('Zurueckholen von allein', () => {
     expect((await pfaenderLesen(w.ablage))[0]).toMatchObject({ k: kNr(1), leer: 0, geholt: false });
     w.status = 0;
     expect((await pfaenderHolen(w.u)).geholt).toEqual([kNr(1)]);
+  });
+
+  test('Netzfehler bei der Rueckgabe sagt gar nichts: Gezaehlte Tage und eine angenommene Rueckgabe bleiben stehen', async () => {
+    const w = welt();
+    const alt = { k: K, betrag: P, nach: 0, zuletzt: 0, leer: 3, geholt: true };
+    await pfandMerken(w.ablage, K);
+    await pfandSetzen(w.ablage, K, alt);
+    w.status = 503;
+    await pfaenderHolen(w.u);
+    // zuletzt einen Tag zurueck: Er ist gleich wieder faellig.
+    expect([await pfaenderLesen(w.ablage), w.rueckgaben]).toEqual([[{ ...alt, zuletzt: w.zeit - TAG }], [K]]);
   });
 
   test('viele Pfaender: je Runde hoechstens PFAENDER_JE_RUNDE Fragen, und jedes kommt dran', async () => {

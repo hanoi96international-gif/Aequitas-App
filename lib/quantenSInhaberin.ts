@@ -984,7 +984,7 @@ async function pfandSchritt(u: Umgebung, alt: PfandEintrag, jetzt: number): Prom
     if (await ipfandZurueck(u, e.k)) return { ...e, geholt: true };
   } catch (f) {
     if (!(f instanceof QuantenSFehler) || f.art !== 'kette') throw f;
-    return { ...e, geholt: false }; // abgelehnt, aber es liegt noch
+    return { ...e, leer: 0, geholt: false }; // abgelehnt, aber es liegt noch
   }
   if (e.geholt) return null;
   return st ? e : pfandLeer(e);
