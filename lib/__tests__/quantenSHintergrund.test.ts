@@ -111,8 +111,10 @@ test('Einmal freigegeben: Beide Geraete bringen die Zahlung von allein zu Ende, 
   await zahlungFreigeben(a.m.u, a.wege, { an: AN, deckung: DECKUNG });
   a.lauf!.anstossen();
   await vergehen(w, 600);
-  expect((await empfangLesen(b.u.ablage)).map((e) => [e.stand, e.deckung, e.von])).toEqual([['erhalten', DECKUNG, adresseVon(AUSGEBER)]]);
+  // Gleich vorlaeufig, nach ENDE_PRUEFEN endgueltig (lib/quantenSEmpfang.ts).
+  expect((await empfangLesen(b.u.ablage)).map((e) => [e.stand, e.vorlaeufig?.stand])).toEqual([['laeuft', 'erhalten']]);
   await vergehen(w, 900);
+  expect((await empfangLesen(b.u.ablage)).map((e) => [e.stand, e.deckung, e.von])).toEqual([['erhalten', DECKUNG, adresseVon(AUSGEBER)]]);
   expect(a.stand).toMatchObject({ zahlung: { stand: 'beendet', weiter: 'fertig', ergebnis: 'eingeloest' }, gesperrt: [], fehler: {} });
   expect(b.stand).toMatchObject({ offen: [], gesperrt: [], fehler: {} });
   expect([w.ausgaben.length, w.gebunden.length, w.gewaehlt.length, w.angemeldet.length]).toEqual([1, 1, 1, 1]);
@@ -163,7 +165,7 @@ test('Die Wallet ist gesperrt: Nichts geht hinaus, nichts wird Fehler; entsperrt
   b.gesperrt = false;
   b.lauf!.anstossen();
   await vergehen(w, 120);
-  expect((await empfangLesen(b.u.ablage)).map((e) => e.stand)).toEqual(['erhalten']);
+  expect((await empfangLesen(b.u.ablage)).map((e) => [e.stand, e.vorlaeufig?.stand])).toEqual([['laeuft', 'erhalten']]);
 });
 
 test('Hinter dem Knoten liegt ein falscher: Der Empfang scheitert, die eigene Zahlung laeuft trotzdem', async () => {

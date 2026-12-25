@@ -2,11 +2,12 @@
 jest.mock('expo-secure-store', () => ({}));
 jest.mock('expo-crypto', () => ({ getRandomBytes: () => new Uint8Array(0) }));
 jest.mock('../config', () => ({ API_BASE: 'https://knoten.test/api' }));
-const mockTeile = { briefe: jest.fn(), empfang: jest.fn(), zahlung: jest.fn(), pfand: jest.fn() };
+const mockTeile = { briefe: jest.fn(), empfang: jest.fn(), zahlung: jest.fn(), pfand: jest.fn(), liegtDa: {} as object | null };
 jest.mock('../quantenSBriefe', () => ({ briefeHolen: (...a: unknown[]) => mockTeile.briefe(...a) }));
 jest.mock('../quantenSEmpfang', () => ({ empfangRunde: (...a: unknown[]) => mockTeile.empfang(...a) }));
 jest.mock('../quantenSInhaberin', () => ({ ...jest.requireActual('../quantenSInhaberin'), pfaenderHolen: (...a: unknown[]) => mockTeile.pfand(...a) }));
-jest.mock('../quantenSZahlung', () => ({ ...jest.requireActual('../quantenSZahlung'), zahlungLesen: async () => ({}), zahlungRunde: (...a: unknown[]) => () => mockTeile.zahlung(...a) }));
+jest.mock('../quantenSZahlung', () => ({ ...jest.requireActual('../quantenSZahlung'), zahlungLesen: async () => mockTeile.liegtDa, zahlungRunde: (...a: unknown[]) => () => mockTeile.zahlung(...a) }));
+import { QuantenSFehler } from '../quantenS';
 import { WalletGesperrt } from '../quantenSAutomatik';
 import { FEHLER_MAX_MS, HINTERGRUND_LEER, KURZ_MS, LANG_MS, PFAND_MS, hintergrundStarten, type Hintergrund, type HintergrundStand, type HintergrundWege } from '../quantenSHintergrund';
 import { SchluesselGesperrt } from '../quantenSZahlung';
@@ -16,7 +17,8 @@ let laeufe: Hintergrund[] = [];
 let stand: HintergrundStand;
 let gemeldet: number;
 /** Zeiten der Aufrufe je Teil, in Millisekunden ab dem Start */
-const zeiten: Record<keyof typeof mockTeile, number[]> = { briefe: [], empfang: [], zahlung: [], pfand: [] };
+type Name = Exclude<keyof typeof mockTeile, 'liegtDa'>;
+const zeiten: Record<Name, number[]> = { briefe: [], empfang: [], zahlung: [], pfand: [] };
 const vor = (ms: number) => jest.advanceTimersByTimeAsync(ms);
 const leeren = jest.fn();
 
@@ -26,10 +28,10 @@ function starten(): Hintergrund {
   laeufe.push(h);
   return h;
 }
-function teil(name: keyof typeof mockTeile, f: () => unknown): void {
-  mockTeile[name].mockImplementation(async () => {
+function teil(name: Name, f: (...a: any[]) => unknown): void {
+  mockTeile[name].mockImplementation(async (...a: unknown[]) => {
     zeiten[name].push(Date.now() - START);
-    return f();
+    return f(...a);
   });
 }
 
@@ -39,6 +41,7 @@ beforeEach(() => {
   stand = HINTERGRUND_LEER;
   gemeldet = 0;
   leeren.mockClear();
+  mockTeile.liegtDa = {};
   for (const z of Object.values(zeiten)) z.length = 0;
   teil('briefe', () => ({ neu: [], mehr: false, abgelehnt: [] }));
   teil('empfang', () => ({ fertig: [], offen: [] }));
@@ -82,7 +85,7 @@ test('Fehler: Der Teil wartet doppelt so lange, hoechstens FEHLER_MAX_MS; die an
   await vor(30 * 60_000);
   const abstaende = zeiten.briefe.map((z, i) => z - (zeiten.briefe[i - 1] ?? 0)).slice(1);
   expect(abstaende).toEqual([30_000, 60_000, 120_000, 240_000, 480_000, FEHLER_MAX_MS]);
-  expect([zeiten.empfang, zeiten.zahlung.length, stand.fehler.empfang!.length, stand.fehler.zahlung]).toEqual([[], 31, 200, undefined]);
+  expect([zeiten.empfang, zeiten.zahlung.length, stand.fehler.empfang!.text.length, stand.fehler.zahlung]).toEqual([[], 31, 200, undefined]);
   kaputt = false;
   await vor(FEHLER_MAX_MS);
   expect(stand.fehler).toEqual({});
@@ -91,6 +94,47 @@ test('Fehler: Der Teil wartet doppelt so lange, hoechstens FEHLER_MAX_MS; die an
   kaputt = true;
   await vor(KURZ_MS + 30_000);
   expect(zeiten.briefe[1] - zeiten.briefe[0]).toBe(30_000);
+});
+
+test('Der Stand zeigt, was laeuft: offene Vorlagen und den Schritt der Zahlung; ist es vorbei, ist beides weg', async () => {
+  const offen = [{ k: 'k', von: 'v', grund: 'g' }];
+  const schritt = { stand: 'ausgabe', weiter: 'warten' };
+  teil('empfang', () => ({ fertig: [], offen }));
+  teil('zahlung', (_u, _w, melden) => {
+    melden(schritt);
+    return 'weiter';
+  });
+  starten();
+  await vor(0);
+  expect([stand.offen, stand.zahlung]).toEqual([offen, schritt]);
+  teil('empfang', () => ({ fertig: [], offen: [] }));
+  mockTeile.liegtDa = null;
+  await vor(KURZ_MS);
+  expect(stand).toEqual(HINTERGRUND_LEER);
+  // Ohne Zahlung macht es keinen Schritt.
+  expect(zeiten.zahlung).toEqual([0]);
+});
+
+test('Die Zahlung bekommt mit, wie sie den gemerkten Schluessel vergisst', async () => {
+  teil('zahlung', (_u, _w, _melden, vergessen) => {
+    vergessen();
+    return 'fertig';
+  });
+  starten();
+  await vor(0);
+  expect(leeren).toHaveBeenCalledTimes(1);
+});
+
+test('Ein Fehler behaelt seine Art, damit die Seite ihn in ihrer Sprache nennt', async () => {
+  teil('zahlung', () => {
+    throw new QuantenSFehler('HTTP 503', 'netz');
+  });
+  teil('pfand', () => {
+    throw new Error('kaputt');
+  });
+  starten();
+  await vor(0);
+  expect(stand.fehler).toEqual({ zahlung: { text: 'HTTP 503', art: 'netz' }, pfand: { text: 'kaputt', art: undefined } });
 });
 
 test.each([['Wallet', () => new WalletGesperrt()], ['Schluessel', () => new SchluesselGesperrt()]])('Gesperrt (%s): kein Fehler, kein Hochzaehlen; angestossen geht es gleich weiter', async (_, f) => {
@@ -154,12 +198,28 @@ test('Anhalten: Der laufende Teil endet, danach laeuft und meldet nichts mehr, a
   expect(jest.getTimerCount()).toBe(0);
 });
 
-test('Wird die Uhr zurueckgestellt, laeuft es weiter', async () => {
+test.each([['zwei Minuten', 120_000], ['einen Tag', 86_400_000]])('Wird die Uhr um %s zurueckgestellt, laeuft es nach der angefangenen Pause weiter', async (_, zurueck) => {
   starten();
   await vor(1000);
-  jest.setSystemTime(START - 86_400_000);
+  jest.setSystemTime(Date.now() - zurueck);
   await vor(LANG_MS);
   expect([zeiten.briefe.length, zeiten.zahlung.length, zeiten.pfand.length]).toEqual([2, 2, 2]);
+  // Danach wieder im gewohnten Abstand.
+  await vor(LANG_MS);
+  expect([zeiten.briefe.length, zeiten.zahlung.length, zeiten.pfand.length]).toEqual([3, 3, 2]);
+});
+
+test('Gesperrt nach einem Fehler: Der Fehler ist weg, es fehlt nur das Entsperren', async () => {
+  let f: Error = new Error('Netz');
+  teil('zahlung', () => {
+    throw f;
+  });
+  starten();
+  await vor(0);
+  expect([stand.gesperrt, Object.keys(stand.fehler)]).toEqual([[], ['zahlung']]);
+  f = new WalletGesperrt();
+  await vor(30_000);
+  expect([stand.gesperrt, stand.fehler]).toEqual([['zahlung'], {}]);
 });
 
 test('Ohne Ablage beginnt es nicht', () => {

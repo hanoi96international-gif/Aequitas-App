@@ -17,7 +17,7 @@
 // hoechstens FEHLER_MAX_MS. Ein Teil, der scheitert, haelt die anderen nicht auf.
 
 import { WalletGesperrt } from './quantenSAutomatik';
-import { fehlerMeldung } from './quantenS';
+import { QuantenSFehler, fehlerMeldung, type QuantenSArt } from './quantenS';
 import { briefeHolen } from './quantenSBriefe';
 import { empfangRunde, type EmpfangRunde } from './quantenSEmpfang';
 import { pfaenderHolen, type Umgebung } from './quantenSInhaberin';
@@ -38,8 +38,8 @@ export interface HintergrundStand {
   zahlung: ZahlungSchritt | null;
   /** Teile, die auf die Person warten: Wallet oder Schluessel ist gesperrt */
   gesperrt: Teil[];
-  /** letzter Fehler je Teil; nach der naechsten Runde ohne Fehler ist er weg */
-  fehler: Partial<Record<Teil, string>>;
+  /** letzter Fehler je Teil, mit seiner Art, wenn er eine hat (QuantenSFehler); nach der naechsten Runde ohne Fehler ist er weg */
+  fehler: Partial<Record<Teil, { text: string; art?: QuantenSArt }>>;
 }
 
 export const HINTERGRUND_LEER: HintergrundStand = { offen: [], zahlung: null, gesperrt: [], fehler: {} };
@@ -92,11 +92,13 @@ export function hintergrundStarten(w: HintergrundWege): Hintergrund {
       return PFAND_MS;
     },
   };
+  /** Wann der Teil wieder dran ist, und wie lang seine Pause dafuer sein sollte. */
   const ab: Record<Teil, number> = { empfang: 0, zahlung: 0, pfand: 0 };
+  const dauer: Record<Teil, number> = { empfang: 0, zahlung: 0, pfand: 0 };
   const inFolge: Record<Teil, number> = { empfang: 0, zahlung: 0, pfand: 0 };
 
-  // Weiter vorn, als eine Pause reicht: Die Uhr wurde zurueckgestellt.
-  const faellig = (t: Teil): boolean => ab[t] <= w.u.jetzt() || ab[t] > w.u.jetzt() + PFAND_MS;
+  // Weiter vorn, als seine Pause reicht: Die Uhr wurde zurueckgestellt.
+  const faellig = (t: Teil): boolean => ab[t] <= w.u.jetzt() || ab[t] > w.u.jetzt() + dauer[t];
 
   const einTeil = async (t: Teil): Promise<void> => {
     const { [t]: _, ...fehler } = s.fehler;
@@ -113,9 +115,10 @@ export function hintergrundStarten(w: HintergrundWege): Hintergrund {
         setze({ fehler, gesperrt: [...gesperrt, t] });
       } else {
         pause = Math.min(FEHLER_MAX_MS, KURZ_MS * 2 ** ++inFolge[t]);
-        setze({ fehler: { ...fehler, [t]: fehlerMeldung(e).slice(0, 200) }, gesperrt });
+        setze({ fehler: { ...fehler, [t]: { text: fehlerMeldung(e), art: e instanceof QuantenSFehler ? e.art : undefined } }, gesperrt });
       }
     }
+    dauer[t] = pause;
     ab[t] = Math.min(ab[t], w.u.jetzt() + pause);
     if (!ende) w.melden(s);
   };
@@ -126,7 +129,7 @@ export function hintergrundStarten(w: HintergrundWege): Hintergrund {
       const pause = Math.min(...TEILE.map((t) => ab[t])) - w.u.jetzt();
       if (ende || TEILE.some(faellig)) continue;
       await new Promise<void>((weiter) => {
-        const uhr = setTimeout(weiter, Math.min(pause, LANG_MS));
+        const uhr = setTimeout(weiter, pause);
         wecken = () => {
           clearTimeout(uhr);
           weiter();
