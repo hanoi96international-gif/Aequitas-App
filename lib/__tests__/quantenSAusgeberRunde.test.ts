@@ -18,7 +18,7 @@ import { ANTWORT, BESTAETIGUNG, RAHMEN, bestellPfand, losRunde, vergessen, zusta
 import { ANTWORTEN_MAX, antwortenStand, rahmenPruefen, auftraegeSenden, auftragBauen, beauftragen, ausgeben, bestaetigenAnfrageBauen, paketSenden, bestaetigungenAnfordern, bestaetigungenStand, sAusgabeNachricht, type Rahmen } from '../quantenSAusgeberRunde';
 import { EINGANG, eingangLesen } from '../quantenSEingang';
 import { Zusammensetzer, einpacken, oeffnen, type Nachricht } from '../quantenSHuelle';
-import { PAKET_GESEHEN, PAKET_NACH, einloesen, neu as neuInhaberin, neuWegB, vergessen as vergessenInhaberin, zustandLesen as inhaberinZustand, type Speicher, type Umgebung } from '../quantenSInhaberin';
+import { PAKET_GESEHEN, PAKET_NACH, einloesen, neu as neuInhaberin, neuWegB, vergessen as vergessenInhaberin, zustandLesen as inhaberinZustand, zustandSchreiben as inhaberinSchreiben, type Speicher, type Umgebung } from '../quantenSInhaberin';
 import { ANNAHME as STELLE_ANNAHME, ANTWORT as STELLE_ANTWORT, PAKET as STELLE_PAKET, annahmeWegBStand, annehmenWegB, oeffnungenAnfordern, oeffnungenSammeln } from '../quantenSStelleWegB';
 import { paketAbholen } from '../quantenSInhaberinPaket';
 import { runde, type Messer, type PraepUmgebung } from '../quantenSPraepAblauf';
@@ -883,6 +883,26 @@ describe('B4b-4c-2f: Paket an die Inhaberin', () => {
     });
     expect((await paketAbholen(u)).stand).toBe('angenommen');
     expect([typeof maske, (await inhaberinZustand(w.ui))!.z]).toEqual(['number', maske]);
+  });
+
+  test('Pruefung von #250, P2: Liegt inzwischen ein anderer Token im Geraet, meldet das Abholen keinen Erfolg, und der Brief bleibt', async () => {
+    const w = await bisAusgegeben();
+    await paketSenden(w.ua, wallet(AUSGEBER));
+    const anderer = { ...(await inhaberinZustand(w.ui))!, k: 'd7'.repeat(32), x: '00' };
+    const briefe = [...w.k.kasten];
+    await expect(paketAbholen(dazwischen(w.ui, () => inhaberinSchreiben(w.ui, anderer)))).rejects.toThrow('schon einen anderen');
+    expect((await inhaberinZustand(w.ui))!.k).toBe(anderer.k);
+    expect([w.k.kasten, w.ab.daten.has(PAKET_GESEHEN), w.ab.daten.has(PAKET_NACH)]).toEqual([briefe, false, false]);
+  });
+
+  test('Pruefung von #250, P3: Hat ein anderer Abruf den Token angenommen und quittiert, meldet dieser ihn statt zu warten', async () => {
+    const w = await bisAusgegeben();
+    await paketSenden(w.ua, wallet(AUSGEBER));
+    const u = dazwischen(w.ui, async () => {
+      expect((await paketAbholen(w.ui)).stand).toBe('angenommen');
+      expect(w.k.kasten.filter((b) => b.an === w.best.inhaberin)).toEqual([]);
+    });
+    expect(await paketAbholen(u)).toEqual({ stand: 'angenommen', k: K, n: N });
   });
 
   test('Scheitert das Sichern des Tokens, ist der Brief nicht erledigt: Beim naechsten Mal klappt es', async () => {

@@ -782,9 +782,11 @@ export function abbrechen(u: Umgebung, opt?: { verlorenAufraeumen?: boolean; tok
         if (opt?.tokenAufgeben !== z.k) throw new TokenAufKette(z.k!);
       }
     }
+    // Bis die Ausgabe geloescht ist, sperrt ihr Anker eine neue Bestellung von
+    // Hand. Danach kann eine mit denselben Angaben entstehen: Nur die von eben geht weg.
+    const eigene = da && !abgeholt && bestellungVon(z, da) ? bestellungMerkmal(da.basenHash) : undefined;
     await loeschen(u);
-    const ausgabe = z;
-    await vergessen(u, { nur: (i) => i !== null && i.k === undefined && bestellungVon(ausgabe, i) });
+    if (eigene) await vergessen(u, { nur: (i) => i !== null && i.k === undefined && bestellungMerkmal(i.basenHash) === eigene });
   });
 }
 

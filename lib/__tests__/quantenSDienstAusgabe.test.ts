@@ -417,6 +417,32 @@ describe('Angriffe und Fehlerfaelle: nie etwas anderes als freigegeben', () => {
     expect([await ausgabeLesen(w.u), (await zustandAnzeigen(w.u)) !== null]).toEqual([null, true]);
   });
 
+  test.each([
+    ['ohne eigene Bestellung, gleich angelegt', false, true],
+    ['mit eigener Bestellung, gleich angelegt', true, true],
+    ['ohne eigene Bestellung, mit offenen Basen', false, false],
+  ])('Pruefung von #250, P1: Vor dem Vormerken abgebrochen (%s): Eine Bestellung von Hand, sobald der Anker weg ist, bleibt', async (_, eigene, gleich) => {
+    const w = welt();
+    await beginnen(w.u, w.w, w.f);
+    if (eigene) await neu(w.u, 1104, 1, STELLEN, w.f.validatoren, true);
+    const alte = (await zustandLesen(w.u))?.basenHash;
+    const { loeschen } = w.u.speicher;
+    let neue: Awaited<ReturnType<typeof zustandLesen>> = null;
+    w.u.speicher.loeschen = async (key) => {
+      await loeschen(key);
+      if (key !== AUSGABE_ANKER) return;
+      w.u.speicher.loeschen = loeschen;
+      if (eigene) await vergessen(w.u);
+      await neu(w.u, 1104, 1, STELLEN, gleich ? w.f.validatoren : undefined);
+      neue = await zustandLesen(w.u);
+    };
+    await abbrechen(w.u);
+    expect(neue).not.toBeNull();
+    expect(neue!.basenHash?.length).toBe(gleich ? 1 : undefined);
+    if (eigene) expect(neue!.basenHash).not.toEqual(alte);
+    expect([await ausgabeLesen(w.u), await zustandLesen(w.u)]).toEqual([null, neue]);
+  });
+
   test('Pruefung von #250, M3: { zu } bricht nur die Ausgabe mit dieser Kennung ab', async () => {
     const w = welt();
     await beginnen(w.u, w.w, { ...w.f, zu: 'eine' });

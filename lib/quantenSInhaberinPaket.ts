@@ -51,12 +51,14 @@ function paketLesen(m: Nachricht, K: string, v: number): PaketAbschnitt[] {
 /**
  * f in der Reihe des Zustands, mit dem Stand von jetzt, und nur, wenn im Geraet
  * noch dieselbe Bestellung liegt: Waehrend der Anfragen kann die Person sie
- * vergessen und eine andere begonnen haben.
+ * vergessen und eine andere begonnen haben. Mit einem anderen Token im Geraet
+ * wirft es wie paketAbholen am Anfang, bevor ein Brief als erledigt gilt.
  */
 function solangeDa(u: Umgebung, z: Zustand, f: (da: Zustand) => Promise<void>): Promise<void> {
   return zustandNacheinander(async () => {
     const da = await zustandLesen(u);
     if (!da || da.wegB !== z.wegB || da.basenHash?.join(',') !== z.basenHash?.join(',')) fehler('die Bestellung liegt nicht mehr im Geraet', 'reihenfolge');
+    if (da.k !== undefined && da.k !== z.wegB) fehler('es gibt schon einen anderen angenommenen Token', 'reihenfolge');
     await f(da);
   });
 }
@@ -141,7 +143,11 @@ export async function paketAbholen(u: Umgebung): Promise<{ stand: 'angenommen'; 
     angenommen = true;
   }
   const { ablage } = u;
-  await solangeDa(u, z, () => ablage.schreiben(PAKET_GESEHEN, JSON.stringify(zs.gesehenListe()), false));
+  await solangeDa(u, z, async (da) => {
+    // Ein anderer Abruf kann den Token inzwischen angenommen und seinen Brief quittiert haben.
+    if (da.k === K) angenommen = true;
+    await ablage.schreiben(PAKET_GESEHEN, JSON.stringify(zs.gesehenListe()), false);
+  });
   // Quittieren bis zum letzten Brief, vor dem alles erledigt ist (kaputt oder fertig).
   const fertigeSchl = new Set(fertig.map((f) => f.schl));
   let bis = nachStart;

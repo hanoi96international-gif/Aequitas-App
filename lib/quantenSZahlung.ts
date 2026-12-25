@@ -482,9 +482,10 @@ async function inhaberinZustand(u: Umgebung): Promise<Zustand | null> {
  * i = null: Es gibt keinen lesbaren Zustand. Endete die App mitten in vergessen,
  * liegt noch ein Rest ohne Anker da, der jede neue Bestellung sperrt; nach einer
  * Neuinstallation ist er nicht wiederherzustellen. Hatte diese Zahlung eine
- * Bestellung, ist er von ihr, denn bei der Freigabe war das Geraet leer. Darum
- * ohne Rueckfrage. Entschieden wird in der Reihe (vergessen mit nur): Eine
- * Bestellung, die inzwischen von Hand entstand, bleibt.
+ * Bestellung, gilt er als ihrer und geht ohne Rueckfrage weg: Bei der Freigabe
+ * war das Geraet leer. Stammt er doch von einer spaeteren Bestellung von Hand,
+ * geht nichts verloren, was noch zu retten waere. Entschieden wird in der Reihe
+ * (vergessen mit nur): Eine Bestellung, die inzwischen von Hand entstand, bleibt.
  */
 async function resteWeg(u: Umgebung, z: Zahlung): Promise<void> {
   const eigen = (i: Zustand | null): boolean => (!i ? z.bestellung !== undefined : i.k === undefined ? gehoertDazu(i, z) : i.k === z.k && i.z !== undefined);
