@@ -782,6 +782,19 @@ export async function neuWegB(u: Umgebung, n: number, Kroh: string, stellen: [St
   return neuMit(u, n, los.length, stellen, los, async (x) => pubs[x - 1], K);
 }
 
+/**
+ * Liegen die Chiffrate der Bestellung noch unveraendert in der Ablage? Wenn
+ * nicht, legt es `chiffrate` dort wieder ab, aber nur, wenn jedes davon zum
+ * Hash im geschuetzten Zustand passt; sonst wirft es. Ohne sie scheitert
+ * abholen. Fuer die Ausgabe (quantenSDienstAusgabe.ts), die eine Kopie hat.
+ */
+export async function chiffrateSichern(u: Umgebung, chiffrate: string[]): Promise<void> {
+  const z = await zustandLesen(u);
+  if (!u.ablage || !z?.basenHash || chiffrate.map(basenHash).join(',') !== z.basenHash.join(',')) fehler('Chiffrate passen nicht zur Bestellung im Geraet', 'pruefung');
+  const soll = JSON.stringify(chiffrate);
+  if ((await u.ablage.lesen(CHIFFRATE)) !== soll) await u.ablage.schreiben(CHIFFRATE, soll, false);
+}
+
 /** Die Bestellung aus dem Zustand (auch fuer quantenSInhaberinPaket.ts). */
 export async function bestellungAus(u: Umgebung, z: Zustand, schl: string): Promise<Bestellung> {
   const y = hexZuBits(z.y, z.n);

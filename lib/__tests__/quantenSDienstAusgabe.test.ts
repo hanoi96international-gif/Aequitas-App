@@ -11,9 +11,9 @@ jest.mock('../config', () => ({ API_BASE: 'https://knoten.test/api' }));
 import { ethers } from 'ethers';
 import { QuantenSFehler, abschnitt, adresseVon, basenHash, kNote, pubVon, unterschreiben, unterschriftVon } from '../quantenS';
 import { WalletGesperrt, automatikStarten } from '../quantenSAutomatik';
-import { paketAbschnittAus, sAusgabeNachricht } from '../quantenSAusgeberRunde';
-import { NICHT_MEHR, AusgabeGescheitert, abbrechen, ausgabeLesen, ausgabeRunde, ausgabeSchritt, beginnen, groesseFuer, vormerkNachricht, type AusgabeWege, type Freigabe } from '../quantenSDienstAusgabe';
-import { abholen, neu, vergessen, zustandAnzeigen, zustandLesen, type Speicher, type Umgebung } from '../quantenSInhaberin';
+import { ANTWORTEN_MAX, paketAbschnittAus, sAusgabeNachricht } from '../quantenSAusgeberRunde';
+import { NICHT_MEHR, AusgabeGescheitert, AusgabeVerloren, V_DIENST_MAX, abbrechen, abbrechenAb, ausgabeLesen, ausgabeRunde, ausgabeSchritt, beginnen, groesseFuer, vormerkNachricht, type AusgabeWege, type Freigabe } from '../quantenSDienstAusgabe';
+import { abholen, chiffrateSichern, neu, vergessen, zustandAnzeigen, zustandLesen, type Speicher, type Umgebung } from '../quantenSInhaberin';
 import { AUFTRAG_ALT, auftragNachricht, basenOeffnen } from '../quantenSPraepAuftrag';
 import { drbg } from '../quantenSPraepTresor';
 import { antwortBauen, bestaetigen, type AbschnittTresor, type Antwort } from '../quantenSPraeparieren';
@@ -21,7 +21,7 @@ import { antwortBauen, bestaetigen, type AbschnittTresor, type Antwort } from '.
 const API = 'https://knoten.test/api';
 const JETZT = 1_800_000_000;
 const AUSGEBER = '99'.repeat(32);
-const VAL = ['61', '62', '63'].map((b) => b.repeat(32));
+const VAL = ['61', '62', '63', '64', '65'].map((b) => b.repeat(32));
 const DECKUNG = 3_000_000;
 const stelle = (b: string) => ({ adresse: adresseVon(b.repeat(32)), schluessel: pubVon(b.repeat(32)) });
 const STELLEN: Freigabe['stellen'] = [stelle('31'), stelle('32')];
@@ -37,6 +37,11 @@ interface Welt {
   /** Fehler der Messung: jede passende Stelle falsch */
   kaputt: boolean;
   guthaben: number;
+  mensch: boolean;
+  /** Uhr des Knotens geht so viele Sekunden anders als die des Geraets */
+  knotenUhr: number;
+  /** lebende Token im Netz, die nicht in `kette` stehen */
+  andere: number;
   gesperrt: boolean;
   schluessel: string;
   kette: Map<string, Record<string, any>>;
@@ -55,7 +60,7 @@ interface Welt {
 }
 
 function welt(v = 1): Welt {
-  const w = { zeit: JETZT, gemessen: true, kaputt: false, guthaben: 10_000_000, gesperrt: false, schluessel: AUSGEBER, kette: new Map(), ausgaben: [], messungen: 0,
+  const w = { zeit: JETZT, gemessen: true, kaputt: false, guthaben: 10_000_000, mensch: true, knotenUhr: 0, andere: 0, gesperrt: false, schluessel: AUSGEBER, kette: new Map(), ausgaben: [], messungen: 0,
     anfragen: [], stoeren: () => null, schreibfehler: 0, schreibzahl: 0, loeschfehler: 0, loeschzahl: 0, annahme: () => 200 } as unknown as Welt;
   const speicher = (): Merkspeicher => {
     const daten = new Map<string, string>();
@@ -115,6 +120,7 @@ function welt(v = 1): Welt {
   };
   const kette = (url: string, koerper: any): { status: number; o: unknown } => {
     if (url === `${API}/status`) return { status: 200, o: { quanten_w: { probe_v2_ab: JETZT - 10 } } };
+    if (url === `${API}/quanten-w/stand`) return { status: 200, o: { aktiv: true, token_s: w.andere + w.kette.size, stand: w.zeit + w.knotenUhr } };
     const note = url.match(/\/note\?k=([0-9a-f]{64})$/);
     if (note) return w.kette.has(note[1]) ? { status: 200, o: w.kette.get(note[1]) } : { status: 404, o: {} };
     if (url === `${API}/quanten-w/s_ausgeben`) {
@@ -144,7 +150,7 @@ function welt(v = 1): Welt {
     } else a = val ? dienst(Number(val[1]) - 1, val[2], koerper) : kette(url, koerper);
     if (st === 'danach') throw new Error('Netz');
     const o = typeof st === 'function' ? st(JSON.parse(JSON.stringify(a.o))) : a.o;
-    return { ok: a.status === 200, status: a.status, text: async () => JSON.stringify(o) } as unknown as Response;
+    return { ok: a.status === 200, status: a.status, text: async () => (typeof o === 'string' ? o : JSON.stringify(o)) } as unknown as Response;
   }) as unknown as typeof fetch;
   w.u = { fetchFn, speicher: speicher(), ablage: speicher(), zufall: drbg('1a'.repeat(32)), apiBasis: API, warten: async () => {}, jetzt: () => w.zeit * 1000 };
   w.w = {
@@ -153,6 +159,7 @@ function welt(v = 1): Welt {
       return { privateKey: '0x' + w.schluessel };
     } },
     kontostand: async () => w.guthaben,
+    istMensch: async () => w.mensch,
   };
   w.f = { deckung: DECKUNG, stellen: STELLEN, validatoren: schluessel.map((s, i) => ({ adresse: adresseVon(s), api: `https://v${i + 1}.test/api` })) };
   return w;
@@ -254,7 +261,7 @@ describe('Ablauf', () => {
 });
 
 describe('Abbruch und Wiederholung', () => {
-  const ANFRAGEN = 11;
+  const ANFRAGEN = 13;
   test('ohne Stoerung sind es genau so viele Anfragen (sonst prueft die Reihe unten zu wenig)', async () => {
     const w = welt();
     await durch(w);
@@ -285,10 +292,10 @@ describe('Abbruch und Wiederholung', () => {
   test('Die App endet an jedem Loeschen: am Ende genau ein Token, und Reste raeumt die naechste Ausgabe weg', async () => {
     const zahl = welt();
     await durch(zahl);
-    expect(zahl.loeschzahl).toBeGreaterThan(20);
-    // Die Loeschungen je Platz sind gleichartig; jede sechste und die letzten drei genuegen.
+    expect(zahl.loeschzahl).toBeGreaterThan(15);
+    // Die Loeschungen je Platz sind gleichartig; jede dritte und die letzten drei genuegen.
     const letzte = zahl.loeschzahl - 2;
-    for (let nr = 1; nr <= zahl.loeschzahl; nr = nr >= letzte ? nr + 1 : Math.min(nr + 6, letzte)) {
+    for (let nr = 1; nr <= zahl.loeschzahl; nr = nr >= letzte ? nr + 1 : Math.min(nr + 3, letzte)) {
       const w = welt();
       w.loeschfehler = nr;
       expect(await durch(w)).toBeLessThanOrEqual(1);
@@ -530,6 +537,8 @@ describe('Beginnen', () => {
   test.each<[string, (w: Welt) => void, string]>([
     ['zu wenig Deckung', (w) => void (w.f.deckung = 999_999), 'eingabe'],
     ['Deckung keine ganze Zahl', (w) => void (w.f.deckung = 1_000_000.5), 'eingabe'],
+    ['kein registrierter Mensch', (w) => void (w.mensch = false), 'kette'],
+    ['mehr Validatoren, als die Ablage traegt', (w) => void (w.f.validatoren = Array.from({ length: V_DIENST_MAX + 1 }, (_, i) => ({ adresse: '0x' + String(i + 1).repeat(40), api: 'https://v1.test/api' }))), 'eingabe'],
     ['Guthaben zu klein', (w) => void (w.guthaben = DECKUNG - 1), 'kette'],
     ['zweimal dieselbe Annahmestelle', (w) => void (w.f.stellen = [STELLEN[0], STELLEN[0]]), 'eingabe'],
     ['Schluessel einer anderen Annahmestelle', (w) => void (w.f.stellen = [{ ...STELLEN[0], schluessel: STELLEN[1].schluessel }, STELLEN[1]]), 'eingabe'],
@@ -554,5 +563,251 @@ describe('Beginnen', () => {
     await durch(w);
     expect(await art(beginnen(w.u, w.w, w.f))).toBe('reihenfolge');
     await genauEiner(w);
+  });
+});
+
+describe('Pruefung von #245', () => {
+  const CHIFFRATE = 'aequitas.quantenS.inhaberin.chiffrate';
+  const SCHLUESSEL = 'aequitas.quantenS.inhaberin.schluessel';
+
+  /** Eingereicht, aber die Kette hat (noch) nichts davon. */
+  async function eingereicht(): Promise<{ w: Welt; zeit: number }> {
+    const w = welt();
+    w.annahme = () => 503;
+    await bis(w, 'beantwortet');
+    expect(await art(ausgabeSchritt(w.u, w.w))).toBe('netz');
+    const z = (await ausgabeLesen(w.u))!;
+    expect(z.stand).toBe('eingereicht');
+    return { w, zeit: z.zeit! };
+  }
+
+  // M1 ----------------------------------------------------------------
+  test('M1: NICHT_MEHR ist das Fenster des Knotens (quantenWToteBehalten = quantenWAlt + quantenWVoraus + quantenWBuchSpiel + 3600)', () => {
+    expect(NICHT_MEHR).toBe(86400 + 300 + (7 * 86400 + 60) + 3600);
+  });
+
+  test('M1: Die Ausgabe kommt erst nach 7 Tagen in einen Block: Schluessel noch da, der Token wird abgeholt', async () => {
+    const { w, zeit } = await eingereicht();
+    w.zeit = zeit + 7 * 86400;
+    expect(await art(abbrechen(w.u))).toBe('reihenfolge');
+    expect((await ausgabeSchritt(w.u, w.w)).weiter).toBe('warten');
+    // Der spaete Block: dieselbe Ausgabe, wie eingereicht.
+    w.annahme = () => 200;
+    w.zeit = zeit + 100;
+    await ausgabeSchritt(w.u, w.w);
+    w.zeit = zeit + 8 * 86400;
+    await durch(w);
+    await genauEiner(w);
+  });
+
+  // M2 ----------------------------------------------------------------
+  test.each(['fehlen', 'geaendert'])('M2: Die Chiffrate %s vor dem Einreichen: aus dem Zustand der Ausgabe wiederhergestellt', async (wie) => {
+    const w = welt();
+    await bis(w, 'beantwortet');
+    if (wie === 'fehlen') w.u.ablage.daten.delete(CHIFFRATE);
+    else w.u.ablage.daten.set(CHIFFRATE, '["00"]');
+    // Schon vor dem Einreichen, nicht erst beim Abholen.
+    expect((await ausgabeSchritt(w.u, w.w)).stand).toBe('ausgegeben');
+    expect(JSON.parse(w.u.ablage.daten.get(CHIFFRATE)!)).toEqual((await ausgabeLesen(w.u))!.bestellung!.basen_verschluesselt);
+    await durch(w);
+    await genauEiner(w);
+  });
+
+  test('M2: Die Chiffrate fehlen erst nach der Ausgabe: das Abholen stellt sie wieder her', async () => {
+    const w = welt();
+    await bis(w, 'ausgegeben');
+    expect(w.u.ablage.daten.delete(CHIFFRATE)).toBe(true);
+    await durch(w);
+    await genauEiner(w);
+  });
+
+  test('M2, Missbrauch: chiffrateSichern legt nur ab, was zum geschuetzten Zustand passt', async () => {
+    const w = welt();
+    await bis(w, 'vormerken');
+    const echt = w.u.ablage.daten.get(CHIFFRATE)!;
+    const fremd = (JSON.parse(echt) as string[]).map((c) => c.slice(0, -2) + (c.endsWith('00') ? '01' : '00'));
+    expect(await art(chiffrateSichern(w.u, fremd))).toBe('pruefung');
+    expect(await art(chiffrateSichern(w.u, []))).toBe('pruefung');
+    expect(w.u.ablage.daten.get(CHIFFRATE)).toBe(echt);
+  });
+
+  test.each<[string, (w: Welt) => void]>([
+    ['fehlt', (w) => void expect(w.u.speicher.daten.delete(SCHLUESSEL)).toBe(true)],
+    ['ist ein anderer', (w) => void w.u.speicher.daten.set(SCHLUESSEL, '77'.repeat(32))],
+  ])('M2: Der Schluessel der Inhaberin %s: gescheitert, bevor etwas gebunden ist', async (_, aendern) => {
+    const w = welt();
+    await bis(w, 'beantwortet');
+    aendern(w);
+    await expect(ausgabeSchritt(w.u, w.w)).rejects.toThrow(AusgabeGescheitert);
+    expect((await ausgabeLesen(w.u))!.stand).toBe('beantwortet');
+    await nichtsGebunden(w);
+  });
+
+  test('M2, H1: Die Person bricht die Abfrage der Geraetesperre ab: nichts gebunden, der naechste Schritt macht weiter', async () => {
+    const w = welt();
+    await bis(w, 'beantwortet');
+    const lesen = w.u.speicher.lesen;
+    w.u.speicher.lesen = async (k) => {
+      if (k === SCHLUESSEL) throw new Error('abgebrochen');
+      return lesen(k);
+    };
+    await expect(ausgabeSchritt(w.u, w.w)).rejects.toThrow('abgebrochen');
+    expect(w.ausgaben).toHaveLength(0);
+    expect((await ausgabeLesen(w.u))!.stand).toBe('beantwortet');
+    w.u.speicher.lesen = lesen;
+    await durch(w);
+    await genauEiner(w);
+  });
+
+  // M3 ----------------------------------------------------------------
+  test('M3: Ablage leer, Anker noch da (Neuinstallation unter iOS): nur mit eigener Rueckfrage aufzuraeumen, danach geht eine neue Ausgabe', async () => {
+    const w = welt();
+    await bis(w, 'vormerken');
+    w.u.ablage.daten.clear();
+    await expect(ausgabeSchritt(w.u, w.w)).rejects.toThrow(AusgabeVerloren);
+    await expect(abbrechen(w.u)).rejects.toThrow(AusgabeVerloren);
+    await expect(beginnen(w.u, w.w, w.f)).rejects.toThrow(AusgabeVerloren);
+    await abbrechen(w.u, { verlorenAufraeumen: true });
+    expect(await ausgabeLesen(w.u)).toBeNull();
+    await vergessen(w.u, { verlorenAufraeumen: true });
+    await durch(w);
+    await genauEiner(w);
+  });
+
+  test('M3: Anker beschaedigt: ebenso', async () => {
+    const w = welt();
+    await bis(w, 'vormerken');
+    const anker = [...w.u.speicher.daten.keys()].find((k) => k.includes('ausgabe'))!;
+    w.u.speicher.daten.set(anker, '{"platz":2}');
+    await expect(abbrechen(w.u)).rejects.toThrow(AusgabeVerloren);
+    await abbrechen(w.u, { verlorenAufraeumen: true });
+    expect(await ausgabeLesen(w.u)).toBeNull();
+  });
+
+  test('M3: Aufraeumen laesst die Bestellung liegen: Steht der Token schon auf der Kette, holt ihn K von Hand ab', async () => {
+    const w = welt();
+    await bis(w, 'ausgegeben');
+    const z = (await ausgabeLesen(w.u))!;
+    for (const k of [...w.u.ablage.daten.keys()]) if (k.includes('.ausgabe.')) w.u.ablage.daten.delete(k);
+    await abbrechen(w.u, { verlorenAufraeumen: true });
+    expect(await ausgabeLesen(w.u)).toBeNull();
+    await abholen(w.u, z.k!, z.validatoren);
+    await genauEiner(w);
+  });
+
+  test('M3, Missbrauch: Ein lesbarer Zustand und ein Lesefehler des Speichers werden auch mit der Option nicht weggeraeumt', async () => {
+    const { w } = await eingereicht();
+    expect(await art(abbrechen(w.u, { verlorenAufraeumen: true }))).toBe('reihenfolge');
+    const lesen = w.u.ablage.lesen;
+    w.u.ablage.lesen = async () => {
+      throw new Error('Ablage gesperrt');
+    };
+    await expect(abbrechen(w.u, { verlorenAufraeumen: true })).rejects.toThrow('Ablage gesperrt');
+    w.u.ablage.lesen = lesen;
+    expect((await ausgabeLesen(w.u))!.stand).toBe('eingereicht');
+  });
+
+  test('M3: Der ausgegebene Token steht doch nicht auf der Kette: zurueck zu eingereicht, noch einmal eingereicht, ein Token', async () => {
+    const w = welt();
+    await bis(w, 'ausgegeben');
+    w.kette.clear();
+    w.ausgaben = [];
+    expect(await ausgabeSchritt(w.u, w.w)).toMatchObject({ stand: 'eingereicht', weiter: 'warten' });
+    expect((await ausgabeLesen(w.u))!.stand).toBe('eingereicht');
+    await durch(w);
+    await genauEiner(w);
+  });
+
+  test('M3: Fehlt er auch nach dem Fenster der Kette, laesst sich die Ausgabe abbrechen, vorher nicht', async () => {
+    const w = welt();
+    await bis(w, 'ausgegeben');
+    const z = (await ausgabeLesen(w.u))!;
+    expect(abbrechenAb(z)).toBeNull();
+    expect(await art(abbrechen(w.u))).toBe('reihenfolge');
+    w.zeit = z.zeit! + NICHT_MEHR + 1;
+    // Steht er dort noch, bleibt es dabei.
+    expect(await art(abbrechen(w.u))).toBe('reihenfolge');
+    w.kette.clear();
+    w.ausgaben = [];
+    await nichtsGebunden(w);
+  });
+
+  test('K ist fremd belegt: vor dem Ende des Fensters bleibt alles stehen, danach laesst es sich abbrechen', async () => {
+    const { w, zeit } = await eingereicht();
+    const k = (await ausgabeLesen(w.u))!.k!;
+    w.kette.set(k, { k, art: 's', deckung: 1 });
+    // Ein Fehler, aber nicht „gescheitert“: Der eigene Token kann noch kommen.
+    const e = await ausgabeSchritt(w.u, w.w).catch((f) => f);
+    expect([e.art, e instanceof AusgabeGescheitert]).toEqual(['pruefung', false]);
+    expect(await art(abbrechen(w.u))).toBe('reihenfolge');
+    w.zeit = zeit + NICHT_MEHR + 1;
+    await expect(ausgabeSchritt(w.u, w.w)).rejects.toThrow(AusgabeGescheitert);
+    await nichtsGebunden(w);
+  });
+
+  // N1 ----------------------------------------------------------------
+  test('N1: Der groesste Fall (5 Validatoren, 3 noetig) passt in die Ablage', async () => {
+    const w = welt(V_DIENST_MAX);
+    // Mehr Validatoren brauchen mehr Schluessel in VAL und eine neue Rechnung (v = 6, t = 4 passt nicht).
+    expect(w.f.validatoren).toHaveLength(V_DIENST_MAX);
+    expect(await durch(w)).toBe(0);
+    await genauEiner(w);
+    expect(w.ausgaben[0].quanten_w).toMatchObject({ n: 2820, t: 3 });
+  }, 60_000);
+
+  test('N1, Missbrauch: Aufgeblaehte Antworten sprengen die Grenze zusammen: gescheitert, nichts gebunden', async () => {
+    const w = welt(V_DIENST_MAX);
+    w.f.t = 1;
+    w.stoeren = (_nr, url) => (url.endsWith('/abschnitt') ? (o) => JSON.stringify(o) + ' '.repeat(1024 * 1024 - JSON.stringify(o).length) : null);
+    await bis(w, 'beauftragt');
+    await expect(ausgabeSchritt(w.u, w.w)).rejects.toThrow(AusgabeGescheitert);
+    const summe = [...w.u.ablage.daten].filter(([k]) => k.includes('.ausgabe.antwort.')).reduce((s, [, t]) => s + t.length, 0);
+    expect(summe).toBeLessThanOrEqual(ANTWORTEN_MAX);
+    // Auch nach einem Neustart zaehlen die schon abgelegten mit.
+    await expect(ausgabeSchritt(w.u, w.w)).rejects.toThrow(AusgabeGescheitert);
+    await nichtsGebunden(w);
+  }, 60_000);
+
+  // N3 ----------------------------------------------------------------
+  test('N3: Kein Platz im Netz: nicht eingereicht und abbrechbar; mit Platz geht es weiter', async () => {
+    const w = welt();
+    await bis(w, 'beantwortet');
+    w.andere = 16;
+    expect(await art(ausgabeSchritt(w.u, w.w))).toBe('kette');
+    expect((await ausgabeLesen(w.u))!.stand).toBe('beantwortet');
+    // Nennt der Knoten eine andere Grenze, gilt seine.
+    let grenze: unknown = 16;
+    w.stoeren = (_nr, url) => (url.endsWith('/quanten-w/stand') ? (o) => ({ ...o, token_max: grenze }) : null);
+    expect(await art(ausgabeSchritt(w.u, w.w))).toBe('kette');
+    grenze = 'viele';
+    expect(await art(ausgabeSchritt(w.u, w.w))).toBe('antwort');
+    expect((await ausgabeLesen(w.u))!.stand).toBe('beantwortet');
+    grenze = 17;
+    await durch(w);
+    await genauEiner(w);
+  });
+
+  // H2, H3 --------------------------------------------------------------
+  test('H2: Eine verstellte Uhr gibt das Abbrechen nicht frei, weder die des Geraets noch die des Knotens', async () => {
+    const { w, zeit } = await eingereicht();
+    w.zeit = zeit + NICHT_MEHR + 1;
+    w.knotenUhr = -2;
+    expect(await art(abbrechen(w.u))).toBe('reihenfolge');
+    expect((await ausgabeSchritt(w.u, w.w)).weiter).toBe('warten');
+    w.zeit = zeit + 60;
+    w.knotenUhr = NICHT_MEHR;
+    expect(await art(abbrechen(w.u))).toBe('reihenfolge');
+    w.zeit = zeit + NICHT_MEHR + 1;
+    w.knotenUhr = 0;
+    await nichtsGebunden(w);
+  });
+
+  test('H3: Eine vorhandene Bestellung, die an andere Validatoren verschluesselt ist, wird nicht verwendet', async () => {
+    const w = welt(2);
+    w.f.validatoren = [w.f.validatoren[0]];
+    await beginnen(w.u, w.w, w.f);
+    await neu(w.u, 1104, 1, STELLEN, [{ adresse: adresseVon(VAL[1]), api: 'https://v2.test/api' }]);
+    expect(await art(ausgabeSchritt(w.u, w.w))).toBe('reihenfolge');
+    expect(w.anfragen.some((a) => a.endsWith('vormerken'))).toBe(false);
   });
 });
