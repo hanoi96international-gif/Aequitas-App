@@ -1138,6 +1138,8 @@ describe('Ausweg, wenn der Token nicht mehr zu verwenden ist', () => {
       w.zeit = jetzt;
       expect(await art(zahlungSchritt(w.u, w.z))).toBe('geraet');
       await bleibtAlles(w, [{ verlorenAufraeumen: true }, { verlorenAufraeumen: true, tokenAufgeben: k }]);
+      // Der Grund ist die Kette, nicht das Geraet: Hier hilft nur warten.
+      await expect(zahlungAbbrechen(w.u, { verlorenAufraeumen: true, tokenAufgeben: k })).rejects.toThrow('steht (noch) nicht auf der Kette');
     }
     w.zeit += 1;
     // Endet die App dabei, braucht es die Rueckfrage noch einmal.
