@@ -1407,10 +1407,11 @@ describe('Angriffe', () => {
       await expect(zahlungAbbrechen(w.u)).rejects.toBeInstanceOf(ZahlungVerloren);
       await expect(freigeben(w)).rejects.toBeInstanceOf(ZahlungVerloren);
     }
-    await zahlungAbbrechen(w.u, { verlorenAufraeumen: true });
-    expect(await zahlungLesen(w.u)).toBeNull();
+    // Ihre Ausgabe geht mit: Sonst sperrte sie jede neue Zahlung.
     expect((await ausgabeLesen(w.u))?.stand).toBe('angelegt');
-    expect(w.ausgaben).toHaveLength(0);
+    await zahlungAbbrechen(w.u, { verlorenAufraeumen: true });
+    expect(await zahlungLesen(w.u)).toMatchObject({ stand: 'beendet', ergebnis: 'abgebrochen' });
+    expect([await ausgabeLesen(w.u), w.ausgaben.length]).toEqual([null, 0]);
   });
 
   test('Eine fremde Ausgabe oder ein fremder Token im Geraet wird nie fuer diese Zahlung genommen', async () => {
