@@ -1126,6 +1126,13 @@ describe('Angriffe', () => {
     expect([gefragt, w.angemeldet.length, await eingang(g)]).toEqual([1, 0, 2]);
   });
 
+  test('Missbrauch: Ein Fehler mit endlosem Text landet gekuerzt im Ergebnis', async () => {
+    const { w, g } = await bezahlt();
+    g.wege.validatoren = async () => { throw new QuantenSFehler('x'.repeat(100_000), 'netz'); };
+    const r = await runde(g);
+    expect([r.offen[0].grund, w.angemeldet.length]).toEqual(['x'.repeat(200), 0]);
+  });
+
   test('N6: Ein Fehler der Ablage bricht die Runde ab, statt als Grund an der Vorlage zu stehen', async () => {
     for (const key of [EMPFANG_REIHE, EMPFANG]) {
       const { w, g } = await bezahlt();
