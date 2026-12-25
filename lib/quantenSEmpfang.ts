@@ -28,11 +28,12 @@
 // Ende der Frist fuer einen Nachweis nennt die Kette zu einem Token mit Pfand der
 // Inhaberin die Stelle, die ihn NICHT eingeloest hat (`nachweis_stelle`); dann ist
 // es sicher. Welche die eigene ist, steht im Eintrag, seit der Token lebte: Eine
-// Vorlage, die spaeter kommt, aendert daran nichts. Nennt sie keine, zaehlt, was dieses Geraet gesehen hat: Der Knoten hat
-// seine Anmeldung angenommen oder auf der Kette gezeigt, danach beim selben Stand
-// keine fremde und auch nicht mehr Fehlversuche. War die App in der Zeit zu, kann
-// das dann falsch sein. Sonst heisst es `unklar`; das Guthaben zeigt es. Den Stoff
-// fuer einen Nachweis loescht es nur, wenn die Kette die eigene Stelle nennt.
+// Vorlage, die spaeter kommt, aendert daran nichts. Nennt die Kette keine Stelle,
+// zaehlt, was dieses Geraet gesehen hat: Der Knoten hat seine Anmeldung angenommen
+// oder auf der Kette gezeigt, danach beim selben Stand keine fremde und auch nicht
+// mehr Fehlversuche. War die App in der Zeit zu, kann das dann falsch sein. Sonst
+// heisst es `unklar`; das Guthaben zeigt es. Den Stoff fuer einen Nachweis loescht
+// es nur, wenn die Kette die eigene Stelle nennt.
 //
 // GRENZEN: hoechstens EINGANG_MAX Vorlagen (lib/quantenSEingang.ts; ist der
 // Eingang voll, kommt eine echte erst mit einer spaeteren Sendung), je Runde
