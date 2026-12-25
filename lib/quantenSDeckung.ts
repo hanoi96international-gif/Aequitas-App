@@ -47,7 +47,7 @@ const ADRESSE = /^0x[0-9a-f]{40}$/;
 /** So oft fragt deckungAbwarten hoechstens nach, und so lange liegt dazwischen. */
 export const ABWARTEN_VERSUCHE = 20;
 export const ABWARTEN_MS = 3_000;
-/** So lange wartet jede Auskunft (Guthaben, Gebuehr) hoechstens. */
+/** So lange wartet jede Auskunft (Guthaben, Gebuehr, Adresse des Tresors) hoechstens. */
 export const AUSKUNFT_FRIST_MS = 15_000;
 /** Reserve: ein Tausendstel des Bedarfs, etwa sechs Tagesrunden der Umlaufabgabe. */
 const RESERVE_TEILER = 1_000;

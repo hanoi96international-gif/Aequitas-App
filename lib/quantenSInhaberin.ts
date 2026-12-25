@@ -56,6 +56,7 @@ import {
   type KettenStand,
   type PaketAbschnitt,
 } from './quantenS';
+import { pfaenderLesen, pfandMerken, pfandSetzen, type PfandEintrag } from './quantenSPfandListe';
 import { bestellungenLesen } from './quantenSPraepAuftrag';
 import { REGISTER_MAX, holePfaenderAb, registerLesen, sigNormal } from './quantenSPraeparator';
 
@@ -485,7 +486,12 @@ export async function validatorSchluessel(u: Umgebung, api: string): Promise<str
 
 const SCHRITT_TEXT = { s_binden: 'Bindung', s_waehlen: 'Wahl', s_anmelden: 'Anmeldung', s_ipfand_zurueck: 'Rückgabe des Pfands' } as const;
 
-export async function einreichen(u: Umgebung, schritt: keyof typeof SCHRITT_TEXT, wallet: string, quantenW: Record<string, unknown>): Promise<void> {
+/**
+ * Eine Transaktion einreichen. true = der Knoten hat sie angenommen. Lehnt die
+ * Kette sie mit genau der Regel `ablehnung` ab, kommt false; jede andere
+ * Ablehnung und jeder Fehler wirft. Der Text des Knotens geht nie in eine Meldung.
+ */
+export async function einreichen(u: Umgebung, schritt: keyof typeof SCHRITT_TEXT, wallet: string, quantenW: Record<string, unknown>, ablehnung?: string): Promise<boolean> {
   const ctrl = new AbortController();
   const t = setTimeout(() => ctrl.abort(), FRIST_MS);
   try {
@@ -496,10 +502,12 @@ export async function einreichen(u: Umgebung, schritt: keyof typeof SCHRITT_TEXT
       signal: ctrl.signal,
       redirect: 'error',
     } as RequestInit);
-    if (!r.ok) httpFehler(`${SCHRITT_TEXT[schritt]}: `, r.status);
+    if (r.ok) return true;
+    if (ablehnung !== undefined && r.status === 409 && (await r.text()).slice(0, 256).includes(`rejected: ${ablehnung}:`)) return false;
+    return httpFehler(`${SCHRITT_TEXT[schritt]}: `, r.status);
   } catch (e) {
     if (e instanceof QuantenSFehler) throw e;
-    fehler('Netz', 'netz');
+    return fehler('Netz', 'netz');
   } finally {
     clearTimeout(t);
   }
@@ -929,11 +937,121 @@ export async function pfandVorBindung(u: Umgebung): Promise<PfandVorBindung> {
 /**
  * ipfandZurueck: das Pfand der Inhaberin nach dem Ende des Tokens und der
  * Frist zurueckholen (quanten_w_s_ipfand_zurueck, ohne Unterschrift; die
- * Kette zahlt an den Pfandgeber bzw. seine Nullifier-Wallet).
+ * Kette zahlt an den Pfandgeber bzw. seine Nullifier-Wallet). false = die
+ * Kette kennt zu K kein Pfand (mehr); jede andere Ablehnung (Frist, laufender
+ * Token oder Nachweis, Mensch ohne Wallet) wirft, denn dann liegt es noch.
  */
-export async function ipfandZurueck(u: Umgebung, K: string): Promise<void> {
+export async function ipfandZurueck(u: Umgebung, K: string): Promise<boolean> {
   if (!/^[0-9a-f]{64}$/.test(K)) fehler('K', 'eingabe');
-  await einreichen(u, 's_ipfand_zurueck', '', { k: K });
+  return einreichen(u, 's_ipfand_zurueck', '', { k: K }, 'quanten_s_pfand_unbekannt');
+}
+
+/** So viele Pfaender fragt eine Runde hoechstens ab, die am laengsten nicht gefragten zuerst. */
+export const PFAENDER_JE_RUNDE = 8;
+/** An so vielen Tagen muss die Kette ein Pfand nicht mehr kennen, bis das Geraet sein K vergisst. */
+export const PFAND_LEER_TAGE = 30;
+const TAG = 86400;
+
+/**
+ * Weiter als so viele Sekunden nach der Abfrage gilt keine Frist des Knotens:
+ * Die Kette nennt nie mehr als sieben Tage nach dem Ende des Tokens. Nennt ein
+ * Knoten mehr, fragt das Geraet nach dieser Zeit wieder.
+ */
+const PFAND_FRIST_MAX = 8 * TAG;
+
+/** Muss die Kette zu diesem Pfand gefragt werden? Vor dem Ende der Frist nicht, und ohne Pfand hoechstens einmal am Tag. */
+function pfandFaellig(e: PfandEintrag, jetzt: number): boolean {
+  if (e.geholt || e.zuletzt > jetzt) return true; // zuletzt in der Zukunft: Die Uhr ging falsch
+  return e.leer > 0 ? jetzt >= e.zuletzt + TAG : jetzt > e.nach;
+}
+
+/** Ein Pfand bei der Kette nachsehen und nach der Frist zurueckfordern. null = es ist zurueck oder war lange nicht mehr da. */
+async function pfandSchritt(u: Umgebung, alt: PfandEintrag, jetzt: number): Promise<PfandEintrag | null> {
+  let e = { ...alt, zuletzt: jetzt };
+  const st = await stand(u, e.k);
+  if (st && ganzPositiv(st.pfand_inhaberin)) {
+    const nach = ganzPositiv(st.pfand_inhaberin_zurueck_nach) ? Math.min(st.pfand_inhaberin_zurueck_nach, jetzt + PFAND_FRIST_MAX) : 0;
+    e = { ...e, betrag: st.pfand_inhaberin, nach, leer: 0 };
+    if (nach === 0 || jetzt <= nach) return { ...e, geholt: false };
+  } else if (st) {
+    if (e.geholt) return null;
+    // Der Token lebt und ist (noch) nicht mit Pfand gebunden, oder er ist ohne Pfand beendet.
+    return st.tot === true || e.betrag > 0 ? pfandLeer(e) : e;
+  }
+  // Die Frist ist vorbei, oder der Knoten hat den Token schon vergessen, dann
+  // vielleicht nur ihn: Ob es das Pfand noch gibt, sagt dann erst die Kette.
+  try {
+    if (await ipfandZurueck(u, e.k)) return { ...e, geholt: true };
+  } catch (f) {
+    if (!(f instanceof QuantenSFehler) || f.art !== 'kette') throw f;
+    return { ...e, leer: 0, geholt: false }; // abgelehnt, aber es liegt noch
+  }
+  if (e.geholt) return null;
+  return st ? e : pfandLeer(e);
+}
+
+const pfandLeer = (e: PfandEintrag): PfandEintrag | null => (e.leer + 1 >= PFAND_LEER_TAGE ? null : { ...e, leer: e.leer + 1 });
+
+/**
+ * Die Pfaender der Inhaberin von allein zurueckholen (OFFEN Nr. 224): Jedes
+ * gemerkte und das des Tokens im Geraet, sobald seine Frist vorbei ist. Ein K
+ * vergisst das Geraet erst, wenn die Kette nach einer angenommenen Rueckgabe
+ * kein Pfand mehr dazu kennt, oder nach PFAND_LEER_TAGE Tagen ohne Pfand (eine
+ * einzelne Auskunft reicht dafuer nicht: Ein Knoten kann hinterherhinken).
+ * `geholt`: Rueckgaben, die der Knoten in dieser Runde angenommen hat; `offen`:
+ * was nach der letzten Auskunft der Kette noch liegt.
+ */
+export function pfaenderHolen(u: Umgebung): Promise<{ geholt: string[]; offen: PfandEintrag[] }> {
+  return pfaenderNacheinander(() => pfaenderRunde(u));
+}
+
+/** Ein Pfand der Liste von Hand zurueckfordern; warum die Kette ablehnt, sagt der Fehler. Steht es nicht mehr da oder ist es gerade angefordert, geschieht nichts. */
+export function pfandHolen(u: Umgebung, K: string): Promise<void> {
+  return pfaenderNacheinander(async () => {
+    if (!u.ablage) fehler('keine Ablage fuer das Pfand', 'geraet');
+    const e = (await pfaenderLesen(u.ablage)).find((x) => x.k === K);
+    if (!e || e.geholt) return;
+    if (!(await ipfandZurueck(u, K))) fehler('die Kette kennt dieses Pfand nicht mehr', 'kette');
+    await pfandSetzen(u.ablage, K, { ...e, geholt: true });
+  });
+}
+
+/** Runden und Rueckgaben von Hand laufen nacheinander: Zugleich forderten sie dasselbe Pfand zweimal an. */
+let pfaenderLauf: Promise<unknown> = Promise.resolve();
+function pfaenderNacheinander<T>(f: () => Promise<T>): Promise<T> {
+  const lauf = pfaenderLauf.then(f);
+  pfaenderLauf = lauf.catch(() => undefined);
+  return lauf;
+}
+
+async function pfaenderRunde(u: Umgebung): Promise<{ geholt: string[]; offen: PfandEintrag[] }> {
+  if (!u.ablage) return { geholt: [], offen: [] };
+  const ablage = u.ablage;
+  // Ein Token, den eine fruehere Fassung der App gebunden hat, steht noch nicht
+  // in der Liste. Ist sie voll, macht erst diese Runde Platz; die naechste merkt ihn.
+  const z = await zustandLesen(u).catch(() => null);
+  if (z?.k && z.z !== undefined) {
+    await pfandMerken(ablage, z.k).catch((f) => {
+      if (!(f instanceof QuantenSFehler)) throw f;
+    });
+  }
+  const jetzt = Math.floor(u.jetzt() / 1000);
+  const dran = (await pfaenderLesen(ablage)).filter((e) => pfandFaellig(e, jetzt)).sort((a, b) => a.zuletzt - b.zuletzt).slice(0, PFAENDER_JE_RUNDE);
+  const geholt: string[] = [];
+  for (const e of dran) {
+    let neu: PfandEintrag | null;
+    try {
+      neu = await pfandSchritt(u, e, jetzt);
+    } catch (f) {
+      if (!(f instanceof QuantenSFehler)) throw f;
+      // Der Eintrag bleibt und ist gleich wieder faellig, stellt sich aber
+      // hinten an: Sonst kaeme nach einigen, die immer scheitern, keiner mehr dran.
+      neu = { ...e, zuletzt: e.leer > 0 ? jetzt - TAG : jetzt };
+    }
+    await pfandSetzen(ablage, e.k, neu);
+    if (neu?.geholt && !e.geholt) geholt.push(e.k);
+  }
+  return { geholt, offen: (await pfaenderLesen(ablage)).filter((e) => e.betrag > 0 && e.leer === 0 && !e.geholt) };
 }
 
 /**
@@ -982,6 +1100,7 @@ export async function einloesen(
       if (!kanonisch(sig) || !unterschriftVon(nachricht, sig, von)) fehler('Pfand: Unterschrift passt nicht zur Wallet', 'pruefung');
       satz.pfand_von = von;
       satz.pfand_sig = sig;
+      await pfandMerken(u.ablage, K); // ZUERST merken: ohne K kaeme das Pfand nie zurueck (pfaenderHolen)
     }
     await einreichen(u, 's_binden', inhaberin, satz);
     st = await wartenAuf(u, K, (s) => s != null && s.gebunden === true, 'Bindung');
@@ -1028,8 +1147,10 @@ async function zustandRest(u: Umgebung): Promise<boolean> {
 }
 
 /**
- * vergessen: nur, wenn kein Token angenommen ist oder er nicht mehr auf der
- * Kette steht. In zwei Faellen laesst sich das nicht pruefen:
+ * vergessen: nur, wenn kein Token angenommen ist, er nicht mehr auf der Kette
+ * steht oder dort beendet ist (tot: eingeloest oder tot; so steht er noch etwa
+ * acht Tage da). War er gebunden, merkt es sich vorher sein K fuer das Pfand
+ * (pfaenderHolen). In zwei Faellen laesst sich das nicht pruefen:
  * - Der Anker fehlt, und in der Ablage liegt noch ein Rest des Zustands
  *   (zustandAnzeigen wirft dann).
  * - Der Zustand ist nachweislich nicht wiederherzustellen (ZustandVerloren:
@@ -1057,11 +1178,13 @@ export async function vergessen(u: Umgebung, opt?: { verlorenAufraeumen?: boolea
     if (!(aufraeumen && e instanceof ZustandVerloren)) throw e;
     z = null;
   }
-  if (z?.k && (await stand(u, z.k)) != null) fehler('der Token steht noch auf der Kette -- erst einloesen', 'reihenfolge');
+  const st = z?.k ? await stand(u, z.k) : null;
+  if (st && st.tot !== true) fehler('der Token steht noch auf der Kette -- erst einloesen', 'reihenfolge');
   if (z && (await u.speicher.lesen(AUSGABE_ANKER)) !== null) fehler('fuer diese Bestellung laeuft eine Ausgabe -- erst diese abbrechen', 'reihenfolge');
   if (!z && !aufraeumen && (await zustandRest(u))) {
     fehler('Zustand im Geraet nicht lesbar: Anker fehlt, Chiffrat liegt noch in der Ablage', 'rest_ohne_anker');
   }
+  if (z?.k && z.z !== undefined && u.ablage) await pfandMerken(u.ablage, z.k);
   await u.speicher.loeschen(SCHLUESSEL);
   await zustandLoeschen(u);
   await u.ablage?.loeschen(CHIFFRATE);

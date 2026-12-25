@@ -824,6 +824,9 @@ describe('Nr. 140 Teil 1: feste Codes der Lesefehler', () => {
         // QA3b Teil 1: der Eingang fuer Vorlagen aus dem Briefkasten.
         "lib/quantenSEingang.ts|import { N_MAX, QuantenSFehler, adresseVon, fehlerMeldung, kanonisch, unterschreiben, type QuantenSArt } from './quantenS';",
         'lib/quantenSEingang.ts|function fehler(text: string, art: QuantenSArt): never {',
+        // Nr. 224: die Liste der Pfaender.
+        "lib/quantenSPfandListe.ts|import { QuantenSFehler, type QuantenSArt } from './quantenS';",
+        'lib/quantenSPfandListe.ts|function fehler(text: string, art: QuantenSArt): never {',
       ].sort(),
     );
     // Nur der Konstruktor von QuantenSFehler setzt art und code. Die zwei
@@ -863,6 +866,7 @@ describe('Nr. 140 Teil 1: feste Codes der Lesefehler', () => {
         "lib/quantenSDienstAusgabe.ts|if (!(await bestellungPasst(u, z))) throw new AusgabeGescheitert('die Bestellung zu dieser Ausgabe liegt nicht mehr im Geraet', 'reihenfolge');",
         "lib/quantenSDienstAusgabe.ts|if (!STAENDE.includes(z.stand)) throw new AusgabeVerloren('Ausgabe im Geraet unlesbar', 'geraet');",
         'lib/quantenSEingang.ts|throw new QuantenSFehler(text, art);',
+        'lib/quantenSPfandListe.ts|throw new QuantenSFehler(text, art);',
         "lib/quantenSDienstAusgabe.ts|if (Math.floor(u.jetzt() / 1000) > z.zeit! + AUFTRAG_ALT - SENDEN_RESERVE) throw new AusgabeGescheitert('die Ausgabezeit ist abgelaufen, es ist nichts gebunden', 'kette');",
         "lib/quantenSDienstAusgabe.ts|throw new AusgabeGescheitert(fehlerMeldung(f) || 'Antworten nicht auswertbar', 'pruefung');",
         "lib/quantenSDienstAusgabe.ts|throw new AusgabeVerloren('Ausgabe im Geraet beschaedigt (Anker)', 'geraet');",
@@ -996,12 +1000,14 @@ describe('Nr. 140 Teil 1: feste Codes der Lesefehler', () => {
         "fehler|'der Token steht nicht (mehr) auf der Kette -- eingeloest oder tot'|'kette'",
         "fehler|'der Token steht noch auf der Kette -- erst einloesen'|'reihenfolge'",
         "fehler|'die Basen sind an andere Validatoren verschluesselt als angegeben'|'eingabe'",
+        "fehler|'die Kette kennt dieses Pfand nicht mehr'|'kette'",
         "fehler|'eine Annahmestelle hat schon angemeldet -- erst ihr Urteil abwarten'|'kette'",
         "fehler|'erst eine Bestellung anlegen'|'reihenfolge'",
         "fehler|'es gibt schon eine Bestellung -- erst abholen oder vergessen'|'reihenfolge'",
         "fehler|'es gibt schon einen anderen angenommenen Token'|'reihenfolge'",
         "fehler|'es gibt schon einen angenommenen Token -- erst einloesen'|'reihenfolge'",
         "fehler|'kein Schluessel der Inhaberin im Geraet'|'kein_schluessel'",
+        "fehler|'keine Ablage fuer das Pfand'|'geraet'",
         "fehler|'keine Ablage fuer die Chiffrate'|'geraet'",
         "fehler|'n oder v'|'eingabe'",
         "fehler|'n zu gross fuer den Speicher dieses Geraets'|'eingabe'",

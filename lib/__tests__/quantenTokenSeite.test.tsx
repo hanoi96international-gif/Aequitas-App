@@ -87,15 +87,15 @@ jest.mock('@/lib/quantenSInhaberin', () => {
     vergessen: (...a: any[]) => (mockVergessen as any)(...a),
     // P3/P5b: Pfand der Inhaberin.
     pfandVorBindung: (...a: any[]) => (mockPfandVor as any)(...a),
-    stand: (...a: any[]) => (mockStand as any)(...a),
-    ipfandZurueck: (...a: any[]) => (mockIPfandZurueck as any)(...a),
+    pfaenderHolen: (...a: any[]) => (mockPfaender as any)(...a),
+    pfandHolen: (...a: any[]) => (mockPfandHolen as any)(...a),
   };
   return new Proxy(ersatz, { get: (z, k: string) => (k in z ? z[k] : echt[k]) });
 });
 const mockVergessen = jest.fn(async (_u: any, _opt?: { verlorenAufraeumen?: boolean }) => {});
 const mockPfandVor = jest.fn(async (_u: any): Promise<any> => ({ noetig: false, betrag: 0 }));
-const mockStand = jest.fn(async (_u: any, _k: string): Promise<any> => null);
-const mockIPfandZurueck = jest.fn(async (_u: any, _k: string) => {});
+const mockPfaender = jest.fn(async (_u: any): Promise<any> => ({ geholt: [], offen: [] }));
+const mockPfandHolen = jest.fn(async (_u: any, _k: string) => {});
 
 jest.mock('@/lib/quantenSStelle', () => ({
   ...jest.requireActual('@/lib/quantenSStelle'),
@@ -517,16 +517,27 @@ test('Pfand der Inhaberin (P5b): vor der Bindung genannt, nur nach Bestaetigung;
   root = await zeigen();
   await act(async () => knoepfe(root, 'node.qtStelle')[0].props.onPress());
   expect(mockEinloesen.mock.calls[0][3]).toBeUndefined();
-  // Pfand liegt: Frist noch offen -> nur Anzeige; vorbei -> Rueckgabe mit K.
-  mockStand.mockResolvedValue({ k: K, pfand_inhaberin: 10_000_000, pfand_inhaberin_zurueck_nach: Math.floor(Date.now() / 1000) + 3600 });
+  // Pfaender liegen: Frist noch offen -> nur Anzeige; vorbei -> auch von Hand, mit K.
+  const offen = (k: string, nach: number) => ({ k, betrag: 10_000_000, nach, zuletzt: 1, leer: 0, geholt: false });
+  mockPfaender.mockResolvedValue({ geholt: [], offen: [offen(K, 0), offen('c1'.repeat(32), Math.floor(Date.now() / 1000) + 3600)] });
   root = await zeigen();
-  expect(texte(root)).toContain('node.qtPfandTitel');
+  expect(texte(root)).toEqual(expect.arrayContaining(['node.qtPfandTitel', 'node.qtPfandLaeuft', 'node.qtPfandNach']));
+  expect(texte(root)).not.toContain('node.qtPfandZurueckOk');
   expect(knoepfe(root, 'node.qtPfandZurueckBtn').length).toBe(0);
-  mockStand.mockResolvedValue({ k: K, pfand_inhaberin: 10_000_000, pfand_inhaberin_zurueck_nach: 1000 });
+  mockPfaender.mockResolvedValue({ geholt: [], offen: [offen(K, 1000)] });
   root = await zeigen();
   await act(async () => knoepfe(root, 'node.qtPfandZurueckBtn')[0].props.onPress());
-  expect(mockIPfandZurueck.mock.calls[0][1]).toBe(K);
-  mockStand.mockResolvedValue(null);
+  expect(mockPfandHolen.mock.calls[0][1]).toBe(K);
+  // Von allein zurueckgeholt: Die Seite sagt es, auch ohne Token im Geraet.
+  mockZustand.mockResolvedValue(null);
+  mockPfaender.mockResolvedValue({ geholt: [K], offen: [] });
+  root = await zeigen();
+  expect(texte(root)).toEqual(expect.arrayContaining(['node.qtPfandTitel', 'node.qtPfandZurueckOk']));
+  // Nicht lesbar: kein Pfand, und die Seite bleibt benutzbar.
+  mockPfaender.mockRejectedValue(new Error('Ablage'));
+  root = await zeigen();
+  expect(texte(root)).not.toContain('node.qtPfandTitel');
+  mockPfaender.mockResolvedValue({ geholt: [], offen: [] });
   mockPfandVor.mockResolvedValue({ noetig: false, betrag: 0 });
 });
 
@@ -572,7 +583,8 @@ describe('Nr. 138: Zustand nicht lesbar', () => {
     expect(texte(root)).not.toContain('node.qtSchritt1');
     expect(knoepfe(root, 'node.qtAnlegen').length).toBe(0);
     expect(mockBestellung).not.toHaveBeenCalled();
-    expect(mockStand).not.toHaveBeenCalled();
+    // Pfaender frueherer Token haengen nicht an diesem Zustand (Nr. 224).
+    expect(mockPfaender).toHaveBeenCalled();
   });
 
   test('Missbrauch: Vergessen ohne lesbaren Zustand nur nach eigener Rückfrage; Abbrechen löscht nichts', async () => {
@@ -639,10 +651,10 @@ describe('Nr. 138: Zustand nicht lesbar', () => {
     expect(knoepfe(root, 'node.qtVergessen').length).toBe(1);
   });
 
-  test('Netzfehler beim Stand: der Token bleibt stehen, nur kein Pfand', async () => {
+  test('Netzfehler bei den Pfändern: der Token bleibt stehen, nur kein Pfand', async () => {
     const K = 'ab'.repeat(32);
     mockZustand.mockResolvedValue({ n: 10, v: 2, k: K, stellen: ['0x1', '0x2'], gebunden: false });
-    mockStand.mockRejectedValueOnce(new Error('Netz'));
+    mockPfaender.mockRejectedValueOnce(new Error('Netz'));
     const root = await zeigen();
     expect(texte(root)).toContain('node.qtToken');
     expect(texte(root)).toContain('node.qtSchritt3');

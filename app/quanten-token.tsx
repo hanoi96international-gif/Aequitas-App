@@ -9,10 +9,10 @@ import {
   abholen,
   bestellungAnzeigen,
   einloesen,
-  ipfandZurueck,
   neu,
+  pfaenderHolen,
+  pfandHolen,
   pfandVorBindung,
-  stand,
   neuWegB,
   standardUmgebung,
   stelleLesen,
@@ -23,6 +23,7 @@ import {
   SCHLUESSEL_WEG,
 } from '@/lib/quantenSInhaberin';
 import { QuantenSFehler, type Bestellung, type QuantenSArt, type QuantenSCode } from '@/lib/quantenS';
+import type { PfandEintrag } from '@/lib/quantenSPfandListe';
 import { paketAbholen, type PaketWarten } from '@/lib/quantenSInhaberinPaket';
 import { annahmeWegBStand, annehmenWegB, istWegBVorlage, oeffnungenAnfordern, oeffnungenSammeln } from '@/lib/quantenSStelleWegB';
 import { annehmenAlsStelle, stelleKennung, stelleSchluesselHolen, validatorKennung, type AnnahmeErgebnis, type AnnahmeSchritt } from '@/lib/quantenSStelle';
@@ -128,8 +129,9 @@ export default function QuantenToken() {
   const [annahmeB, setAnnahmeB] = useState<{ k: string; b: 0 | 1; v: number } | null>(null);
   const [fehlenB, setFehlenB] = useState<number[] | null>(null);
   const [scanB, setScanB] = useState(false);
-  // P3/P5b: Pfand der Inhaberin auf der Kette (nach dem Ende zurueckholbar).
-  const [pfandI, setPfandI] = useState<{ k: string; betrag: number; nach?: number } | null>(null);
+  // P3/P5b: Pfaender der Inhaberin, die noch auf der Kette liegen (auch zu Token, die nicht mehr im Geraet sind).
+  const [pfaender, setPfaender] = useState<PfandEintrag[]>([]);
+  const [pfandGeholt, setPfandGeholt] = useState(false);
   // P5c: Nachweise einer Faelschung, die diese Stelle fuehren kann (null = noch nicht geprueft).
   const [nachweise, setNachweise] = useState<{ k: string; lage: NachweisLage }[] | null>(null);
 
@@ -159,25 +161,20 @@ export default function QuantenToken() {
     } else {
       setBestellungFehler(null);
     }
-    // Pfand der Inhaberin: nur zur Anzeige und fuer den Knopf "zurueckholen";
-    // die Kette prueft Frist und Empfaenger selbst. Ist der Stand nicht zu
-    // lesen, zeigt die Seite kein Pfand.
-    try {
-      const st = z?.k ? await stand(u, z.k) : null;
-      const betrag = st?.pfand_inhaberin;
-      const nach = st?.pfand_inhaberin_zurueck_nach;
-      setPfandI(
-        z?.k && typeof betrag === 'number' && Number.isSafeInteger(betrag) && betrag > 0
-          ? { k: z.k, betrag, ...(typeof nach === 'number' && Number.isSafeInteger(nach) ? { nach } : {}) }
-          : null,
-      );
-    } catch {
-      setPfandI(null);
-    }
     try {
       setAnnahmeB(await annahmeWegBStand(u));
     } catch {
       setAnnahmeB(null);
+    }
+    // Pfaender der Inhaberin: Was faellig ist, holt pfaenderHolen von allein
+    // zurueck; die Kette prueft Frist und Empfaenger selbst. Ist die Liste nicht
+    // zu lesen, zeigt die Seite kein Pfand.
+    try {
+      const { geholt, offen } = await pfaenderHolen(u);
+      setPfaender(offen);
+      if (geholt.length > 0) setPfandGeholt(true);
+    } catch {
+      setPfaender([]);
     }
   }, [u]);
   useFocusEffect(useCallback(() => void laden(), [laden]));
@@ -267,11 +264,11 @@ export default function QuantenToken() {
       );
       setVorlage(vl);
     });
-  const pfandZurueckholen = () =>
+  // Von Hand, wenn es von allein nicht ging: Die Meldung nennt dann den Grund.
+  const pfandZurueckholen = (kPfand: string) =>
     schritt('ipfand', async () => {
-      if (!pfandI) return;
-      await ipfandZurueck(u, pfandI.k);
-      setMeldung({ ok: true, text: t('node.qtPfandZurueckOk') });
+      await pfandHolen(u, kPfand);
+      setPfandGeholt(true);
     });
   // Eingabehilfen: der Validator-Dienst des eigenen Knotens (C1) und das eigene Konto.
   const c1 = (ziel: 'stelle0' | 'validatoren' | 'stelleValidatoren') =>
@@ -545,19 +542,24 @@ export default function QuantenToken() {
           </View>
         ) : null}
 
-        {pfandI ? (
+        {pfaender.length > 0 || pfandGeholt ? (
           <View style={S.card}>
             <Text style={S.title}>{t('node.qtPfandTitel')}</Text>
-            <Text style={S.body}>
-              {pfandI.nach === undefined
-                ? t('node.qtPfandLaeuft').replace('{aeq}', aeq(pfandI.betrag))
-                : t('node.qtPfandNach').replace('{aeq}', aeq(pfandI.betrag)).replace('{datum}', new Date(pfandI.nach * 1000).toLocaleString())}
-            </Text>
-            {pfandI.nach !== undefined && Date.now() / 1000 > pfandI.nach ? (
-              <TouchableOpacity style={[S.btn, beschaeftigt && { opacity: 0.5 }]} disabled={beschaeftigt} onPress={pfandZurueckholen} activeOpacity={0.85} accessibilityRole="button">
-                {laeuft === 'ipfand' ? <ActivityIndicator color="#fff" /> : <Text style={S.btnText}>{t('node.qtPfandZurueckBtn')}</Text>}
-              </TouchableOpacity>
-            ) : null}
+            {pfandGeholt ? <Text style={S.body}>{t('node.qtPfandZurueckOk')}</Text> : null}
+            {pfaender.map((p) => (
+              <View key={p.k}>
+                <Text style={S.body}>
+                  {p.nach === 0
+                    ? t('node.qtPfandLaeuft').replace('{aeq}', aeq(p.betrag))
+                    : t('node.qtPfandNach').replace('{aeq}', aeq(p.betrag)).replace('{datum}', new Date(p.nach * 1000).toLocaleString())}
+                </Text>
+                {p.nach > 0 && Date.now() / 1000 > p.nach ? (
+                  <TouchableOpacity style={[S.btn, beschaeftigt && { opacity: 0.5 }]} disabled={beschaeftigt} onPress={() => pfandZurueckholen(p.k)} activeOpacity={0.85} accessibilityRole="button">
+                    {laeuft === 'ipfand' ? <ActivityIndicator color="#fff" /> : <Text style={S.btnText}>{t('node.qtPfandZurueckBtn')}</Text>}
+                  </TouchableOpacity>
+                ) : null}
+              </View>
+            ))}
           </View>
         ) : null}
 
