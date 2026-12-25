@@ -827,6 +827,9 @@ describe('Nr. 140 Teil 1: feste Codes der Lesefehler', () => {
         // Nr. 224: die Liste der Pfaender.
         "lib/quantenSPfandListe.ts|import { QuantenSFehler, type QuantenSArt } from './quantenS';",
         'lib/quantenSPfandListe.ts|function fehler(text: string, art: QuantenSArt): never {',
+        // QA3b Teil 2: die Zahlung.
+        "lib/quantenSZahlung.ts|import { QuantenSFehler, adresseVon, pubVon, unterschreiben, unterschriftVon, vorlageText, type QuantenSArt } from './quantenS';",
+        'lib/quantenSZahlung.ts|function fehler(text: string, art: QuantenSArt): never {',
       ].sort(),
     );
     // Nur der Konstruktor von QuantenSFehler setzt art und code. Die zwei
@@ -867,6 +870,7 @@ describe('Nr. 140 Teil 1: feste Codes der Lesefehler', () => {
         "lib/quantenSDienstAusgabe.ts|if (!STAENDE.includes(z.stand)) throw new AusgabeVerloren('Ausgabe im Geraet unlesbar', 'geraet');",
         'lib/quantenSEingang.ts|throw new QuantenSFehler(text, art);',
         'lib/quantenSPfandListe.ts|throw new QuantenSFehler(text, art);',
+        'lib/quantenSZahlung.ts|throw new QuantenSFehler(text, art);',
         "lib/quantenSDienstAusgabe.ts|if (Math.floor(u.jetzt() / 1000) > z.zeit! + AUFTRAG_ALT - SENDEN_RESERVE) throw new AusgabeGescheitert('die Ausgabezeit ist abgelaufen, es ist nichts gebunden', 'kette');",
         "lib/quantenSDienstAusgabe.ts|throw new AusgabeGescheitert(fehlerMeldung(f) || 'Antworten nicht auswertbar', 'pruefung');",
         "lib/quantenSDienstAusgabe.ts|throw new AusgabeVerloren('Ausgabe im Geraet beschaedigt (Anker)', 'geraet');",
@@ -895,6 +899,7 @@ describe('Nr. 140 Teil 1: feste Codes der Lesefehler', () => {
         'lib/quantenSDienstAusgabe.ts|export class AusgabeGescheitert extends QuantenSFehler {}',
         'lib/quantenSDienstAusgabe.ts|export class TokenAufKette extends QuantenSFehler {',
         'lib/quantenSDienstAusgabe.ts|export class AusgabeVerloren extends QuantenSFehler {}',
+        'lib/quantenSZahlung.ts|export class ZahlungVerloren extends QuantenSFehler {}',
         'lib/quantenSAusgeber.ts|export class AbweisungFehler extends QuantenSFehler {',
         'lib/quantenSAutomatik.ts|export class WalletGesperrt extends QuantenSFehler {',
         // Nr. 140 N2: nur als Typ, die gesammelten Gruende der Validatoren.

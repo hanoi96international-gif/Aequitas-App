@@ -60,7 +60,8 @@ import { pfaenderLesen, pfandMerken, pfandSetzen, type PfandEintrag } from './qu
 import { bestellungenLesen } from './quantenSPraepAuftrag';
 import { REGISTER_MAX, holePfaenderAb, registerLesen, sigNormal } from './quantenSPraeparator';
 
-const SCHLUESSEL = 'aequitas.quantenS.inhaberin.schluessel';
+/** Der geheime Schluessel der Inhaberin; er liegt nur im sicheren Speicher. */
+export const SCHLUESSEL = 'aequitas.quantenS.inhaberin.schluessel';
 /** Anker einer laufenden Ausgabe ueber den Validator-Dienst (quantenSDienstAusgabe.ts); solange er steht, loescht vergessen die Bestellung nicht. */
 export const AUSGABE_ANKER = 'aequitas.quantenS.ausgabe.anker';
 /** Schluessel der Annahmestelle, wenn das Geraet keine eigene Wallet hat (quantenSStelle.ts). */

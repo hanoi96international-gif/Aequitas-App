@@ -372,7 +372,8 @@ function rahmenAus(z: AusgabeZustand): { r: Rahmen; a: AusgeberZustand } {
   return { r, a };
 }
 
-async function schluesselVon(w: AusgabeWege, ausgeber: string): Promise<string> {
+/** Der Schluessel der Menschen-Wallet; wirft, wenn es nicht (mehr) die von `ausgeber` ist. */
+export async function schluesselVon(w: { wallet: WalletSchluessel }, ausgeber: string): Promise<string> {
   const s = schluesselAus((await w.wallet.entsperren()).privateKey);
   if (adresseVon(s) !== ausgeber) fehler('die Wallet ist nicht die, mit der die Ausgabe begonnen hat', 'reihenfolge');
   return s;
@@ -646,11 +647,13 @@ async function aufKette(u: Umgebung, z: AusgabeZustand): Promise<boolean> {
   return true;
 }
 
-/** Kann die Ausgabe nicht mehr in einen Block kommen (NICHT_MEHR)? Nur wenn die Uhr des Geraets und die des Knotens es sagen: Eine verstellte Uhr allein gibt nichts frei. */
-async function nichtMehr(u: Umgebung, z: AusgabeZustand): Promise<boolean> {
-  const bis = z.zeit! + NICHT_MEHR;
+/** Ist die Zeit `bis` (Sekunden) vorbei? Nur wenn die Uhr des Geraets und die des Knotens es sagen: Eine verstellte Uhr allein gibt nichts frei. */
+export async function vorbei(u: Umgebung, bis: number): Promise<boolean> {
   return Math.floor(u.jetzt() / 1000) > bis && (await registerStand(u)).zeit > bis;
 }
+
+/** Kann die Ausgabe nicht mehr in einen Block kommen (NICHT_MEHR)? */
+const nichtMehr = (u: Umgebung, z: AusgabeZustand): Promise<boolean> => vorbei(u, z.zeit! + NICHT_MEHR);
 
 /** Von Hand schon abgeholt (oder die App endete vor dem Aufraeumen)? Dann ist die Ausgabe fertig, auch wenn der Token inzwischen eingeloest ist. */
 async function schonAbgeholt(u: Umgebung, z: AusgabeZustand): Promise<boolean> {
