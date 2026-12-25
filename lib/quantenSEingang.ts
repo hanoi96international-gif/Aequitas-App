@@ -6,10 +6,13 @@
 // schickt sie als Huelle der Art `vorlage` (lib/quantenSHuelle.ts) an die
 // Wallet der empfangenden Person: nur sie kann die Huelle oeffnen.
 //
-// Auf dem anderen Geraet liest runde() (lib/quantenSPraepAblauf.ts) den Kasten
-// und gibt jede Huelle dieser Art hierher. vorlageAufnehmen legt die Vorlage in
-// den EINGANG im Geraet, bevor runde() den Brief quittiert. Einloesen tut sie
-// erst ein spaeterer Schritt (annehmenAlsStelle in lib/quantenSStelle.ts).
+// Auf dem anderen Geraet lesen zwei Stellen den Kasten der Wallet: runde()
+// (lib/quantenSPraepAblauf.ts) und oeffnungenSammeln (lib/quantenSStelleWegB.ts).
+// Beide geben jede Huelle dieser Art hierher (vorlagenAufnehmen), BEVOR sie ihre
+// Liste der erledigten Huellen sichern: Endet die App dazwischen, kommt derselbe
+// Brief noch einmal, und die zweite Aufnahme aendert nichts. Einloesen tut die
+// Vorlage im EINGANG erst ein spaeterer Schritt (annehmenAlsStelle in
+// lib/quantenSStelle.ts).
 //
 // Hier wird nur die Form geprueft. Ob der Token auf der Kette steht, ob diese
 // Wallet seine Annahmestelle ist und ob die Inhaberin unterschrieben hat, prueft
@@ -18,18 +21,22 @@
 //
 // GRENZEN: Jeder registrierte Mensch darf Briefe schicken, auch falsche. Der
 // Eingang nimmt hoechstens EINGANG_MAX Vorlagen und je Absender hoechstens
-// EINGANG_JE_ABSENDER, jede hoechstens N_MAX Bits. So fuellt ihn ein Absender
-// nicht allein. K steht oeffentlich auf der Kette; darum zaehlt der Eintrag je
-// Absender UND K, und eine fremde Vorlage zu demselben K verdraengt die echte
-// nicht. Ist der Eingang voll, wird abgelehnt, nie etwas verdraengt; der
-// Absender schickt seine Vorlage spaeter noch einmal.
+// EINGANG_JE_ABSENDER, jede hoechstens N_MAX Bits, zusammen hoechstens
+// EINGANG_TEXT_MAX Zeichen (geprueft vor dem Schreiben und beim Lesen). So fuellt
+// ihn ein Absender nicht allein. Dass ein Absender ein registrierter Mensch ist,
+// prueft nur der Knoten beim Ablegen; die Huelle belegt nur seinen Schluessel.
+// Ein unehrlicher Knoten kann den Eingang darum mit erfundenen Absendern fuellen,
+// verdraengen kann er nichts. K steht oeffentlich auf der Kette; darum zaehlt der
+// Eintrag je Empfaenger, Absender UND K, und eine fremde Vorlage zu demselben K
+// verdraengt die echte nicht. Ist der Eingang voll, wird abgelehnt, nie etwas
+// verdraengt; der Absender schickt seine Vorlage spaeter noch einmal.
 //
 // Geheim ist die Vorlage nicht: Einloesen kann sie nur die Annahmestelle, deren
 // Adresse bei der Ausgabe des Tokens steht. Sie liegt darum in der Ablage.
 
 import { ethers } from 'ethers';
 import { ablegen } from './briefkasten';
-import { N_MAX, QuantenSFehler, adresseVon, unterschreiben, type QuantenSArt } from './quantenS';
+import { N_MAX, QuantenSFehler, adresseVon, fehlerMeldung, kanonisch, unterschreiben, type QuantenSArt } from './quantenS';
 import { einpacken, type Nachricht } from './quantenSHuelle';
 import type { Speicher, Vorlage } from './quantenSInhaberin';
 import type { Empfaenger, Zufall } from './quantenSPraeparieren';
@@ -40,7 +47,8 @@ export const EINGANG_MAX = 32;
 export const EINGANG_JE_ABSENDER = 2;
 /** Zeichen einer Vorlage als Text: N_MAX Bits, dazu K, Unterschrift und in Weg B die Gelosten. */
 export const VORLAGE_TEXT_MAX = N_MAX + 4096;
-const EINGANG_TEXT_MAX = EINGANG_MAX * (VORLAGE_TEXT_MAX + 512);
+/** Der ganze Eingang als Text: je Eintrag die Vorlage (ihre Anfuehrungszeichen zaehlen dort doppelt) und die uebrigen Felder. */
+export const EINGANG_TEXT_MAX = EINGANG_MAX * (VORLAGE_TEXT_MAX + 1024);
 
 const ADRESSE = /^0x[0-9a-f]{40}$/;
 
@@ -49,6 +57,8 @@ function fehler(text: string, art: QuantenSArt): never {
 }
 
 export interface EingangEintrag {
+  /** eigene Wallet, an die die Huelle ging; nach einem Wechsel der Wallet liegen hier auch die der frueheren */
+  an: string;
   /** Wallet, die die Huelle unterschrieben hat (geprueft beim Oeffnen der Huelle) */
   von: string;
   /** Sekunden, wann dieses Geraet sie aufgenommen hat */
@@ -64,6 +74,7 @@ function vorlageText(text: string): { text: string; vorlage: Vorlage } {
   if (text.length > VORLAGE_TEXT_MAX) fehler('Vorlage zu gross', 'eingabe');
   const v = vorlageLesen(text);
   if (v.x.length > N_MAX) fehler('Vorlage: zu viele Stellen', 'eingabe');
+  if (!kanonisch(v.vorlage)) fehler('Vorlage: Unterschrift', 'eingabe');
   const { k, b, x, vorlage, validatoren } = v;
   return { text: JSON.stringify(validatoren ? { k, b, x, vorlage, validatoren } : { k, b, x, vorlage }), vorlage: v };
 }
@@ -86,18 +97,18 @@ export async function eingangLesen(ablage: Speicher): Promise<EingangEintrag[]> 
   const gesehen = new Set<string>();
   return (o as unknown[]).map((e) => {
     const x = (e && typeof e === 'object' && !Array.isArray(e) ? e : {}) as Record<string, unknown>;
-    if (Object.keys(x).sort().join(',') !== 'k,von,vorlage,zeit') fehler('Eingang beschaedigt', 'geraet');
-    if (typeof x.von !== 'string' || !ADRESSE.test(x.von) || !Number.isSafeInteger(x.zeit) || (x.zeit as number) <= 0 || typeof x.vorlage !== 'string') fehler('Eingang beschaedigt', 'geraet');
+    if (Object.keys(x).sort().join(',') !== 'an,k,von,vorlage,zeit') fehler('Eingang beschaedigt', 'geraet');
+    if (typeof x.an !== 'string' || !ADRESSE.test(x.an) || typeof x.von !== 'string' || !ADRESSE.test(x.von) || !Number.isSafeInteger(x.zeit) || (x.zeit as number) <= 0 || typeof x.vorlage !== 'string') fehler('Eingang beschaedigt', 'geraet');
     let k: string;
     try {
       k = vorlageText(x.vorlage as string).vorlage.k;
     } catch {
       fehler('Eingang beschaedigt', 'geraet');
     }
-    const schl = `${x.von as string}|${k}`;
+    const schl = `${x.an}|${x.von}|${k}`;
     if (k !== x.k || gesehen.has(schl)) fehler('Eingang beschaedigt', 'geraet');
     gesehen.add(schl);
-    return { von: x.von as string, zeit: x.zeit as number, vorlage: x.vorlage as string, k };
+    return { an: x.an, von: x.von, zeit: x.zeit as number, vorlage: x.vorlage as string, k };
   });
 }
 
@@ -114,12 +125,14 @@ function nacheinander<T>(f: () => Promise<T>): Promise<T> {
 }
 
 /**
- * Eine Huelle der Art `vorlage` in den Eingang legen. 'wiederholt' = dieselbe
- * Vorlage desselben Absenders liegt schon da. Schickt er zu demselben Token
- * eine andere, gilt die neue (es ist sein eigener Platz).
+ * Eine Huelle der Art `vorlage`, die an die eigene Wallet `an` ging, in den
+ * Eingang legen. 'wiederholt' = dieselbe Vorlage desselben Absenders liegt schon
+ * da. Schickt er zu demselben Token eine andere, gilt die neue (es ist sein
+ * eigener Platz).
  */
-export async function vorlageAufnehmen(u: { ablage: Speicher; jetzt: () => number }, m: Nachricht): Promise<{ k: string; art: 'neu' | 'wiederholt' }> {
+export async function vorlageAufnehmen(u: { ablage: Speicher; jetzt: () => number }, an: string, m: Nachricht): Promise<{ k: string; art: 'neu' | 'wiederholt' }> {
   if (m.art !== 'vorlage') fehler('keine Vorlage', 'eingabe');
+  if (!ADRESSE.test(an)) fehler('eigene Adresse', 'eingabe');
   let roh: string;
   try {
     roh = ethers.toUtf8String(m.nutzlast);
@@ -130,22 +143,52 @@ export async function vorlageAufnehmen(u: { ablage: Speicher; jetzt: () => numbe
   const { k } = vorlage;
   return nacheinander(async () => {
     const da = await eingangLesen(u.ablage);
-    const alt = da.find((e) => e.von === m.von && e.k === k);
+    const alt = da.find((e) => e.an === an && e.von === m.von && e.k === k);
     if (alt?.vorlage === text) return { k, art: 'wiederholt' };
     const rest = da.filter((e) => e !== alt);
     if (rest.length >= EINGANG_MAX) fehler('Eingang voll', 'reihenfolge');
-    if (rest.filter((e) => e.von === m.von).length >= EINGANG_JE_ABSENDER) fehler('Eingang: zu viele Vorlagen dieses Absenders', 'reihenfolge');
-    rest.push({ von: m.von, zeit: Math.floor(u.jetzt() / 1000), vorlage: text, k });
-    await u.ablage.schreiben(EINGANG, JSON.stringify(rest), false);
+    if (rest.filter((e) => e.an === an && e.von === m.von).length >= EINGANG_JE_ABSENDER) fehler('Eingang: zu viele Vorlagen dieses Absenders', 'reihenfolge');
+    rest.push({ an, von: m.von, zeit: Math.floor(u.jetzt() / 1000), vorlage: text, k });
+    const neu = JSON.stringify(rest);
+    // Was eingangLesen nicht mehr annimmt, darf nie geschrieben werden: Sonst waeren auch die uebrigen Eintraege verloren.
+    if (neu.length > EINGANG_TEXT_MAX) fehler('Eingang voll', 'reihenfolge');
+    await u.ablage.schreiben(EINGANG, neu, false);
     return { k, art: 'neu' };
   });
 }
 
+/**
+ * Die Vorlagen unter den fertigen Nachrichten eines Kastens aufnehmen; andere
+ * Arten uebergeht es. Aufrufen, BEVOR die Liste der erledigten Huellen gesichert
+ * und quittiert wird. Eine Vorlage, die der Eingang ablehnt, steht mit dem Grund
+ * in `abgelehnt`. Wirft die Ablage selbst, wirft es auch: Dann ist nichts
+ * erledigt, und der Brief kommt wieder.
+ */
+export async function vorlagenAufnehmen(
+  u: { ablage: Speicher; jetzt: () => number },
+  an: string,
+  fertig: Nachricht[],
+): Promise<{ neu: { k: string; von: string }[]; wiederholt: string[]; abgelehnt: string[] }> {
+  const aus = { neu: [] as { k: string; von: string }[], wiederholt: [] as string[], abgelehnt: [] as string[] };
+  for (const m of fertig) {
+    if (m.art !== 'vorlage') continue;
+    try {
+      const r = await vorlageAufnehmen(u, an, m);
+      if (r.art === 'neu') aus.neu.push({ k: r.k, von: m.von });
+      else aus.wiederholt.push(r.k);
+    } catch (e) {
+      if (!(e instanceof QuantenSFehler)) throw e;
+      aus.abgelehnt.push(fehlerMeldung(e).slice(0, 200));
+    }
+  }
+  return aus;
+}
+
 /** Einen erledigten Eintrag entfernen (eingeloest, tot oder nachweislich falsch). */
-export async function eingangEntfernen(ablage: Speicher, von: string, k: string): Promise<void> {
+export async function eingangEntfernen(ablage: Speicher, an: string, von: string, k: string): Promise<void> {
   await nacheinander(async () => {
     const da = await eingangLesen(ablage);
-    const rest = da.filter((e) => !(e.von === von && e.k === k));
+    const rest = da.filter((e) => !(e.an === an && e.von === von && e.k === k));
     if (rest.length !== da.length) await ablage.schreiben(EINGANG, JSON.stringify(rest), false);
   });
 }

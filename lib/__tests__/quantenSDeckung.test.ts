@@ -89,12 +89,28 @@ describe('deckungPlanen', () => {
   test('die Gebuehr kommt obendrauf und muss im Tresor liegen', async () => {
     const gut = await deckungPlanen(wege({ wallet: 0.5105, tresor: 10.01, konto: MIT_GEBUEHR }).w, WALLET, D);
     expect(gut.ausTresor).toMatchObject({ mikro: 10_000_000, gebuehr: 10_000 });
-    expect((await grund(deckungPlanen(wege({ wallet: 0.5105, tresor: 10.009999, konto: MIT_GEBUEHR }).w, WALLET, D))).art).toBe('kette');
+    expect((await grund(deckungPlanen(wege({ wallet: 0.5, tresor: 10.009999, konto: MIT_GEBUEHR }).w, WALLET, D))).art).toBe('kette');
   });
 
   test('reicht beides zusammen nicht oder gibt es keinen Tresor: kein Plan', async () => {
-    expect((await grund(deckungPlanen(wege({ wallet: 1, tresor: 9.510499 }).w, WALLET, D))).art).toBe('kette');
+    expect((await grund(deckungPlanen(wege({ wallet: 1, tresor: 9.499999 }).w, WALLET, D))).art).toBe('kette');
     expect((await grund(deckungPlanen(wege({ wallet: 1, tresor: 100, adresse: null }).w, WALLET, D))).art).toBe('kette');
+  });
+
+  // N1 der Pruefung von #247
+  test('die Reserve ist keine Bedingung: Fehlt nur sie, geht es ohne sie', async () => {
+    const bedarf = { ausgeber: WALLET, deckung: D, bedarf: BEDARF };
+    // Kein Tresor, oder er gibt sie nicht her: Der Plan nimmt, was da ist.
+    for (const o of [{ wallet: 10.5, adresse: null }, { wallet: 10.5, tresor: 0.010499 }, { wallet: 10.505, tresor: 0 }]) {
+      expect(await deckungPlanen(wege(o).w, WALLET, D)).toEqual({ ...bedarf, ziel: o.wallet * 1_000_000, ausTresor: null });
+    }
+    expect((await deckungPlanen(wege({ wallet: 10.5, tresor: 0.0105 }).w, WALLET, D)).ausTresor?.mikro).toBe(10_500);
+    // Der Tresor reicht genau bis zum Bedarf, auch mit Gebuehr.
+    expect(await deckungPlanen(wege({ wallet: 1, tresor: 9.5 }).w, WALLET, D)).toMatchObject({ ...bedarf, ziel: BEDARF, ausTresor: { mikro: 9_500_000 } });
+    expect(await deckungPlanen(wege({ wallet: 0.5, tresor: 10.01, konto: MIT_GEBUEHR }).w, WALLET, D)).toMatchObject({ ziel: BEDARF, ausTresor: { mikro: 10_000_000, gebuehr: 10_000 } });
+    // Ein Mikro-AEQ unter dem Bedarf bleibt zu wenig.
+    expect((await grund(deckungPlanen(wege({ wallet: 10.499999, adresse: null }).w, WALLET, D))).art).toBe('kette');
+    expect((await grund(deckungPlanen(wege({ wallet: 10.499999, tresor: 0 }).w, WALLET, D))).art).toBe('kette');
   });
 
   test('unlesbare Auskunft: kein Plan, auch wenn der Tresor voll waere', async () => {
@@ -132,7 +148,8 @@ describe('deckungAbwarten', () => {
   const plan = { ausgeber: WALLET, deckung: D, bedarf: BEDARF, ziel: ZIEL, ausTresor: null };
 
   test('wartet, bis es reicht; ein Lesefehler dazwischen beendet nichts', async () => {
-    const staende: (number | null)[] = [5, null, 10.510499, 10.5105];
+    // Es wartet auf den Bedarf, nicht auf die Reserve (N2 der Pruefung von #247).
+    const staende: (number | null)[] = [5, null, 10.499999, 10.5];
     const pausen: number[] = [];
     const w: DeckungWege = { ...wege().w, guthaben: async () => staende.shift()! };
     expect(await deckungAbwarten(w, plan, async (ms) => void pausen.push(ms))).toBe(true);

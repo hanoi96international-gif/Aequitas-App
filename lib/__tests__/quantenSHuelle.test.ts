@@ -89,6 +89,14 @@ describe('einpacken und öffnen', () => {
     expect(briefe[0].length / 2).toBeLessThanOrEqual(INHALT_MAX);
   });
 
+  // Eine Vorlage (Bezahlen) passt in einen Brief. Mehrteilig hielte eine unfertige das Quittieren auf.
+  it('eine Vorlage hat genau einen Teil: beim Einpacken und beim Öffnen', () => {
+    const [ganz] = einpacken(A, an(B), 'vorlage', nutzlast(TEIL_NUTZLAST), JETZT, festerZufall('v'));
+    expect(oeffnen(B, ganz, JETZT)).toMatchObject({ art: 'vorlage', teile: 1 });
+    expect(() => einpacken(A, an(B), 'vorlage', nutzlast(TEIL_NUTZLAST + 1), JETZT, festerZufall('v'))).toThrow('höchstens');
+    expect(() => oeffnen(B, handHuelle(A, pubVon(B), { art: 'vorlage', teile: 2, nutzlast: 'ab'.repeat(TEIL_NUTZLAST) }), JETZT)).toThrow('Hülle: Teil');
+  });
+
   it('packt nicht ein: leer, zu groß, unbekannte Art, falscher Schlüssel des Empfängers', () => {
     expect(() => einpacken(A, an(B), 'antwort', new Uint8Array(0), JETZT, festerZufall('d'))).toThrow('leer');
     expect(() => einpacken(A, an(B), 'antwort', new Uint8Array(TEILE_MAX * TEIL_NUTZLAST + 1), JETZT, festerZufall('d'))).toThrow('höchstens');

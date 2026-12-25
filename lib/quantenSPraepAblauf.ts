@@ -19,15 +19,18 @@
 //   5. Quittieren nur bis zum letzten Brief, VOR dem alles erledigt ist: ein Teil
 //      einer noch unvollständigen Nachricht wird nie gelöscht.
 //
-// Die Runde ist der EINZIGE Leser des Kastens einer Wallet: Präparatorin und
-// Ausgeber (B4b-4c-2c) teilen sich die Menschen-Wallet und damit den Kasten,
-// ebenso die Person, die bezahlt wird (QA3b).
-// Darum verteilt sie nach Art -- `antwort` an den Ausgeber
+// Präparatorin und Ausgeber (B4b-4c-2c) teilen sich die Menschen-Wallet und
+// damit den Kasten, ebenso die Person, die bezahlt wird (QA3b). Die Runde ist
+// für sie alle der eine Leser; darum verteilt sie nach Art -- `antwort` an den Ausgeber
 // (lib/quantenSAusgeberRunde.ts, antwortAufnehmen sichert vor dem Quittieren),
 // `bestaetigung` mit genau {k, x, sig} an den Ausgeber (bestaetigungAufnehmen),
 // `vorlage` in den Eingang (lib/quantenSEingang.ts), jede andere
 // `bestaetigung` (die Anfrage) sowie `auftrag` und `oeffnung` an die
-// Präparatorin. Ein zweiter Leser würde Briefe des anderen quittieren.
+// Präparatorin. Ein zweiter Leser quittiert Briefe des anderen. Einen gibt es:
+// oeffnungenSammeln (lib/quantenSStelleWegB.ts) liest denselben Kasten, wenn die
+// Annahmestelle in Weg B die Wallet der App ist. Es nimmt Vorlagen wie die Runde
+// in den Eingang; Briefe der übrigen Arten, die für die Runde sind, gehen dort
+// verloren, und ihr Absender muss sie noch einmal schicken.
 //
 // Zufall: alles Geheime eines Falls folgt aus seinem Seed (drbg), in fester
 // Reihenfolge: erst u und t (messbitsZiehen), dann die Antwort. So lässt sich die
@@ -36,7 +39,7 @@
 import { ethers } from 'ethers';
 import { abholen, ablegen, quittieren, type Brief } from './briefkasten';
 import { QuantenSFehler, abschnitt, adresseVon, fehlerMeldung, unterschreiben, unterschriftVon } from './quantenS';
-import { vorlageAufnehmen } from './quantenSEingang';
+import { vorlagenAufnehmen } from './quantenSEingang';
 import { Zusammensetzer, einpacken, oeffnen, type Nachricht } from './quantenSHuelle';
 import type { Speicher } from './quantenSInhaberin';
 import { AUFTRAG_ALT, antwortAufAuftrag, auftragLesen, auftragNachricht, auftragPruefen, basenOeffnen, bestellungenLesen, messbitsZiehen, type AbschnittAuftrag, type GepruefterAuftrag } from './quantenSPraepAuftrag';
@@ -453,6 +456,12 @@ export async function runde(u: PraepUmgebung, wallet: WalletSchluessel, messer: 
     }
     if (!r.mehr) break;
   }
+  // Bezahlt werden (QA3b): Vorlagen in den Eingang, bevor ihre Hülle als erledigt
+  // gilt. Endet die App dazwischen, kommt der Brief wieder ('wiederholt').
+  const ein = await vorlagenAufnehmen(u, ich, fertig);
+  bericht.vorlagen.push(...ein.neu);
+  bericht.wiederholt.push(...ein.wiederholt);
+  bericht.abgelehnt.push(...ein.abgelehnt.map((grund) => ({ k: '?', grund })));
   // Erledigte sofort sichern (vor dem Quittieren und vor dem Messen).
   await u.ablage.schreiben(GESEHEN, JSON.stringify(zs.gesehenListe()), false);
   bericht.offen = zs.stand().offen;
@@ -472,17 +481,6 @@ export async function runde(u: PraepUmgebung, wallet: WalletSchluessel, messer: 
       try {
         const r = await antwortAufnehmen(u, m);
         if (r.art === 'neu') bericht.antworten.push({ k: r.k, x: r.x, fertig: r.ergebnis !== undefined });
-        else bericht.wiederholt.push(r.k);
-      } catch (e) {
-        bericht.abgelehnt.push({ k: '?', grund: fehlerMeldung(e).slice(0, 200) });
-      }
-      continue;
-    }
-    if (m.art === 'vorlage') {
-      // Bezahlt werden (QA3b): in den Eingang, vor dem Quittieren.
-      try {
-        const r = await vorlageAufnehmen(u, m);
-        if (r.art === 'neu') bericht.vorlagen.push({ k: r.k, von: m.von });
         else bericht.wiederholt.push(r.k);
       } catch (e) {
         bericht.abgelehnt.push({ k: '?', grund: fehlerMeldung(e).slice(0, 200) });

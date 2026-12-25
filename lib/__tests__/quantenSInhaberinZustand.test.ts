@@ -822,7 +822,7 @@ describe('Nr. 140 Teil 1: feste Codes der Lesefehler', () => {
         "lib/quantenSDeckung.ts|import { QuantenSFehler, type QuantenSArt } from './quantenS';",
         'lib/quantenSDeckung.ts|function fehler(text: string, art: QuantenSArt): never {',
         // QA3b Teil 1: der Eingang fuer Vorlagen aus dem Briefkasten.
-        "lib/quantenSEingang.ts|import { N_MAX, QuantenSFehler, adresseVon, unterschreiben, type QuantenSArt } from './quantenS';",
+        "lib/quantenSEingang.ts|import { N_MAX, QuantenSFehler, adresseVon, fehlerMeldung, kanonisch, unterschreiben, type QuantenSArt } from './quantenS';",
         'lib/quantenSEingang.ts|function fehler(text: string, art: QuantenSArt): never {',
       ].sort(),
     );
@@ -1167,7 +1167,7 @@ describe('Nr. 140 Teil 1: feste Codes der Lesefehler', () => {
         // Nr. 140 Teil 2d: die Hülle.
         "lib/quantenSHuelle.ts|'Art'|'eingabe'",
         "lib/quantenSHuelle.ts|'Nutzlast leer'|'eingabe'",
-        "lib/quantenSHuelle.ts|`Nutzlast: höchstens ${TEILE_MAX * TEIL_NUTZLAST} Byte`|'eingabe'",
+        "lib/quantenSHuelle.ts|`Nutzlast: höchstens ${teileMax(art) * TEIL_NUTZLAST} Byte`|'eingabe'",
         "lib/quantenSHuelle.ts|'Zeit'|'eingabe'",
         "lib/quantenSHuelle.ts|'Zufall'|'geraet'",
         "lib/quantenSHuelle.ts|'Brief zu groß'|'eingabe'",
