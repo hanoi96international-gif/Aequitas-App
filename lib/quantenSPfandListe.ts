@@ -2,11 +2,12 @@
 // Nr. 224). Die Bindung eines Tokens nimmt der Menschen-Wallet ein Pfand
 // (Deckung plus 10 %). Zurueck kommt es erst sieben Tage nach dem Ende des
 // Tokens und nur, wenn jemand es mit der Kennung K des Tokens anfordert. Der
-// Knoten zeigt einen beendeten Token aber nur etwa acht Tage lang. Darum merkt
-// sich das Geraet jedes K, bevor es bindet (einloesen in
+// Knoten zeigt einen beendeten Token aber nur fuer etwa acht Tage sicher. Darum
+// merkt sich das Geraet jedes K, bevor es bindet (einloesen in
 // lib/quantenSInhaberin.ts), und vergisst es erst, wenn das Pfand zurueck ist
-// (pfaenderHolen ebendort). So geht kein Pfand verloren, auch wenn der Token
-// selbst laengst aus dem Geraet geraeumt ist.
+// (pfaenderHolen ebendort) oder die Kette es an 30 Tagen nicht mehr kannte.
+// Das zweite ist noetig, denn nicht jedes kommt zurueck: Besteht ein Nachweis
+// einer Faelschung, bekommt es die andere Annahmestelle.
 //
 // Ein K ist oeffentlich (es steht in der Ausgabe auf der Kette). Die Liste
 // liegt darum in der Ablage der App, nicht im sicheren Speicher. Was darin
