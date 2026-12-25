@@ -1,5 +1,6 @@
 // Quantengeld Weg B (B4b-4b, Teil 3): die Hülle der Nachrichten zwischen
-// Präparatorinnen, Ausgeber und Inhaberin über den Briefkasten der Knoten.
+// Präparatorinnen, Ausgeber und Inhaberin über den Briefkasten der Knoten, und
+// die Hülle der Vorlage beim Bezahlen (lib/quantenSEingang.ts).
 //
 // Der Knoten ist nicht vertrauenswürdig: Er sieht nur Chiffrat, und was er
 // über den Absender sagt (`von` beim Abholen), zählt nicht. Darum trägt jede
@@ -42,14 +43,20 @@ const DOM = 'aequitas-quanten-s-huelle-v1';
 export const TEIL_NUTZLAST = 30_000;
 /** Höchstens so viele Teile je Nachricht (≈ 1,9 MB Nutzlast). */
 export const TEILE_MAX = 64;
+/** Eine Vorlage (Bezahlen) passt immer in einen Brief: So kann keine unfertige das Quittieren aufhalten. */
+const teileMax = (art: Art): number => (art === 'vorlage' ? 1 : TEILE_MAX);
 /** Briefkasten: 8 Tage, dazu das Spiel der Uhren. */
 export const ALTER_MAX = 8 * 86400 + ZEIT_SPIEL;
 export const OFFEN_MAX = 32;
 export const OFFEN_BYTES_MAX = 8 * 1024 * 1024;
 export const GESEHEN_MAX = 16384;
 
-/** Was über die Hülle läuft (B4b-4b; `paket` vom Ausgeber an die Inhaberin, B4b-4c-2f): nichts sonst wird angenommen. */
-export const ARTEN = ['auftrag', 'antwort', 'buendel', 'bestaetigung', 'oeffnung', 'paket'] as const;
+/**
+ * Was über die Hülle läuft: nichts sonst wird angenommen. Weg B (B4b-4b): die
+ * ersten fünf, `paket` vom Ausgeber an die Inhaberin (B4b-4c-2f). `vorlage`
+ * (QA3b): von der Person, die bezahlt, an die, die empfängt.
+ */
+export const ARTEN = ['auftrag', 'antwort', 'buendel', 'bestaetigung', 'oeffnung', 'paket', 'vorlage'] as const;
 export type Art = (typeof ARTEN)[number];
 
 const ADRESSE = /^0x[0-9a-f]{40}$/;
@@ -93,7 +100,7 @@ export function einpacken(schluessel: string, an: Empfaenger, art: Art, nutzlast
   const pub = schluesselPruefen(an.pub, empf);
   if (nutzlast.length === 0) fehler('Nutzlast leer', 'eingabe');
   const teile = Math.ceil(nutzlast.length / TEIL_NUTZLAST);
-  if (teile > TEILE_MAX) fehler(`Nutzlast: höchstens ${TEILE_MAX * TEIL_NUTZLAST} Byte`, 'eingabe');
+  if (teile > teileMax(art)) fehler(`Nutzlast: höchstens ${teileMax(art) * TEIL_NUTZLAST} Byte`, 'eingabe');
   if (!Number.isSafeInteger(jetztSek) || jetztSek <= 0) fehler('Zeit', 'eingabe');
   const idRoh = zufall(16);
   if (idRoh.length !== 16) fehler('Zufall', 'geraet');
@@ -152,7 +159,7 @@ export function oeffnen(schluessel: string, inhaltHex: string, jetztSek: number)
   if (typeof h.id !== 'string' || !ID.test(h.id)) fehler('Hülle: id', 'antwort');
   if (!ganz(h.zeit) || h.zeit === 0) fehler('Hülle: Zeit', 'antwort');
   if (h.zeit > jetztSek + ZEIT_SPIEL || h.zeit < jetztSek - ALTER_MAX) fehler('Hülle: Zeit außerhalb des Fensters', 'pruefung');
-  if (!ganz(h.teile) || h.teile < 1 || h.teile > TEILE_MAX || !ganz(h.teil) || h.teil >= h.teile) fehler('Hülle: Teil', 'antwort');
+  if (!ganz(h.teile) || h.teile < 1 || h.teile > teileMax(h.art as Art) || !ganz(h.teil) || h.teil >= h.teile) fehler('Hülle: Teil', 'antwort');
   if (typeof h.gesamt !== 'string' || !HEX64.test(h.gesamt)) fehler('Hülle: gesamt', 'antwort');
   if (typeof h.nutzlast !== 'string' || !HEX.test(h.nutzlast) || h.nutzlast.length / 2 > TEIL_NUTZLAST) fehler('Hülle: Nutzlast', 'antwort');
   // Nur der letzte Teil darf kürzer sein: sonst ließe sich dieselbe Nutzlast

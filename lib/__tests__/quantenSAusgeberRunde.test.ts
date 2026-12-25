@@ -16,6 +16,7 @@ import * as quantenS from '../quantenS';
 import { QuantenSFehler, abschnitt, adresseVon, antwortNachricht, basenHash, fuerInhaberinOeffnen, hashListe, merkleWurzel, probeHashV2, pubVon, unterschreiben, type Bestellung } from '../quantenS';
 import { ANTWORT, BESTAETIGUNG, RAHMEN, bestellPfand, losRunde, vergessen, zustandLesen, zustandSchreiben, type AusgeberZustand } from '../quantenSAusgeber';
 import { ANTWORTEN_MAX, antwortenStand, rahmenPruefen, auftraegeSenden, auftragBauen, beauftragen, ausgeben, bestaetigenAnfrageBauen, paketSenden, bestaetigungenAnfordern, bestaetigungenStand, sAusgabeNachricht, type Rahmen } from '../quantenSAusgeberRunde';
+import { EINGANG, eingangLesen } from '../quantenSEingang';
 import { Zusammensetzer, einpacken, oeffnen, type Nachricht } from '../quantenSHuelle';
 import { PAKET_GESEHEN, PAKET_NACH, einloesen, neuWegB, zustandLesen as inhaberinZustand, type Speicher, type Umgebung } from '../quantenSInhaberin';
 import { ANNAHME as STELLE_ANNAHME, ANTWORT as STELLE_ANTWORT, PAKET as STELLE_PAKET, annahmeWegBStand, annehmenWegB, oeffnungenAnfordern, oeffnungenSammeln } from '../quantenSStelleWegB';
@@ -941,6 +942,36 @@ describe('B4b-4c-2f-2b: Annahmestelle in Weg B', () => {
     expect(w.k.kette.anmeldungen).toHaveLength(1);
     // Der Adapter bleibt im Gerät: keine Anfrage an *.weg-b.invalid ging ans Netz.
     expect(netz.filter((u) => u.includes('.invalid'))).toEqual([]);
+  });
+
+  // M3 der Prüfung von #247: Ist die Stelle die Wallet der App, liegt im selben Kasten auch, womit sie bezahlt wird.
+  test('Eine Vorlage fürs Bezahlen im selben Kasten kommt in den Eingang, bevor sie quittiert wird', async () => {
+    const w = await bisVorlage(1);
+    const su = stelleUmgebung(w.k, '5f');
+    await oeffnenLassen(w, su, STELLE_SCHL[1]);
+    const ich = adresseVon(STELLE_SCHL[1]);
+    const v = { k: 'e1'.repeat(32), b: 0, x: '0110', vorlage: '0x' + '5c'.repeat(64) + '1b' };
+    const sende = (absender: string, inhalt: unknown, saat: string) => {
+      for (const b of einpacken(absender, { adresse: ich, pub: pubVon(STELLE_SCHL[1]) }, 'vorlage', ethers.toUtf8Bytes(JSON.stringify(inhalt)), JETZT, drbg(saat.repeat(32)))) w.k.einwerfen(adresseVon(absender), ich, b);
+    };
+    sende(AUSGEBER, v, 'b1');
+    sende(FREMD, { ...v, x: '2' }, 'b2');
+    // Die App endet beim Sichern der Vorlage, dann beim Sichern der Liste erledigter Hüllen: Der Brief liegt noch da.
+    const schreiben = su.ablage!.schreiben;
+    for (const [ende, liegt] of [[EINGANG, 0], ['aequitas.quantenS.stelle.wegb.gesehen', 1]] as const) {
+      su.ablage!.schreiben = async (k, wert, g) => {
+        if (k === ende) throw new Error('App beendet');
+        await schreiben(k, wert, g);
+      };
+      await expect(oeffnungenSammeln(su, STELLE_SCHL[1])).rejects.toThrow('App beendet');
+      expect(await eingangLesen(su.ablage!)).toHaveLength(liegt);
+      expect(w.k.kasten.filter((x) => x.an === ich).length).toBeGreaterThan(4);
+    }
+    su.ablage!.schreiben = schreiben;
+    const s = await oeffnungenSammeln(su, STELLE_SCHL[1]);
+    expect([s.fehlen, s.abgewiesen]).toEqual([[], ['Vorlage: Form']]);
+    expect(await eingangLesen(su.ablage!)).toEqual([{ an: ich, von: adresseVon(AUSGEBER), zeit: JETZT, vorlage: JSON.stringify(v), k: v.k }]);
+    expect(w.k.kasten.filter((x) => x.an === ich)).toEqual([]);
   });
 
   test('Missbrauch: fremde, vertauschte und falsche Öffnungen werden nicht gesichert', async () => {

@@ -14,7 +14,9 @@
 //      lesen; je Antwort {k, b, x, oeffnung, pakete, abschnitt}: Absender = die
 //      Geloste x, ihr Abschnitt von ihr unterschrieben (abschnittPruefen), die
 //      Öffnung mit dem eigenen Schlüssel lesbar und passend (oeffnungLesen). Nur
-//      die erste gültige je x wird gesichert (vor dem Quittieren).
+//      die erste gültige je x wird gesichert (vor dem Quittieren). Ist die Stelle
+//      die Wallet der App, liegen im selben Kasten auch Vorlagen, mit denen die
+//      Person bezahlt wird; sie kommen in den Eingang (lib/quantenSEingang.ts).
 //   3. annehmenWegB: sind alle da, läuft GENAU annehmenAlsStelle -- mit einem
 //      Adapter, der die gesicherten Antworten an Stelle der Validator-Dienste
 //      liefert (eigene Adressen `https://geloste-<x>.weg-b.invalid`, nie im Netz).
@@ -41,6 +43,7 @@
 import { ethers } from 'ethers';
 import { ablegen, abholen, quittieren } from './briefkasten';
 import { QuantenSFehler, abschnitt, abschnittPruefen, adresseVon, fehlerMeldung, kanonisch, merkleWurzel, mitArt, unterschreiben, unterschriftVon, vorlageText, type PaketAbschnitt, type QuantenSArt } from './quantenS';
+import { vorlagenAufnehmen } from './quantenSEingang';
 import { Zusammensetzer, einpacken, oeffnen, type Nachricht } from './quantenSHuelle';
 import { beendetAbweisen, holeJson, stand, type Umgebung } from './quantenSInhaberin';
 import { REGISTER_MAX, registerLesen } from './quantenSPraeparator';
@@ -327,6 +330,8 @@ export async function oeffnungenSammeln(u: Umgebung, schluessel: string): Promis
     }
     if (!r.mehr) break;
   }
+  // Wie in runde (lib/quantenSPraepAblauf.ts): erst in den Eingang, dann gilt die Hülle als erledigt.
+  abgewiesen.push(...(await vorlagenAufnehmen({ ablage, jetzt: u.jetzt }, ich, fertig.map((f) => f.m))).abgelehnt);
   await ablage.schreiben(GESEHEN, JSON.stringify(zs.gesehenListe()), false);
   const neu: number[] = [];
   for (const { m } of fertig) {

@@ -19,14 +19,19 @@
 //   5. Quittieren nur bis zum letzten Brief, VOR dem alles erledigt ist: ein Teil
 //      einer noch unvollständigen Nachricht wird nie gelöscht.
 //
-// Die Runde ist der EINZIGE Leser des Kastens einer Wallet: Präparatorin und
-// Ausgeber (B4b-4c-2c) teilen sich die Menschen-Wallet und damit den Kasten.
-// Darum verteilt sie nach Art -- `antwort` an den Ausgeber
+// Präparatorin und Ausgeber (B4b-4c-2c) teilen sich die Menschen-Wallet und
+// damit den Kasten, ebenso die Person, die bezahlt wird (QA3b). Die Runde ist
+// für sie alle der eine Leser; darum verteilt sie nach Art -- `antwort` an den Ausgeber
 // (lib/quantenSAusgeberRunde.ts, antwortAufnehmen sichert vor dem Quittieren),
 // `bestaetigung` mit genau {k, x, sig} an den Ausgeber (bestaetigungAufnehmen),
-// jede andere `bestaetigung` (die Anfrage) sowie `auftrag` und `oeffnung` an
-// die Präparatorin. Ein zweiter Leser
-// würde Briefe des anderen quittieren.
+// `vorlage` in den Eingang (lib/quantenSEingang.ts), jede andere
+// `bestaetigung` (die Anfrage) sowie `auftrag` und `oeffnung` an die
+// Präparatorin. Ein zweiter Leser quittiert Briefe des anderen. Einen gibt es:
+// oeffnungenSammeln (lib/quantenSStelleWegB.ts) liest denselben Kasten, wenn die
+// Annahmestelle in Weg B die Wallet der App ist. Es nimmt Vorlagen wie die Runde
+// in den Eingang; Briefe der übrigen Arten, die für die Runde sind, gehen dort
+// verloren, und ihr Absender muss sie noch einmal schicken. Umgekehrt quittiert
+// auch die Runde Öffnungen und Pakete, die für oeffnungenSammeln bestimmt sind.
 //
 // Zufall: alles Geheime eines Falls folgt aus seinem Seed (drbg), in fester
 // Reihenfolge: erst u und t (messbitsZiehen), dann die Antwort. So lässt sich die
@@ -35,6 +40,7 @@
 import { ethers } from 'ethers';
 import { abholen, ablegen, quittieren, type Brief } from './briefkasten';
 import { QuantenSFehler, abschnitt, adresseVon, fehlerMeldung, unterschreiben, unterschriftVon } from './quantenS';
+import { vorlagenAufnehmen } from './quantenSEingang';
 import { Zusammensetzer, einpacken, oeffnen, type Nachricht } from './quantenSHuelle';
 import type { Speicher } from './quantenSInhaberin';
 import { AUFTRAG_ALT, antwortAufAuftrag, auftragLesen, auftragNachricht, auftragPruefen, basenOeffnen, bestellungenLesen, messbitsZiehen, type AbschnittAuftrag, type GepruefterAuftrag } from './quantenSPraepAuftrag';
@@ -101,6 +107,8 @@ export interface RundenBericht {
   antworten: { k: string; x: number; fertig: boolean }[];
   /** Bestätigungen an die App als Ausgeber (B4b-4c-2d), gesichert; `fertig` = damit alle da */
   bestaetigungen: { k: string; x: number; fertig: boolean }[];
+  /** Vorlagen an diese Wallet (QA3b), neu im Eingang; ob sie bezahlen, zeigt erst das Einlösen */
+  vorlagen: { k: string; von: string }[];
   /** unfertige Nachrichten (ihre Briefe bleiben im Kasten) */
   offen: number;
   quittiertBis: number;
@@ -419,7 +427,7 @@ export async function runde(u: PraepUmgebung, wallet: WalletSchluessel, messer: 
   const zs = new Zusammensetzer(await gesehenLesen(u.ablage));
   const jetzt = () => Math.floor(u.jetzt() / 1000);
   zs.aufraeumen(jetzt());
-  const bericht: RundenBericht = { briefe: 0, abgewiesen: [], beantwortet: [], bestaetigt: [], geoeffnet: [], wiederholt: [], abgelehnt: [], antworten: [], bestaetigungen: [], offen: 0, quittiertBis: 0 };
+  const bericht: RundenBericht = { briefe: 0, abgewiesen: [], beantwortet: [], bestaetigt: [], geoeffnet: [], wiederholt: [], abgelehnt: [], antworten: [], bestaetigungen: [], vorlagen: [], offen: 0, quittiertBis: 0 };
 
   // 2. + 3. Abholen und öffnen. Je Brief: zu welcher Nachricht (von|id) er gehört.
   const nachStart = await zahlLesen(u.ablage, NACH);
@@ -449,6 +457,12 @@ export async function runde(u: PraepUmgebung, wallet: WalletSchluessel, messer: 
     }
     if (!r.mehr) break;
   }
+  // Bezahlt werden (QA3b): Vorlagen in den Eingang, bevor ihre Hülle als erledigt
+  // gilt. Endet die App dazwischen, kommt der Brief wieder ('wiederholt').
+  const ein = await vorlagenAufnehmen(u, ich, fertig);
+  bericht.vorlagen.push(...ein.neu);
+  bericht.wiederholt.push(...ein.wiederholt);
+  bericht.abgelehnt.push(...ein.abgelehnt.map((grund) => ({ k: '?', grund })));
   // Erledigte sofort sichern (vor dem Quittieren und vor dem Messen).
   await u.ablage.schreiben(GESEHEN, JSON.stringify(zs.gesehenListe()), false);
   bericht.offen = zs.stand().offen;
