@@ -534,19 +534,34 @@ async function oeffnungEinmal(u: Umgebung, api: string, K: string, b: number): P
   }
 }
 
+/** Die Validatoren geben die Oeffnung noch nicht heraus (Bindung und Wahl nicht final): spaeter noch einmal. */
+export class OeffnungFehltNoch extends QuantenSFehler {}
+
+/** Eine gepruefte Vorlage, bereit zur Anmeldung. */
+export interface AnnahmeBereit {
+  /** ohne Urteil; `vorab` sagt, wie die Kette urteilen wird */
+  erg: AnnahmeErgebnis;
+  /** Fehlversuche des Tokens vor dieser Anmeldung; das Urteil liest sich gegen sie (urteilLesen) */
+  fehl: number;
+  /** meldet die Vorlage auf der Kette an; das Urteil faellt spaeter */
+  anmelden: () => Promise<void>;
+}
+
 /**
- * annehmenAlsStelle: die Vorlage (Text des QR-Codes) an dieser Stelle einloesen.
- * schluesselHex: der Schluessel des Kontos, das bei der Bestellung als Stelle
- * genannt ist. validatoren: die Validatoren des Tokens mit ihrer API, in der
- * Reihenfolge der Abschnitte (nennt die Stelle selbst, nie die Vorlage).
+ * Alles bis zur Anmeldung: den Stand der Kette, die Unterschrift der Inhaberin,
+ * Blaetter und Oeffnung pruefen und wie die Kette rechnen. Angemeldet wird erst
+ * mit `anmelden`. wartenMs: so lange wartet es hoechstens auf die Oeffnung
+ * (danach OeffnungFehltNoch, wenn sie nur noch nicht heraus darf).
+ * Uebrige Angaben wie bei annehmenAlsStelle.
  */
-export async function annehmenAlsStelle(
+export async function annahmeVorbereiten(
   u: Umgebung,
   schluesselHex: string,
   vorlageRoh: string,
   validatoren: ValidatorAngabe[],
   fortschritt: (s: AnnahmeSchritt) => void = () => {},
-): Promise<AnnahmeErgebnis> {
+  wartenMs: number = WARTEN_MAX_MS,
+): Promise<AnnahmeBereit> {
   const stelle = adresseVon(schluesselHex);
   const vl = vorlageLesen(vorlageRoh);
   const K = vl.k;
@@ -629,7 +644,7 @@ export async function annehmenAlsStelle(
 
   // Oeffnung je Validator, erst nach der Finalitaet von Bindung und Wahl.
   fortschritt('oeffnung');
-  const ende = u.jetzt() + WARTEN_MAX_MS;
+  const ende = u.jetzt() + Math.min(wartenMs, WARTEN_MAX_MS);
   const oe = new Map<number, bigint>();
   const salze: string[] = [];
   for (let x = 1; x <= v; x++) {
@@ -658,7 +673,7 @@ export async function annehmenAlsStelle(
       // Antworten aendern sich beim Warten nicht, also sofort melden.
       if (u.jetzt() >= ende || ch.art === 'reihenfolge') {
         // HTTP 409: der Validator antwortet, gibt sie aber (noch) nicht heraus.
-        if (ch.art === 'kette') fehler('Oeffnung: der Validator gibt sie nicht heraus (Bindung und Wahl noch nicht final?)', 'kette');
+        if (ch.art === 'kette') throw new OeffnungFehltNoch('Oeffnung: der Validator gibt sie nicht heraus (Bindung und Wahl noch nicht final?)', 'kette');
         fehler(`Oeffnung: Validator ${x} gibt sie nicht: ${runde.map((g) => g.message).join('; ')}`, sammelArt(runde));
       }
       await u.warten(NACHFRAGEN_MS);
@@ -697,17 +712,38 @@ export async function annehmenAlsStelle(
     erg.nachweisGesichert = false;
   }
 
-  // Anmelden, dann das Urteil.
+  const anmelden = async (): Promise<void> => {
+    const vorher = await stand(u, K);
+    if (!vorher || zahl(vorher.fehl) !== fehl || vorher.anmeldung != null) fehler('vor der Anmeldung: der Token hat sich geaendert', 'kette');
+    const bs = String(b);
+    const sig = unterschreiben(schluesselHex, anmeldenNachricht(stelle, K, bs, vl.x, probe, fehl));
+    await einreichen(u, 's_anmelden', stelle, { k: K, b: bs, x: vl.x, probe, vorlage: vl.vorlage, salze, wallet_sig: sig });
+  };
+  return { erg, fehl, anmelden };
+}
+
+/**
+ * annehmenAlsStelle: die Vorlage (Text des QR-Codes) an dieser Stelle einloesen
+ * und auf das Urteil der Kette warten.
+ * schluesselHex: der Schluessel des Kontos, das bei der Bestellung als Stelle
+ * genannt ist. validatoren: die Validatoren des Tokens mit ihrer API, in der
+ * Reihenfolge der Abschnitte (nennt die Stelle selbst, nie die Vorlage).
+ */
+export async function annehmenAlsStelle(
+  u: Umgebung,
+  schluesselHex: string,
+  vorlageRoh: string,
+  validatoren: ValidatorAngabe[],
+  fortschritt: (s: AnnahmeSchritt) => void = () => {},
+): Promise<AnnahmeErgebnis> {
+  const { erg, fehl, anmelden } = await annahmeVorbereiten(u, schluesselHex, vorlageRoh, validatoren, fortschritt);
+  const K = erg.k;
   fortschritt('anmelden');
-  const vorher = await stand(u, K);
-  if (!vorher || zahl(vorher.fehl) !== fehl || vorher.anmeldung != null) fehler('vor der Anmeldung: der Token hat sich geaendert', 'kette');
-  const bs = String(b);
-  const sig = unterschreiben(schluesselHex, anmeldenNachricht(stelle, K, bs, vl.x, probe, fehl));
-  await einreichen(u, 's_anmelden', stelle, { k: K, b: bs, x: vl.x, probe, vorlage: vl.vorlage, salze, wallet_sig: sig });
+  await anmelden();
   await standWarten(u, K, (s) => s == null || s.anmeldung != null || zahl(s.fehl) !== fehl, 'Anmeldung', WARTEN_MAX_MS);
   fortschritt('urteil');
   const nach = await standWarten(u, K, (s) => s == null || s.tot === true || s.anmeldung == null, 'Urteil', Math.max(WARTEN_MAX_MS, FRIST_OFFEN_MS + NACHLAUF_MS));
-  erg.urteil = urteilLesen(nach, fehl, letzter);
+  erg.urteil = urteilLesen(nach, fehl, fehl + 1 >= FEHL_MAX);
   if (erg.urteil !== 'frist' && (erg.vorab === 'besteht') !== (erg.urteil === 'eingeloest')) {
     fehler(`BEFUND: vorab ${erg.vorab}, die Kette urteilt ${erg.urteil}`, 'pruefung');
   }

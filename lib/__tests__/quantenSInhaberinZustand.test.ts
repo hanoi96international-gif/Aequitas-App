@@ -753,6 +753,8 @@ describe('Nr. 140 Teil 1: feste Codes der Lesefehler', () => {
         "lib/quantenSInhaberin.ts|return fehler('Zustand im Geraet unlesbar', 'zustand_unlesbar');|zustand_unlesbar",
         "lib/quantenSInhaberin.ts|fehler('Zustand im Geraet unlesbar', 'zustand_unlesbar');|zustand_unlesbar",
         "lib/quantenSInhaberin.ts|if (!s || !/^[0-9a-f]{64}$/.test(s)) fehler('kein Schluessel der Inhaberin im Geraet', 'kein_schluessel');|kein_schluessel",
+        // schluesselFehlt liest den Code nur (Nr. 222).
+        "lib/quantenSInhaberin.ts|if (e instanceof QuantenSFehler && e.code === 'kein_schluessel') return true;|kein_schluessel",
         "lib/quantenSInhaberin.ts|if (await zustandRest(u)) fehler('Zustand im Geraet nicht lesbar: Anker fehlt, Chiffrat liegt noch in der Ablage', 'rest_ohne_anker');|rest_ohne_anker",
         "lib/quantenSInhaberin.ts|fehler('Zustand im Geraet nicht lesbar: Anker fehlt, Chiffrat liegt noch in der Ablage', 'rest_ohne_anker');|rest_ohne_anker",
         "app/quanten-token.tsx|anker_beschaedigt: 'node.qtGrundAnker',|anker_beschaedigt",
@@ -898,6 +900,8 @@ describe('Nr. 140 Teil 1: feste Codes der Lesefehler', () => {
         // Bindung oder Wahl steht noch nicht im Block: nur die Automatik der Zahlung
         // liest sie und kommt wieder, ohne etwas aufzugeben (Pruefung von #250).
         'lib/quantenSInhaberin.ts|export class NochNichtAufKette extends QuantenSFehler {}',
+        // Die Oeffnung ist noch nicht heraus: Das Zurueckholen wartet darauf, statt aufzugeben.
+        'lib/quantenSStelle.ts|export class OeffnungFehltNoch extends QuantenSFehler {}',
         'lib/quantenSInhaberin.ts|export class ZustandVerloren extends QuantenSFehler {}',
         'lib/quantenSDienstAusgabe.ts|export class AusgabeGescheitert extends QuantenSFehler {}',
         'lib/quantenSDienstAusgabe.ts|export class TokenAufKette extends QuantenSFehler {',
@@ -1288,7 +1292,6 @@ describe('Nr. 140 Teil 1: feste Codes der Lesefehler', () => {
         "lib/quantenSStelle.ts|`Validator ${fehlend.join(', ')}: kein Abschnitt, und kein anderer nannte passende Blaetter (${sammelGrund(gruende).text})`|sammelGrund(gruende).art",
         "lib/quantenSStelle.ts|`Oeffnung: Validator ${x} gibt sie nicht: ${runde.map((g) => g.message).join('; ')}`|sammelArt(runde)",
         "lib/quantenSStelle.ts|'die Blaetter ergeben nicht die Wurzel auf der Kette'|'pruefung'",
-        "lib/quantenSStelle.ts|'Oeffnung: der Validator gibt sie nicht heraus (Bindung und Wahl noch nicht final?)'|'kette'",
         "lib/quantenSStelle.ts|'Stichprobe und Salze passen nicht zur Bindung der Ausgabe'|'pruefung'",
         "lib/quantenSStelle.ts|'vor der Anmeldung: der Token hat sich geaendert'|'kette'",
         "lib/quantenSStelle.ts|`BEFUND: vorab ${erg.vorab}, die Kette urteilt ${erg.urteil}`|'pruefung'",

@@ -661,6 +661,22 @@ export async function schluesselLesen(u: Umgebung): Promise<string> {
   return s;
 }
 
+/**
+ * Liegt nachweislich kein Schluessel der Inhaberin (mehr) im Geraet? Fragt die
+ * Geraetesperre ab. Jeder andere Fehler beim Lesen (Abfrage abgebrochen,
+ * Speicher gesperrt) ist kein Nachweis und geht weiter.
+ */
+export async function schluesselFehlt(u: Umgebung): Promise<boolean> {
+  try {
+    await schluesselLesen(u);
+    return false;
+  } catch (e) {
+    if (e instanceof QuantenSFehler && e.code === 'kein_schluessel') return true;
+    if (e instanceof Error && e.message === SCHLUESSEL_WEG) return true;
+    throw e;
+  }
+}
+
 /** quantenSSchluesselPruefen: oeffentlicher Schluessel (unkomprimiert) gehoert zur Adresse. */
 export function stelleSchluesselPruefen(s: Stelle): Stelle {
   const adresse = s.adresse.trim().toLowerCase();
@@ -831,6 +847,19 @@ export async function chiffrateSichern(u: Umgebung, chiffrate: string[]): Promis
   if ((await u.ablage.lesen(CHIFFRATE)) !== soll) await u.ablage.schreiben(CHIFFRATE, soll, false);
 }
 
+/** Die Chiffrate der Bestellung aus der Ablage; null, wenn sie fehlen oder nicht genau zu den Hashes im geschuetzten Zustand passen (sonst haette sie jemand getauscht). */
+export async function chiffrateLesen(u: Umgebung, z: Zustand): Promise<string[] | null> {
+  const roh = u.ablage ? await u.ablage.lesen(CHIFFRATE) : null;
+  let c: unknown;
+  try {
+    c = roh ? JSON.parse(roh) : null;
+  } catch {
+    c = null;
+  }
+  const gut = Array.isArray(c) && c.length === z.v && c.every((e, i) => typeof e === 'string' && e.length <= BASEN_CHIFFRAT_MAX && /^[0-9a-f]+$/.test(e) && basenHash(e) === z.basenHash?.[i]);
+  return gut ? (c as string[]) : null;
+}
+
 /** Die Bestellung aus dem Zustand (auch fuer quantenSInhaberinPaket.ts). */
 export async function bestellungAus(u: Umgebung, z: Zustand, schl: string): Promise<Bestellung> {
   const y = hexZuBits(z.y, z.n);
@@ -841,22 +870,9 @@ export async function bestellungAus(u: Umgebung, z: Zustand, schl: string): Prom
   }
   let teil: Pick<Bestellung, 'basen' | 'basen_verschluesselt'> = { basen };
   if (z.basenHash) {
-    // Die Chiffrate liegen in der Ablage; sie muessen genau zu den Hashes im
-    // geschuetzten Zustand passen (sonst haette sie jemand getauscht).
-    const roh = u.ablage ? await u.ablage.lesen(CHIFFRATE) : null;
-    let c: unknown;
-    try {
-      c = roh ? JSON.parse(roh) : null;
-    } catch {
-      c = null;
-    }
-    if (
-      !Array.isArray(c) || c.length !== z.v ||
-      c.some((e, i) => typeof e !== 'string' || e.length > BASEN_CHIFFRAT_MAX || !/^[0-9a-f]+$/.test(e) || basenHash(e) !== z.basenHash![i])
-    ) {
-      fehler('Chiffrate der Bestellung fehlen oder passen nicht', 'pruefung');
-    }
-    teil = { basen_verschluesselt: c as string[] };
+    const c = await chiffrateLesen(u, z);
+    if (!c) fehler('Chiffrate der Bestellung fehlen oder passen nicht', 'pruefung');
+    teil = { basen_verschluesselt: c };
   }
   return {
     n: z.n,
@@ -1196,6 +1212,12 @@ async function zustandRest(u: Umgebung): Promise<boolean> {
   return (await u.ablage.lesen(ZUSTAND_CT + 0)) !== null || (await u.ablage.lesen(ZUSTAND_CT + 1)) !== null;
 }
 
+export interface VergessenOption {
+  verlorenAufraeumen?: boolean;
+  tokenAufgeben?: string;
+  nur?: (z: Zustand | null) => boolean;
+}
+
 /**
  * vergessen: nur, wenn kein Token angenommen ist, er nicht mehr auf der Kette
  * steht oder dort beendet ist (tot: eingeloest oder tot; so steht er noch etwa
@@ -1215,6 +1237,11 @@ async function zustandRest(u: Umgebung): Promise<boolean> {
  * Lesefehler (Schluesselbund gesperrt, Ablage wirft, Zustand liegt in der
  * Ablage, aber keine Ablage) geht auch mit der Option unveraendert weiter, und
  * nichts wird geloescht.
+ * Fehlt der Schluessel der Inhaberin (schluesselFehlt), laesst sich ein Token,
+ * der noch auf der Kette steht, nie mehr verwenden (Nr. 222). Ihn raeumt
+ * vergessen nur mit { tokenAufgeben: K } und seinem K: nach einer eigenen
+ * Rueckfrage der Seite, die K und den Verlust (Deckung, dazu das Pfand, wenn er
+ * gebunden ist) nennt. Ist der Schluessel da, bleibt der Token auch damit.
  * Laeuft eine Ausgabe fuer diese Bestellung (AUSGABE_ANKER), loescht vergessen
  * sie nicht: Ohne sie waere der Token, den die Ausgabe gerade bezahlt,
  * verloren. Erst abbrechen (quantenSDienstAusgabe.ts) gibt sie frei.
@@ -1225,11 +1252,6 @@ async function zustandRest(u: Umgebung): Promise<boolean> {
  */
 export function vergessen(u: Umgebung, opt?: VergessenOption): Promise<void> {
   return zustandNacheinander(() => vergessenJetzt(u, opt));
-}
-
-export interface VergessenOption {
-  verlorenAufraeumen?: boolean;
-  nur?: (z: Zustand | null) => boolean;
 }
 
 async function vergessenJetzt(u: Umgebung, opt?: VergessenOption): Promise<void> {
@@ -1243,7 +1265,7 @@ async function vergessenJetzt(u: Umgebung, opt?: VergessenOption): Promise<void>
   }
   if (opt?.nur && !opt.nur(z)) return;
   const st = z?.k ? await stand(u, z.k) : null;
-  if (st && st.tot !== true) fehler('der Token steht noch auf der Kette -- erst einloesen', 'reihenfolge');
+  if (st && st.tot !== true && (opt?.tokenAufgeben !== z!.k || !(await schluesselFehlt(u)))) fehler('der Token steht noch auf der Kette -- erst einloesen', 'reihenfolge');
   if (z && (await u.speicher.lesen(AUSGABE_ANKER)) !== null) fehler('fuer diese Bestellung laeuft eine Ausgabe -- erst diese abbrechen', 'reihenfolge');
   if (!z && !aufraeumen && (await zustandRest(u))) {
     fehler('Zustand im Geraet nicht lesbar: Anker fehlt, Chiffrat liegt noch in der Ablage', 'rest_ohne_anker');

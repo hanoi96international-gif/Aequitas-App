@@ -8,7 +8,7 @@ jest.mock('expo-crypto', () => ({ getRandomBytes: () => new Uint8Array(0) }));
 jest.mock('../config', () => ({ API_BASE: 'https://knoten.test/api' }));
 
 import { QuantenSFehler, adresseVon, pubVon } from '../quantenS';
-import { PFAENDER_JE_RUNDE, PFAND_LEER_TAGE, ipfandZurueck, neu, pfaenderHolen, pfandHolen, vergessen, zustandAnzeigen, zustandLesen, zustandSchreiben, type Speicher, type Umgebung } from '../quantenSInhaberin';
+import { PFAENDER_JE_RUNDE, PFAND_LEER_TAGE, SCHLUESSEL, SCHLUESSEL_WEG, ipfandZurueck, neu, pfaenderHolen, pfandHolen, vergessen, zustandAnzeigen, zustandLesen, zustandSchreiben, type Speicher, type Umgebung } from '../quantenSInhaberin';
 import { PFAENDER, PFAENDER_MAX, pfaenderLesen, pfandMerken, pfandSetzen } from '../quantenSPfandListe';
 import { drbg } from '../quantenSPraepTresor';
 
@@ -494,6 +494,32 @@ describe('vergessen (Nr. 223)', () => {
       expect(await art(vergessen(w.u, { verlorenAufraeumen: true }))).toBe('reihenfolge');
     }
     expect((await zustandLesen(w.u))?.k).toBe(K);
+  });
+
+  // Nr. 222: Der Token steht noch auf der Kette, aber der Schluessel der Inhaberin ist weg.
+  test('ohne Schluessel der Inhaberin raeumt vergessen einen lebenden Token nur mit seinem K; sein Pfand bleibt gemerkt', async () => {
+    for (const weg of ['fehlt', 'nicht lesbar'] as const) {
+      const w = welt();
+      await imGeraet(w, K, true);
+      w.kette.set(K, { tot: false, pfand: P } as unknown as Token);
+      // Mit Schluessel bleibt er in jedem Fall.
+      expect(await art(vergessen(w.u, { tokenAufgeben: K, verlorenAufraeumen: true }))).toBe('reihenfolge');
+      const lesen = w.u.speicher.lesen;
+      w.u.speicher.lesen = async (n) => {
+        if (n !== SCHLUESSEL) return lesen(n);
+        throw new Error('Abfrage abgebrochen');
+      };
+      await expect(vergessen(w.u, { tokenAufgeben: K })).rejects.toThrow('Abfrage abgebrochen');
+      w.u.speicher.lesen = async (n) => {
+        if (n !== SCHLUESSEL) return lesen(n);
+        if (weg === 'fehlt') return null;
+        throw new Error(SCHLUESSEL_WEG);
+      };
+      for (const opt of [undefined, { verlorenAufraeumen: true }, { tokenAufgeben: 'cd'.repeat(32) }, { tokenAufgeben: '' }]) expect(await art(vergessen(w.u, opt))).toBe('reihenfolge');
+      expect((await zustandLesen(w.u))?.k).toBe(K);
+      await vergessen(w.u, { tokenAufgeben: K });
+      expect([await zustandAnzeigen(w.u), await ks(w)]).toEqual([null, [K]]);
+    }
   });
 
   test('laesst sich das Pfand nicht merken, bleibt der Token im Geraet', async () => {

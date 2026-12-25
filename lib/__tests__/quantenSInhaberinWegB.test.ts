@@ -87,9 +87,10 @@ describe('B4b-4c-2b: Inhaberin verschlüsselt an die Gelosten', () => {
     const voriger = zustandNacheinander(() => new Promise<void>((r) => (weiter = r)));
     const beide = Promise.allSettled([neuWegB(w.u, N, K, STELLEN), neuWegB(w.u, N, K, STELLEN)]);
     for (let i = 0; i < 100; i++) await Promise.resolve();
-    expect(w.speicher.size + w.ablage.size).toBe(0);
-    weiter();
+    const zuFrueh = w.speicher.size + w.ablage.size;
+    weiter(); // vor der Pruefung: Sonst bliebe die Reihe bei einem Fehler fuer alle Tests danach stehen.
     await voriger;
+    expect(zuFrueh).toBe(0);
     const gut = (await beide).filter((r) => r.status === 'fulfilled');
     expect(gut).toHaveLength(1);
     expect(adresseVon(w.speicher.get(SCHLUESSEL)!)).toBe(gut[0].value.inhaberin);
