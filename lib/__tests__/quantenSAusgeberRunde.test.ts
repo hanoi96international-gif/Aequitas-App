@@ -337,6 +337,8 @@ describe('B4b-4c-2c: Ausgeber beauftragt und sammelt', () => {
     ['Chiffrat kein Hex', {}, (b) => ({ ...b, basen_verschluesselt: ['zz', ...b.basen_verschluesselt!.slice(1)] }), TOL, 'Abschnitt 1: Form'],
     ['Toleranz unbekannt', {}, (b) => b, 7, 'Toleranz unbekannt'],
     ['n zu klein für k_note', {}, (b) => ({ ...b, n: 1100 }), TOL, 'Prüfgröße'],
+    ['n größer, als die Kette ab dem Stichtag ausgibt', {}, (b) => ({ ...b, n: 4098 }), TOL, 'höchstens 4096 Stellen'],
+    ['n kein Zahlwert', {}, (b) => ({ ...b, n: '2822' as unknown as number }), TOL, 'höchstens 4096 Stellen'],
   ];
   test.each(faelle)('abgewiesen vor dem Senden: %s', async (_, opt, aendern, tol, grund) => {
     const w = await welt(opt);

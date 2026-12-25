@@ -213,9 +213,10 @@ describe('App als Inhaberin: Missbrauch', () => {
     expect(await bestellungAnzeigen(w.u)).toBeNull();
   });
 
-  test('zu grosses n fuer den Speicher: nichts geschrieben', async () => {
+  test('zu grosses n fuer den Speicher oder die Kette: nichts geschrieben', async () => {
     const w = welt();
-    await expect(neu(w.u, 8000, 1, (w as any).stellen)).rejects.toThrow('zu gross');
+    await expect(neu(w.u, 4096, 1, (w as any).stellen)).rejects.toThrow('zu gross fuer den Speicher');
+    await expect(neu(w.u, 4097, 1, (w as any).stellen)).rejects.toThrow('mehr Stellen');
     expect(w.speicher.size).toBe(0);
   });
 

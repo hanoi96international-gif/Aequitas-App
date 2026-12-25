@@ -122,13 +122,17 @@ describe('B4b-4c-2b: Inhaberin verschlüsselt an die Gelosten', () => {
   test('Eingaben: K-Form, n, ohne Ablage', async () => {
     await expect(neuWegB(welt().u, N, 'xyz', STELLEN)).rejects.toThrow('K: 64');
     await expect(neuWegB(welt().u, 4, K, STELLEN)).rejects.toThrow('n oder v');
+    // Die Kette gaebe ihn ab dem Stichtag nicht aus, und das Pfand der Bestellung verfiele.
+    const zuGross = welt();
+    await expect(neuWegB(zuGross.u, 4098, K, STELLEN)).rejects.toThrow('mehr Stellen');
+    expect(zuGross.speicher.size + zuGross.ablage.size).toBe(0);
     const w = welt();
     delete w.u.ablage;
     await expect(neuWegB(w.u, N, K, STELLEN)).rejects.toThrow('Ablage');
-    // 2b′: mit Ablage liegt der Zustand verschlüsselt dort -- auch das größte n passt (vorher SecureStore, 2048 Byte).
+    // 2b′: mit Ablage liegt der Zustand verschlüsselt dort -- auch das größte neue n passt (vorher SecureStore, 2048 Byte).
     const g = welt();
-    await neuWegB(g.u, 16384, K, STELLEN);
-    expect((await zustandLesen(g.u))!.n).toBe(16384);
+    await neuWegB(g.u, 4096, K, STELLEN);
+    expect((await zustandLesen(g.u))!.n).toBe(4096);
     for (const wert of g.speicher.values()) expect(wert.length).toBeLessThanOrEqual(2048);
   });
 

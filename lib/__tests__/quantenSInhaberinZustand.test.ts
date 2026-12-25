@@ -69,15 +69,15 @@ function welt(mitAblage = true, saat = '2f') {
 describe('B4b-4c-2b′: Zustand der Inhaberin verschlüsselt in der Ablage', () => {
   test('großes n passt; SecureStore hält nur den Anker; y steht nirgends im Klartext', async () => {
     const w = welt();
-    await neu(w.u, 16384, 16, STELLEN);
+    await neu(w.u, 4096, 16, STELLEN);
     const z = (await zustandLesen(w.u))!;
-    expect(z.n).toBe(16384);
+    expect(z.n).toBe(4096);
     expect([...w.speicher.m.keys()].sort()).toEqual([ANKER, 'aequitas.quantenS.inhaberin.schluessel']);
     for (const v of w.speicher.m.values()) expect(v.length).toBeLessThanOrEqual(ZUSTAND_MAX_SECURESTORE);
     expect([...w.ablage.m.keys()]).toEqual([CT + 0]);
     const y = hexZuBits(z.y, z.n);
     expect(w.ablage.m.get(CT + 0)!).not.toContain(z.y);
-    expect(y).toHaveLength(16384);
+    expect(y).toHaveLength(4096);
   });
 
   test('jedes Schreiben wechselt den Platz; der alte wird gelöscht', async () => {
@@ -262,7 +262,7 @@ describe('B4b-4c-2b′: Zustand der Inhaberin verschlüsselt in der Ablage', () 
 
   test('ohne Ablage bleibt die Grenze von SecureStore', async () => {
     const w = welt(false);
-    await expect(neu(w.u, 16384, 16, STELLEN)).rejects.toThrow('n zu gross fuer den Speicher dieses Geraets');
+    await expect(neu(w.u, 4096, 16, STELLEN)).rejects.toThrow('n zu gross fuer den Speicher dieses Geraets');
     expect(w.speicher.m.size).toBe(0); // abgewiesen, bevor etwas geschrieben wird
     await neu(w.u, 64, 2, STELLEN);
     expect(w.speicher.m.has(ALT)).toBe(true);
@@ -1028,6 +1028,7 @@ describe('Nr. 140 Teil 1: feste Codes der Lesefehler', () => {
         "fehler|'keine Ablage fuer das Pfand'|'geraet'",
         "fehler|'keine Ablage fuer die Chiffrate'|'geraet'",
         "fehler|'n oder v'|'eingabe'",
+        "fehler|'n: mehr Stellen, als die Kette ausgibt'|'eingabe'",
         "fehler|'n zu gross fuer den Speicher dieses Geraets'|'eingabe'",
         "fehler|'noch kein Token abgeholt'|'reihenfolge'",
         "fehler|'noch kein Token abgeholt'|'reihenfolge'",

@@ -74,6 +74,7 @@ import {
   BASEN_CHIFFRAT_MAX,
   CHAIN_ID,
   N_MAX,
+  N_NEU_MAX,
   QuantenSFehler,
   abschnitt,
   adresseVon,
@@ -247,6 +248,7 @@ export async function beauftragen(u: AusgeberUmgebung, wallet: WalletSchluessel,
   const jetzt = Math.floor(u.jetzt() / 1000);
   if (z.frist === undefined || jetzt > z.frist) fehler('Bestellung verfallen');
   if (!best || typeof best !== 'object' || best.basen !== undefined || !Array.isArray(best.basen_verschluesselt)) fehler('Bestellung der Inhaberin: Basen nur verschlüsselt (Weg B)');
+  if (!ganz(best.n) || best.n > N_NEU_MAX) fehler(`Bestellung der Inhaberin: höchstens ${N_NEU_MAX} Stellen`);
   if (!Array.isArray(best.stellen) || best.stellen.length !== 2 || !best.stellen.every((s) => s && typeof s === 'object')) fehler('Bestellung der Inhaberin: Annahmestellen');
   // Register: Weg B aktiv, die Bestellung unverändert gelost, die Schlüssel der Gelosten.
   const roh = await registerHolen(u);

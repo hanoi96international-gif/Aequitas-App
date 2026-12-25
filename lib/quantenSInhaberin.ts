@@ -43,7 +43,7 @@ import {
   unterschriftVon,
   hexZuBits,
   mitArt,
-  N_MAX,
+  N_NEU_MAX,
   V_MAX,
   pubVon,
   QuantenSFehler,
@@ -740,7 +740,8 @@ async function neuMit(
   wegB?: string,
   fuerAusgabe = false,
 ): Promise<Bestellung> {
-  if (!Number.isInteger(n) || !Number.isInteger(v) || n < 2 || n > N_MAX || v < 1 || v > V_MAX || !abschnitt(n, v, v)) fehler('n oder v', 'eingabe');
+  if (!Number.isInteger(n) || !Number.isInteger(v) || n < 2 || v < 1 || v > V_MAX || !abschnitt(n, v, v)) fehler('n oder v', 'eingabe');
+  if (n > N_NEU_MAX) fehler('n: mehr Stellen, als die Kette ausgibt', 'eingabe');
   const an = verschluesseln?.map((x) => x.trim().toLowerCase());
   if (verschluesseln && !u.ablage) fehler('keine Ablage fuer die Chiffrate', 'geraet');
   if (verschluesseln && verschluesseln.length !== v) fehler(`v = ${v}, aber ${verschluesseln.length} Validatoren zum Verschluesseln`, 'eingabe');
