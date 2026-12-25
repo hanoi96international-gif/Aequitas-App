@@ -1,0 +1,143 @@
+/**
+ * lib/quantenSDeckung.ts: Deckung und Pfand eines Tokens vom Konto der Wallet,
+ * der Fehlbetrag aus ihrem Tresor. Geprueft werden Rechnung, Grenzen und dass bei
+ * unlesbaren oder falschen Antworten kein Plan entsteht.
+ */
+import { ABWARTEN_MS, ABWARTEN_VERSUCHE, bedarfFuer, deckungAbwarten, deckungPlanen, kontostandAus, pfandFuer, type DeckungWege } from '../quantenSDeckung';
+import { QuantenSFehler } from '../quantenS';
+import type { WirtschaftKonto } from '../ueberweisung';
+
+const WALLET = '0x' + 'a'.repeat(40);
+const TRESOR = '0x' + 'b'.repeat(40);
+const FREI: WirtschaftKonto = { art: 'mensch', guthaben: 0, aktiv: true, gleichgewicht: true };
+const MIT_GEBUEHR: WirtschaftKonto = { art: 'frei', guthaben: 0, aktiv: true };
+
+function wege(o: { wallet?: number | null; tresor?: number | null; adresse?: string | null; konto?: WirtschaftKonto | Error } = {}) {
+  const gefragt: string[] = [];
+  const w: DeckungWege = {
+    guthaben: async (a) => {
+      gefragt.push(a);
+      if (a === WALLET) return o.wallet === undefined ? 0 : o.wallet;
+      return o.tresor === undefined ? 0 : o.tresor;
+    },
+    tresor: async () => (o.adresse === undefined ? TRESOR : o.adresse),
+    konto: async () => {
+      if (o.konto instanceof Error) throw o.konto;
+      return o.konto ?? FREI;
+    },
+  };
+  return { w, gefragt };
+}
+
+async function grund(p: Promise<unknown>): Promise<{ text: string; art: unknown }> {
+  try {
+    await p;
+  } catch (e) {
+    expect(e).toBeInstanceOf(QuantenSFehler);
+    return { text: (e as QuantenSFehler).message, art: (e as QuantenSFehler).art };
+  }
+  throw new Error('kein Fehler');
+}
+
+describe('Pfand und Bedarf', () => {
+  test('Pfand wie im Knoten (TestQuantenSIPfand_Hoehe), auch bei krummen Betraegen', () => {
+    for (const [d, soll] of [[1_000_000, 1_100_000], [1_000_001, 1_100_002], [99, 109], [100, 110], [1, 2]]) expect([d, pfandFuer(d)]).toEqual([d, soll]);
+    expect(pfandFuer(4_000_000_000_000_001)).toBe(4_400_000_000_000_002);
+  });
+  test('Bedarf: Deckung und Pfand zusammen', () => expect(bedarfFuer(1_000_001)).toBe(2_100_003));
+});
+
+// Deckung 5 AEQ braucht 5 + 5,5 = 10,5 AEQ auf der Wallet.
+const D = 5_000_000;
+const BEDARF = 10_500_000;
+
+describe('deckungPlanen', () => {
+  test('reicht die Wallet genau, kommt nichts aus dem Tresor, und er wird nicht gefragt', async () => {
+    const { w, gefragt } = wege({ wallet: 10.5, tresor: 100 });
+    expect(await deckungPlanen(w, WALLET.toUpperCase().replace('0X', '0x'), D)).toEqual({ ausgeber: WALLET, deckung: D, bedarf: BEDARF, ausTresor: null });
+    expect(gefragt).toEqual([WALLET]);
+  });
+
+  test('sonst genau der Fehlbetrag, in Mikro-AEQ und in der Einheit der Ueberweisung', async () => {
+    const p = await deckungPlanen(wege({ wallet: 1.25, tresor: 100 }).w, WALLET, D);
+    expect(p).toMatchObject({ deckung: D, bedarf: BEDARF });
+    expect(p.ausTresor).toEqual({ von: TRESOR, mikro: 9_250_000, wei: 9_250_000_000_000_000_000n, gebuehr: 0 });
+  });
+
+  test('liegt nur die Deckung auf der Wallet, fehlt das Pfand: Es kommt mit aus dem Tresor', async () => {
+    expect((await deckungPlanen(wege({ wallet: 5, tresor: 100 }).w, WALLET, D)).ausTresor?.mikro).toBe(5_500_000);
+    expect((await grund(deckungPlanen(wege({ wallet: 5, tresor: 0 }).w, WALLET, D))).art).toBe('kette');
+  });
+
+  test('ein Mikro-AEQ zu wenig ist zu wenig; die Kommazahl des Knotens rundet nichts weg', async () => {
+    expect((await deckungPlanen(wege({ wallet: 10.499999, tresor: 1 }).w, WALLET, D)).ausTresor?.mikro).toBe(1);
+    // 2,01 mal 10^6 ergibt als Kommazahl 2009999,99...: Abgerundet fehlte ein Mikro-AEQ.
+    expect(Math.floor(2.01 * 1_000_000)).toBe(2_009_999);
+    expect((await deckungPlanen(wege({ wallet: 2.01, tresor: 10 }).w, WALLET, 1_000_000)).ausTresor?.mikro).toBe(90_000);
+  });
+
+  test('die Gebuehr kommt obendrauf und muss im Tresor liegen', async () => {
+    const gut = await deckungPlanen(wege({ wallet: 0.5, tresor: 10.01, konto: MIT_GEBUEHR }).w, WALLET, D);
+    expect(gut.ausTresor).toMatchObject({ mikro: 10_000_000, gebuehr: 10_000 });
+    expect((await grund(deckungPlanen(wege({ wallet: 0.5, tresor: 10.009999, konto: MIT_GEBUEHR }).w, WALLET, D))).art).toBe('kette');
+  });
+
+  test('reicht beides zusammen nicht oder gibt es keinen Tresor: kein Plan', async () => {
+    expect((await grund(deckungPlanen(wege({ wallet: 1, tresor: 9.499999 }).w, WALLET, D))).art).toBe('kette');
+    expect((await grund(deckungPlanen(wege({ wallet: 1, tresor: 100, adresse: null }).w, WALLET, D))).art).toBe('kette');
+  });
+
+  test('unlesbare Auskunft: kein Plan, auch wenn der Tresor voll waere', async () => {
+    expect(await grund(deckungPlanen(wege({ wallet: null, tresor: 100 }).w, WALLET, D))).toEqual({ text: 'Guthaben nicht lesbar', art: 'netz' });
+    expect((await grund(deckungPlanen(wege({ wallet: 1, tresor: null }).w, WALLET, D))).art).toBe('netz');
+    expect((await grund(deckungPlanen(wege({ wallet: 1, tresor: 100, konto: new Error('weg') }).w, WALLET, D))).art).toBe('netz');
+    const wirft: DeckungWege = { ...wege().w, guthaben: async () => { throw new Error('Netz'); } };
+    expect((await grund(deckungPlanen(wirft, WALLET, D))).art).toBe('netz');
+  });
+
+  test.each([NaN, Infinity, -1, 1e300])('Guthaben %p des Knotens gibt keinen Plan', async (g) => {
+    expect((await grund(deckungPlanen(wege({ wallet: g, tresor: 100 }).w, WALLET, D))).art).toBe('antwort');
+    expect((await grund(deckungPlanen(wege({ wallet: 1, tresor: g }).w, WALLET, D))).art).toBe('antwort');
+  });
+
+  test('eine Gebuehr, die keine Zahl ergibt, gibt keinen Plan', async () => {
+    const kaputt = { ...MIT_GEBUEHR, art: 'mensch', gebuehrenfrei_rest_monat: 'viel' as unknown as number };
+    expect((await grund(deckungPlanen(wege({ wallet: 0, tresor: 100, konto: kaputt }).w, WALLET, D))).art).toBe('antwort');
+  });
+
+  test('falscher Betrag, falsche Wallet, falscher Tresor', async () => {
+    for (const d of [0, -1, 999_999, 1_000_000.5, NaN, Number.MAX_SAFE_INTEGER, Number.MAX_SAFE_INTEGER + 1]) {
+      const { w, gefragt } = wege({ wallet: 100 });
+      expect((await grund(deckungPlanen(w, WALLET, d))).art).toBe('eingabe');
+      expect(gefragt).toEqual([]);
+    }
+    expect((await grund(deckungPlanen(wege().w, '0x12', D))).art).toBe('eingabe');
+    // Der Tresor darf nie die Wallet selbst sein: Das Senden braechte nichts dazu.
+    expect((await grund(deckungPlanen(wege({ wallet: 1, tresor: 100, adresse: WALLET }).w, WALLET, D))).art).toBe('geraet');
+    expect((await grund(deckungPlanen(wege({ wallet: 1, tresor: 100, adresse: 'x' }).w, WALLET, D))).art).toBe('geraet');
+  });
+});
+
+describe('deckungAbwarten', () => {
+  const plan = { ausgeber: WALLET, deckung: D, bedarf: BEDARF, ausTresor: null };
+
+  test('wartet, bis es reicht; ein Lesefehler dazwischen beendet nichts', async () => {
+    const staende: (number | null)[] = [5, null, 10.499999, 10.5];
+    const pausen: number[] = [];
+    const w: DeckungWege = { ...wege().w, guthaben: async () => staende.shift()! };
+    expect(await deckungAbwarten(w, plan, async (ms) => void pausen.push(ms))).toBe(true);
+    expect(pausen).toEqual([ABWARTEN_MS, ABWARTEN_MS, ABWARTEN_MS]);
+  });
+
+  test('hoert nach ABWARTEN_VERSUCHE auf und meldet false', async () => {
+    let n = 0;
+    const w: DeckungWege = { ...wege().w, guthaben: async () => { n++; return 5; } };
+    expect(await deckungAbwarten(w, plan, async () => {})).toBe(false);
+    expect(n).toBe(ABWARTEN_VERSUCHE);
+  });
+});
+
+test('kontostandAus: Mikro-AEQ, und ein Lesefehler ist nie 0', async () => {
+  expect(await kontostandAus(wege({ wallet: 0.29 }).w)(` ${WALLET} `)).toBe(290_000);
+  expect((await grund(kontostandAus(wege({ wallet: null }).w)(WALLET))).art).toBe('netz');
+});

@@ -68,6 +68,7 @@ import {
   type Bestellung,
   type QuantenSArt,
 } from './quantenS';
+import { bedarfFuer } from './quantenSDeckung';
 import { DECKUNG_MIN, schluesselAus, type AusgeberZustand, type WalletSchluessel } from './quantenSAusgeber';
 import {
   ANTWORTEN_MAX,
@@ -150,6 +151,14 @@ export class AusgabeGescheitert extends QuantenSFehler {}
  * Speichers selbst ist das nie.
  */
 export class AusgabeVerloren extends QuantenSFehler {}
+
+/** Der Token dieser Ausgabe steht auf der Kette, im Geraet liegt aber ein anderer: abbrechen() raeumt erst mit { tokenAufgeben: k } auf. */
+export class TokenAufKette extends QuantenSFehler {
+  /** K ist oeffentlich; die Seite zeigt es vor der Rueckfrage. */
+  constructor(readonly k: string) {
+    super('der Token dieser Ausgabe steht schon auf der Kette', 'reihenfolge');
+  }
+}
 
 function fehler(text: string, art: QuantenSArt): never {
   throw new QuantenSFehler(text, art);
@@ -403,9 +412,10 @@ async function abholenMoeglich(u: Umgebung, z: AusgabeZustand): Promise<void> {
   if (!s || adresseVon(s) !== z.bestellung!.inhaberin) throw new AusgabeGescheitert('der Schluessel der Inhaberin liegt nicht mehr im Geraet', 'reihenfolge');
 }
 
+/** Reicht das Guthaben fuer Deckung UND Pfand? Ohne das Pfand liesse sich der Token nie binden, und die Deckung laege fest. */
 async function gedeckt(w: AusgabeWege, ausgeber: string, deckung: number): Promise<void> {
   const da = await w.kontostand(ausgeber);
-  if (!Number.isSafeInteger(da) || da < deckung) fehler('Guthaben der Wallet reicht nicht fuer die Deckung', 'kette');
+  if (!Number.isSafeInteger(da) || da < bedarfFuer(deckung)) fehler('Guthaben der Wallet reicht nicht fuer Deckung und Pfand', 'kette');
 }
 
 // ------------------------------------------------------------ Ablauf
@@ -659,9 +669,12 @@ async function einreichen(u: Umgebung, w: AusgabeWege, z: AusgabeZustand): Promi
     const alter = Math.floor(u.jetzt() / 1000) - z.zeit!;
     if (await nichtMehr(u, z)) throw new AusgabeGescheitert('die Kette hat die Ausgabe nicht angenommen, es ist nichts gebunden', 'kette');
     if (alter > AUFTRAG_ALT - SENDEN_RESERVE) return { stand: 'eingereicht', weiter: 'warten', k: z.k };
-    // Vor jedem Senden: Liegt noch da, was das Abholen braucht? Sonst wuerde
-    // ein Token bezahlt, an den niemand kommt. Kein AusgabeGescheitert, denn ein
-    // frueheres Einreichen kann noch gelten.
+    // Vor jedem Senden: Liegen Bestellung und Basen noch da? Sonst wuerde ein
+    // Token bezahlt, an den niemand kommt. Kein AusgabeGescheitert, denn ein
+    // frueheres Einreichen kann noch gelten. Den Schluessel der Inhaberin prueft
+    // nur das erste Einreichen (abholenMoeglich): Jedes Lesen fragt nach
+    // Biometrie oder Code, das ginge nicht bei jedem Versuch. Fehlte seither
+    // allein er, wuerde die Deckung trotzdem gebunden.
     if (!(await bestellungPasst(u, z))) fehler('die Bestellung zu dieser Ausgabe liegt nicht mehr im Geraet, sie wird nicht noch einmal eingereicht', 'reihenfolge');
     await chiffrateSichern(u, z.bestellung!.basen_verschluesselt!);
     // Dieselbe Ausgabe noch einmal ist harmlos: Zu einem K gibt es auf der Kette hoechstens einen Token.
@@ -711,7 +724,10 @@ export function abbrechenAb(z: AusgabeZustand): number | null {
  * Hat die Person zu dieser Bestellung schon von Hand einen Token abgeholt,
  * bleibt er im Geraet, und nur die Ausgabe geht weg: sofort, wenn es der Token
  * dieser Ausgabe ist oder sie noch nicht eingereicht war, sonst erst, wenn sie
- * nicht mehr in einen Block kommen kann.
+ * nicht mehr in einen Block kommen kann. Steht der eigene Token dann doch auf
+ * der Kette, kommt TokenAufKette mit seinem K: Mit der Ausgabe ginge K verloren,
+ * und die Deckung bliebe gebunden. Erst nach einer eigenen Rueckfrage, die K
+ * zeigt, raeumt { tokenAufgeben: K } auf.
  *
  * Ist der Zustand der Ausgabe nicht wiederherzustellen (AusgabeVerloren),
  * raeumt es ihn nur mit { verlorenAufraeumen: true } auf (nach einer eigenen
@@ -719,7 +735,7 @@ export function abbrechenAb(z: AusgabeZustand): number | null {
  * schon auf der Kette, dann laesst er sich mit K noch von Hand abholen. Was
  * mit ihr geschieht, entscheidet danach vergessen().
  */
-export function abbrechen(u: Umgebung, opt?: { verlorenAufraeumen?: boolean }): Promise<void> {
+export function abbrechen(u: Umgebung, opt?: { verlorenAufraeumen?: boolean; tokenAufgeben?: string }): Promise<void> {
   return nacheinander(async () => {
     let z: AusgabeZustand | null;
     try {
@@ -733,7 +749,10 @@ export function abbrechen(u: Umgebung, opt?: { verlorenAufraeumen?: boolean }): 
     const abgeholt = da?.k !== undefined;
     if (da && da.k !== z.k && (z.stand === 'eingereicht' || z.stand === 'ausgegeben')) {
       if (!(await nichtMehr(u, z))) fehler('die Ausgabe ist eingereicht und kann noch gelten', 'reihenfolge');
-      if (!abgeholt && (await eigenerAufKette(u, z))) fehler('der Token steht schon auf der Kette', 'reihenfolge');
+      if (await eigenerAufKette(u, z)) {
+        if (!abgeholt) fehler('der Token steht schon auf der Kette', 'reihenfolge');
+        if (opt?.tokenAufgeben !== z.k) throw new TokenAufKette(z.k!);
+      }
     }
     await loeschen(u);
     if (da && !abgeholt) await vergessen(u);

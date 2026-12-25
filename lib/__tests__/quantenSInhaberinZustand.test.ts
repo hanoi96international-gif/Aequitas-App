@@ -818,6 +818,9 @@ describe('Nr. 140 Teil 1: feste Codes der Lesefehler', () => {
         // QA3a: die Ausgabe ueber den Validator-Dienst.
         'lib/quantenSDienstAusgabe.ts|type QuantenSArt,',
         'lib/quantenSDienstAusgabe.ts|function fehler(text: string, art: QuantenSArt): never {',
+        // QA3a Teil 2: die Deckung, auch aus dem Tresor.
+        "lib/quantenSDeckung.ts|import { QuantenSFehler, type QuantenSArt } from './quantenS';",
+        'lib/quantenSDeckung.ts|function fehler(text: string, art: QuantenSArt): never {',
       ].sort(),
     );
     // Nur der Konstruktor von QuantenSFehler setzt art und code. Die zwei
@@ -853,11 +856,13 @@ describe('Nr. 140 Teil 1: feste Codes der Lesefehler', () => {
         'lib/quantenSHuelle.ts|throw new QuantenSFehler(text, art);',
         'lib/quantenSStelle.ts|throw new QuantenSFehler(text, art);',
         'lib/quantenSDienstAusgabe.ts|throw new QuantenSFehler(text, art);',
+        'lib/quantenSDeckung.ts|throw new QuantenSFehler(text, art);',
         "lib/quantenSDienstAusgabe.ts|if (!(await bestellungPasst(u, z))) throw new AusgabeGescheitert('die Bestellung zu dieser Ausgabe liegt nicht mehr im Geraet', 'reihenfolge');",
         "lib/quantenSDienstAusgabe.ts|if (!STAENDE.includes(z.stand)) throw new AusgabeVerloren('Ausgabe im Geraet unlesbar', 'geraet');",
         "lib/quantenSDienstAusgabe.ts|if (Math.floor(u.jetzt() / 1000) > z.zeit! + AUFTRAG_ALT - SENDEN_RESERVE) throw new AusgabeGescheitert('die Ausgabezeit ist abgelaufen, es ist nichts gebunden', 'kette');",
         "lib/quantenSDienstAusgabe.ts|throw new AusgabeGescheitert(fehlerMeldung(f) || 'Antworten nicht auswertbar', 'pruefung');",
         "lib/quantenSDienstAusgabe.ts|throw new AusgabeVerloren('Ausgabe im Geraet beschaedigt (Anker)', 'geraet');",
+        "lib/quantenSDienstAusgabe.ts|super('der Token dieser Ausgabe steht schon auf der Kette', 'reihenfolge');",
         "lib/quantenSDienstAusgabe.ts|if (roh === null || roh.length > ZUSTAND_MAX || sha(roh) !== a.hash) throw new AusgabeVerloren('Ausgabe im Geraet beschaedigt oder ausgetauscht', 'geraet');",
         "lib/quantenSDienstAusgabe.ts|if (!s || adresseVon(s) !== z.bestellung!.inhaberin) throw new AusgabeGescheitert('der Schluessel der Inhaberin liegt nicht mehr im Geraet', 'reihenfolge');",
         "lib/quantenSDienstAusgabe.ts|if (summe + da.laenge > ANTWORTEN_MAX) throw new AusgabeGescheitert('Antworten zu gross fuer die Ablage', 'geraet');",
@@ -871,6 +876,7 @@ describe('Nr. 140 Teil 1: feste Codes der Lesefehler', () => {
     // AbweisungFehler und WalletGesperrt rufen super nur mit einer Meldung, ohne
     // Code. ZustandVerloren, AusgabeGescheitert und AusgabeVerloren haben keinen
     // eigenen Konstruktor; ihre Aufrufe mit Code oder Art stehen in der Liste davor.
+    // TokenAufKette hat einen: Seine Art steht fest, sein super steht in derselben Liste.
     // mitArt (Teil 2f) fasst nur genau QuantenSFehler an, keine Unterklasse:
     // AbweisungFehler und WalletGesperrt behalten so ihre Klasse.
     expect([...klasseSonst].sort()).toEqual(
@@ -879,6 +885,7 @@ describe('Nr. 140 Teil 1: feste Codes der Lesefehler', () => {
         'lib/quantenS.ts|if (e instanceof QuantenSFehler && e.constructor === QuantenSFehler && e.art === undefined && e.code === undefined) {',
         'lib/quantenSInhaberin.ts|export class ZustandVerloren extends QuantenSFehler {}',
         'lib/quantenSDienstAusgabe.ts|export class AusgabeGescheitert extends QuantenSFehler {}',
+        'lib/quantenSDienstAusgabe.ts|export class TokenAufKette extends QuantenSFehler {',
         'lib/quantenSDienstAusgabe.ts|export class AusgabeVerloren extends QuantenSFehler {}',
         'lib/quantenSAusgeber.ts|export class AbweisungFehler extends QuantenSFehler {',
         'lib/quantenSAutomatik.ts|export class WalletGesperrt extends QuantenSFehler {',
