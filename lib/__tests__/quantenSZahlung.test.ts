@@ -1019,6 +1019,19 @@ describe('Ausweg, wenn der Token nicht mehr zu verwenden ist', () => {
     await freiFuerNeue(w, undefined);
   });
 
+  test('Liegt statt des Tokens eine fremde Bestellung im Geraet, ist er nicht zu verwenden, und sie bleibt', async () => {
+    const w = zahlungsWelt();
+    await bis(w, 'bezahlen');
+    const k = token(w).k;
+    schluesselWeg(w);
+    await vergessen(w.u, { tokenAufgeben: k });
+    await neu(w.u, 1104, 1, STELLEN, w.f.validatoren);
+    const da = [await zustandAnzeigen(w.u), w.u.speicher.daten.get(SCHLUESSEL)];
+    expect(await art(zahlungSchritt(w.u, w.z))).toBe('geraet'); // Abholen mit der fremden Bestellung versucht es gar nicht
+    await zahlungAbbrechen(w.u, { tokenAufgeben: k });
+    expect([(await zahlungLesen(w.u))?.ergebnis, await zustandAnzeigen(w.u), w.u.speicher.daten.get(SCHLUESSEL)]).toEqual(['verloren', ...da]);
+  });
+
   test('Ist der Zustand einer fremden Ausgabe verloren, raeumt ihn die Zahlung nicht weg', async () => {
     const w = zahlungsWelt();
     await bis(w, 'bezahlen');
@@ -1041,6 +1054,22 @@ describe('Ausweg, wenn der Token nicht mehr zu verwenden ist', () => {
     expect([...w.u.speicher.daten, ...w.u.ablage.daten]).toEqual(vorher);
   };
 
+  test('Laesst sich der Zustand der Ausgabe nur gerade nicht lesen, ist er nicht verloren', async () => {
+    const w = zahlungsWelt();
+    await ausgegeben(w);
+    const lesen = w.u.ablage.lesen;
+    let mal = 0;
+    w.u.ablage.lesen = async (n) => {
+      if (n.startsWith('aequitas.quantenS.ausgabe.zustand.') && !mal++) throw new Error('Ablage gesperrt');
+      return lesen(n);
+    };
+    await expect(zahlungSchritt(w.u, w.z)).rejects.toThrow('Ablage gesperrt');
+    expect(mal).toBe(1);
+    expect((await ausgabeLesen(w.u))?.k).toBe(token(w).k);
+    await bisZugestellt(w, 0);
+    genauEineZahlung(w);
+  });
+
   test.each([false, true])('Nur der Zustand der Ausgabe weg, der Token steht auf der Kette: Er wird nie aufgegeben, sondern abgeholt (zurueck: %s)', async (zurueck) => {
     const w = zahlungsWelt();
     await ausgegeben(w);
@@ -1057,7 +1086,28 @@ describe('Ausweg, wenn der Token nicht mehr zu verwenden ist', () => {
     }
   });
 
-  test('Ebenso, wenn die App dabei an jedem Schreiben oder Loeschen endet', async () => {
+  test('Nennt der Knoten den Token beendet, bevor das Geraet ihn abgeholt hat, glaubt es das nicht und loescht nichts', async () => {
+    for (const zurueck of [false, true]) {
+      const w = zahlungsWelt();
+      await ausgegeben(w);
+      ausgabeWeg(w);
+      if (zurueck) await zahlungZurueckholen(w.u);
+      expect(await zahlungSchritt(w.u, w.z)).toMatchObject({ stand: zurueck ? 'zurueckholen' : 'bezahlen', weiter: 'sofort' });
+      const st = token(w);
+      const da = [...w.u.speicher.daten, ...w.u.ablage.daten];
+      w.kette.set(st.k, { k: st.k, tot: true, urteil: 'eingeloest', ende: w.zeit });
+      for (let i = 0; i < 3; i++) {
+        expect(await art(zahlungSchritt(w.u, w.z))).toBe('antwort');
+        w.zeit += ENDE_PRUEFEN;
+      }
+      expect([...w.u.speicher.daten, ...w.u.ablage.daten]).toEqual(da);
+      w.kette.set(st.k, st);
+      if (zurueck) expect(await bisZurueck(w)).toBe('zurueckgeholt');
+      else await bisZugestellt(w, 0);
+    }
+  });
+
+  test('Nur der Zustand der Ausgabe weg, und die App endet danach an jedem Schreiben oder Loeschen: am Ende genau eine Zahlung', async () => {
     const bereit = async () => {
       const w = zahlungsWelt();
       await ausgegeben(w);
