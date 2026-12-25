@@ -27,7 +27,8 @@
 // `erhalten` heisst: Der Token ist an der Stelle dieser Wallet eingeloest. Bis zum
 // Ende der Frist fuer einen Nachweis nennt die Kette zu einem Token mit Pfand der
 // Inhaberin die Stelle, die ihn NICHT eingeloest hat (`nachweis_stelle`); dann ist
-// es sicher. Nennt sie keine, zaehlt, was dieses Geraet gesehen hat: Der Knoten hat
+// es sicher. Welche die eigene ist, steht im Eintrag, seit der Token lebte: Eine
+// Vorlage, die spaeter kommt, aendert daran nichts. Nennt sie keine, zaehlt, was dieses Geraet gesehen hat: Der Knoten hat
 // seine Anmeldung angenommen oder auf der Kette gezeigt, danach beim selben Stand
 // keine fremde und auch nicht mehr Fehlversuche. War die App in der Zeit zu, kann
 // das dann falsch sein. Sonst heisst es `unklar`; das Guthaben zeigt es. Den Stoff
@@ -268,12 +269,12 @@ async function runde(u: Umgebung, w: EmpfangWege): Promise<EmpfangRunde> {
   return aus;
 }
 
-/** Gehoert die Vorlage nachweislich nicht zu diesem Token, oder nicht zu dieser Wallet? Eine unlesbare Antwort beweist nichts. */
+/** Gehoert die Vorlage nachweislich nicht zu diesem Token, oder nicht zu dieser Wallet? Eine unlesbare Antwort beweist nichts, auch nicht, dass sie stimmt: Dann wirft es. */
 function falsch(vorlage: string, an: string, st: KettenStand): boolean {
   const v = vorlageLesen(vorlage);
   const stellen = st.stellen as unknown;
   const adresse = (x: unknown): x is string => typeof x === 'string' && ADRESSE.test(x);
-  if (!Array.isArray(stellen) || stellen.length !== 2 || !stellen.every(adresse) || !adresse(st.inhaber)) return false;
+  if (!Array.isArray(stellen) || stellen.length !== 2 || !stellen.every(adresse) || !adresse(st.inhaber)) return fehler('Stand: Stellen oder Inhaberin', 'antwort');
   return stellen[v.b] !== an || !unterschriftVon(vorlageText(v.k, v.b, v.x), v.vorlage, st.inhaber);
 }
 
@@ -288,7 +289,8 @@ async function eine(u: Umgebung, e: Posten, jetzt: number, pruefen: () => Promis
   const ablage = ablageVon(u);
   let m = (await empfangLesen(ablage)).find((x) => dasselbe(x, e));
   if (!m && e.vorlage === undefined) return null; // Der Eintrag fiel in dieser Runde aus der vollen Liste.
-  const b = e.vorlage !== undefined ? (vorlageLesen(e.vorlage).b as 0 | 1) : m!.b;
+  // Die gemerkte Stelle geht vor: Sie stammt aus einer Vorlage, die am lebenden Token geprueft ist (falsch). Ist er beendet, laesst sich keine mehr pruefen.
+  const b = m ? m.b : (vorlageLesen(e.vorlage!).b as 0 | 1);
   const beendet = m !== undefined && m.stand !== 'laeuft';
   if (beendet && jetzt >= m!.zeit && jetzt <= m!.zeit + NOCHMAL_AB) return null; // dieselbe Vorlage kam noch einmal
   const st = await stand(u, e.k);

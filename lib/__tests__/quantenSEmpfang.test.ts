@@ -451,13 +451,15 @@ describe('Erhalten heisst es nur, wenn es sicher ist', () => {
 
   // Ohne Pfand der Inhaberin und nach der Frist fuer einen Nachweis nennt die Kette keine Stelle.
   test.each([undefined, null, 2, '1', [1]])('Nennt die Kette keine Stelle (%j), zaehlt, was das Geraet gesehen hat; der Nachweis bleibt', async (nachweis_stelle) => {
-    for (const gesehen of [false, true]) {
+    for (const [gesendet, gesehen] of [[true, false], [false, true], [true, true]]) {
       const { w, g, k } = await bezahlt();
+      g.netz = (_n, url) => (url.endsWith('/s_anmelden') && !gesendet ? 'danach' : null);
       await runde(g);
       if (gesehen) await runde(g);
+      expect(await erster(g)).toMatchObject({ gesendet, gesehen });
       w.kette.set(k, { k, tot: true, urteil: 'eingeloest', ende: w.zeit, nachweis_stelle });
       await gilt(g, 'erhalten');
-      expect([(await erster(g)).gesehen, await nachweiseGesichert(g.u)]).toEqual([gesehen, [k]]);
+      expect(await nachweiseGesichert(g.u)).toEqual([k]);
     }
   });
 
@@ -492,6 +494,45 @@ describe('Erhalten heisst es nur, wenn es sicher ist', () => {
       g.u.ablage.daten.set(EMPFANG, JSON.stringify([{ ...(await erster(g)), b: 1 }]));
       w.kette.set(k, { k, tot: true, urteil: 'eingeloest', ende: w.zeit, nachweis_stelle: andere });
       await gilt(g, wie);
+    }
+  });
+
+  // Angriff: Nach dem Ende schickt jemand eine Vorlage, die die andere Stelle nennt. Pruefen laesst sie sich nicht mehr.
+  test.each([
+    ['die andere Stelle loeste ein, sie ersetzt die echte', 0, 'unklar', ZAHLT, true],
+    ['die andere Stelle loeste ein, nur die gefaelschte ist da', 0, 'unklar', FREMD, false],
+    ['die andere Stelle loeste ein, beide sind da', 0, 'unklar', FREMD, true],
+    ['diese Wallet loeste ein, sie ersetzt die echte', 1, 'erhalten', ZAHLT, true],
+    ['diese Wallet loeste ein, nur die gefaelschte ist da', 1, 'erhalten', FREMD, false],
+    ['diese Wallet loeste ein, beide sind da', 1, 'erhalten', FREMD, true],
+  ] as const)('M3: Eine gefaelschte Vorlage bestimmt nicht, welche Stelle die eigene ist: %s', async (_name, andere, wie, von, echte) => {
+    const { w, g, text, k } = await bezahlt();
+    await runde(g);
+    w.kette.set(k, { k, tot: true, urteil: 'eingeloest', ende: w.zeit, nachweis_stelle: andere });
+    if (!echte) g.u.ablage.daten.delete(EINGANG);
+    await legen(g, JSON.stringify({ ...JSON.parse(text), b: 1 }), von);
+    const lag = await eingang(g);
+    expect(lag).toBe(von === FREMD && echte ? 2 : 1);
+    await runde(g);
+    g.zeit += ENDE_PRUEFEN;
+    expect((await runde(g)).fertig.map((e) => [e.stand, e.b, e.von])).toEqual([[wie, 0, ZAHLT]]);
+    expect([await liste(g), await eingang(g)]).toEqual([[wie], 0]);
+    expect(await nachweiseGesichert(g.u)).toEqual(wie === 'erhalten' ? [] : [k]);
+  });
+
+  // Solange der Knoten Stellen oder Inhaberin nicht lesbar nennt, ist auch die eigene Stelle nicht geprueft.
+  test('M3: Eine Vorlage, die sich nicht pruefen laesst, legt keinen Eintrag an, auch wenn die eigene Anmeldung schon auf der Kette steht', async () => {
+    for (const kaputt of [{ stellen: undefined }, { inhaber: undefined }]) {
+      const { w, g, text } = await bezahlt();
+      g.u.ablage.daten.delete(EINGANG);
+      await legen(g, JSON.stringify({ ...JSON.parse(text), b: 1 }), FREMD);
+      const heil = { ...token(w) };
+      Object.assign(token(w), kaputt, { anmeldung: { b: 0, stelle: ICH, x: '0' } });
+      expect((await runde(g)).offen).toEqual([{ k: heil.k, von: FREMD, grund: 'Stand: Stellen oder Inhaberin' }]);
+      expect([await liste(g), await eingang(g)]).toEqual([[], 1]);
+      Object.assign(token(w), heil);
+      expect(await runde(g)).toEqual({ fertig: [], offen: [] });
+      expect([await liste(g), await eingang(g), w.angemeldet.length]).toEqual([[], 0, 0]);
     }
   });
 
