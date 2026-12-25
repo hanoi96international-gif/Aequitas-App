@@ -8,7 +8,8 @@ jest.mock('../config', () => ({ API_BASE: 'https://knoten.test/api' }));
 
 import { ethers } from 'ethers';
 import vektor from './vektoren/quanten_s_inhaberin_vektor.json';
-import { abholen, apiPruefen, einloesen, ipfandNachricht, ipfandZurueck, neu, pfandVorBindung, stelleSchluesselPruefen, vergessen, WARTEN_MAX_MS, zustandAnzeigen, type Umgebung } from '../quantenSInhaberin';
+import { abholen, apiPruefen, einloesen, ipfandNachricht, ipfandZurueck, neu, pfandVorBindung, stelleSchluesselPruefen, vergessen, WARTEN_MAX_MS, zustandAnzeigen, type Speicher, type Umgebung } from '../quantenSInhaberin';
+import { pfaenderLesen } from '../quantenSPfandListe';
 
 const V = vektor as any;
 const API = 'https://knoten.test/api';
@@ -289,6 +290,19 @@ describe('App als Inhaberin: Pfand bei der Bindung', () => {
     await bestellt(w);
     await abholen(w.u, V.k, VAL);
     w.kette = { ...w.kette!, deckung: D, pfand_bindung: P };
+    // Ohne einen Ort, an dem das Geraet das K des Pfands behaelt, wird nichts gebunden (Nr. 224).
+    await expect(einloesen(w.u, V.stelle, () => {}, { betrag: P, geber })).rejects.toThrow('keine Ablage');
+    const m = new Map<string, string>();
+    const ablage: Speicher = { lesen: async (k) => m.get(k) ?? null, schreiben: async (k, v) => void m.set(k, v), loeschen: async (k) => void m.delete(k) };
+    w.u.ablage = { ...ablage, schreiben: async () => { throw new Error('Ablage voll'); } };
+    await expect(einloesen(w.u, V.stelle, () => {}, { betrag: P, geber })).rejects.toThrow('Ablage voll');
+    expect(w.posts).toHaveLength(0);
+    w.u.ablage = ablage;
+    // Gemerkt ist es, bevor die Bindung hinausgeht: auch wenn das Netz sie verschluckt.
+    w.antwort = (url) => (url.endsWith('/s_binden') ? { status: 503, text: '' } : null);
+    await expect(einloesen(w.u, V.stelle, () => {}, { betrag: P, geber })).rejects.toThrow('503');
+    expect((await pfaenderLesen(ablage)).map((e) => e.k)).toEqual([V.k]);
+    w.antwort = () => null;
     await einloesen(w.u, V.stelle, () => {}, { betrag: P, geber });
     const q = w.posts[0].body.quanten_w;
     expect(q.pfand_von).toBe(mensch.address.toLowerCase());
