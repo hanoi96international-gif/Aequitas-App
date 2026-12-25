@@ -1,10 +1,9 @@
 import React, { useEffect, useState } from 'react';
-import { ActivityIndicator, Modal, Platform, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { ActivityIndicator, Keyboard, Modal, Platform, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { FullWindowOverlay } from 'react-native-screens';
 import { LinearGradient } from 'expo-linear-gradient';
-import { TRENNEN_FRIST_MS, useWallet } from '@/contexts/WalletContext';
+import { useWallet } from '@/contexts/WalletContext';
 import { useLanguage } from '@/contexts/LanguageContext';
-import { withTimeout } from '@/lib/signer';
 import { theme } from '@/constants/aequitas-theme';
 
 // FIX (2026-07-12, "feels frozen" pass): ensureNetwork can legitimately take
@@ -46,7 +45,7 @@ function Huelle({ zurueck, children }: { zurueck: () => void; children: React.Re
  * instead of AppKit's confusing repeated screen.
  */
 export default function NetworkSetupOverlay() {
-  const { mode, networkStatus, networkError, retryNetworkSetup, reconnectWallet, disconnectWallet } = useWallet();
+  const { mode, networkStatus, networkError, walletInApp, retryNetworkSetup, reconnectWallet, disconnectWallet } = useWallet();
   const { t } = useLanguage();
   const [slow, setSlow] = useState(false);
   const [trennt, setTrennt] = useState(false);
@@ -61,6 +60,10 @@ export default function NetworkSetupOverlay() {
   }, [networkStatus]);
 
   const visible = mode === 'walletconnect' && networkStatus !== 'idle' && networkStatus !== 'ready';
+  // Die Tastatur liegt in einem eigenen Fenster ueber diesem und verdeckte die unteren Knoepfe.
+  useEffect(() => {
+    if (visible) Keyboard.dismiss();
+  }, [visible]);
   if (!visible) return null;
 
   const isError = networkStatus === 'error';
@@ -80,7 +83,7 @@ export default function NetworkSetupOverlay() {
     }
   };
   const neuVerbinden = () => beimTrennen(reconnectWallet);
-  const trennen = () => beimTrennen(() => withTimeout(disconnectWallet(), TRENNEN_FRIST_MS, t('common.failedTryAgain')));
+  const trennen = () => beimTrennen(disconnectWallet);
   const hauptText = t(nurNeu ? 'network.reconnectBtn' : 'identity.retryBtn');
   const sperre = { disabled: trennt, accessibilityState: { disabled: trennt, busy: trennt } };
 
@@ -88,49 +91,53 @@ export default function NetworkSetupOverlay() {
     <Huelle zurueck={trennen}>
       <View style={S.backdrop}>
         <View style={S.card}>
-          {isError || nurNeu ? (
-            <>
-              <Text style={S.title}>{t(nurNeu ? 'network.reconnectTitle' : 'network.errorTitle')}</Text>
-              {nurNeu ? <Text style={S.desc}>{t('network.reconnectDesc')}</Text> : null}
-              {networkError ? <Text style={nurNeu ? S.slowDesc : S.desc}>{networkError}</Text> : null}
-              <TouchableOpacity
-                testID="netz-haupt"
-                accessibilityRole="button"
-                accessibilityLabel={hauptText}
-                {...sperre}
-                onPress={nurNeu ? neuVerbinden : retryNetworkSetup}
-                activeOpacity={0.85}
-                style={S.fullWidth}>
-                <LinearGradient
-                  colors={theme.buttonGradient}
-                  start={theme.gradientAngle.start}
-                  end={theme.gradientAngle.end}
-                  style={S.btnPrimary}>
-                  {trennt ? (
-                    <ActivityIndicator color="#fff" />
-                  ) : (
-                    <Text style={S.btnPrimaryText}>{hauptText}</Text>
-                  )}
-                </LinearGradient>
-              </TouchableOpacity>
-              {isError ? (
-                <TouchableOpacity testID="netz-neu" accessibilityRole="button" {...sperre} style={S.btnSecond} onPress={neuVerbinden} activeOpacity={0.8}>
-                  <Text style={S.btnSecondText}>{t('network.reconnectBtn')}</Text>
+          {/* Grosse Schrift und eine lange Meldung: Die Knoepfe bleiben erreichbar. */}
+          <ScrollView style={S.rollen} contentContainerStyle={S.rollenInhalt} alwaysBounceVertical={false}>
+            {isError || nurNeu ? (
+              <>
+                <Text style={S.title}>{t(nurNeu ? 'network.reconnectTitle' : 'network.errorTitle')}</Text>
+                {nurNeu ? <Text style={S.desc}>{t('network.reconnectDesc')}</Text> : null}
+                {networkError ? <Text style={nurNeu ? S.slowDesc : S.desc}>{networkError}</Text> : null}
+                <TouchableOpacity
+                  testID="netz-haupt"
+                  accessibilityRole="button"
+                  accessibilityLabel={hauptText}
+                  {...sperre}
+                  onPress={nurNeu ? neuVerbinden : retryNetworkSetup}
+                  activeOpacity={0.85}
+                  style={S.fullWidth}>
+                  <LinearGradient
+                    colors={theme.buttonGradient}
+                    start={theme.gradientAngle.start}
+                    end={theme.gradientAngle.end}
+                    style={S.btnPrimary}>
+                    {trennt ? (
+                      <ActivityIndicator color="#fff" />
+                    ) : (
+                      <Text style={S.btnPrimaryText}>{hauptText}</Text>
+                    )}
+                  </LinearGradient>
                 </TouchableOpacity>
-              ) : null}
-              <Text style={S.ohne}>{t('network.withoutWallet')}</Text>
-              <TouchableOpacity testID="netz-trennen" accessibilityRole="button" {...sperre} style={S.btnDanger} onPress={trennen} activeOpacity={0.8}>
-                <Text style={S.btnDangerText}>{t('wallet.disconnect')}</Text>
-              </TouchableOpacity>
-            </>
-          ) : (
-            <>
-              <ActivityIndicator color={theme.purple} size="large" />
-              <Text style={S.title}>{t('network.settingUpTitle')}</Text>
-              <Text style={S.desc}>{t('network.settingUpDesc')}</Text>
-              {slow && <Text style={S.slowDesc}>{t('network.settingUpSlow')}</Text>}
-            </>
-          )}
+                {isError ? (
+                  <TouchableOpacity testID="netz-neu" accessibilityRole="button" {...sperre} style={S.btnSecond} onPress={neuVerbinden} activeOpacity={0.8}>
+                    <Text style={S.btnSecondText}>{t('network.reconnectBtn')}</Text>
+                  </TouchableOpacity>
+                ) : null}
+                {/* Mit einer Wallet in der App fuehrt "Trennen" zu ihr, nicht zum Startbildschirm. */}
+                {walletInApp ? null : <Text style={S.ohne}>{t('network.withoutWallet')}</Text>}
+                <TouchableOpacity testID="netz-trennen" accessibilityRole="button" {...sperre} style={S.btnDanger} onPress={trennen} activeOpacity={0.8}>
+                  <Text style={S.btnDangerText}>{t('wallet.disconnect')}</Text>
+                </TouchableOpacity>
+              </>
+            ) : (
+              <>
+                <ActivityIndicator color={theme.purple} size="large" />
+                <Text style={S.title}>{t('network.settingUpTitle')}</Text>
+                <Text style={S.desc}>{t('network.settingUpDesc')}</Text>
+                {slow && <Text style={S.slowDesc}>{t('network.settingUpSlow')}</Text>}
+              </>
+            )}
+          </ScrollView>
         </View>
       </View>
     </Huelle>
@@ -142,13 +149,14 @@ const S = StyleSheet.create({
   card: {
     width: '100%',
     maxWidth: 360,
+    maxHeight: '100%',
     backgroundColor: theme.card,
     borderRadius: theme.radius,
     borderWidth: 1,
     borderColor: theme.border,
-    padding: 28,
-    alignItems: 'center',
   },
+  rollen: { flexGrow: 0, borderRadius: theme.radius },
+  rollenInhalt: { padding: 28, alignItems: 'center' },
   fullWidth: { width: '100%' },
   title: { color: theme.text, fontSize: 15, fontWeight: '700', letterSpacing: 1, textAlign: 'center', marginTop: 14 },
   desc: { color: theme.muted, fontSize: 13, lineHeight: 19, textAlign: 'center', marginTop: 8, marginBottom: 18 },

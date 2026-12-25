@@ -286,6 +286,12 @@ export function istMetaMask(sitzung: any): boolean {
   return /^metamask\b/i.test(typeof m?.name === 'string' ? m.name : '') || walletLink(sitzung)?.toLowerCase().startsWith('metamask://') === true;
 }
 
+/** Woran die App nach dem Neuverbinden erkennt, dass es wieder dieselbe Wallet ist: ihre eigenen Angaben in der Sitzung. */
+export function walletKennung(sitzung: any): string {
+  const m = sitzung?.peer?.metadata;
+  return JSON.stringify([m?.name, m?.url, m?.redirect?.native].map((x) => (typeof x === 'string' ? x.slice(0, 200) : null)));
+}
+
 async function walletOeffnenFallsNoetig(sitzung: any): Promise<void> {
   try {
     // eslint-disable-next-line @typescript-eslint/no-require-imports -- bewusst spaet geladen (siehe Kommentar ueber appKit)
@@ -478,19 +484,34 @@ export function useWalletConnect() {
   // (github.com/MetaMask/metamask-mobile/issues/40127). In der Sitzung ist das
   // nicht zu sehen; die App merkt sich deshalb, dass sie gefragt hat
   // (VerbindungsStand), auch ueber einen Neustart. Darum gleich NeuVerbinden,
-  // statt erst nach der Gesichtsaufnahme zu scheitern. `schonNeuVerbunden`: Der
-  // Mensch hat gerade neu verbunden; dann nicht noch einmal darum bitten, auch
-  // spaeter nicht. Scheitert die Unterschrift trotzdem, meldet der Signer
-  // NeuVerbinden selbst, und von da an gilt das fuer diese Verbindung immer.
-  const ensureNetwork = async (schonNeuVerbunden = false) => {
+  // statt erst nach der Gesichtsaufnahme zu scheitern.
+  //
+  // Legt dieselbe Wallet das Netz auch ueber die naechste Verbindung noch einmal
+  // an, hilft ein weiteres Neuverbinden nicht; dann bittet die App nicht noch
+  // einmal darum, auch spaeter nicht. angelegtRef merkt sich dafuer, bei welcher
+  // Wallet die letzte Bitte entstand. Eine andere Wallet, eine Wallet, die das
+  // Netz beim ersten Mal nicht angelegt hat, und ein Verbinden vom
+  // Startbildschirm (vonVorn) beginnen neu. Scheitert die Unterschrift trotzdem,
+  // meldet der Signer NeuVerbinden selbst, und von da an gilt das fuer diese
+  // Verbindung immer.
+  const angelegtRef = useRef<{ topic: string; wallet: string } | null>(null);
+  const vonVorn = () => { angelegtRef.current = null; };
+  const ensureNetwork = async () => {
     if (!liveRef.current.provider) throw new Error('No active WalletConnect provider');
     const chainId = await signierChainId();
     const t = liveRef.current.topic;
     if (t && (await verbindungsStand(t)) === 'traegtNicht') throw new NeuVerbinden();
     await einrichten(chainId);
-    if (!t || (await verbindungsStand(t)) !== 'gefragt') return;
-    if (schonNeuVerbunden) await standMerken(t, null);
-    else if (istMetaMask(sitzung())) throw new NeuVerbinden();
+    if (t && (await verbindungsStand(t)) === 'gefragt' && istMetaMask(sitzung())) {
+      const wallet = walletKennung(sitzung());
+      const vorher = angelegtRef.current;
+      if (!vorher || vorher.topic === t || vorher.wallet !== wallet) {
+        angelegtRef.current = { topic: t, wallet };
+        throw new NeuVerbinden();
+      }
+      await standMerken(t, null);
+    }
+    vonVorn();
   };
 
   // Nachsehen ohne Anfrage an die Wallet: Hat sie die Kette inzwischen
@@ -505,5 +526,5 @@ export function useWalletConnect() {
     return stand !== 'traegtNicht' && !(stand === 'gefragt' && istMetaMask(sitzung()));
   };
 
-  return { open, close, disconnect, address, isConnected, signer, ensureNetwork, netzNutzbar, topic };
+  return { open, close, disconnect, address, isConnected, signer, ensureNetwork, vonVorn, netzNutzbar, topic };
 }
