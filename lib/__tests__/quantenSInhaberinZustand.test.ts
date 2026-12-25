@@ -871,6 +871,7 @@ describe('Nr. 140 Teil 1: feste Codes der Lesefehler', () => {
         "lib/quantenSDienstAusgabe.ts|if (!(await bestellungPasst(u, z))) throw new AusgabeGescheitert('die Bestellung zu dieser Ausgabe liegt nicht mehr im Geraet', 'reihenfolge');",
         "lib/quantenSDienstAusgabe.ts|if (!STAENDE.includes(z.stand)) throw new AusgabeVerloren('Ausgabe im Geraet unlesbar', 'geraet');",
         'lib/quantenSEingang.ts|throw new QuantenSFehler(text, art);',
+        "lib/quantenSEmpfang.ts|if (!u.ablage) throw new QuantenSFehler('keine Ablage fuer den Empfang', 'geraet');",
         'lib/quantenSPfandListe.ts|throw new QuantenSFehler(text, art);',
         'lib/quantenSZahlung.ts|throw new QuantenSFehler(text, art);',
         "lib/quantenSDienstAusgabe.ts|if (Math.floor(u.jetzt() / 1000) > z.zeit! + AUFTRAG_ALT - SENDEN_RESERVE) throw new AusgabeGescheitert('die Ausgabezeit ist abgelaufen, es ist nichts gebunden', 'kette');",

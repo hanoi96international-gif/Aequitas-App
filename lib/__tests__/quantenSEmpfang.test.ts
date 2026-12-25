@@ -237,6 +237,23 @@ describe('Erhalten heisst es nur, wenn es sicher ist', () => {
     expect((await runde(g)).fertig.map((e) => e.stand)).toEqual(['unklar']);
   });
 
+  test.each<[string, 'davor' | 'danach' | null, boolean, Partial<Empfang>]>([
+    ['bestaetigt, aber nie auf der Kette gesehen', null, false, { gesendet: true, gesehen: false }],
+    ['auf der Kette gesehen, aber nie bestaetigt', 'danach', true, { gesendet: false, gesehen: true }],
+  ])('Die Frist fuer die Oeffnungen lief ab, ohne Fehlversuch, und die zweite Anmeldung bleibt ohne Antwort: Die erste (%s) zaehlt weiter', async (_, erste, sehen, gemerkt) => {
+    const { w, g } = await bezahlt();
+    g.netz = (_n, url) => (url.endsWith('/s_anmelden') ? erste : null);
+    await runde(g);
+    if (sehen) await runde(g);
+    delete token(w).anmeldung;
+    g.netz = (_n, url) => (url.endsWith('/s_anmelden') ? 'danach' : null);
+    expect((await runde(g)).offen[0].grund).toBeDefined();
+    expect(w.angemeldet).toHaveLength(2);
+    expect((await empfangLesen(g.u.ablage))[0]).toMatchObject({ stand: 'angemeldet', fehl: 0, ...gemerkt });
+    urteilen(w);
+    expect((await runde(g)).fertig.map((e) => e.stand)).toEqual(['erhalten']);
+  });
+
   test('Ohne Urteil der Kette oder nach dem Wegraeumen des Eintrags: unklar', async () => {
     for (const danach of [(w: ZWelt, k: string) => void w.kette.set(k, { k, tot: true }), (w: ZWelt, k: string) => void w.kette.delete(k)]) {
       const { w, g, k } = await bezahlt();
