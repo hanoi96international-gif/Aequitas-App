@@ -505,7 +505,7 @@ describe('N1 der Nachpruefung von #226: Meldung eines gefangenen Fehlers', () =>
       "lib/quantenSPraepIbm.ts|if (/^Anmeldung bei IBM: HTTP 4\\d\\d$/.test(String((e as Error)?.message ?? ''))) {",
       "lib/quantenSPraepIbm.ts|const t = String((e as Error)?.message ?? '');",
       "lib/quantenSStelle.ts|if (optionen?.neuAnlegen !== true || !(e instanceof Error) || e.message !== SCHLUESSEL_WEG) throw e;",
-      ...Array(3).fill("lib/signer.ts|const text = String((e as any)?.message ?? e ?? '');"),
+      ...Array(5).fill("lib/signer.ts|const text = String((e as any)?.message ?? e ?? '');"),
       "lib/signer.ts|if (istAbgelehnt(e) || (e as any)?.message === WALLET_ANTWORTET_NICHT) throw e;",
       "lib/ueberweisung.ts|const text = [roh?.shortMessage, roh?.message, JSON.stringify(roh?.info ?? '')]",
       "lib/walletconnect.ts|if (istAbgelehnt(e) || (e as any)?.message === WALLET_ANTWORTET_NICHT) throw e;",

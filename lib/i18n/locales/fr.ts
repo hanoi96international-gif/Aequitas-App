@@ -192,6 +192,10 @@ const fr: Translations = {
     settingUpDesc: "Veuillez approuver dans votre application de wallet l'ajout et le passage au réseau Aequitas.",
     settingUpSlow: 'Toujours en cours — certains wallets mettent un peu plus de temps à répondre.',
     errorTitle: 'Échec de la configuration du réseau',
+    reconnectTitle: 'CONNECTEZ-VOUS ENCORE UNE FOIS',
+    reconnectDesc: 'Votre wallet connaît maintenant le réseau Aequitas, mais cette connexion ne peut pas encore l’utiliser. Reconnectez-vous une fois et choisissez le même wallet.',
+    reconnectBtn: 'SE RECONNECTER',
+    withoutWallet: 'Un wallet externe n’est pas nécessaire : touchez « DÉCONNECTER » et créez un nouveau wallet dans cette application depuis l’écran d’accueil.',
   },
   trade: {
     heroTitle: '🔄 Échanger AEQ ↔ tUSD',

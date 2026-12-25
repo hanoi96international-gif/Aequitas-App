@@ -17,7 +17,48 @@ const chainIdLive: ChainIdLesen = (o) => signierChainId(o);
 export const DOMAENE_FALSCHE_KETTE = 'EIP-712-Domaene muss die Chain-ID tragen, die das Aequitas-Netz jetzt meldet';
 
 export const NETZ_NICHT_FREIGEGEBEN =
-  'Deine Wallet kennt das Aequitas-Netz jetzt, hat es aber noch nicht für diese Verbindung freigegeben. Bitte „Erneut versuchen“ tippen und in der Wallet bestätigen.';
+  'Deine Wallet kennt das Aequitas-Netz jetzt, hat es aber noch nicht für diese Verbindung freigegeben. Bitte die Wallet neu verbinden.';
+
+/**
+ * Diese Verbindung traegt das Aequitas-Netz nicht, und ein neuer Versuch ueber
+ * dieselbe Verbindung aendert daran nichts. Hilft: trennen und neu verbinden.
+ * Kennt die Wallet das Netz dann schon, gibt sie es beim Verbinden mit dem
+ * Konto zusammen frei. `code` und `grund` sind Code und Meldung der Wallet,
+ * wenn sie welche nannte.
+ */
+export class NeuVerbinden extends Error {
+  readonly code: unknown;
+  readonly grund: string;
+  constructor(ursache?: unknown) {
+    const grund = ursache === undefined ? '' : walletMeldung(ursache);
+    super(grund ? `${NETZ_NICHT_FREIGEGEBEN} (Wallet: ${grund})` : NETZ_NICHT_FREIGEGEBEN);
+    this.name = 'NeuVerbinden';
+    this.grund = grund;
+    this.code = (ursache as any)?.code;
+  }
+}
+
+/**
+ * Scheitert die Wallet an den Rechten dieser Verbindung? MetaMask Mobile
+ * fuehrt je Verbindung ein Recht (endowment:caip25) mit Ketten und Konten und
+ * prueft bei jeder Erweiterung das ganze Recht. Ist ein alter Eintrag nicht
+ * mehr gueltig, lehnt sie jede neue Kette ab, auch wenn das Netz laengst
+ * angelegt ist. Kein Leitweg und keine Wiederholung hilft dann.
+ */
+function istRechtKaputt(e: unknown): boolean {
+  const text = String((e as any)?.message ?? e ?? '');
+  return /endowment:caip25|invalid merged permissions/i.test(text);
+}
+
+/**
+ * Hat die Wallet das Konto fuer diese Kette nicht freigegeben? MetaMask Mobile
+ * ab 8.18 traegt ein Netz, das die App hinzufuegt, ohne Konto in das Recht der
+ * Verbindung ein und weist danach jede Unterschrift ueber diese Kette ab.
+ */
+function istKontoNichtFreigegeben(e: unknown): boolean {
+  const text = String((e as any)?.message ?? e ?? '');
+  return /must provide an? (permitted )?ethereum address/i.test(text);
+}
 
 type WcRequest = (args: { method: string; params: unknown[] }, chainId?: string) => Promise<any>;
 
@@ -96,9 +137,14 @@ export type KettenAngaben = {
 export const WALLET_ANTWORTET_NICHT =
   'Deine Wallet antwortet nicht. Bitte MetaMask öffnen, offene Anfragen bestätigen oder ablehnen und dann erneut versuchen.';
 
-/** Kurzer, sicherer Auszug einer Wallet-Fehlermeldung fuer die Anzeige. */
+/**
+ * Kurzer, sicherer Auszug einer Wallet-Fehlermeldung fuer die Anzeige. Bei
+ * einem kaputten Recht (istRechtKaputt) beginnt der Auszug beim Grund: Davor
+ * steht nur eine lange Kennung, und der Grund fiele sonst der Kuerzung zum
+ * Opfer.
+ */
 function walletMeldung(e: unknown): string {
-  const text = fehlerMeldung(e, WALLET_MELDUNG_MAX).replace(/\s+/g, ' ').trim();
+  const text = fehlerMeldung(e, WALLET_MELDUNG_MAX).replace(/^.*?(?=endowment:caip25)/is, '').replace(/\s+/g, ' ').trim();
   return text.length > 160 ? text.slice(0, 160) + '…' : text;
 }
 
@@ -123,7 +169,8 @@ function walletMeldung(e: unknown): string {
  * Grenzen: hoechstens 8 Leitwege, je Anfrage hoechstens `zeitJeAnfrageMs`.
  * Antwortet die Wallet nicht, KEINE weitere Anfrage (sie stuende dort nur
  * hinten an, "previous request is still active"). Ablehnung durch den
- * Menschen -> sofort Schluss.
+ * Menschen -> sofort Schluss. Scheitert die Wallet an den Rechten der
+ * Verbindung -> sofort NeuVerbinden.
  */
 export async function walletAufAequitasSchalten(
   senden: Senden,
@@ -155,6 +202,7 @@ export async function walletAufAequitasSchalten(
       return;
     } catch (e) {
       if (zeitUm || istAbgelehnt(e)) throw e;
+      if (istRechtKaputt(e)) throw new NeuVerbinden(e);
       // Falscher Leitweg oder Fehler der Wallet: naechster Leitweg.
       letzterFehler = e;
     }
@@ -187,9 +235,11 @@ export const KEINE_KETTE_IN_SITZUNG =
  *    die die Wallet zuletzt als aktiv gemeldet hat).
  * 3. Auf die Freigabe in der Sitzung warten (session_update der Wallet).
  * 4. Bleibt sie aus: einmal wallet_switchEthereumChain (die Wallet kennt das
- *    Netz jetzt), wieder warten. Danach fail-closed mit klarer Meldung.
+ *    Netz jetzt), wieder warten. Danach fail-closed: NeuVerbinden.
  *
  * `ketten` muss die LIVE-Sitzung lesen (SignClient-Store), keine Kopie.
+ * Ergebnis: true, wenn die Wallet dafuer gefragt wurde; false, wenn die Kette
+ * schon freigegeben war.
  */
 export async function aequitasNetzEinrichten(o: {
   senden: Senden;
@@ -198,12 +248,12 @@ export async function aequitasNetzEinrichten(o: {
   kette: KettenAngaben;
   zeitJeAnfrageMs?: number;
   freigabeWarteMs?: number;
-}): Promise<void> {
+}): Promise<boolean> {
   // Nur fuer eine Kette des Netzes (1926 oder 19260930); sonst nichts senden.
   const ziel = caipAusHex(o.kette.chainId);
   if (!ziel) throw new Error('Chain-ID nicht im Aequitas-Netz');
   const da = () => o.ketten().includes(ziel);
-  if (da()) return;
+  if (da()) return false;
   const alle = o.ketten();
   if (alle.length === 0) throw new Error(KEINE_KETTE_IN_SITZUNG);
   const aktiv = o.walletKette?.() ?? null;
@@ -212,7 +262,7 @@ export async function aequitasNetzEinrichten(o: {
   const warte = o.freigabeWarteMs ?? 15_000;
 
   await walletAufAequitasSchalten(o.senden, wege, o.kette, zeit, da);
-  if (await warteBis(da, warte)) return;
+  if (await warteBis(da, warte)) return true;
 
   // Netz angelegt, aber (noch) nicht fuer die Verbindung freigegeben.
   let letzterFehler: unknown = null;
@@ -226,9 +276,8 @@ export async function aequitasNetzEinrichten(o: {
       letzterFehler = e;
     }
   }
-  if (await warteBis(da, warte)) return;
-  const grund = letzterFehler ? walletMeldung(letzterFehler) : '';
-  throw new Error(grund ? `${NETZ_NICHT_FREIGEGEBEN} (Wallet: ${grund})` : NETZ_NICHT_FREIGEGEBEN);
+  if (await warteBis(da, warte)) return true;
+  throw new NeuVerbinden(letzterFehler ?? undefined);
 }
 
 /** Hat der Mensch in der Wallet abgelehnt? (EIP-1193 4001) */
@@ -290,7 +339,7 @@ export function walletConnectSigner(
   // Richtet das Aequitas-Netz mit dieser Chain-ID in der Wallet ein
   // (walletconnect.ts, aequitasNetzEinrichten). Fehlt sie, wird nicht
   // nachgeholfen.
-  walletWechseln?: (chainId: number) => Promise<void>,
+  walletWechseln?: (chainId: number) => Promise<unknown>,
   // Schaltet eine Wallet, die das Netz schon freigegeben hat, aber auf
   // einem anderen steht, dorthin um (wallet_switchEthereumChain). Ohne
   // Angabe: walletWechseln.
@@ -299,12 +348,15 @@ export function walletConnectSigner(
 ): AequitasSigner {
   const umschalten = walletUmschalten ?? walletWechseln;
   // Lehnt die Wallet eine Ueberweisung nicht klar ab, kann sie gesendet haben.
-  const anfragen = async (args: { method: string; params: unknown[] }, weg: string) => {
+  // Traegt die Verbindung das Netz oder das Konto nicht, hilft nur eine neue:
+  // NeuVerbinden.
+  const anfragen = async (args: { method: string; params: unknown[] }, weg?: string) => {
     try {
-      return await request(args, weg);
+      return await (weg === undefined ? request(args) : request(args, weg));
     } catch (e) {
-      if (args.method !== 'eth_sendTransaction' || walletLehntAb(e) || istFalscheKette(e) || istUnbekannteKette(e)) throw e;
-      throw new SendenUnklar(e);
+      const klar = args.method !== 'eth_sendTransaction' || walletLehntAb(e) || istFalscheKette(e) || istUnbekannteKette(e);
+      if (!klar) throw new SendenUnklar(e);
+      throw istKontoNichtFreigegeben(e) || istRechtKaputt(e) ? new NeuVerbinden(e) : e;
     }
   };
   const aufAequitas = async (args: { method: string; params: unknown[] }, cid: number) => {
@@ -316,7 +368,7 @@ export function walletConnectSigner(
       // -- das wartet auch auf ihre Freigabe --, dann neu pruefen.
       // Fail-closed.
       if (walletWechseln) await walletWechseln(cid);
-      if (!freigegebeneKetten().includes(weg)) throw new Error(NETZ_NICHT_FREIGEGEBEN);
+      if (!freigegebeneKetten().includes(weg)) throw new NeuVerbinden();
       return anfragen(args, weg);
     }
     try {
@@ -352,7 +404,7 @@ export function walletConnectSigner(
     signMessage: (message: string) => {
       const isHex = /^0x[0-9a-fA-F]+$/.test(message);
       const hexMessage = isHex ? message : ethers.hexlify(ethers.toUtf8Bytes(message));
-      return request({ method: 'personal_sign', params: [hexMessage, address] });
+      return anfragen({ method: 'personal_sign', params: [hexMessage, address] });
     },
     // getPayload fuegt EIP712Domain hinzu und schreibt bigints als
     // Dezimaltext -- genau das JSON, das eth_signTypedData_v4 erwartet.
@@ -375,6 +427,29 @@ export function walletConnectSigner(
         params: [{ from: address, to, value: hexValue, chainId: chainIdHex(cid) }],
       }, cid);
     },
+  };
+}
+
+/**
+ * Derselbe Signer; scheitert eine Unterschrift oder Ueberweisung an der
+ * Verbindung (NeuVerbinden), erfaehrt es `melden`. Der Fehler geht
+ * unveraendert an den Aufrufer weiter.
+ */
+export function mitMeldungNeuVerbinden(s: AequitasSigner, melden: (e: NeuVerbinden) => void): AequitasSigner {
+  const gemeldet = async <T>(p: Promise<T>): Promise<T> => {
+    try {
+      return await p;
+    } catch (e) {
+      if (e instanceof NeuVerbinden) melden(e);
+      throw e;
+    }
+  };
+  return {
+    address: s.address,
+    kind: s.kind,
+    signMessage: (m) => gemeldet(s.signMessage(m)),
+    signTypedData: (d, t, m) => gemeldet(s.signTypedData(d, t, m)),
+    sendTransaction: (p) => gemeldet(s.sendTransaction(p)),
   };
 }
 

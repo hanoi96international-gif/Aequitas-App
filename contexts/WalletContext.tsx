@@ -1,7 +1,7 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { AppState } from 'react-native';
 import * as localWallet from '../lib/wallet';
-import { localWalletSigner, withTimeout, type AequitasSigner } from '../lib/signer';
+import { NeuVerbinden, localWalletSigner, mitMeldungNeuVerbinden, withTimeout, type AequitasSigner } from '../lib/signer';
 import { tresorVergessen } from '../lib/tresor';
 import { tresorGleichEinrichten } from '../lib/tresorGleich';
 import { WALLET_MELDUNG_MAX, fehlerMeldung } from '../lib/quantenS';
@@ -11,7 +11,13 @@ import { useLanguage } from './LanguageContext';
 import { useAbfrageImVordergrund } from '../hooks/use-abfrage';
 
 type WalletMode = 'none' | 'local' | 'walletconnect';
-export type NetworkStatus = 'idle' | 'pending' | 'ready' | 'error';
+/** 'reconnect': Nur eine neue Verbindung hilft (NeuVerbinden, lib/signer.ts). */
+export type NetworkStatus = 'idle' | 'pending' | 'ready' | 'error' | 'reconnect';
+
+/** So lange wartet das Neuverbinden hoechstens auf das Trennen. */
+const TRENNEN_FRIST_MS = 10_000;
+/** Pause zwischen dem Schliessen des eigenen Fensters und dem Oeffnen von AppKits: Zwei Fenster zugleich zeigt das Telefon nicht verlaesslich. */
+const FENSTER_PAUSE_MS = 600;
 
 interface WCState {
   open: () => void;
@@ -20,7 +26,7 @@ interface WCState {
   address: string | undefined;
   isConnected: boolean;
   signer: AequitasSigner | null;
-  ensureNetwork: () => Promise<void>;
+  ensureNetwork: (schonNeuVerbunden?: boolean) => Promise<void>;
   topic?: string;
 }
 
@@ -43,6 +49,8 @@ interface WalletContextValue {
   disconnectWallet: () => Promise<void>;
   refreshBalance: () => Promise<void>;
   retryNetworkSetup: () => void;
+  /** Trennt die Wallet und oeffnet die Auswahl der Wallets neu. */
+  reconnectWallet: () => Promise<void>;
 }
 
 const WalletContext = createContext<WalletContextValue | null>(null);
@@ -117,6 +125,9 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
   // wartete -- die Anfragen stapelten sich, MetaMask meldete "previous
   // request is still active" und lehnte alles ab.)
   const setupLaeuftRef = useRef(false);
+  // Hat der Mensch seit der letzten gelungenen Einrichtung neu verbunden?
+  // Dann bittet ensureNetwork nicht gleich wieder darum.
+  const neuVerbundenRef = useRef(false);
 
   const runNetworkSetup = useCallback(async (wc: WCState) => {
     const gen = ++setupGenRef.current;
@@ -158,11 +169,17 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
       // je Anfrage 90 s, je Freigabe 15 s); dies ist nur das Sicherheitsnetz
       // darueber. Frueher 60 s -- kuerzer als eine einzige Wallet-Anfrage,
       // wer in MetaMask laenger brauchte, bekam einen Fehler.
-      await withTimeout(wc.ensureNetwork(), 240_000, t('trade.signTimeout'));
+      await withTimeout(wc.ensureNetwork(neuVerbundenRef.current), 240_000, t('trade.signTimeout'));
       if (gen !== setupGenRef.current) return;
+      neuVerbundenRef.current = false;
       setNetworkStatus('ready');
     } catch (e: any) {
       if (gen !== setupGenRef.current) return;
+      if (e instanceof NeuVerbinden) {
+        setNetworkError(e.grund || null);
+        setNetworkStatus('reconnect');
+        return;
+      }
       setNetworkStatus('error');
       setNetworkError(fehlerMeldung(e, WALLET_MELDUNG_MAX) || t('identity.logUnknownError'));
     } finally {
@@ -222,7 +239,13 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
   const address = mode === 'walletconnect' ? wcState?.address ?? null : localAddress;
 
   const signer: AequitasSigner | null = useMemo(() => {
-    if (mode === 'walletconnect') return wcState?.signer ?? null;
+    if (mode === 'walletconnect') {
+      if (!wcState?.signer) return null;
+      return mitMeldungNeuVerbinden(wcState.signer, (e) => {
+        setNetworkError(e.grund || null);
+        setNetworkStatus('reconnect');
+      });
+    }
     if (mode === 'local' && localAddress) return localWalletSigner(localAddress);
     return null;
   }, [mode, localAddress, wcState?.signer]);
@@ -332,6 +355,35 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
     wcState?.open();
   }, [wcState]);
 
+  // Eine neue Verbindung statt eines weiteren Versuchs ueber die alte: Kennt
+  // die Wallet das Aequitas-Netz schon, gibt sie es beim Verbinden mit dem
+  // Konto zusammen frei. Haelt AppKit die alte Verbindung nach dem Trennen
+  // noch, zeigte sein Fenster das alte Konto statt der Auswahl; dann bleibt
+  // es bei der Meldung, und der Mensch kann es noch einmal versuchen.
+  const wcStateRef = useRef(wcState);
+  wcStateRef.current = wcState;
+  const neuVerbindenLaeuftRef = useRef(false);
+  const reconnectWallet = useCallback(async () => {
+    if (neuVerbindenLaeuftRef.current) return;
+    neuVerbindenLaeuftRef.current = true;
+    try {
+      await withTimeout(disconnectWallet(), TRENNEN_FRIST_MS, t('common.failedTryAgain'));
+      await new Promise((r) => setTimeout(r, FENSTER_PAUSE_MS));
+      if (wcStateRef.current?.isConnected) throw new Error(t('common.failedTryAgain'));
+      neuVerbundenRef.current = true;
+      wcStateRef.current?.open();
+    } catch (e) {
+      // Ist die alte Verbindung weg, steht der Startbildschirm da und mit ihm
+      // der Knopf zum Verbinden; sonst bleibt das Fenster mit der Meldung.
+      if (!wcStateRef.current?.isConnected) return;
+      setMode('walletconnect');
+      setNetworkError(fehlerMeldung(e, WALLET_MELDUNG_MAX));
+      setNetworkStatus('reconnect');
+    } finally {
+      neuVerbindenLaeuftRef.current = false;
+    }
+  }, [disconnectWallet, t]);
+
   const value: WalletContextValue = {
     mode,
     address,
@@ -350,6 +402,7 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
     disconnectWallet,
     refreshBalance,
     retryNetworkSetup,
+    reconnectWallet,
   };
 
   return (

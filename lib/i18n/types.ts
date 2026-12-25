@@ -206,6 +206,12 @@ export interface Translations {
     settingUpDesc: string;
     settingUpSlow: string;
     errorTitle: string;
+    /** Nur eine neue Verbindung hilft: Titel, Erklaerung und Knopf. */
+    reconnectTitle: string;
+    reconnectDesc: string;
+    reconnectBtn: string;
+    /** Ausweg ohne fremde Wallet; nennt den Knopf wallet.disconnect. */
+    withoutWallet: string;
   };
   trade: {
     heroTitle: string;

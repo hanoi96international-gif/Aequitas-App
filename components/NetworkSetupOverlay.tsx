@@ -21,13 +21,15 @@ const SETUP_SLOW_MS = 8_000;
  * never added this chain rejects instantly with no prompt at all — from the
  * user's side that looks exactly like "got redirected to the wallet, then
  * nothing happened," looping forever. This overlay drives the real
- * switch/add-chain flow itself and always shows one clear state (working, or
- * failed with a retry) instead of AppKit's confusing repeated screen.
+ * switch/add-chain flow itself and always shows one clear state (working,
+ * failed with a retry, or "reconnect" when only a new connection helps)
+ * instead of AppKit's confusing repeated screen.
  */
 export default function NetworkSetupOverlay() {
-  const { mode, networkStatus, networkError, retryNetworkSetup, disconnectWallet } = useWallet();
+  const { mode, networkStatus, networkError, retryNetworkSetup, reconnectWallet, disconnectWallet } = useWallet();
   const { t } = useLanguage();
   const [slow, setSlow] = useState(false);
+  const [trennt, setTrennt] = useState(false);
 
   useEffect(() => {
     if (networkStatus !== 'pending') {
@@ -38,29 +40,55 @@ export default function NetworkSetupOverlay() {
     return () => clearTimeout(timer);
   }, [networkStatus]);
 
-  const visible = mode === 'walletconnect' && (networkStatus === 'pending' || networkStatus === 'error');
+  const visible = mode === 'walletconnect' && networkStatus !== 'idle' && networkStatus !== 'ready';
   if (!visible) return null;
 
   const isError = networkStatus === 'error';
+  const nurNeu = networkStatus === 'reconnect';
+
+  const neuVerbinden = async () => {
+    setTrennt(true);
+    try {
+      await reconnectWallet();
+    } finally {
+      setTrennt(false);
+    }
+  };
 
   return (
     <Modal visible transparent animationType="fade" statusBarTranslucent onRequestClose={disconnectWallet}>
       <View style={S.backdrop}>
         <View style={S.card}>
-          {isError ? (
+          {isError || nurNeu ? (
             <>
-              <Text style={S.title}>{t('network.errorTitle')}</Text>
-              {networkError ? <Text style={S.desc}>{networkError}</Text> : null}
-              <TouchableOpacity onPress={retryNetworkSetup} activeOpacity={0.85} style={S.fullWidth}>
+              <Text style={S.title}>{t(nurNeu ? 'network.reconnectTitle' : 'network.errorTitle')}</Text>
+              {nurNeu ? <Text style={S.desc}>{t('network.reconnectDesc')}</Text> : null}
+              {networkError ? <Text style={nurNeu ? S.slowDesc : S.desc}>{networkError}</Text> : null}
+              <TouchableOpacity
+                testID="netz-haupt"
+                disabled={trennt}
+                onPress={nurNeu ? neuVerbinden : retryNetworkSetup}
+                activeOpacity={0.85}
+                style={S.fullWidth}>
                 <LinearGradient
                   colors={theme.buttonGradient}
                   start={theme.gradientAngle.start}
                   end={theme.gradientAngle.end}
                   style={S.btnPrimary}>
-                  <Text style={S.btnPrimaryText}>{t('identity.retryBtn')}</Text>
+                  {trennt ? (
+                    <ActivityIndicator color="#fff" />
+                  ) : (
+                    <Text style={S.btnPrimaryText}>{t(nurNeu ? 'network.reconnectBtn' : 'identity.retryBtn')}</Text>
+                  )}
                 </LinearGradient>
               </TouchableOpacity>
-              <TouchableOpacity style={S.btnDanger} onPress={disconnectWallet} activeOpacity={0.8}>
+              {isError ? (
+                <TouchableOpacity testID="netz-neu" disabled={trennt} style={S.btnSecond} onPress={neuVerbinden} activeOpacity={0.8}>
+                  <Text style={S.btnSecondText}>{t('network.reconnectBtn')}</Text>
+                </TouchableOpacity>
+              ) : null}
+              <Text style={S.ohne}>{t('network.withoutWallet')}</Text>
+              <TouchableOpacity testID="netz-trennen" disabled={trennt} style={S.btnDanger} onPress={disconnectWallet} activeOpacity={0.8}>
                 <Text style={S.btnDangerText}>{t('wallet.disconnect')}</Text>
               </TouchableOpacity>
             </>
@@ -96,6 +124,9 @@ const S = StyleSheet.create({
   slowDesc: { color: theme.muted, fontSize: 11.5, lineHeight: 17, textAlign: 'center', marginTop: -10, marginBottom: 18, opacity: 0.8 },
   btnPrimary: { borderRadius: theme.radiusPill, paddingVertical: 15, alignItems: 'center', width: '100%' },
   btnPrimaryText: { color: '#fff', fontWeight: '700', fontSize: 14, letterSpacing: 0.8 },
+  btnSecond: { marginTop: 12, borderRadius: theme.radiusPill, borderWidth: 1, borderColor: theme.border, paddingVertical: 13, alignItems: 'center', width: '100%' },
+  btnSecondText: { color: theme.text, fontWeight: '700', fontSize: 13, letterSpacing: 0.8 },
+  ohne: { color: theme.muted, fontSize: 11.5, lineHeight: 17, textAlign: 'center', marginTop: 16 },
   btnDanger: { marginTop: 12, padding: 10, alignItems: 'center' },
   btnDangerText: { color: theme.red, fontSize: 11, letterSpacing: 1.5 },
 });

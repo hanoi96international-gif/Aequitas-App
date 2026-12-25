@@ -192,6 +192,10 @@ const tr: Translations = {
     settingUpDesc: 'Lütfen cüzdan uygulamanızda Aequitas ağını ekleme ve bu ağa geçiş yapma işlemini onaylayın.',
     settingUpSlow: 'Hâlâ çalışıyor — bazı cüzdanların yanıt vermesi biraz daha uzun sürebilir.',
     errorTitle: 'Ağ kurulumu başarısız oldu',
+    reconnectTitle: 'BİR KEZ DAHA BAĞLAN',
+    reconnectDesc: 'Cüzdanın artık Aequitas ağını tanıyor, ancak bu bağlantı onu henüz kullanamıyor. Bir kez yeniden bağlan ve aynı cüzdanı seç.',
+    reconnectBtn: 'YENİDEN BAĞLAN',
+    withoutWallet: 'Harici cüzdan olmadan da olur: “BAĞLANTIYI KES” düğmesine dokun ve başlangıç ekranında bu uygulamada yeni bir cüzdan oluştur.',
   },
   trade: {
     heroTitle: '🔄 AEQ ↔ tUSD Takas Et',

@@ -6,6 +6,7 @@ import { signierChainId } from './ketteLive';
 import { walletConnectAufbauBeginnt } from './globalErrorHandler';
 import { istEigenerSchluessel } from './eigeneAblage';
 import {
+  NeuVerbinden,
   WALLET_ANTWORTET_NICHT,
   adresseDerSitzung,
   aequitasNetzEinrichten,
@@ -223,6 +224,16 @@ export function walletLink(sitzung: any): string | null {
   return n;
 }
 
+/**
+ * Ist die verbundene Wallet MetaMask? Sie nennt sich in der Sitzung selbst so;
+ * die Angabe entscheidet nur, ob die App nach dem Anlegen des Netzes gleich um
+ * eine neue Verbindung bittet (ensureNetwork), nie ueber eine Pruefung.
+ */
+export function istMetaMask(sitzung: any): boolean {
+  const m = sitzung?.peer?.metadata;
+  return /^metamask\b/i.test(typeof m?.name === 'string' ? m.name : '') || walletLink(sitzung)?.toLowerCase().startsWith('metamask://') === true;
+}
+
 async function walletOeffnenFallsNoetig(sitzung: any): Promise<void> {
   try {
     // eslint-disable-next-line @typescript-eslint/no-require-imports -- bewusst spaet geladen (siehe Kommentar ueber appKit)
@@ -393,9 +404,19 @@ export function useWalletConnect() {
   // jetzt meldet (ohne bestaetigte ID: Fehler, keine Anfrage an die Wallet).
   // Ist sie in der Sitzung schon freigegeben, geht KEINE Anfrage an die
   // Wallet (kein Aufspringen von MetaMask bei jedem App-Start).
-  const ensureNetwork = async () => {
+  //
+  // Hat MetaMask das Netz erst ueber diese Verbindung bekommen, traegt das
+  // Recht der Verbindung es ohne Konto (ab 8.18), und jede Unterschrift
+  // darueber scheitert: "must provide an Ethereum address"
+  // (github.com/MetaMask/metamask-mobile/issues/40127). In der Sitzung ist das
+  // nicht zu sehen. Darum gleich NeuVerbinden, statt erst nach der
+  // Gesichtsaufnahme zu scheitern. `schonNeuVerbunden`: Der Mensch hat gerade
+  // neu verbunden; dann nicht noch einmal darum bitten. Scheitert die
+  // Unterschrift trotzdem, meldet der Signer NeuVerbinden selbst.
+  const ensureNetwork = async (schonNeuVerbunden = false) => {
     if (!liveRef.current.provider) throw new Error('No active WalletConnect provider');
-    await einrichten(await signierChainId());
+    const gefragt = await einrichten(await signierChainId());
+    if (gefragt && !schonNeuVerbunden && istMetaMask(sitzung())) throw new NeuVerbinden();
   };
 
   return { open, close, disconnect, address, isConnected, signer, ensureNetwork, topic };

@@ -192,6 +192,10 @@ const es: Translations = {
     settingUpDesc: 'Aprueba en tu aplicación de wallet añadir y cambiar a la red Aequitas.',
     settingUpSlow: 'Sigue en proceso — algunas wallets tardan un poco más en responder.',
     errorTitle: 'Error al configurar la red',
+    reconnectTitle: 'CONECTA UNA VEZ MÁS',
+    reconnectDesc: 'Tu wallet ya conoce la red Aequitas, pero esta conexión todavía no puede usarla. Vuelve a conectar una vez y elige la misma wallet.',
+    reconnectBtn: 'VOLVER A CONECTAR',
+    withoutWallet: 'También funciona sin una wallet externa: toca «DESCONECTAR» y crea una wallet nueva en esta aplicación desde la pantalla de inicio.',
   },
   trade: {
     heroTitle: '🔄 Cambiar AEQ ↔ tUSD',

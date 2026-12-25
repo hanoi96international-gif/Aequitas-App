@@ -521,6 +521,24 @@ describe('walletConnectSigner: Fehler beim Senden', () => {
     expect((await anzeige(fehler)).startsWith('wallet.err_sendenUnklar')).toBe(true);
   });
 
+  // MetaMask Mobile prueft das Konto vor dem Senden (-32602): nichts gesendet,
+  // und nur eine neue Verbindung hilft. Scheitert sie mit -32603 an den Rechten
+  // der Verbindung, ist offen, ob vorher gesendet wurde.
+  it('Konto nicht freigegeben: neu verbinden, nichts gesendet; kaputtes Recht beim Senden bleibt unklar', async () => {
+    const senden = (fehler: unknown) => walletConnectSigner('0xABC', jest.fn().mockRejectedValue(fehler), MIT_AEQUITAS).sendTransaction({ to: '0xDEF', value: 1n });
+    const konto = mitCode(-32602, 'Invalid parameters: must provide an Ethereum address.');
+    await expect(senden(konto)).rejects.toMatchObject({ name: 'NeuVerbinden', code: -32602 });
+    expect(await anzeige(konto)).toMatch(/^wallet\.errUnknown/);
+    expect(await anzeige(mitCode(-32603, 'endowment:caip25 error: x'))).toMatch(/^wallet\.err_sendenUnklar/);
+    // Missbrauch: Die Meldung allein, ohne klaren Code, sagt nicht "nichts gesendet".
+    expect(await anzeige(mitCode(-32603, 'must provide an Ethereum address'))).toMatch(/^wallet\.err_sendenUnklar/);
+  });
+
+  it('personal_sign ohne freigegebenes Konto: neu verbinden', async () => {
+    const signer = walletConnectSigner('0xABC', jest.fn().mockRejectedValue(mitCode(-32602, 'Invalid parameters: must provide a permitted Ethereum address.')), MIT_AEQUITAS);
+    await expect(signer.signMessage('hallo')).rejects.toMatchObject({ name: 'NeuVerbinden' });
+  });
+
   it('eine Unterschrift sendet nichts: ihr Fehler bleibt, wie er ist', async () => {
     const fehler = new Error('WebSocket connection closed');
     const signer = walletConnectSigner('0xABC', jest.fn().mockRejectedValue(fehler), MIT_AEQUITAS);
