@@ -582,6 +582,19 @@ describe('M1: Eine einzelne falsche oder veraltete Antwort beendet nichts', () =
     await gilt(g, 'erhalten');
   });
 
+  test('Lief die eigene Anmeldung ab, nachdem der Knoten einmal faelschlich einen Fehlversuch nannte, meldet es sofort neu an', async () => {
+    const { w, g } = await bezahlt();
+    await runde(g);
+    await runde(g);
+    await einmal(w, g, geaendert({ anmeldung: undefined, fehl: 1 }));
+    expect(await erster(g)).toMatchObject({ stand: 'laeuft', vorlaeufig: { stand: 'abgewiesen', grund: 'fehl' } });
+    delete token(w).anmeldung;
+    await runde(g);
+    expect(w.angemeldet).toHaveLength(2);
+    urteilen(w);
+    await gilt(g, 'erhalten');
+  });
+
   describe('N7: Weniger Fehlversuche als bei der eigenen Anmeldung', () => {
     const alterStand = geaendert({ anmeldung: undefined, fehl: 0 });
     /** Der Token hatte schon einen Fehlversuch, die eigene Anmeldung steht auf der Kette. */
