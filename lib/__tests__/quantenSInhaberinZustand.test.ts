@@ -654,8 +654,8 @@ describe('Nr. 140 Teil 1: feste Codes der Lesefehler', () => {
     //    (in einfachen, doppelten oder schrägen Anführungszeichen, in einer
     //    Konstanten, mitten in einer Meldung oder einem Kommentar);
     // 2. jede Zeile mit QuantenSCode, also auch jede Umwandlung „as QuantenSCode“;
-    // 3. jeder Aufruf von new QuantenSFehler, new ZustandVerloren und super mit
-    //    einem zweiten Argument;
+    // 3. jeder Aufruf von new QuantenSFehler, new ZustandVerloren, new
+    //    AusgabeGescheitert und super mit einem zweiten Argument;
     // 4. jede Zeile außerhalb eines Kommentars, in der QuantenSFehler oder
     //    ZustandVerloren anders steht als nach new oder instanceof oder als
     //    Name in einem Import ohne „as“: die Erklärung einer Klasse, eine
@@ -722,7 +722,7 @@ describe('Nr. 140 Teil 1: feste Codes der Lesefehler', () => {
         if (/(?<![A-Za-z0-9_])QuantenSArt(?![A-Za-z0-9_])/.test(zeile)) mitArtTyp.push(`${datei}|${zeile.trim()}`);
       }
       for (const m of q.matchAll(ANHAENGEN)) anhaengen.push(`${datei}|${zeileBei(q, m.index!)}`);
-      for (const m of q.matchAll(/(?<![A-Za-z0-9_.])(?:new\s+(?:QuantenSFehler|ZustandVerloren)|super)\s*\(/g)) {
+      for (const m of q.matchAll(/(?<![A-Za-z0-9_.])(?:new\s+(?:QuantenSFehler|ZustandVerloren|AusgabeGescheitert)|super)\s*\(/g)) {
         if (imKommentar(q, m.index!)) continue;
         if (argumente(q, m.index! + m[0].length).length >= 2) zweitesArgument.push(`${datei}|${zeileBei(q, m.index!)}`);
       }
@@ -814,6 +814,9 @@ describe('Nr. 140 Teil 1: feste Codes der Lesefehler', () => {
         // einem Fehler ohne Art die Art, die der Aufrufer nennt.
         'lib/quantenS.ts|function fehler(text: string, art?: QuantenSArt): never {',
         'lib/quantenS.ts|export function mitArt<T>(art: QuantenSArt, f: () => T): T {',
+        // QA3a: die Ausgabe ueber den Validator-Dienst.
+        'lib/quantenSDienstAusgabe.ts|type QuantenSArt,',
+        'lib/quantenSDienstAusgabe.ts|function fehler(text: string, art: QuantenSArt): never {',
       ].sort(),
     );
     // Nur der Konstruktor von QuantenSFehler setzt art und code. Die zwei
@@ -848,21 +851,27 @@ describe('Nr. 140 Teil 1: feste Codes der Lesefehler', () => {
         'lib/quantenSStelleWegB.ts|throw new QuantenSFehler(text, art);',
         'lib/quantenSHuelle.ts|throw new QuantenSFehler(text, art);',
         'lib/quantenSStelle.ts|throw new QuantenSFehler(text, art);',
+        'lib/quantenSDienstAusgabe.ts|throw new QuantenSFehler(text, art);',
+        "lib/quantenSDienstAusgabe.ts|throw new AusgabeGescheitert('die Bestellung zu dieser Ausgabe liegt nicht mehr im Geraet', 'reihenfolge');",
+        "lib/quantenSDienstAusgabe.ts|if (Math.floor(u.jetzt() / 1000) > z.zeit! + AUFTRAG_ALT - SENDEN_RESERVE) throw new AusgabeGescheitert('die Ausgabezeit ist abgelaufen, es ist nichts gebunden', 'kette');",
+        "lib/quantenSDienstAusgabe.ts|throw new AusgabeGescheitert(fehlerMeldung(f) || 'Antworten nicht auswertbar', 'pruefung');",
+        "lib/quantenSDienstAusgabe.ts|if (alter > NICHT_MEHR) throw new AusgabeGescheitert('die Kette hat die Ausgabe nicht angenommen, es ist nichts gebunden', 'kette');",
         "lib/quantenSStelle.ts|else gruende.push({ j, fehler: new QuantenSFehler('Blaetter ergeben nicht die Wurzel', 'pruefung') });",
         'lib/quantenS.ts|throw new QuantenSFehler(text, art);',
         'lib/quantenS.ts|throw new QuantenSFehler(e.message, art);',
       ].sort(),
     );
     // AbweisungFehler und WalletGesperrt rufen super nur mit einer Meldung, ohne
-    // Code. ZustandVerloren hat keinen eigenen Konstruktor; ihre Aufrufe mit
-    // Code stehen in der Liste davor. mitArt (Teil 2f) fasst nur genau
-    // QuantenSFehler an, keine Unterklasse: AbweisungFehler und WalletGesperrt
-    // behalten so ihre Klasse.
+    // Code. ZustandVerloren und AusgabeGescheitert haben keinen eigenen
+    // Konstruktor; ihre Aufrufe mit Code oder Art stehen in der Liste davor.
+    // mitArt (Teil 2f) fasst nur genau QuantenSFehler an, keine Unterklasse:
+    // AbweisungFehler und WalletGesperrt behalten so ihre Klasse.
     expect([...klasseSonst].sort()).toEqual(
       [
         'lib/quantenS.ts|export class QuantenSFehler extends Error {',
         'lib/quantenS.ts|if (e instanceof QuantenSFehler && e.constructor === QuantenSFehler && e.art === undefined && e.code === undefined) {',
         'lib/quantenSInhaberin.ts|export class ZustandVerloren extends QuantenSFehler {}',
+        'lib/quantenSDienstAusgabe.ts|export class AusgabeGescheitert extends QuantenSFehler {}',
         'lib/quantenSAusgeber.ts|export class AbweisungFehler extends QuantenSFehler {',
         'lib/quantenSAutomatik.ts|export class WalletGesperrt extends QuantenSFehler {',
         // Nr. 140 N2: nur als Typ, die gesammelten Gruende der Validatoren.
@@ -913,6 +922,7 @@ describe('Nr. 140 Teil 1: feste Codes der Lesefehler', () => {
         "fehler|'Annahmestelle: Schluessel gehoert nicht zur Adresse'|'eingabe'",
         "fehler|'Annahmestelle: kein Punkt der Kurve'|'eingabe'",
         "fehler|'Annahmestellen: zweimal dieselbe'|'eingabe'",
+        "fehler|'fuer diese Bestellung laeuft eine Ausgabe -- erst diese abbrechen'|'reihenfolge'",
         "fehler|'Antwort zu gross'|'antwort'",
         "fehler|'BEFUND: der Token ist gebunden, aber im Geraet fehlt die Maske'|'geraet'",
         "fehler|'BEFUND: die Bindung auf der Kette passt nicht zum Geraet'|'pruefung'",

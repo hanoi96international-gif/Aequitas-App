@@ -60,6 +60,8 @@ import { bestellungenLesen } from './quantenSPraepAuftrag';
 import { REGISTER_MAX, holePfaenderAb, registerLesen, sigNormal } from './quantenSPraeparator';
 
 const SCHLUESSEL = 'aequitas.quantenS.inhaberin.schluessel';
+/** Anker einer laufenden Ausgabe ueber den Validator-Dienst (quantenSDienstAusgabe.ts); solange er steht, loescht vergessen die Bestellung nicht. */
+export const AUSGABE_ANKER = 'aequitas.quantenS.ausgabe.anker';
 /** Schluessel der Annahmestelle, wenn das Geraet keine eigene Wallet hat (quantenSStelle.ts). */
 export const STELLE_SCHLUESSEL = 'aequitas.quantenS.stelle.schluessel';
 const ZUSTAND = 'aequitas.quantenS.inhaberin.zustand';
@@ -1029,6 +1031,9 @@ async function zustandRest(u: Umgebung): Promise<boolean> {
  * Lesefehler (Schluesselbund gesperrt, Ablage wirft, Zustand liegt in der
  * Ablage, aber keine Ablage) geht auch mit der Option unveraendert weiter, und
  * nichts wird geloescht.
+ * Laeuft eine Ausgabe fuer diese Bestellung (AUSGABE_ANKER), loescht vergessen
+ * sie nicht: Ohne sie waere der Token, den die Ausgabe gerade bezahlt,
+ * verloren. Erst abbrechen (quantenSDienstAusgabe.ts) gibt sie frei.
  */
 export async function vergessen(u: Umgebung, opt?: { verlorenAufraeumen?: boolean }): Promise<void> {
   const aufraeumen = opt?.verlorenAufraeumen === true;
@@ -1040,6 +1045,7 @@ export async function vergessen(u: Umgebung, opt?: { verlorenAufraeumen?: boolea
     z = null;
   }
   if (z?.k && (await stand(u, z.k)) != null) fehler('der Token steht noch auf der Kette -- erst einloesen', 'reihenfolge');
+  if (z && (await u.speicher.lesen(AUSGABE_ANKER)) !== null) fehler('fuer diese Bestellung laeuft eine Ausgabe -- erst diese abbrechen', 'reihenfolge');
   if (!z && !aufraeumen && (await zustandRest(u))) {
     fehler('Zustand im Geraet nicht lesbar: Anker fehlt, Chiffrat liegt noch in der Ablage', 'rest_ohne_anker');
   }

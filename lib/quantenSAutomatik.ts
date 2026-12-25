@@ -11,13 +11,18 @@
 // - Nach AUTO_MAX_FEHLER Fehlern in Folge aus (kein Hämmern auf Knoten/IBM).
 // - Nur mit schon entsperrter Wallet (walletNurEntsperrt): die Automatik
 //   fragt nie selbst nach Biometrie. Ist die Wallet gesperrt, endet sie.
-// - Was Wert bindet (Ausgeben, Bestellen), macht die Automatik NIE. Sie hält
-//   an und sagt, dass ein Mensch bestätigen muss.
+// - Was Wert bindet (Ausgeben, Bestellen), macht die Automatik in Weg B NIE.
+//   Sie hält an und sagt, dass ein Mensch bestätigen muss. In Weg A
+//   (quantenSDienstAusgabe.ts) hat die Person Betrag und Annahmestellen vor
+//   dem Start freigegeben; die Automatik gibt genau das aus, nie mehr.
+// - Ist eine Ausgabe in Weg A gescheitert (AusgabeGescheitert), endet sie
+//   gleich: Ein neuer Versuch mit demselben K hilft nicht.
 
 import type { WalletSchluessel } from './quantenSPraepAblauf';
 import type { AusgeberUmgebung, AusgeberZustand } from './quantenSAusgeber';
 import { losStand, zustandLesen } from './quantenSAusgeber';
 import { bestaetigungenAnfordern, paketSenden } from './quantenSAusgeberRunde';
+import { AusgabeGescheitert } from './quantenSDienstAusgabe';
 import { QuantenSFehler, fehlerMeldung } from './quantenS';
 
 export const AUTO_ABSTAND_MS = 90_000;
@@ -71,7 +76,7 @@ export function automatikStarten(o: AutomatikOptionen): { stop: () => void; fert
       } catch (e: any) {
         fehlerInFolge++;
         o.meldung?.({ runde, fehler: fehlerMeldung(e).slice(0, 200) });
-        if (e instanceof WalletGesperrt || fehlerInFolge >= maxFehler) return 'fehler';
+        if (e instanceof WalletGesperrt || e instanceof AusgabeGescheitert || fehlerInFolge >= maxFehler) return 'fehler';
       }
       if (ab.signal.aborted) return 'gestoppt';
       if (runde < maxRunden) await warten(abstand, ab.signal);

@@ -182,7 +182,12 @@ export async function holePraepPfandAb(fetchFn: typeof fetch = fetch, api: strin
   return statusAb('praep_pfand_ab', fetchFn, api);
 }
 
-async function statusAb(feld: 'pfaender_ab' | 'praep_pfand_ab', fetchFn: typeof fetch, api: string): Promise<number | null> {
+/** Stichtag der Stichprobe v2 (quanten_w.probe_v2_ab); null = nicht gesetzt oder nicht lesbar. */
+export async function holeProbeV2Ab(fetchFn: typeof fetch = fetch, api: string = API_BASE): Promise<number | null> {
+  return statusAb('probe_v2_ab', fetchFn, api);
+}
+
+async function statusAb(feld: 'pfaender_ab' | 'praep_pfand_ab' | 'probe_v2_ab', fetchFn: typeof fetch, api: string): Promise<number | null> {
   const ctrl = new AbortController();
   const t = setTimeout(() => ctrl.abort(), FRIST_MS);
   try {
