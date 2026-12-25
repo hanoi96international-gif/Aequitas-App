@@ -20,13 +20,14 @@
 //      einer noch unvollständigen Nachricht wird nie gelöscht.
 //
 // Die Runde ist der EINZIGE Leser des Kastens einer Wallet: Präparatorin und
-// Ausgeber (B4b-4c-2c) teilen sich die Menschen-Wallet und damit den Kasten.
+// Ausgeber (B4b-4c-2c) teilen sich die Menschen-Wallet und damit den Kasten,
+// ebenso die Person, die bezahlt wird (QA3b).
 // Darum verteilt sie nach Art -- `antwort` an den Ausgeber
 // (lib/quantenSAusgeberRunde.ts, antwortAufnehmen sichert vor dem Quittieren),
 // `bestaetigung` mit genau {k, x, sig} an den Ausgeber (bestaetigungAufnehmen),
-// jede andere `bestaetigung` (die Anfrage) sowie `auftrag` und `oeffnung` an
-// die Präparatorin. Ein zweiter Leser
-// würde Briefe des anderen quittieren.
+// `vorlage` in den Eingang (lib/quantenSEingang.ts), jede andere
+// `bestaetigung` (die Anfrage) sowie `auftrag` und `oeffnung` an die
+// Präparatorin. Ein zweiter Leser würde Briefe des anderen quittieren.
 //
 // Zufall: alles Geheime eines Falls folgt aus seinem Seed (drbg), in fester
 // Reihenfolge: erst u und t (messbitsZiehen), dann die Antwort. So lässt sich die
@@ -35,6 +36,7 @@
 import { ethers } from 'ethers';
 import { abholen, ablegen, quittieren, type Brief } from './briefkasten';
 import { QuantenSFehler, abschnitt, adresseVon, fehlerMeldung, unterschreiben, unterschriftVon } from './quantenS';
+import { vorlageAufnehmen } from './quantenSEingang';
 import { Zusammensetzer, einpacken, oeffnen, type Nachricht } from './quantenSHuelle';
 import type { Speicher } from './quantenSInhaberin';
 import { AUFTRAG_ALT, antwortAufAuftrag, auftragLesen, auftragNachricht, auftragPruefen, basenOeffnen, bestellungenLesen, messbitsZiehen, type AbschnittAuftrag, type GepruefterAuftrag } from './quantenSPraepAuftrag';
@@ -101,6 +103,8 @@ export interface RundenBericht {
   antworten: { k: string; x: number; fertig: boolean }[];
   /** Bestätigungen an die App als Ausgeber (B4b-4c-2d), gesichert; `fertig` = damit alle da */
   bestaetigungen: { k: string; x: number; fertig: boolean }[];
+  /** Vorlagen an diese Wallet (QA3b), neu im Eingang; ob sie bezahlen, zeigt erst das Einlösen */
+  vorlagen: { k: string; von: string }[];
   /** unfertige Nachrichten (ihre Briefe bleiben im Kasten) */
   offen: number;
   quittiertBis: number;
@@ -419,7 +423,7 @@ export async function runde(u: PraepUmgebung, wallet: WalletSchluessel, messer: 
   const zs = new Zusammensetzer(await gesehenLesen(u.ablage));
   const jetzt = () => Math.floor(u.jetzt() / 1000);
   zs.aufraeumen(jetzt());
-  const bericht: RundenBericht = { briefe: 0, abgewiesen: [], beantwortet: [], bestaetigt: [], geoeffnet: [], wiederholt: [], abgelehnt: [], antworten: [], bestaetigungen: [], offen: 0, quittiertBis: 0 };
+  const bericht: RundenBericht = { briefe: 0, abgewiesen: [], beantwortet: [], bestaetigt: [], geoeffnet: [], wiederholt: [], abgelehnt: [], antworten: [], bestaetigungen: [], vorlagen: [], offen: 0, quittiertBis: 0 };
 
   // 2. + 3. Abholen und öffnen. Je Brief: zu welcher Nachricht (von|id) er gehört.
   const nachStart = await zahlLesen(u.ablage, NACH);
@@ -468,6 +472,17 @@ export async function runde(u: PraepUmgebung, wallet: WalletSchluessel, messer: 
       try {
         const r = await antwortAufnehmen(u, m);
         if (r.art === 'neu') bericht.antworten.push({ k: r.k, x: r.x, fertig: r.ergebnis !== undefined });
+        else bericht.wiederholt.push(r.k);
+      } catch (e) {
+        bericht.abgelehnt.push({ k: '?', grund: fehlerMeldung(e).slice(0, 200) });
+      }
+      continue;
+    }
+    if (m.art === 'vorlage') {
+      // Bezahlt werden (QA3b): in den Eingang, vor dem Quittieren.
+      try {
+        const r = await vorlageAufnehmen(u, m);
+        if (r.art === 'neu') bericht.vorlagen.push({ k: r.k, von: m.von });
         else bericht.wiederholt.push(r.k);
       } catch (e) {
         bericht.abgelehnt.push({ k: '?', grund: fehlerMeldung(e).slice(0, 200) });
