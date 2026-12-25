@@ -223,7 +223,12 @@ describe('Abbruch und Wiederholung', () => {
     expect(await art(ausgabeSchritt(w.u, w.w))).toBe('netz');
     stoerung = 'davor';
     w.zeit += NICHT_MEHR + 10;
-    expect(await art(abbrechen(w.u))).toBe('reihenfolge');
+    // Der Schluessel ist da, der Token laesst sich abholen: Auch wer sein K nennt, raeumt ihn nicht weg.
+    const k = (await ausgabeLesen(w.u))!.k!;
+    for (const opt of [undefined, { tokenAufgeben: k }, { tokenAufgeben: k, verlorenAufraeumen: true }]) {
+      const e = await abbrechen(w.u, opt).then(() => null, (x: unknown) => x);
+      expect([e instanceof TokenAufKette, (e as QuantenSFehler | null)?.art]).toEqual([false, 'reihenfolge']);
+    }
     await durch(w);
     await genauEiner(w);
   });

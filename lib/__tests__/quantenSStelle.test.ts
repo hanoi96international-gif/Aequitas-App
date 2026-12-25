@@ -15,7 +15,9 @@ import { drbg } from '../quantenSPraepTresor';
 import {
   NACHWEIS,
   NACHWEIS_MAX,
+  OeffnungFehltNoch,
   anmeldenNachricht,
+  annahmeVorbereiten,
   annehmenAlsStelle,
   nachweisLaden,
   oeffnungLaden,
@@ -263,6 +265,33 @@ describe('Annahmestelle: der ganze Weg', () => {
     expect((f as QuantenSFehler).art).toBe(art);
     expect((f as QuantenSFehler).code).toBeUndefined();
     expect(w.posts).toHaveLength(0);
+  });
+
+  // Zwischen Pruefung und Anmeldung vergeht Zeit.
+  const dazwischen: [string, (w: Welt) => void][] = [
+    ['die andere Stelle hat angemeldet', (w) => void (w.kette!.anmeldung = { stelle: 0 })],
+    ['ein Fehlversuch kam dazu', (w) => void (w.kette!.fehl = 1)],
+    ['der Token ist weg', (w) => void (w.kette = null)],
+  ];
+  it.each(dazwischen)('Vorbereitet, dann %s: nichts wird angemeldet', async (_was, machen) => {
+    const w = welt();
+    const { erg, fehl, anmelden } = await annahmeVorbereiten(w.u, SCHL, vorlageText_(), VALIDATOREN);
+    expect([erg.vorab, erg.urteil, fehl, w.posts.length]).toEqual(['besteht', undefined, 0, 0]);
+    machen(w);
+    await expect(anmelden()).rejects.toThrow('hat sich geaendert');
+    expect(w.posts).toHaveLength(0);
+  });
+
+  it('wartenMs: Mit 0 wartet es nicht auf die Oeffnung und sagt, dass sie noch fehlt; ein groesserer Wert verlaengert die Frist nicht', async () => {
+    const w = welt();
+    w.vorFinal = 1e9;
+    await expect(annahmeVorbereiten(w.u, SCHL, vorlageText_(), VALIDATOREN, undefined, 0)).rejects.toThrow(OeffnungFehltNoch);
+    expect(w.zeit).toBe(0);
+    await expect(annahmeVorbereiten(w.u, SCHL, vorlageText_(), VALIDATOREN)).rejects.toThrow(OeffnungFehltNoch);
+    const frist = w.zeit;
+    expect(frist).toBeGreaterThan(0);
+    await expect(annahmeVorbereiten(w.u, SCHL, vorlageText_(), VALIDATOREN, undefined, 1e9)).rejects.toThrow(OeffnungFehltNoch);
+    expect(w.zeit).toBe(2 * frist);
   });
 
   it('fremder Validator in der eigenen Liste: abgewiesen', async () => {
