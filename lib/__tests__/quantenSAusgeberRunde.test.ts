@@ -897,9 +897,10 @@ describe('B4b-4c-2f: Paket an die Inhaberin', () => {
     for (let i = 0; !voriger && i < 5000; i++) await new Promise((r) => setTimeout(r, 1));
     expect(voriger).toBeDefined();
     for (let i = 0; i < 1000; i++) await Promise.resolve();
-    expect([...w.sp.daten, ...w.ab.daten]).toEqual(vorher);
-    weiter();
+    const waehrend = [...w.sp.daten, ...w.ab.daten];
+    weiter(); // vor der Pruefung: Sonst bliebe die Reihe bei einem Fehler fuer alle Tests danach stehen.
     await voriger;
+    expect(waehrend).toEqual(vorher);
     expect((await lauf).stand).toBe('angenommen');
   });
 

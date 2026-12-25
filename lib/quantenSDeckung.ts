@@ -16,12 +16,15 @@
 // Die Reserve ist eine Zugabe, keine Bedingung: Reichen Wallet und Tresor nur
 // fuer den Bedarf, plant es ohne sie. Und sie traegt nicht beliebig lange: Vor
 // der Ausgabe deckt sie etwa sechs Tagesrunden, fuer das Pfand allein etwa elf.
-// Wer spaeter bindet, muss das Guthaben vorher neu pruefen.
+// Wer spaeter bindet, muss das Guthaben vorher neu pruefen; reicht es dann nicht
+// mehr fuer das Pfand, plant pfandPlanen das Nachfuellen.
 //
 // Hier steht nur Lesen und Rechnen, nichts wird gesendet:
 //   deckungPlanen    liest beide Guthaben frisch und sagt, wie viel aus dem
 //                    Tresor kommen muss, samt Gebuehr. Die Seite zeigt das der
 //                    Person, bevor sie freigibt.
+//   pfandPlanen      dasselbe fuer einen Token, der schon ausgegeben ist: nur
+//                    noch das Pfand, denn die Deckung hat die Kette schon.
 //   deckungAbwarten  wartet, bis das Guthaben auf der Wallet reicht.
 //
 // Senden tut die Seite mit useTresorSenden (hooks/use-tresor-senden.ts); dort
@@ -67,10 +70,11 @@ export function bedarfFuer(deckung: number): number {
   return deckung + pfandFuer(deckung);
 }
 
+const mitReserve = (bedarf: number): number => bedarf + Math.ceil(bedarf / RESERVE_TEILER);
+
 /** Bis hierher fuellt der Plan die Wallet auf: Bedarf und Reserve, in Mikro-AEQ. */
 export function zielFuer(deckung: number): number {
-  const bedarf = bedarfFuer(deckung);
-  return bedarf + Math.ceil(bedarf / RESERVE_TEILER);
+  return mitReserve(bedarfFuer(deckung));
 }
 
 /** p, hoechstens AUSKUNFT_FRIST_MS lang; danach wirft es. */
@@ -101,7 +105,7 @@ export interface DeckungPlan {
   ausgeber: string;
   /** Mikro-AEQ, der Wert des Tokens */
   deckung: number;
-  /** Mikro-AEQ, die die Kette von der Wallet nimmt: Deckung und Pfand */
+  /** Mikro-AEQ, die die Kette von der Wallet noch nimmt: Deckung und Pfand, bei pfandPlanen nur das Pfand */
   bedarf: number;
   /** Mikro-AEQ, die nach dem Plan auf der Wallet liegen sollen: Bedarf und, wenn das Geld reicht, die Reserve */
   ziel: number;
@@ -142,12 +146,25 @@ export function kontostandAus(w: DeckungWege): (adresse: string) => Promise<numb
  * her oder ist er nicht lesbar, plant es ohne sie. Wirft, wenn beides zusammen nicht fuer Deckung und
  * Pfand reicht.
  */
-export async function deckungPlanen(w: DeckungWege, wallet: string, deckung: number): Promise<DeckungPlan> {
+export function deckungPlanen(w: DeckungWege, wallet: string, deckung: number): Promise<DeckungPlan> {
+  return planen(w, wallet, deckung, bedarfFuer);
+}
+
+/**
+ * Wie deckungPlanen, aber fuer einen Token, der schon ausgegeben und noch nicht
+ * gebunden ist: Die Wallet braucht nur noch das Pfand. Zwischen Ausgabe und
+ * Binden kann das Guthaben gesunken sein (Umlaufabgabe, eine andere Zahlung).
+ */
+export function pfandPlanen(w: DeckungWege, wallet: string, deckung: number): Promise<DeckungPlan> {
+  return planen(w, wallet, deckung, pfandFuer);
+}
+
+async function planen(w: DeckungWege, wallet: string, deckung: number, bedarfVon: (deckung: number) => number): Promise<DeckungPlan> {
   const ausgeber = wallet.trim().toLowerCase();
   if (!ADRESSE.test(ausgeber)) fehler('Wallet: Adresse', 'eingabe');
   if (!Number.isSafeInteger(deckung) || deckung < DECKUNG_MIN) fehler(`Deckung mindestens ${DECKUNG_MIN} Mikro-AEQ`, 'eingabe');
-  const bedarf = bedarfFuer(deckung);
-  const ziel = zielFuer(deckung);
+  const bedarf = bedarfVon(deckung);
+  const ziel = mitReserve(bedarf);
   if (!Number.isSafeInteger(ziel)) fehler('Deckung zu gross', 'eingabe');
   const da = await mikroVon(w, ausgeber);
   const ohneTresor: DeckungPlan = { ausgeber, deckung, bedarf, ziel: Math.min(ziel, da), ausTresor: null };
@@ -165,7 +182,7 @@ async function ausTresorBis(w: DeckungWege, plan: DeckungPlan, da: number, ziele
   } catch {
     fehler('Tresor nicht lesbar', 'geraet');
   }
-  if (roh === null) fehler('Guthaben der Wallet reicht nicht fuer Deckung und Pfand', 'kette');
+  if (roh === null) fehler('Guthaben der Wallet reicht nicht', 'kette');
   const von = roh.trim().toLowerCase();
   if (!ADRESSE.test(von) || von === plan.ausgeber) fehler('Tresor: Adresse', 'geraet');
   const imTresor = await mikroVon(w, von);
@@ -181,11 +198,11 @@ async function ausTresorBis(w: DeckungWege, plan: DeckungPlan, da: number, ziele
     if (!Number.isSafeInteger(gebuehr) || gebuehr < 0) fehler('Gebuehr: Antwort passt nicht', 'antwort');
     if (mikro + gebuehr <= imTresor) return { ...plan, ziel: bis, ausTresor: { von, mikro, wei: BigInt(mikro) * WEI_JE_MIKRO, gebuehr } };
   }
-  fehler('Guthaben von Wallet und Tresor reicht zusammen nicht fuer Deckung und Pfand', 'kette');
+  fehler('Guthaben von Wallet und Tresor reicht zusammen nicht', 'kette');
 }
 
 /**
- * Wartet, bis das Guthaben der Wallet fuer Deckung und Pfand reicht (nach dem
+ * Wartet, bis das Guthaben der Wallet fuer den Bedarf des Plans reicht (nach dem
  * Senden aus dem Tresor). Die Reserve zaehlt nicht mit: Nimmt eine Tagesrunde der
  * Umlaufabgabe dazwischen etwas weg, reicht es trotzdem. true = es reicht. false =
  * nach ABWARTEN_VERSUCHE noch nicht; dann neu planen, nie einfach noch einmal

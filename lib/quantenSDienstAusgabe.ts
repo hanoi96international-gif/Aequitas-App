@@ -92,6 +92,7 @@ import {
   chiffrateSichern,
   holeJson,
   neu,
+  schluesselFehlt,
   schluesselLesen,
   stand as standAufKette,
   stelleSchluesselPruefen,
@@ -154,7 +155,7 @@ export class AusgabeGescheitert extends QuantenSFehler {}
  */
 export class AusgabeVerloren extends QuantenSFehler {}
 
-/** Der Token dieser Ausgabe steht auf der Kette, im Geraet liegt aber ein anderer: abbrechen() raeumt erst mit { tokenAufgeben: k } auf. */
+/** Der Token dieser Ausgabe steht auf der Kette, aber das Geraet kann ihn nicht abholen (es haelt schon einen anderen, oder der Schluessel der Inhaberin fehlt): abbrechen() raeumt erst mit { tokenAufgeben: k } auf. */
 export class TokenAufKette extends QuantenSFehler {
   /** K ist oeffentlich; die Seite zeigt es vor der Rueckfrage. */
   constructor(readonly k: string) {
@@ -757,6 +758,10 @@ export function abbrechenAb(z: AusgabeZustand): number | null {
  * und die Deckung bliebe gebunden. Erst nach einer eigenen Rueckfrage, die K
  * zeigt, raeumt { tokenAufgeben: K } auf.
  *
+ * Ebenso, wenn der eigene Token auf der Kette steht und der Schluessel der
+ * Inhaberin fehlt (Nr. 222, schluesselFehlt): Abholen kann ihn dann niemand
+ * mehr. Darauf muss es nicht warten, denn der Token steht schon da.
+ *
  * Ist der Zustand der Ausgabe nicht wiederherzustellen (AusgabeVerloren),
  * raeumt es ihn nur mit { verlorenAufraeumen: true } auf (nach einer eigenen
  * Rueckfrage der Seite), und die Bestellung bleibt: Vielleicht steht der Token
@@ -776,9 +781,11 @@ export function abbrechen(u: Umgebung, opt?: { verlorenAufraeumen?: boolean; tok
     const da = await inhaberinLesen(u);
     const abgeholt = da?.k !== undefined;
     if (da && da.k !== z.k && (z.stand === 'eingereicht' || z.stand === 'ausgegeben')) {
-      if (!(await nichtMehr(u, z))) fehler('die Ausgabe ist eingereicht und kann noch gelten', 'reihenfolge');
-      if (await eigenerAufKette(u, z)) {
-        if (!abgeholt) fehler('der Token steht schon auf der Kette', 'reihenfolge');
+      const frei = await nichtMehr(u, z);
+      const steht = (frei || !abgeholt) && (await eigenerAufKette(u, z));
+      if (!frei && !steht) fehler('die Ausgabe ist eingereicht und kann noch gelten', 'reihenfolge');
+      if (steht) {
+        if (!abgeholt && !(await schluesselFehlt(u))) fehler('der Token steht schon auf der Kette', 'reihenfolge');
         if (opt?.tokenAufgeben !== z.k) throw new TokenAufKette(z.k!);
       }
     }
@@ -790,12 +797,13 @@ export function abbrechen(u: Umgebung, opt?: { verlorenAufraeumen?: boolean; tok
   });
 }
 
-/** Wie aufKette, aber ein K, das fremd belegt ist, ist nicht der eigene Token (nur nach nichtMehr). */
+/** Wie aufKette, aber ein K, das fremd belegt ist, ist nicht der eigene Token, auch wenn die Ausgabe noch gelten kann. */
 async function eigenerAufKette(u: Umgebung, z: AusgabeZustand): Promise<boolean> {
+  rahmenAus(z); // Passt schon der eigene Zustand nicht, sagt das nichts ueber die Kette: Dann wirft es.
   try {
     return await aufKette(u, z);
   } catch (e) {
-    if (e instanceof AusgabeGescheitert) return false;
+    if (e instanceof QuantenSFehler && e.art === 'pruefung') return false;
     throw e;
   }
 }

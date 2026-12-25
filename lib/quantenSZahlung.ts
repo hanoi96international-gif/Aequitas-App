@@ -15,6 +15,9 @@
 //               SENDEN_ALLE Sekunden noch einmal, bis die Kette den Token
 //               beendet. Kommt keine Antwort, versucht sie es in wachsendem
 //               Abstand.
+//   zurueckholen Es wird nicht bezahlt, aber der Token ist schon ausgegeben: Die
+//               eigene Wallet loest ihn als Stelle 1 selbst ein
+//               (zahlungZurueckholen), und die Deckung kommt zurueck.
 //   aufgeben    Es wird nichts bezahlt; Ausgabe und Bestellung werden
 //               weggeraeumt. Ein eigener Stand, damit eine abgebrochene Zahlung
 //               nach einem Absturz nicht weiterlaeuft.
@@ -66,6 +69,7 @@ import { DECKUNG_MIN, schluesselAus } from './quantenSAusgeber';
 import { pfandFuer } from './quantenSDeckung';
 import {
   AusgabeGescheitert,
+  AusgabeVerloren,
   NICHT_MEHR,
   abbrechen,
   abbrechenAb,
@@ -89,6 +93,7 @@ import {
   einloesen,
   pfandVorBindung,
   schluesselFassung,
+  schluesselFehlt,
   stand as standAufKette,
   stelleSchluesselPruefen,
   vergessen,
@@ -100,7 +105,7 @@ import {
   type Vorlage,
   type Zustand,
 } from './quantenSInhaberin';
-import { vorlageLesen } from './quantenSStelle';
+import { OeffnungFehltNoch, annahmeVorbereiten, nachweisVergessen, vorlageLesen } from './quantenSStelle';
 
 export const ZAHLUNG = 'aequitas.quantenS.zahlung';
 export const ZAHLUNG_VORLAGE = 'aequitas.quantenS.zahlung.vorlage';
@@ -128,16 +133,18 @@ function fehler(text: string, art: QuantenSArt): never {
 /** Der Zustand der Zahlung ist beschaedigt oder von einer anderen Fassung der App; nur zahlungAbbrechen mit { verlorenAufraeumen: true } raeumt ihn weg. */
 export class ZahlungVerloren extends QuantenSFehler {}
 
-export type ZahlungStand = 'ausgabe' | 'bezahlen' | 'zugestellt' | 'aufgeben' | 'beendet';
+export type ZahlungStand = 'ausgabe' | 'bezahlen' | 'zugestellt' | 'zurueckholen' | 'aufgeben' | 'beendet';
 /**
- * eingeloest: bezahlt. tot: Die Annahme ist endgueltig gescheitert. unbekannt:
+ * eingeloest: bezahlt. zurueckgeholt: nicht bezahlt, die Deckung ist wieder auf
+ * der eigenen Wallet. tot: Die Annahme ist endgueltig gescheitert. unbekannt:
  * Der Token ist beendet, aber dieses Geraet weiss nicht, wer die Deckung bekommen
  * hat (die Kette nennt das Urteil nicht mehr, oder jemand hat den Token von Hand
- * vorgelegt). Bei den anderen dreien wurde nichts bezahlt.
+ * vorgelegt). verloren: Das Geraet kann den Token nicht mehr verwenden, die
+ * Person hat ihn aufgegeben. Bei den anderen dreien wurde nichts bezahlt.
  */
-export type ZahlungErgebnis = 'eingeloest' | 'tot' | 'unbekannt' | 'gescheitert' | 'abgelaufen' | 'abgebrochen';
-const STAENDE: ZahlungStand[] = ['ausgabe', 'bezahlen', 'zugestellt', 'aufgeben', 'beendet'];
-const ERGEBNISSE: ZahlungErgebnis[] = ['eingeloest', 'tot', 'unbekannt', 'gescheitert', 'abgelaufen', 'abgebrochen'];
+export type ZahlungErgebnis = 'eingeloest' | 'zurueckgeholt' | 'tot' | 'unbekannt' | 'verloren' | 'gescheitert' | 'abgelaufen' | 'abgebrochen';
+const STAENDE: ZahlungStand[] = ['ausgabe', 'bezahlen', 'zugestellt', 'zurueckholen', 'aufgeben', 'beendet'];
+const ERGEBNISSE: ZahlungErgebnis[] = ['eingeloest', 'zurueckgeholt', 'tot', 'unbekannt', 'verloren', 'gescheitert', 'abgelaufen', 'abgebrochen'];
 
 export interface Zahlung {
   stand: ZahlungStand;
@@ -157,10 +164,16 @@ export interface Zahlung {
   bestellung?: string;
   /** der Token: gesichert, bevor seine Ausgabe eingereicht wird */
   k?: string;
-  /** ab `zugestellt`: Sekunden, seit die Vorlage gesichert ist, der letzte Versuch, sie zu senden (0 = noch keiner), und wie viele seit der letzten Antwort des Briefkastens */
+  /** `zugestellt`: Sekunden, seit die Vorlage gesichert ist, der letzte Versuch, sie zu senden (0 = noch keiner), und wie viele seit der letzten Antwort des Briefkastens; `zurueckholen`: seit wann */
   seit?: number;
   gesendet?: number;
   ohneAntwort?: number;
+  /** Die Person will nicht mehr bezahlen. In `ausgabe`: zurueckholen, sobald der Token da ist. In `bezahlen`: Er war schon fuer die empfangende Person gewaehlt; weiter geht es nur mit einer neuen Freigabe. */
+  zurueck?: true;
+  /** `zurueckholen`: Fehlversuche des Tokens vor der eigenen Anmeldung */
+  angemeldet?: number;
+  /** `zurueckholen`: Die eigene Rechnung oder die Kette weist den Token ab. offen: Die App meldet ihn nicht (mehr) an. trotzdem: Die Person will es so, bis die Kette ihn beendet. */
+  untauglich?: 'offen' | 'trotzdem';
   /** Sekunden: Seitdem nennt der Knoten den Token beendet (ENDE_PRUEFEN) */
   ende?: number;
   /** ab `aufgeben` */
@@ -202,13 +215,15 @@ export async function zahlungLesen(u: Umgebung): Promise<Zahlung | null> {
   } catch {
     // unten: Form
   }
-  const nachToken = z?.stand === 'bezahlen' || z?.stand === 'zugestellt';
+  const nachToken = z?.stand === 'bezahlen' || z?.stand === 'zugestellt' || z?.stand === 'zurueckholen';
   const gut =
     !!z && typeof z === 'object' && STAENDE.includes(z.stand as ZahlungStand) && typeof z.id === 'string' && ID.test(z.id) &&
     typeof z.an?.adresse === 'string' && ADRESSE.test(z.an.adresse) && typeof z.an.schluessel === 'string' &&
     ganz(z.deckung) && typeof z.ausgeber === 'string' && ADRESSE.test(z.ausgeber) && ganz(z.zeit) && ganz(z.knoten) && ganz(z.versuche) &&
     (z.bestellung === undefined || HEX64.test(z.bestellung)) && (z.ende === undefined || ganz(z.ende)) &&
     (z.k === undefined ? !nachToken : HEX64.test(z.k)) && (z.stand !== 'zugestellt' || (ganz(z.seit) && ganz(z.gesendet) && ganz(z.ohneAntwort))) &&
+    (z.stand !== 'zurueckholen' || ganz(z.seit)) && (z.angemeldet === undefined || ganz(z.angemeldet)) && (z.zurueck === undefined || z.zurueck === true) &&
+    (z.untauglich === undefined || z.untauglich === 'offen' || z.untauglich === 'trotzdem') &&
     ((z.stand !== 'aufgeben' && z.stand !== 'beendet') || ERGEBNISSE.includes(z.ergebnis as ZahlungErgebnis));
   if (!gut) throw new ZahlungVerloren('Zahlung im Geraet beschaedigt', 'geraet');
   return z as Zahlung;
@@ -283,9 +298,37 @@ export function zahlungErneuern(u: Umgebung, w: ZahlungWege): Promise<Zahlung> {
     const z = await zahlungLesen(u);
     if (z?.stand !== 'bezahlen') fehler('keine Zahlung, die eine neue Freigabe braucht', 'reihenfolge');
     await schluesselVon(w, z.ausgeber);
-    return schreiben(u, { ...z, zeit: jetztSek(u), knoten: await knotenZeit(u) });
+    return schreiben(u, { ...z, zeit: jetztSek(u), knoten: await knotenZeit(u), zurueck: undefined });
   });
 }
+
+/**
+ * Die Person will nicht mehr bezahlen. Ist noch nichts gebunden, raeumt der
+ * naechste Schritt auf (Ergebnis `abgebrochen`); sonst holt er den Token zurueck,
+ * sobald er da ist: binden (mit Pfand, wie beim Bezahlen), Stelle 1 waehlen,
+ * selbst einloesen. Wie zahlungAbbrechen, aber auch nach dem Einreichen. Ist die
+ * Vorlage schon unterschrieben (`zugestellt`), wirft es: Dann ist bezahlt.
+ * { trotzdem: K }, nach einer eigenen Rueckfrage: Der Token besteht seine
+ * Stichprobe nicht (`untauglich`). Die App meldet ihn dann an, bis die Kette ihn
+ * nach drei Fehlversuchen beendet. Die Deckung ist verloren (sie geht an das
+ * Grundeinkommen), das Pfand kommt nach der Frist zurueck, und das Geraet ist
+ * wieder frei.
+ */
+export function zahlungZurueckholen(u: Umgebung, opt?: { trotzdem?: string }): Promise<Zahlung> {
+  return nacheinander(async () => {
+    const z = await zahlungLesen(u);
+    if (z?.stand === 'ausgabe') return schreiben(u, { ...z, zurueck: true });
+    if (z?.stand === 'bezahlen') return zurueckBeginnen(u, z);
+    if (z?.stand === 'zurueckholen') {
+      if (opt?.trotzdem === undefined) return z;
+      if (z.untauglich === undefined || opt.trotzdem !== z.k) fehler('das ist kein Token, den die Kette abweist', 'eingabe');
+      return schreiben(u, { ...z, untauglich: 'trotzdem' });
+    }
+    fehler('keine Zahlung, die sich zurueckholen laesst', 'reihenfolge');
+  });
+}
+
+const zurueckBeginnen = (u: Umgebung, z: Zahlung): Promise<Zahlung> => schreiben(u, { ...z, stand: 'zurueckholen', seit: jetztSek(u), zurueck: undefined });
 
 /** Ist die Freigabe abgelaufen? Es genuegt, dass eine der beiden Uhren es sagt: Eine verstellte allein verlaengert sie nicht. */
 const abgelaufen = async (u: Umgebung, z: Zahlung): Promise<boolean> => jetztSek(u) > z.zeit + FREIGABE_GILT || (await knotenZeit(u)) > z.knoten + FREIGABE_GILT;
@@ -312,6 +355,8 @@ export function zahlungSchritt(u: Umgebung, w: ZahlungWege): Promise<ZahlungSchr
         return bezahlen(u, w, z);
       case 'zugestellt':
         return zustellen(u, w, z);
+      case 'zurueckholen':
+        return zurueckholen(u, w, z);
       case 'aufgeben':
         return aufgeben(u, z);
       case 'beendet':
@@ -326,15 +371,18 @@ async function ausgabeMerken(u: Umgebung, z: Zahlung, a: AusgabeZustand): Promis
   return bestellung === z.bestellung && a.k === z.k ? z : schreiben(u, { ...z, bestellung, k: a.k });
 }
 
+/** Soll fuer diese Zahlung nichts mehr eingereicht werden? Dann das Ergebnis, mit dem sie endet, sonst null. */
+const willNichtMehr = async (u: Umgebung, z: Zahlung): Promise<'abgebrochen' | 'abgelaufen' | null> => (z.zurueck ? 'abgebrochen' : (await abgelaufen(u, z)) ? 'abgelaufen' : null);
+
 async function ausgeben(u: Umgebung, w: ZahlungWege, vorher: Zahlung): Promise<ZahlungSchritt> {
   const a = await ausgabeLesen(u);
   if (a) {
     if (!eigeneAusgabe(a, vorher)) fehler('die laufende Ausgabe gehoert nicht zu dieser Zahlung', 'reihenfolge');
     const z = await ausgabeMerken(u, vorher, a);
-    const vorueber = await abgelaufen(u, z);
-    if (vorueber && abbrechenAb(a) === 0) return aufgebenMit(u, z, 'abgelaufen');
+    const nichtMehr = await willNichtMehr(u, z);
+    if (nichtMehr && abbrechenAb(a) === 0) return aufgebenMit(u, z, nichtMehr);
     try {
-      const e = await ausgabeSchritt(u, w, { nichtSenden: vorueber });
+      const e = await ausgabeSchritt(u, w, { nichtSenden: nichtMehr !== null });
       return e.weiter === 'fertig' ? await tokenDa(u, z) : { stand: 'ausgabe', weiter: e.weiter, k: e.k };
     } catch (e) {
       if (!(e instanceof AusgabeGescheitert)) throw e;
@@ -349,17 +397,36 @@ async function ausgeben(u: Umgebung, w: ZahlungWege, vorher: Zahlung): Promise<Z
   // war), oder jemand hat sie von Hand weggeraeumt. Eine zweite gibt es nicht: Was
   // aus diesem K wurde, sagt die Kette.
   if (z.k !== undefined) return tokenDa(u, z);
-  const vorueber = await abgelaufen(u, z);
-  if (vorueber || z.versuche >= VERSUCHE_MAX) return aufgebenMit(u, z, vorueber ? 'abgelaufen' : 'gescheitert');
+  const nichtMehr = await willNichtMehr(u, z);
+  if (nichtMehr || z.versuche >= VERSUCHE_MAX) return aufgebenMit(u, z, nichtMehr ?? 'gescheitert');
   if (z.versuche > 0) await resteWeg(u, z);
   await ausgabeBeginnen(u, w, z, await schluesselVon(w, z.ausgeber));
   return { stand: 'ausgabe', weiter: 'sofort' };
 }
 
-/** Der Token z.k ist ausgegeben: weiter mit dem Bezahlen. */
+/** Der Token z.k ist ausgegeben: bezahlen, oder zurueckholen, wenn die Person es sich anders ueberlegt hat. */
 async function tokenDa(u: Umgebung, z: Zahlung): Promise<ZahlungSchritt> {
-  await schreiben(u, { ...z, stand: 'bezahlen' });
-  return { stand: 'bezahlen', weiter: 'sofort', k: z.k };
+  const neu = z.zurueck ? await zurueckBeginnen(u, z) : await schreiben(u, { ...z, stand: 'bezahlen' });
+  return { stand: neu.stand, weiter: 'sofort', k: z.k };
+}
+
+/** Binden (mit Pfand der eigenen Wallet), Stelle b waehlen und die Vorlage sichern; ein ZahlungSchritt, wenn fuer das Pfand Guthaben oder noch der Block fehlt. */
+async function vorlegen(u: Umgebung, w: ZahlungWege, z: Zahlung, b: 0 | 1): Promise<Vorlage | ZahlungSchritt> {
+  let pfand: Parameters<typeof einloesen>[3];
+  const p = await pfandVorBindung(u);
+  if (p.noetig) {
+    if (p.betrag !== pfandFuer(z.deckung)) fehler('die Kette verlangt ein anderes Pfand als freigegeben', 'pruefung');
+    const da = await w.kontostand(z.ausgeber);
+    if (!Number.isSafeInteger(da) || da < p.betrag) return { stand: z.stand, weiter: 'aufladen', k: z.k, pfand: p.betrag };
+    const s = await schluesselVon(w, z.ausgeber);
+    pfand = { betrag: p.betrag, geber: { adresse: z.ausgeber, unterschreiben: async (m) => unterschreiben(s, m) } };
+  }
+  try {
+    return await vorlageSichern(u, z, await einloesen(u, b, undefined, pfand, BINDEN_WARTEN_MS));
+  } catch (e) {
+    if (e instanceof NochNichtAufKette) return { stand: z.stand, weiter: 'warten', k: z.k };
+    throw e;
+  }
 }
 
 async function bezahlen(u: Umgebung, w: ZahlungWege, vorher: Zahlung): Promise<ZahlungSchritt> {
@@ -369,24 +436,52 @@ async function bezahlen(u: Umgebung, w: ZahlungWege, vorher: Zahlung): Promise<Z
   const { st, z } = r;
   if (!i || i.k !== z.k || !gehoertDazu(i, z)) fehler('der Token dieser Zahlung liegt nicht (lesbar) im Geraet', 'geraet');
   if (st.deckung !== z.deckung) fehler('der Token hat einen anderen Wert als freigegeben', 'pruefung');
-  if (st.gewaehlt !== true && (await abgelaufen(u, z))) return { stand: 'bezahlen', weiter: 'bestaetigen', k: z.k };
-  let pfand: Parameters<typeof einloesen>[3];
-  const p = await pfandVorBindung(u);
-  if (p.noetig) {
-    if (p.betrag !== pfandFuer(z.deckung)) fehler('die Kette verlangt ein anderes Pfand als freigegeben', 'pruefung');
-    const da = await w.kontostand(z.ausgeber);
-    if (!Number.isSafeInteger(da) || da < p.betrag) return { stand: 'bezahlen', weiter: 'aufladen', k: z.k, pfand: p.betrag };
-    const s = await schluesselVon(w, z.ausgeber);
-    pfand = { betrag: p.betrag, geber: { adresse: z.ausgeber, unterschreiben: async (m) => unterschreiben(s, m) } };
-  }
-  try {
-    await vorlageSichern(u, z, await einloesen(u, 0, undefined, pfand, BINDEN_WARTEN_MS));
-  } catch (e) {
-    if (e instanceof NochNichtAufKette) return { stand: 'bezahlen', weiter: 'warten', k: z.k };
-    throw e;
-  }
+  if (z.zurueck || (st.gewaehlt !== true && (await abgelaufen(u, z)))) return { stand: 'bezahlen', weiter: 'bestaetigen', k: z.k };
+  const v = await vorlegen(u, w, z, 0);
+  if ('weiter' in v) return v;
   await schreiben(u, { ...z, stand: 'zugestellt', seit: jetztSek(u), gesendet: 0, ohneAntwort: 0 });
   return { stand: 'zugestellt', weiter: 'sofort', k: z.k };
+}
+
+/**
+ * Den Token an Stelle 1 (der eigenen Wallet) einloesen. Angemeldet wird nur, was
+ * nach der eigenen Rechnung besteht: Jeder Fehlversuch bringt den Token dem Ende
+ * naeher. Auf Oeffnung und Urteil wartet der naechste Schritt.
+ */
+async function zurueckholen(u: Umgebung, w: ZahlungWege, vorher: Zahlung): Promise<ZahlungSchritt> {
+  const i = await inhaberinZustand(u);
+  const r = await ketteFragen(u, vorher, vorher.seit!, i?.k === vorher.k && i?.z === undefined);
+  if ('schritt' in r) return r.schritt;
+  const { st, z } = r;
+  const warten: ZahlungSchritt = { stand: 'zurueckholen', weiter: 'warten', k: z.k };
+  if (st.anmeldung != null) return warten;
+  const eigen = i !== null && i.k === z.k && gehoertDazu(i, z);
+  if (eigen && i.z !== undefined && st.gewaehlt === true && st.c === i.z) {
+    // Die Wahl der empfangenden Person war schon unterwegs: Zurueck geht es nicht mehr.
+    await schreiben(u, { ...z, stand: 'bezahlen', zurueck: true });
+    return { stand: 'bezahlen', weiter: 'bestaetigen', k: z.k };
+  }
+  const trotzdem = z.untauglich === 'trotzdem';
+  const untauglich = async (): Promise<never> => {
+    if (!z.untauglich) await schreiben(u, { ...z, untauglich: 'offen' });
+    fehler('der Token laesst sich nicht zurueckholen: Seine Vorlage besteht die Stichprobe nicht', 'pruefung');
+  };
+  if (!trotzdem && (z.untauglich || (z.angemeldet !== undefined && st.fehl !== z.angemeldet))) return untauglich();
+  let v: Vorlage | ZahlungSchritt | null = st.gewaehlt === true ? await vorlageDa(u, z, st.inhaber) : null;
+  if (!v) {
+    if (!eigen) fehler('der Token dieser Zahlung liegt nicht (lesbar) im Geraet', 'geraet');
+    v = await vorlegen(u, w, z, 1);
+  }
+  if ('weiter' in v) return v;
+  try {
+    const { erg, fehl, anmelden } = await annahmeVorbereiten(u, await schluesselVon(w, z.ausgeber), JSON.stringify(v), await w.validatoren(), undefined, 0);
+    if (erg.vorab !== 'besteht' && !trotzdem) return untauglich();
+    await schreiben(u, { ...z, angemeldet: fehl });
+    await anmelden();
+  } catch (e) {
+    if (!(e instanceof OeffnungFehltNoch)) throw e;
+  }
+  return warten;
 }
 
 function ablageVon(u: Umgebung): NonNullable<Umgebung['ablage']> {
@@ -394,24 +489,32 @@ function ablageVon(u: Umgebung): NonNullable<Umgebung['ablage']> {
   return u.ablage;
 }
 
+/** Die Stelle, fuer die diese Zahlung unterschreibt. */
+const stelleVon = (z: Zahlung): 0 | 1 => (z.stand === 'zurueckholen' ? 1 : 0);
+
 async function vorlageSichern(u: Umgebung, z: Zahlung, v: Vorlage): Promise<Vorlage> {
-  if (v.k !== z.k || v.b !== 0) fehler('Vorlage gehoert nicht zu dieser Zahlung', 'pruefung');
+  if (v.k !== z.k || v.b !== stelleVon(z)) fehler('Vorlage gehoert nicht zu dieser Zahlung', 'pruefung');
   await ablageVon(u).schreiben(ZAHLUNG_VORLAGE, JSON.stringify(v), false);
   return v;
 }
 
-/** Die gesicherte Vorlage; fehlt sie oder ist sie nicht von der Inhaberin auf der Kette, unterschreibt das Geraet sie noch einmal (dieselbe Wahl, kein zweites Bezahlen). */
-async function vorlageHolen(u: Umgebung, z: Zahlung, inhaber: unknown): Promise<Vorlage> {
+/** Die gesicherte Vorlage dieser Zahlung; null, wenn sie fehlt oder nicht von der Inhaberin auf der Kette ist. */
+async function vorlageDa(u: Umgebung, z: Zahlung, inhaber: unknown): Promise<Vorlage | null> {
   const roh = await ablageVon(u).lesen(ZAHLUNG_VORLAGE);
   if (roh !== null) {
     try {
       const v = vorlageLesen(roh);
-      if (v.k === z.k && v.b === 0 && typeof inhaber === 'string' && unterschriftVon(vorlageText(v.k, v.b, v.x), v.vorlage, inhaber)) return v;
+      if (v.k === z.k && v.b === stelleVon(z) && typeof inhaber === 'string' && unterschriftVon(vorlageText(v.k, v.b, v.x), v.vorlage, inhaber)) return v;
     } catch {
-      // unten: neu unterschreiben
+      // kaputt: wie keine
     }
   }
-  return vorlageSichern(u, z, await einloesen(u, 0));
+  return null;
+}
+
+/** Die gesicherte Vorlage; ist sie nicht (mehr) da, unterschreibt das Geraet sie noch einmal (dieselbe Wahl, kein zweites Bezahlen). */
+async function vorlageHolen(u: Umgebung, z: Zahlung, inhaber: unknown): Promise<Vorlage> {
+  return (await vorlageDa(u, z, inhaber)) ?? vorlageSichern(u, z, await einloesen(u, 0));
 }
 
 /** Abstand (Sekunden) zum letzten Versuch, wenn seit der letzten Antwort des Briefkastens schon n ohne Antwort blieben. */
@@ -456,10 +559,17 @@ async function ketteFragen(u: Umgebung, z: Zahlung, ab: number, nieGebunden = fa
   return { schritt: { stand: z.stand, weiter: 'warten', k: z.k, ergebnis } };
 }
 
-/** Bezahlt ist erst, was mit der Vorlage dieser Zahlung eingeloest wurde. Vorher kann es nur jemand von Hand gewesen sein, vielleicht an der eigenen Stelle. */
+/**
+ * Bezahlt ist erst, was mit der Vorlage dieser Zahlung eingeloest wurde,
+ * zurueckgeholt, was sie selbst angemeldet hat (die Wahl steht dann fest, nur die
+ * eigene Stelle kann es gewesen sein). Sonst war es jemand von Hand, und an
+ * welcher Stelle, weiss die Zahlung nicht.
+ */
 function urteilVon(st: KettenStand, z: Zahlung): ZahlungErgebnis {
   if (st.urteil === 'tot') return 'tot';
-  return st.urteil === 'eingeloest' && z.stand === 'zugestellt' ? 'eingeloest' : 'unbekannt';
+  if (st.urteil !== 'eingeloest') return 'unbekannt';
+  if (z.stand === 'zugestellt') return 'eingeloest';
+  return z.stand === 'zurueckholen' && z.angemeldet !== undefined ? 'zurueckgeholt' : 'unbekannt';
 }
 
 /** Der Zustand der Inhaberin; null auch dann, wenn er nicht wiederherzustellen ist. */
@@ -478,18 +588,22 @@ async function inhaberinZustand(u: Umgebung): Promise<Zustand | null> {
  * der Kette beendet ist (das prueft vergessen noch einmal). Etwas anderes bleibt,
  * auch ein Token, fuer den dieses Geraet noch keine Maske hat, den es also nie
  * gebunden hat: Er kann nicht beendet sein, auch wenn der Knoten ihn nicht kennt;
- * was mit ihm geschieht, entscheidet die Person auf der Token-Seite.
+ * was mit ihm geschieht, entscheidet die Person, hier mit { tokenAufgeben: K }
+ * (zahlungAbbrechen) oder auf der Token-Seite.
  * i = null: Es gibt keinen lesbaren Zustand. Endete die App mitten in vergessen,
  * liegt noch ein Rest ohne Anker da, der jede neue Bestellung sperrt; nach einer
  * Neuinstallation ist er nicht wiederherzustellen. Hatte diese Zahlung eine
  * Bestellung, gilt er als ihrer und geht ohne Rueckfrage weg: Bei der Freigabe
  * war das Geraet leer. Stammt er doch von einer spaeteren Bestellung von Hand,
- * geht nichts verloren, was noch zu retten waere. Entschieden wird in der Reihe
- * (vergessen mit nur): Eine Bestellung, die inzwischen von Hand entstand, bleibt.
+ * geht nichts verloren, was noch zu retten waere. rest: Er ist von ihr, auch wenn
+ * sie das Merkmal noch nicht gesichert hat: Neben ihrer Ausgabe legt nur diese
+ * eine Bestellung an. Entschieden wird in der Reihe (vergessen mit nur): Eine
+ * Bestellung, die inzwischen von Hand entstand, bleibt.
  */
-async function resteWeg(u: Umgebung, z: Zahlung): Promise<void> {
-  const eigen = (i: Zustand | null): boolean => (!i ? z.bestellung !== undefined : i.k === undefined ? gehoertDazu(i, z) : i.k === z.k && i.z !== undefined);
-  await vergessen(u, { verlorenAufraeumen: true, nur: eigen });
+async function resteWeg(u: Umgebung, z: Zahlung, { tokenAufgeben, rest }: { tokenAufgeben?: string; rest?: boolean } = {}): Promise<void> {
+  const eigen = (i: Zustand | null): boolean =>
+    !i ? rest === true || z.bestellung !== undefined : i.k === undefined ? gehoertDazu(i, z) : i.k === z.k && (i.z !== undefined || i.k === tokenAufgeben);
+  await vergessen(u, { verlorenAufraeumen: true, tokenAufgeben, nur: eigen });
 }
 
 /** Der Token ist auf der Kette beendet: sein K fuer das Pfand merken (auch wenn vom Token im Geraet nichts mehr zu lesen ist), das Geraet fuer die naechste Zahlung freimachen, dann das Ergebnis sichern. */
@@ -497,36 +611,65 @@ async function beenden(u: Umgebung, z: Zahlung, ergebnis: ZahlungErgebnis): Prom
   await pfandMerken(ablageVon(u), z.k!);
   await resteWeg(u, z);
   await ablageVon(u).loeschen(ZAHLUNG_VORLAGE);
+  if (z.stand === 'zurueckholen') await nachweisVergessen(u, z.k!); // gegen sich selbst braucht die Wallet keinen
   await schreiben(u, { ...z, stand: 'beendet', ergebnis });
   return { stand: 'beendet', weiter: 'fertig', k: z.k, ergebnis };
 }
 
-/** Es wird nichts bezahlt: das sichern, dann aufraeumen. */
-async function aufgebenMit(u: Umgebung, z: Zahlung, ergebnis: ZahlungErgebnis): Promise<ZahlungSchritt> {
-  return aufgeben(u, await schreiben(u, { ...z, stand: 'aufgeben', k: undefined, ergebnis }));
+/** Es wird nichts bezahlt: das sichern, dann aufraeumen. k nur bei `verloren`. */
+async function aufgebenMit(u: Umgebung, z: Zahlung, ergebnis: ZahlungErgebnis, k?: string): Promise<ZahlungSchritt> {
+  return aufgeben(u, await schreiben(u, { ...z, stand: 'aufgeben', k, ergebnis }));
 }
 
 async function aufgeben(u: Umgebung, vorher: Zahlung): Promise<ZahlungSchritt> {
   let z = vorher;
-  const a = await ausgabeLesen(u);
-  if (a && eigeneAusgabe(a, z)) {
-    // abbrechen loescht erst die Ausgabe, dann ihre Bestellung. Das Merkmal vorher sichern: Endet die App dazwischen, findet der naechste Schritt sie daran.
-    const i = await inhaberinLesen(u);
-    if (i && i.k === undefined && bestellungVon(a, i)) z = await schreiben(u, { ...z, bestellung: bestellungMerkmal(i.basenHash) });
-    await abbrechen(u, { zu: z.id });
+  // `verloren` steht nur da, wenn die Person genau das bestaetigt hat (abbruch).
+  const verloren = z.ergebnis === 'verloren';
+  const k = verloren ? z.k : undefined;
+  if (k) await pfandMerken(ablageVon(u), k); // vielleicht loest die empfangende Person ihn noch ein
+  let a: AusgabeZustand | null = null;
+  try {
+    a = await ausgabeLesen(u);
+  } catch (e) {
+    if (!verloren || !(e instanceof AusgabeVerloren)) throw e;
+    await abbrechen(u, { verlorenAufraeumen: true });
   }
-  await resteWeg(u, z);
+  if (a && !eigeneAusgabe(a, z)) a = null;
+  const rest = verloren || a !== null;
+  if (a) {
+    const i = await inhaberinZustand(u);
+    if (!i) await resteWeg(u, z, { rest }); // an einem beschaedigten Zustand haelt abbrechen an
+    // abbrechen loescht erst die Ausgabe, dann ihre Bestellung. Das Merkmal vorher sichern: Endet die App dazwischen, findet der naechste Schritt sie daran.
+    if (i && i.k === undefined && bestellungVon(a, i)) z = await schreiben(u, { ...z, bestellung: bestellungMerkmal(i.basenHash) });
+    await abbrechen(u, { zu: z.id, tokenAufgeben: k });
+  }
+  await resteWeg(u, z, { tokenAufgeben: k, rest });
+  await ablageVon(u).loeschen(ZAHLUNG_VORLAGE);
   await schreiben(u, { ...z, stand: 'beendet' });
-  return { stand: 'beendet', weiter: 'fertig', ergebnis: z.ergebnis };
+  return { stand: 'beendet', weiter: 'fertig', k: z.k, ergebnis: z.ergebnis };
+}
+
+interface AbbruchOption {
+  verlorenAufraeumen?: boolean;
+  tokenAufgeben?: string;
 }
 
 /**
- * Die Zahlung aufgeben, solange der Token nicht ausgegeben sein kann; danach
- * wirft es. Eine beendete Zahlung quittiert es (die Anzeige ist dann leer). Ist
- * der Zustand beschaedigt (ZahlungVerloren), loescht es ihn nur mit
- * { verlorenAufraeumen: true }; eine Ausgabe und ein Token im Geraet bleiben.
+ * Die Zahlung aufgeben, solange fuer sie nichts gebunden ist und nichts mehr
+ * gebunden werden kann; danach wirft es. Eine beendete Zahlung quittiert es (die
+ * Anzeige ist dann leer).
+ * Zwei Auswege fuer ein Geraet, das seine Daten verloren hat (Nr. 222), jeder
+ * nur nach einer eigenen Rueckfrage der Seite:
+ * - { tokenAufgeben: K }: Der Token steht auf der Kette, aber dem Geraet fehlt
+ *   der Schluessel oder der Zustand der Inhaberin. Die Rueckfrage nennt K und den
+ *   Verlust: die Deckung, nach dem Binden auch das Pfand. Laesst sich der Token
+ *   noch verwenden, wirft es.
+ * - { verlorenAufraeumen: true }: Beschaedigt ist der Zustand der Zahlung selbst
+ *   (ZahlungVerloren; eine Ausgabe und ein Token im Geraet bleiben) oder der
+ *   ihrer Ausgabe (AusgabeVerloren). Kennt die Zahlung im zweiten Fall schon ein
+ *   K, kann die Ausgabe eingereicht sein, und ihre Deckung ist dann verloren.
  */
-export function zahlungAbbrechen(u: Umgebung, opt?: { verlorenAufraeumen?: boolean }): Promise<void> {
+export function zahlungAbbrechen(u: Umgebung, opt?: AbbruchOption): Promise<void> {
   return nacheinander(async () => {
     let z: Zahlung | null;
     try {
@@ -537,13 +680,45 @@ export function zahlungAbbrechen(u: Umgebung, opt?: { verlorenAufraeumen?: boole
     }
     if (!z) return;
     if (z.stand === 'beendet') return u.speicher.loeschen(ZAHLUNG);
-    if (z.stand !== 'aufgeben') {
-      const a = await ausgabeLesen(u);
-      const laeuft = a && eigeneAusgabe(a, z) ? abbrechenAb(a) !== 0 : z.k !== undefined;
-      if (z.stand !== 'ausgabe' || laeuft) fehler('der Token dieser Zahlung ist schon ausgegeben oder kann es noch werden', 'reihenfolge');
-      await aufgebenMit(u, z, 'abgebrochen');
-    } else await aufgeben(u, z);
+    if (z.stand === 'aufgeben') {
+      try {
+        await aufgeben(u, z);
+      } catch (e) {
+        if (opt?.verlorenAufraeumen !== true || !(e instanceof AusgabeVerloren)) throw e;
+        await abbrechen(u, { verlorenAufraeumen: true });
+        await aufgeben(u, z);
+      }
+    } else {
+      const { ergebnis, k } = await abbruch(u, z, opt);
+      await aufgebenMit(u, z, ergebnis, k);
+    }
   });
+}
+
+/** Darf diese Zahlung enden, und mit welchem Ergebnis? Sonst wirft es. */
+async function abbruch(u: Umgebung, z: Zahlung, opt?: AbbruchOption): Promise<{ ergebnis: ZahlungErgebnis; k?: string }> {
+  let a: AusgabeZustand | null;
+  try {
+    a = await ausgabeLesen(u);
+  } catch (e) {
+    if (e instanceof AusgabeVerloren && opt?.verlorenAufraeumen === true && z.stand === 'ausgabe') return { ergebnis: 'verloren', k: z.k };
+    throw e;
+  }
+  if (a && !eigeneAusgabe(a, z)) a = null;
+  // Eingereicht wird erst, wenn K in der Zahlung steht (ausgabeMerken).
+  if (z.stand === 'ausgabe' && (a ? abbrechenAb(a) === 0 : z.k === undefined)) return { ergebnis: 'abgebrochen' };
+  const k = (a?.k ?? z.k)!;
+  const st = await standAufKette(u, k);
+  if (!st) {
+    if (a && (await vorbei(u, a.zeit! + NICHT_MEHR))) return { ergebnis: 'abgebrochen' };
+    fehler('der Token dieser Zahlung steht (noch) nicht auf der Kette', 'reihenfolge');
+  }
+  if (opt?.tokenAufgeben === undefined) fehler('der Token dieser Zahlung ist schon ausgegeben', 'reihenfolge');
+  if (opt.tokenAufgeben !== k) fehler('das ist nicht der Token dieser Zahlung', 'eingabe');
+  const i = await inhaberinZustand(u);
+  const unterschrieben = (z.stand === 'zugestellt' || z.stand === 'zurueckholen') && (await vorlageDa(u, z, st.inhaber)) !== null;
+  if (unterschrieben || (i !== null && gehoertDazu(i, z) && !(await schluesselFehlt(u)))) fehler('der Token dieser Zahlung laesst sich noch verwenden', 'reihenfolge');
+  return { ergebnis: 'verloren', k };
 }
 
 /** So viele Schritte macht eine Runde hoechstens am Stueck. */

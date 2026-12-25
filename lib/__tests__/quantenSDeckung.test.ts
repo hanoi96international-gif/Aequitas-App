@@ -3,7 +3,7 @@
  * der Fehlbetrag aus ihrem Tresor. Geprueft werden Rechnung, Grenzen und dass bei
  * unlesbaren oder falschen Antworten kein Plan entsteht.
  */
-import { ABWARTEN_MS, ABWARTEN_VERSUCHE, AUSKUNFT_FRIST_MS, bedarfFuer, deckungAbwarten, deckungPlanen, kontostandAus, pfandFuer, zielFuer, type DeckungWege } from '../quantenSDeckung';
+import { ABWARTEN_MS, ABWARTEN_VERSUCHE, AUSKUNFT_FRIST_MS, bedarfFuer, deckungAbwarten, deckungPlanen, kontostandAus, pfandFuer, pfandPlanen, zielFuer, type DeckungWege } from '../quantenSDeckung';
 import { QuantenSFehler } from '../quantenS';
 import type { WirtschaftKonto } from '../ueberweisung';
 
@@ -156,6 +156,35 @@ describe('deckungPlanen', () => {
     // Der Tresor darf nie die Wallet selbst sein: Das Senden braechte nichts dazu.
     expect((await grund(deckungPlanen(wege({ wallet: 1, tresor: 100, adresse: WALLET }).w, WALLET, D))).art).toBe('geraet');
     expect((await grund(deckungPlanen(wege({ wallet: 1, tresor: 100, adresse: 'x' }).w, WALLET, D))).art).toBe('geraet');
+  });
+});
+
+describe('pfandPlanen: der Token ist schon ausgegeben', () => {
+  const PFAND = pfandFuer(D);
+  test('nur noch das Pfand mit Reserve, nicht noch einmal die Deckung', async () => {
+    expect(await pfandPlanen(wege({ wallet: 5.5055 }).w, WALLET, D)).toEqual({ ausgeber: WALLET, deckung: D, bedarf: PFAND, ziel: PFAND + 5_500, ausTresor: null });
+    const p = await pfandPlanen(wege({ wallet: 1, tresor: 100 }).w, WALLET, D);
+    expect(p).toMatchObject({ bedarf: PFAND, ziel: PFAND + 5_500, ausTresor: { von: TRESOR, mikro: PFAND + 5_500 - 1_000_000 } });
+    expect(p.ausTresor!.wei).toBe(BigInt(p.ausTresor!.mikro) * 10n ** 12n);
+  });
+
+  test('gibt der Tresor die Reserve nicht her, genau das Pfand; ein Mikro-AEQ weniger, und es gibt keinen Plan', async () => {
+    expect(await pfandPlanen(wege({ wallet: 5.499999, tresor: 0.000001 }).w, WALLET, D)).toMatchObject({ ziel: PFAND, ausTresor: { mikro: 1 } });
+    expect((await grund(pfandPlanen(wege({ wallet: 5.499998, tresor: 0.000001 }).w, WALLET, D))).art).toBe('kette');
+    expect((await grund(pfandPlanen(wege({ wallet: 5.499999, adresse: null }).w, WALLET, D))).art).toBe('kette');
+    expect(await pfandPlanen(wege({ wallet: 5.5, adresse: null }).w, WALLET, D)).toMatchObject({ ziel: PFAND, ausTresor: null });
+  });
+
+  test('dieselben Pruefungen wie deckungPlanen', async () => {
+    for (const d of [0, 1.5, NaN, -1, Number.MAX_SAFE_INTEGER]) expect((await grund(pfandPlanen(wege().w, WALLET, d))).art).toBe('eingabe');
+    expect((await grund(pfandPlanen(wege().w, '0x12', D))).art).toBe('eingabe');
+    expect((await grund(pfandPlanen(wege({ wallet: null }).w, WALLET, D))).art).toBe('netz');
+  });
+
+  test('deckungAbwarten wartet dann nur auf das Pfand', async () => {
+    const plan = await pfandPlanen(wege({ wallet: 1, tresor: 100 }).w, WALLET, D);
+    expect(await deckungAbwarten(wege({ wallet: 5.5 }).w, plan, async () => {})).toBe(true);
+    expect(await deckungAbwarten(wege({ wallet: 5.499999 }).w, plan, async () => {})).toBe(false);
   });
 });
 

@@ -10,7 +10,7 @@ import { vormerkNachricht, type AusgabeWege, type Freigabe } from '../../quanten
 import type { Speicher, Umgebung } from '../../quantenSInhaberin';
 import { AUFTRAG_ALT, auftragNachricht, basenOeffnen } from '../../quantenSPraepAuftrag';
 import { drbg } from '../../quantenSPraepTresor';
-import { antwortBauen, bestaetigen, type AbschnittTresor, type Antwort } from '../../quantenSPraeparieren';
+import { antwortBauen, antwortUnterschreiben, bestaetigen, oeffnungFuerStelle, stellenBit, zerlegen, type AbschnittTresor, type Antwort } from '../../quantenSPraeparieren';
 
 export const API = 'https://knoten.test/api';
 export const JETZT = 1_800_000_000;
@@ -32,6 +32,8 @@ export interface Welt {
   gemessen: boolean;
   /** Fehler der Messung: jede passende Stelle falsch */
   kaputt: boolean;
+  /** Die Validatoren verschweigen ihre Fehler in der Zaehlung: Der Token wird ausgegeben, besteht seine Stichprobe aber nie. */
+  verschwiegen: boolean;
   guthaben: number;
   mensch: boolean;
   /** Uhr des Knotens geht so viele Sekunden anders als die des Geraets */
@@ -55,10 +57,12 @@ export interface Welt {
   loeschfehler: number;
   loeschzahl: number;
   annahme: (q: any) => number;
+  /** Rechnet wie der Knoten: Besteht x (Bits als Text) an Stelle b, gegen die Werte der Validatoren und Bindung und Wahl auf der Kette? */
+  besteht: (k: string, b: number, x: string) => boolean;
 }
 
 export function welt(v = 1): Welt {
-  const w = { zeit: JETZT, gemessen: true, kaputt: false, guthaben: 10_000_000, mensch: true, knotenUhr: 0, andere: 0, gesperrt: false, schluessel: AUSGEBER, kette: new Map(), ausgaben: [], messungen: 0,
+  const w = { zeit: JETZT, gemessen: true, kaputt: false, verschwiegen: false, guthaben: 10_000_000, mensch: true, knotenUhr: 0, andere: 0, gesperrt: false, schluessel: AUSGEBER, kette: new Map(), ausgaben: [], messungen: 0,
     anfragen: [], stoeren: () => null, schreibfehler: 0, schreibenDanach: false, schreibzahl: 0, loeschfehler: 0, loeschzahl: 0, annahme: () => 200 } as unknown as Welt;
   const speicher = (): Merkspeicher => {
     const daten = new Map<string, string>();
@@ -107,6 +111,10 @@ export function welt(v = 1): Welt {
       const st = (b: number) => ({ adresse: q.stellen[b], pub: q.stellen_schluessel[b] });
       const g = antwortBauen(ich, { K: q.k, x: q.x, t: q.t, von: a.von, bis: a.bis, schluessel: q.schluessel, stellen: [st(0), st(1)],
         inhaberin: { adresse: q.inhaberin, pub: q.inhaberin_schluessel }, basenHash: basenHash(q.basen_verschluesselt) }, { y, u: uu, t, x }, z);
+      if (w.verschwiegen) {
+        const { validator: _v, sig: _s, ...ohne } = g.antwort;
+        g.antwort = antwortUnterschreiben(ich, { ...ohne, zaehlung: ohne.zaehlung!.map(([treffer]) => [treffer, 0]) });
+      }
       eintraege.set(id, { auftrag: m, q, ...g });
       return { status: 200, o: g.antwort };
     }
@@ -142,8 +150,17 @@ export function welt(v = 1): Welt {
     if (st === 'davor') throw new Error('Netz');
     const koerper = init?.body ? JSON.parse(init.body as string) : null;
     const val = url.match(/^https:\/\/v(\d)\.test\/api\/quanten-w\/validator\/([a-z-]+)(?:\?k=([0-9a-f]{64}))?$/);
+    const oeffnung = url.match(/^https:\/\/v(\d)\.test\/api\/quanten-w\/validator\/oeffnung\?k=([0-9a-f]{64})&b=([01])$/);
     let a: { status: number; o: unknown };
-    if (val?.[2] === 'fuer-inhaberin') {
+    if (oeffnung) {
+      // Erst nach der Wahl, nur fuer die Stelle aus dem Auftrag.
+      const [x, k, b] = [Number(oeffnung[1]), oeffnung[2], Number(oeffnung[3])];
+      const e = eintraege.get(`${k}|${x - 1}`);
+      const s = e && { adresse: e.q.stellen[b], pub: e.q.stellen_schluessel[b] };
+      a = e && s && w.kette.get(k)?.gewaehlt === true
+        ? { status: 200, o: { oeffnung: oeffnungFuerStelle(s, k, b, x, e.antwort.von, e.antwort.bis, e.tresor.werte, e.tresor.salze[b], drbg('0f'.repeat(32))) } }
+        : { status: 409, o: { error: 'noch nicht final' } };
+    } else if (val?.[2] === 'fuer-inhaberin') {
       const e = eintraege.get(`${val[3]}|${Number(val[1]) - 1}`);
       a = e && w.kette.has(val[3]) ? { status: 200, o: paketAbschnittAus(e.antwort) } : { status: 409, o: {} };
     } else a = val ? dienst(Number(val[1]) - 1, val[2], koerper) : kette(url, koerper);
@@ -159,6 +176,19 @@ export function welt(v = 1): Welt {
     } },
     kontostand: async () => w.guthaben,
     istMensch: async () => w.mensch,
+  };
+  w.besteht = (k, b, x) => {
+    const st = w.kette.get(k)!;
+    let falsch = 0;
+    for (let i = 0; i < v; i++) {
+      const e = eintraege.get(`${k}|${i}`)!;
+      e.tresor.werte.forEach((wert, j) => {
+        const [basis, bit] = zerlegen(wert);
+        const p = e.antwort.von + j;
+        if (stellenBit(wert) === b && (Number(st.d[p]) ^ b ^ st.c) === basis && Number(x[p]) !== bit) falsch++;
+      });
+    }
+    return falsch === 0;
   };
   w.f = { deckung: DECKUNG, stellen: STELLEN, validatoren: schluessel.map((s, i) => ({ adresse: adresseVon(s), api: `https://v${i + 1}.test/api` })) };
   return w;

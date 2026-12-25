@@ -727,6 +727,25 @@ describe('Pruefung von #245', () => {
     await genauEiner(w);
   });
 
+  test('Nr. 222: Fehlt der Schluessel der Inhaberin, nennt Abbrechen K sofort und raeumt erst nach eigener Rueckfrage auf', async () => {
+    const { w } = await eingereicht();
+    const k = (await ausgabeLesen(w.u))!.k!;
+    w.u.speicher.daten.delete(SCHLUESSEL);
+    // Noch nicht auf der Kette, und die Ausgabe kann noch gelten: warten.
+    expect(await art(abbrechen(w.u, { tokenAufgeben: k }))).toBe('reihenfolge');
+    w.annahme = () => 200;
+    await ausgabeSchritt(w.u, w.w);
+    expect(w.kette.has(k)).toBe(true);
+    for (const opt of [undefined, { tokenAufgeben: FREMD }, { verlorenAufraeumen: true }]) {
+      const e = await abbrechen(w.u, opt).then(() => null, (x: unknown) => x);
+      expect(e).toBeInstanceOf(TokenAufKette);
+      expect((e as TokenAufKette).k).toBe(k);
+    }
+    expect(await zustandAnzeigen(w.u)).not.toBeNull();
+    await abbrechen(w.u, { tokenAufgeben: k });
+    expect([await ausgabeLesen(w.u), await zustandAnzeigen(w.u)]).toEqual([null, null]);
+  });
+
   test('N6: Ohne Antwort der Kette raeumt Abbrechen nichts weg', async () => {
     const { w, zeit } = await eingereicht();
     await abgeholt(w, FREMD);

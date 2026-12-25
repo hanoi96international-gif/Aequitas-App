@@ -107,9 +107,10 @@ describe('Die Reihe des Zustands', () => {
     const voriger = zustandNacheinander(() => new Promise<void>((r) => (weiter = r)));
     const lauf = ruf(w);
     for (let i = 0; i < 100; i++) await Promise.resolve();
-    expect(zugriffe).toBe(0);
-    weiter();
+    const zuFrueh = zugriffe;
+    weiter(); // vor der Pruefung: Sonst bliebe die Reihe bei einem Fehler fuer alle Tests danach stehen.
     await Promise.all([voriger, lauf]);
+    expect(zuFrueh).toBe(0);
     expect(zugriffe).toBeGreaterThan(0);
   });
 
