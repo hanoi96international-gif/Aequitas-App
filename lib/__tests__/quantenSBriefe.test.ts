@@ -13,7 +13,7 @@ import { ZUSTAND as AUSGEBER_ZUSTAND } from '../quantenSAusgeber';
 import { WalletGesperrt } from '../quantenSAutomatik';
 import { BRIEFE_NACH, SEITEN_MAX, VON_VORN, briefeHolen } from '../quantenSBriefe';
 import { EINGANG, eingangLesen } from '../quantenSEingang';
-import { einpacken, type Art } from '../quantenSHuelle';
+import { OFFEN_MAX, TEIL_NUTZLAST, einpacken, type Art } from '../quantenSHuelle';
 import type { Speicher } from '../quantenSInhaberin';
 import { drbg } from '../quantenSPraepTresor';
 import { ANNAHME } from '../quantenSStelleWegB';
@@ -181,13 +181,14 @@ describe('Weg B behaelt seine Briefe', () => {
     vorlage(w, 2);
     expect((await w.holen()).neu).toHaveLength(2);
     expect([w.ids(), w.rufe.filter((r) => r.startsWith('quittieren'))]).toEqual([[2, 3], ['quittieren 1']]);
-    // Weiter hinten: nur das Neue lesen, nichts quittieren.
+    // Weiter hinten: nur das Neue lesen, nichts quittieren. Die Frist laeuft vom ersten Mal an, sonst begaenne es nie wieder vorn.
+    w.zeit += 100;
     vorlage(w, 3, '44'.repeat(32));
     expect((await w.holen()).neu).toHaveLength(1);
     expect([w.rufe, w.ids(), await w.eingang()]).toEqual([['abholen 3'], [2, 3, 4], [1, 2, 3]]);
     // Arbeitet niemand mehr in Weg B, geht nach VON_VORN alles weg.
     aus(w);
-    w.zeit += VON_VORN - 1;
+    w.zeit += VON_VORN - 101;
     await w.holen();
     expect([w.rufe, w.ids()]).toEqual([['abholen 4'], [2, 3, 4]]);
     w.zeit += 1;
@@ -204,6 +205,15 @@ describe('Weg B behaelt seine Briefe', () => {
     expect([w.ids(), w.rufe]).toEqual([[], ['abholen 0', 'praeparatoren', 'quittieren 2']]);
   });
 
+  test('Unlesbares gehoert niemandem: Es geht weg, auch wenn dieses Geraet in Weg B arbeitet', async () => {
+    const w = welt();
+    w.daten.set(AUSGEBER_ZUSTAND, '{}');
+    w.einwerfen('00ff');
+    vorlage(w, 1);
+    expect(await w.holen()).toMatchObject({ neu: [{ k: kNr(1) }] });
+    expect([w.ids(), w.rufe]).toEqual([[], ['abholen 0', 'quittieren 2']]);
+  });
+
   test('Der Zaehler gilt nur fuer seine Wallet und nur mit gueltiger Uhr; beschaedigt zaehlt er nicht', async () => {
     const w = welt();
     const zaehler = (o: unknown) => w.daten.set(BRIEFE_NACH, typeof o === 'string' ? o : JSON.stringify(o));
@@ -211,7 +221,7 @@ describe('Weg B behaelt seine Briefe', () => {
     zaehler(gut);
     await w.holen();
     expect(w.rufe).toEqual(['abholen 7']);
-    for (const f of [{ ...gut, an: adresseVon(ZAHLT) }, { ...gut, nach: -1 }, { ...gut, nach: '7' }, { ...gut, nach: 1.5 }, { ...gut, seit: w.zeit + 1 }, { ...gut, seit: undefined }, { ...gut, seit: w.zeit - VON_VORN }, 'x', '', 'null', '[]', '7']) {
+    for (const f of [{ ...gut, an: adresseVon(ZAHLT) }, { ...gut, nach: -1 }, { ...gut, nach: '7' }, { ...gut, nach: 1.5 }, { ...gut, seit: w.zeit + 1 }, { ...gut, seit: undefined }, { ...gut, seit: String(w.zeit) }, { ...gut, seit: w.zeit - 0.5 }, { ...gut, seit: w.zeit - VON_VORN }, 'x', '', 'null', '[]', '7']) {
       zaehler(f);
       await w.holen();
       expect([f, w.rufe]).toEqual([f, ['abholen 0']]);
@@ -242,6 +252,17 @@ describe('Angriffe', () => {
     vorlage(w, 99, '44'.repeat(32));
     const r = await w.holen();
     expect([r.neu.map((v) => Number('0x' + v.k)), r.abgelehnt.length, w.ids()]).toEqual([[1, 2, 99], 8, []]);
+  });
+
+  test('Unfertige Nachrichten anderer Art nehmen der Vorlage keinen Platz weg', async () => {
+    const w = welt();
+    for (let i = 0; i < OFFEN_MAX; i++) {
+      w.huelle('antwort', new Uint8Array(TEIL_NUTZLAST + 1));
+      w.kasten.pop(); // Der zweite Teil kommt nie.
+    }
+    vorlage(w, 1);
+    expect(await w.holen()).toEqual({ neu: [{ k: kNr(1), von: adresseVon(ZAHLT) }], mehr: false, abgelehnt: [] });
+    expect(w.ids()).toEqual([]);
   });
 
   test('Eine falsche Antwort des Knotens quittiert nichts', async () => {

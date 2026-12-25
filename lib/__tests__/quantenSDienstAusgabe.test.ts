@@ -109,6 +109,8 @@ describe('Ablauf', () => {
       }
     }
     expect([groesseFuer(7, 1, 1), groesseFuer(2, 2, 1), groesseFuer(2, 0, 1), groesseFuer(2, 1, 0)]).toEqual([0, 0, 0, 0]);
+    // Bei 3 % und t = v = 2 waeren es 5.760 Stellen: Die Kette gibt hoechstens 4.096 aus.
+    expect([groesseFuer(4, 3, 7), groesseFuer(3, 2, 2)]).toEqual([3920, 0]);
   });
 });
 
