@@ -16,6 +16,7 @@ import { PFAENDER, PFAENDER_MAX, pfaenderLesen, pfandMerken } from '../quantenSP
 import { AUSGABE_ANKER, SCHLUESSEL, SCHLUESSEL_WEG, abholen, einloesen, neu, vergessen, zustandAnzeigen, zustandLesen, type Speicher, type ValidatorAngabe } from '../quantenSInhaberin';
 import { OeffnungFehltNoch, nachweiseGesichert } from '../quantenSStelle';
 import {
+  BRIEF_LIEGT,
   ENDE_PRUEFEN,
   FREIGABE_GILT,
   OEFFNUNG_STILL,
@@ -754,7 +755,7 @@ describe('Zurueckholen', () => {
     const w = await bezahlbar();
     await zahlungZurueckholen(w.u);
     const z = (await zahlungLesen(w.u))!;
-    for (const falsch of [{ seit: undefined }, { zurueck: 1 }, { angekommen: 1 }, { angemeldet: -1 }, { untauglich: 'ja' }, { k: undefined }]) {
+    for (const falsch of [{ seit: undefined }, { zurueck: 1 }, { angekommen: true }, { angekommen: -1 }, { angemeldet: -1 }, { untauglich: 'ja' }, { k: undefined }]) {
       await w.u.speicher.schreiben(ZAHLUNG, JSON.stringify({ ...z, ...falsch }), false);
       await expect(zahlungSchritt(w.u, w.z)).rejects.toThrow(ZahlungVerloren);
     }
@@ -1996,21 +1997,47 @@ describe('Pruefung von #250', () => {
     expect(w.briefe).toHaveLength(1);
   });
 
-  test('angekommen steht erst nach einer Antwort des Briefkastens und bleibt, wenn eine Wiederholung scheitert', async () => {
+  test('angekommen steht erst nach einer Antwort des Briefkastens und bleibt, wenn eine Wiederholung scheitert, bis der Brief verfallen ist', async () => {
     const w = zahlungsWelt();
     await bis(w, 'zugestellt');
+    const da = async () => (await zahlungLesen(w.u))?.angekommen;
     const ablegen = (wo: 'davor' | 'danach' | null) => (w.stoeren = (_i, url) => (url.endsWith('/briefkasten/ablegen') ? wo : null));
     ablegen('danach');
     await expect(zahlungSchritt(w.u, w.z)).rejects.toThrow();
-    expect((await zahlungLesen(w.u))?.angekommen).toBeUndefined();
+    expect(await da()).toBeUndefined();
     ablegen(null);
     w.zeit += SENDEN_ALLE;
+    const an = Math.floor(w.u.jetzt() / 1000);
     await zahlungSchritt(w.u, w.z);
-    expect(await zahlungLesen(w.u)).toMatchObject({ ohneAntwort: 0, angekommen: true });
+    expect(await zahlungLesen(w.u)).toMatchObject({ ohneAntwort: 0, angekommen: an });
     ablegen('davor');
     w.zeit += SENDEN_ALLE;
     await expect(zahlungSchritt(w.u, w.z)).rejects.toThrow();
-    expect(await zahlungLesen(w.u)).toMatchObject({ ohneAntwort: 1, angekommen: true });
+    expect(await zahlungLesen(w.u)).toMatchObject({ ohneAntwort: 1, angekommen: an });
+    // Acht Tage nach der letzten Annahme ist er weg, auch wenn das Geraet gesperrt ist oder kein Netz hat.
+    w.stoeren = () => 'davor';
+    w.gesperrt = true;
+    w.zeit += BRIEF_LIEGT - SENDEN_ALLE - 1;
+    await zahlungSchritt(w.u, w.z).catch(() => undefined);
+    expect(await da()).toBe(an);
+    w.zeit += 1;
+    await zahlungSchritt(w.u, w.z).catch(() => undefined);
+    expect(await da()).toBeUndefined();
+    w.stoeren = () => null;
+    w.gesperrt = false;
+    await zahlungSchritt(w.u, w.z);
+    expect(await da()).toBe(Math.floor(w.u.jetzt() / 1000));
+  });
+
+  test('Loest die Person schon ein, kam der Brief an, auch wenn die Antwort des Briefkastens ausblieb', async () => {
+    const w = zahlungsWelt();
+    await bis(w, 'zugestellt');
+    w.stoeren = (_i, url) => (url.endsWith('/briefkasten/ablegen') ? 'danach' : null);
+    await expect(zahlungSchritt(w.u, w.z)).rejects.toThrow();
+    expect((await zahlungLesen(w.u))?.angekommen).toBeUndefined();
+    token(w).anmeldung = {};
+    await zahlungSchritt(w.u, w.z);
+    expect((await zahlungLesen(w.u))?.angekommen).toBe(Math.floor(w.u.jetzt() / 1000));
   });
 
   test('Uhr: Eine zurueckgestellte Uhr des Geraets verlaengert die Freigabe nicht', async () => {

@@ -366,8 +366,8 @@ describe('Die laufende Zahlung', () => {
   test.each([
     ['noch nie gesendet', { gesendet: 0, ohneAntwort: 0 }, false],
     ['gesendet, der Briefkasten antwortet nicht', { gesendet: 5, ohneAntwort: 1 }, false],
-    ['der Briefkasten hat ihn', { gesendet: 5, ohneAntwort: 0, angekommen: true }, true],
-    ['er hat ihn, nur die Wiederholung blieb ohne Antwort', { gesendet: 50_000, ohneAntwort: 1, angekommen: true }, true],
+    ['der Briefkasten hat ihn', { gesendet: 5, ohneAntwort: 0, angekommen: 5 }, true],
+    ['er hat ihn, nur die Wiederholung blieb ohne Antwort', { gesendet: 50_000, ohneAntwort: 1, angekommen: 5 }, true],
   ] as [string, Partial<Zahlung>, boolean][])('„Bezahlt“ steht erst da, wenn der Briefkasten den Brief hat; bis dahin auch, dass die App offen bleiben muss (%s)', async (_was, mehr, da) => {
     await mitZahlung({ stand: 'zugestellt', ...mehr });
     expect(['geld.sZugestellt', 'geld.sZustellen', 'geld.laeuftWeiter'].map((x) => texte().includes(x))).toEqual([da, !da, !da]);

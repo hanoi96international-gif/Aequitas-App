@@ -125,7 +125,9 @@ export const ZAHLUNG_VORLAGE = 'aequitas.quantenS.zahlung.vorlage';
 export const FREIGABE_GILT = 2 * 86400;
 /** So viele Ausgaben beginnt eine Zahlung hoechstens; der Dienst misst je Mensch nur wenige am Tag. */
 export const VERSUCHE_MAX = 3;
-/** Abstand (Sekunden) zwischen zwei Sendungen derselben Vorlage; ein Brief liegt acht Tage, je Paar hoechstens 64 (briefkasten.go im Knoten). */
+/** So lange (Sekunden) liegt ein Brief im Briefkasten (briefkasten.go im Knoten). */
+export const BRIEF_LIEGT = 8 * 86400;
+/** Abstand (Sekunden) zwischen zwei Sendungen derselben Vorlage; je Paar liegen hoechstens 64 Briefe (briefkasten.go im Knoten). */
 export const SENDEN_ALLE = 12 * 3600;
 /** Nach einer Sendung ohne Antwort: der erste Abstand (Sekunden) bis zur naechsten, danach jedes Mal doppelt so lang, hoechstens SENDEN_ALLE. In acht Tagen sind das hoechstens etwa 25 Briefe. */
 export const SENDEN_WIEDER = 120;
@@ -207,8 +209,8 @@ export interface Zahlung {
   seit?: number;
   gesendet?: number;
   ohneAntwort?: number;
-  /** Der Briefkasten hat die Vorlage einmal angenommen; das bleibt, auch wenn eine spaetere Sendung scheitert. */
-  angekommen?: true;
+  /** `zugestellt`: Sekunden der letzten Sendung, die der Briefkasten annahm. Scheitert danach eine, bleibt es, bis der Brief verfallen ist (BRIEF_LIEGT); fehlt es, liegt dort keiner. */
+  angekommen?: number;
   /** Die Person will nicht mehr bezahlen. In `ausgabe`: zurueckholen, sobald der Token da ist. In `bezahlen`: Er war schon fuer die empfangende Person gewaehlt; weiter geht es nur mit einer neuen Freigabe. */
   zurueck?: true;
   /** `zurueckholen`: Fehlversuche des Tokens vor der eigenen Anmeldung */
@@ -266,7 +268,7 @@ export async function zahlungLesen(u: Umgebung): Promise<Zahlung | null> {
     ganz(z.deckung) && typeof z.ausgeber === 'string' && ADRESSE.test(z.ausgeber) && ganz(z.zeit) && ganz(z.knoten) && ganz(z.versuche) &&
     (z.bestellung === undefined || HEX64.test(z.bestellung)) && (z.ende === undefined || ganz(z.ende)) &&
     (z.k === undefined ? !nachToken : HEX64.test(z.k)) && (z.validatoren === undefined ? !nachToken : validatorenGut(z.validatoren)) && (z.stand !== 'zugestellt' || (ganz(z.seit) && ganz(z.gesendet) && ganz(z.ohneAntwort))) &&
-    (z.stand !== 'zurueckholen' || ganz(z.seit)) && (z.angemeldet === undefined || ganz(z.angemeldet)) && (z.zurueck === undefined || z.zurueck === true) && (z.angekommen === undefined || z.angekommen === true) &&
+    (z.stand !== 'zurueckholen' || ganz(z.seit)) && (z.angemeldet === undefined || ganz(z.angemeldet)) && (z.zurueck === undefined || z.zurueck === true) && (z.angekommen === undefined || ganz(z.angekommen)) &&
     (z.untauglich === undefined || z.untauglich === 'offen' || z.untauglich === 'trotzdem') &&
     ((z.stand !== 'aufgeben' && z.stand !== 'beendet') || ERGEBNISSE.includes(z.ergebnis as ZahlungErgebnis));
   if (!gut) throw new ZahlungVerloren('Zahlung im Geraet beschaedigt', 'geraet');
@@ -707,11 +709,17 @@ async function vorlageHolen(u: Umgebung, z: Zahlung, inhaber: unknown): Promise<
 const abstand = (n: number): number => (n === 0 ? SENDEN_ALLE : Math.min(SENDEN_ALLE, SENDEN_WIEDER * 2 ** (n - 1)));
 
 async function zustellen(u: Umgebung, w: ZahlungWege, vorher: Zahlung): Promise<ZahlungSchritt> {
+  // Vor allem, was scheitern kann: Auch ohne Netz und gesperrt gilt ein verfallener Brief nicht als angekommen.
+  if (vorher.angekommen !== undefined && jetztSek(u) >= vorher.angekommen + BRIEF_LIEGT) vorher = await schreiben(u, { ...vorher, angekommen: undefined });
   const r = await ketteFragen(u, vorher, vorher.seit!);
   if ('schritt' in r) return r.schritt;
   const { st, z } = r;
-  if (st.anmeldung != null) return { stand: 'zugestellt', weiter: 'spaeter', k: z.k };
   const jetzt = jetztSek(u);
+  if (st.anmeldung != null) {
+    // Sie loest schon ein, also kam der Brief an, auch wenn die Antwort darauf ausblieb.
+    if (z.angekommen === undefined) await schreiben(u, { ...z, angekommen: jetzt });
+    return { stand: 'zugestellt', weiter: 'spaeter', k: z.k };
+  }
   // Eine Sendung aus der Zukunft gibt es nicht: Dann ging die Uhr falsch.
   if (jetzt >= z.gesendet! + abstand(z.ohneAntwort!) || z.gesendet! > jetzt) {
     const v = await vorlageHolen(u, z, st.inhaber);
@@ -719,7 +727,7 @@ async function zustellen(u: Umgebung, w: ZahlungWege, vorher: Zahlung): Promise<
     // Der Versuch zaehlt, bevor der Brief hinausgeht: Er kann ankommen, auch wenn die Antwort ausbleibt.
     const versuch = await schreiben(u, { ...z, gesendet: jetzt, ohneAntwort: z.ohneAntwort! + 1 });
     await vorlageSenden(u, s, { adresse: z.an.adresse, pub: z.an.schluessel }, v);
-    await schreiben(u, { ...versuch, ohneAntwort: 0, angekommen: true });
+    await schreiben(u, { ...versuch, ohneAntwort: 0, angekommen: jetzt });
     return { stand: 'zugestellt', weiter: 'spaeter', k: z.k };
   }
   return { stand: 'zugestellt', weiter: z.ohneAntwort! > 0 ? 'warten' : 'spaeter', k: z.k };
