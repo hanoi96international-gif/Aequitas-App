@@ -1304,7 +1304,7 @@ const de: Translations = {
     nurLokal: "Das geht mit einer Wallet, die in dieser App liegt. Deine ist mit einer anderen App verbunden.",
     keinMensch: "Quantengeld empfangen können nur Wallets, die als Mensch registriert sind. Registriere dich zuerst. Liegt dein Menschsein schon im Tresor, geht es von dort noch nicht.",
     betragFrei: "Betrag in AEQ (kann leer bleiben)",
-    betragFalsch: "Gib einen Betrag ab 1 AEQ ein, höchstens sechs Stellen nach dem Komma.",
+    betragFalsch: "Gib einen Betrag von 1 bis 999999999 AEQ ein, höchstens sechs Stellen nach dem Komma.",
     codeZeigen: "Meinen Code anzeigen",
     codeKopieren: "Code kopieren",
     codeTeilen: "Code teilen",

@@ -1304,7 +1304,7 @@ const it: Translations = {
     nurLokal: "Funziona con un wallet che si trova in questa app. Il tuo è collegato a un’altra app.",
     keinMensch: "Solo i wallet registrati come umani possono ricevere denaro quantistico. Registrati prima. Se il tuo stato umano è già nel caveau, da lì non funziona ancora.",
     betragFrei: "Importo in AEQ (può restare vuoto)",
-    betragFalsch: "Inserisci un importo di almeno 1 AEQ, con al massimo sei decimali.",
+    betragFalsch: "Inserisci un importo da 1 a 999999999 AEQ, con al massimo sei decimali.",
     codeZeigen: "Mostra il mio codice",
     codeKopieren: "Copia codice",
     codeTeilen: "Condividi codice",

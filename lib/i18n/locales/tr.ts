@@ -1304,7 +1304,7 @@ const tr: Translations = {
     nurLokal: "Bu, bu uygulamadaki bir cüzdanla çalışır. Seninki başka bir uygulamaya bağlı.",
     keinMensch: "Kuantum parasını yalnızca insan olarak kayıtlı cüzdanlar alabilir. Önce kaydol. İnsanlık kaydın zaten kasadaysa, oradan henüz çalışmıyor.",
     betragFrei: "AEQ olarak tutar (boş kalabilir)",
-    betragFalsch: "En az 1 AEQ ve en fazla altı ondalık basamaklı bir tutar gir.",
+    betragFalsch: "1 ile 999999999 AEQ arasında ve en fazla altı ondalık basamaklı bir tutar gir.",
     codeZeigen: "Kodumu göster",
     codeKopieren: "Kodu kopyala",
     codeTeilen: "Kodu paylaş",

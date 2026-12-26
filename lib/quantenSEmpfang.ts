@@ -31,7 +31,9 @@
 // Vorlage, die spaeter kommt, aendert daran nichts. Nennt die Kette keine Stelle,
 // heisst es `unklar`, auch wenn dieses Geraet die eigene Anmeldung zuletzt auf der
 // Kette sah: War die App danach zu, kann die andere Stelle eingeloest haben. Das
-// Guthaben zeigt es. Den Stoff fuer einen Nachweis loescht es nur bei `erhalten`.
+// Guthaben zeigt es. Auch ein vorlaeufiges `erhalten` wird `unklar`, wenn die Kette
+// die Stelle beim zweiten Blick nicht mehr nennt (die App war bis zum Ende der Frist
+// zu). Den Stoff fuer einen Nachweis loescht es nur bei `erhalten`.
 //
 // GRENZEN: hoechstens EINGANG_MAX Vorlagen (lib/quantenSEingang.ts; ist der
 // Eingang voll, kommt eine echte erst mit einer spaeteren Sendung), je Runde

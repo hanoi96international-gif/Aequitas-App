@@ -1304,7 +1304,7 @@ const es: Translations = {
     nurLokal: "Funciona con una billetera que está en esta app. La tuya está conectada a otra app.",
     keinMensch: "Solo las billeteras registradas como humanas pueden recibir dinero cuántico. Regístrate primero. Si tu condición humana ya está en la bóveda, desde allí todavía no funciona.",
     betragFrei: "Importe en AEQ (puede quedar vacío)",
-    betragFalsch: "Introduce un importe de al menos 1 AEQ, con seis decimales como máximo.",
+    betragFalsch: "Introduce un importe de 1 a 999999999 AEQ, con seis decimales como máximo.",
     codeZeigen: "Mostrar mi código",
     codeKopieren: "Copiar código",
     codeTeilen: "Compartir código",

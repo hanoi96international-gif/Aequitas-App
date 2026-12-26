@@ -16,6 +16,7 @@
 // jedes Mal die entsperrte Wallet; darum merkt die App ihn sich (Ablage, nicht
 // geheim) und prueft ihn beim Lesen an der Adresse.
 import { ethers } from 'ethers';
+import type { Locale } from './i18n/languages';
 import { pubVon } from './quantenS';
 import { DECKUNG_MIN, schluesselAus } from './quantenSAusgeber';
 import { stelleSchluesselPruefen, type Speicher, type Stelle } from './quantenSInhaberin';
@@ -56,17 +57,37 @@ export function codeLesen(roh: unknown): BezahlCode | null {
   }
 }
 
-/** Ein eingetippter Betrag in AEQ als Mikro-AEQ, ohne Rundung; null: keiner, zu klein oder zu genau. */
+/** Arabische, persische und Devanagari-Ziffern, wie Tastaturen sie liefern, und das arabische Dezimalzeichen. */
+function lateinisch(text: string): string {
+  const ziffer = (z: string) => {
+    const c = z.charCodeAt(0);
+    return String(c - (c >= 0x966 ? 0x966 : c >= 0x6f0 ? 0x6f0 : 0x660));
+  };
+  return text.replace(/[\u0660-\u0669\u06f0-\u06f9\u0966-\u096f]/g, ziffer).replace(/\u066b/g, '.');
+}
+
+/**
+ * Ein eingetippter Betrag in AEQ als Mikro-AEQ, ohne Rundung; null: keiner, zu
+ * klein, zu gross oder zu genau. Punkt und Komma trennen beide die Nachkommastellen,
+ * nie Tausender: „1.234“ ist in jeder Sprache etwas mehr als ein AEQ. Eine Seite zeigt
+ * darum den gelesenen Betrag mit aeqGenau.
+ */
 export function betragLesen(text: string): number | null {
-  const m = /^([0-9]{1,9})(?:[.,]([0-9]{1,6}))?$/.exec(text.trim());
+  const m = /^([0-9]{1,9})(?:[.,]([0-9]{1,6}))?$/.exec(lateinisch(text.trim()));
   const mikro = m ? Number(m[1]) * 1_000_000 + Number((m[2] ?? '').padEnd(6, '0')) : 0;
   return betragGut(mikro) ? mikro : null;
 }
 
-/** Mikro-AEQ genau, ohne Nullen am Ende (aeqText in lib/quantenW.ts rundet). */
-export function aeqGenau(mikro: number): string {
+const KOMMA: ReadonlySet<Locale> = new Set<Locale>(['de', 'es', 'fr', 'id', 'it', 'pt', 'ru', 'tr']);
+
+/**
+ * Mikro-AEQ genau, ohne Nullen am Ende (aeqText in lib/quantenW.ts rundet), mit dem
+ * Dezimalzeichen der Sprache und ohne Tausenderzeichen: Wer auf Deutsch „1.234“ tippt
+ * und tausend meint, sieht hier „1,234“.
+ */
+export function aeqGenau(mikro: number, sprache: Locale): string {
   const rest = String(mikro % 1_000_000).padStart(6, '0').replace(/0+$/, '');
-  return `${Math.floor(mikro / 1_000_000)}${rest && `.${rest}`} AEQ`;
+  return `${Math.floor(mikro / 1_000_000)}${rest && `${KOMMA.has(sprache) ? ',' : '.'}${rest}`} AEQ`;
 }
 
 /** Die eigene Wallet als empfangende Stelle, wenn die App ihren Schluessel schon kennt; sonst null. Fragt nie. */

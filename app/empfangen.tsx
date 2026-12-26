@@ -18,20 +18,24 @@ import { useLanguage } from '@/contexts/LanguageContext';
 import { useQuantengeld } from '@/contexts/QuantengeldContext';
 import { useWallet } from '@/contexts/WalletContext';
 import type { TranslationKey } from '@/contexts/LanguageContext';
-import { fehlerMeldung } from '@/lib/quantenS';
 import { aeqGenau, betragLesen, codeText, eigeneStelle, eigeneStelleMerken } from '@/lib/quantenSBezahlCode';
 import { empfangLesen, type Empfang } from '@/lib/quantenSEmpfang';
+import { fehlerAngabe, fehlerText, type FehlerAngabe } from '@/lib/quantenSFehlerText';
 import type { Stelle } from '@/lib/quantenSInhaberin';
 
-const GRUND_MAX = 200;
 const kurz = (a: string) => `${a.slice(0, 8)}…${a.slice(-6)}`;
 
+/** „Kommt gerade an“ heisst es nur, solange eine eigene Anmeldung laeuft und nichts dagegen spricht. */
 export function empfangText(e: Empfang): TranslationKey {
   if (e.stand === 'erhalten') return 'geld.eErhalten';
   if (e.stand === 'unklar') return 'geld.eUnklar';
   if (e.stand === 'abgewiesen') return 'geld.eAbgewiesen';
-  return e.vorlaeufig?.stand === 'erhalten' ? 'geld.eVorlaeufig' : 'geld.eLaeuft';
+  if (e.vorlaeufig?.stand === 'erhalten') return 'geld.eVorlaeufig';
+  return e.vorlaeufig || e.versuche === 0 ? 'geld.ePruefen' : 'geld.eLaeuft';
 }
+
+/** Ein Fehler und die Wallet, die offen war, als es begann; nach einem Wechsel gilt er nicht mehr. */
+type SeitenFehler = FehlerAngabe & { wallet: string | null };
 
 export default function Empfangen() {
   const { t, lang } = useLanguage();
@@ -43,8 +47,8 @@ export default function Empfangen() {
   const [alle, setAlle] = useState<Empfang[]>([]);
   const [betrag, setBetrag] = useState('');
   const [laeuft, setLaeuft] = useState(false);
-  const [fehler, setFehler] = useState('');
-  const [leseFehler, setLeseFehler] = useState('');
+  const [fehler, setFehler] = useState<SeitenFehler | null>(null);
+  const [leseFehler, setLeseFehler] = useState<SeitenFehler | null>(null);
 
   // Nach jeder Runde des Hintergrunds (stand) neu.
   useEffect(() => {
@@ -55,10 +59,10 @@ export default function Empfangen() {
         if (weg) return;
         setStelle(s);
         setAlle(l);
-        setLeseFehler('');
+        setLeseFehler(null);
       },
       (e) => {
-        if (!weg) setLeseFehler(fehlerMeldung(e).slice(0, GRUND_MAX));
+        if (!weg) setLeseFehler({ ...fehlerAngabe(e), wallet });
       },
     );
     return () => {
@@ -69,17 +73,17 @@ export default function Empfangen() {
   const mitSchluessel = useCallback(
     async (dann?: () => Promise<void>) => {
       setLaeuft(true);
-      setFehler('');
+      setFehler(null);
       try {
         await entsperren();
         await dann?.();
       } catch (e) {
-        setFehler(fehlerMeldung(e).slice(0, GRUND_MAX));
+        setFehler({ ...fehlerAngabe(e), wallet });
       } finally {
         setLaeuft(false);
       }
     },
-    [entsperren],
+    [entsperren, wallet],
   );
 
   const mikro = betrag.trim() === '' ? undefined : betragLesen(betrag);
@@ -88,7 +92,7 @@ export default function Empfangen() {
   const zahlcode = meine && mikro !== null ? codeText({ an: meine, betrag: mikro }) : null;
   const liste = alle.filter((e) => e.an === wallet).reverse();
   const inListe = new Set(liste.map((e) => e.k));
-  const grund = fehler || leseFehler || stand.fehler.empfang?.text || '';
+  const grund = [fehler, leseFehler].find((f) => f?.wallet === wallet) ?? stand.fehler.empfang;
 
   const knopf = (text: string, onPress: () => void, id: string) => (
     <TouchableOpacity style={[S.btn, laeuft && S.aus]} disabled={laeuft} onPress={onPress} activeOpacity={0.85} accessibilityRole="button" testID={id}>
@@ -109,6 +113,9 @@ export default function Empfangen() {
             <Text style={S.body}>{t('geld.nurLokal')}</Text>
           </View>
         ) : balance?.is_human === false ? (
+          // Fehlt der Stand noch (oder stammt er von der vorigen Wallet), zeigt die Seite den Code
+          // trotzdem: Wer bezahlt, prueft selbst, dass hier ein registrierter Mensch empfaengt
+          // (`istMensch` in lib/quantenSZahlung.ts).
           <View style={[S.card, S.hinweis]} testID="empfangen-kein-mensch">
             <Text style={S.body}>{t('geld.keinMensch')}</Text>
           </View>
@@ -124,8 +131,8 @@ export default function Empfangen() {
                     <View style={S.qr} testID="empfangen-code">
                       <QRCode value={zahlcode} size={230} quietZone={10} backgroundColor="#ffffff" color="#000000" />
                     </View>
-                    {/* So, wie er im Code steht: „1.000“ ist ein AEQ, nicht tausend. */}
-                    {mikro !== undefined ? <Text style={S.betrag} testID="empfangen-code-betrag">{aeqGenau(mikro!)}</Text> : null}
+                    {/* Der Betrag, der im Code steht, nicht der eingetippte Text (aeqGenau). */}
+                    {mikro !== undefined ? <Text style={S.betrag} testID="empfangen-code-betrag">{aeqGenau(mikro!, lang)}</Text> : null}
                     <View style={S.reihe}>
                       <TouchableOpacity style={S.btnZweit} onPress={() => void Clipboard.setStringAsync(zahlcode)} accessibilityRole="button" testID="empfangen-kopieren">
                         <Text style={S.btnZweitText}>{t('geld.codeKopieren')}</Text>
@@ -154,7 +161,7 @@ export default function Empfangen() {
 
         {wallet && grund ? (
           <View style={[S.card, S.hinweis]}>
-            <Text style={S.fehler} testID="empfangen-fehler">{t('geld.fehler', { grund: grund.slice(0, GRUND_MAX) })}</Text>
+            <Text style={S.fehler} testID="empfangen-fehler">{t('geld.fehler', { grund: fehlerText(t, grund) })}</Text>
           </View>
         ) : null}
 
@@ -169,7 +176,7 @@ export default function Empfangen() {
             ))}
             {liste.map((x) => (
               <View key={x.k} style={S.zeile} testID={`empfangen-${x.vorlaeufig ? 'vorlaeufig-' : ''}${x.stand}`}>
-                <Text style={S.wert}>{`${aeqGenau(x.deckung)} · ${t(empfangText(x))}`}</Text>
+                <Text style={S.wert}>{`${aeqGenau(x.deckung, lang)} · ${t(empfangText(x))}`}</Text>
                 <Text style={S.muted}>{`${new Date(x.zeit * 1000).toLocaleString(lang)} · ${t('geld.briefVon', { adresse: kurz(x.von) })}`}</Text>
               </View>
             ))}

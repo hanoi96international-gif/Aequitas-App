@@ -24,6 +24,7 @@ import QRCode from 'react-native-qrcode-svg';
 import { setStringAsync } from 'expo-clipboard';
 import Empfangen from '../../app/empfangen';
 import { HINTERGRUND_LEER } from '../quantenSHintergrund';
+import { QuantenSFehler } from '../quantenS';
 import { codeLesen, eigeneStelleMerken } from '../quantenSBezahlCode';
 import { EMPFANG, type Empfang } from '../quantenSEmpfang';
 import { stelle } from './hilfe/dienstWelt';
@@ -69,6 +70,9 @@ test('Der Code kommt erst auf den Knopf (einmal entsperren), danach ohne Abfrage
   expect(codeLesen(code())).toEqual({ an: ICH, betrag: 12_500_000 });
   await druecken('empfangen-kopieren');
   expect(setStringAsync).toHaveBeenCalledWith(code());
+  const teilen = jest.spyOn(RN.Share, 'share').mockResolvedValue({ action: 'sharedAction' });
+  await druecken('empfangen-teilen');
+  expect(teilen.mock.calls).toEqual([[{ message: code() }]]);
   await act(async () => r.unmount());
   r = undefined;
   await zeigen();
@@ -79,7 +83,7 @@ test('Unter dem Code steht der Betrag, der darin steht, nicht der eingetippte Te
   await eigeneStelleMerken(mockGeld.u.ablage, ICH.adresse, wege('11').wallet);
   await zeigen();
   expect([codeLesen(code()), mitId('empfangen-code-betrag')]).toEqual([{ an: ICH }, undefined]);
-  for (const [text, mikro, zeigt] of [['1.000', 1_000_000, '1 AEQ'], ['12,50', 12_500_000, '12.5 AEQ'], ['1000', 1_000_000_000, '1000 AEQ']] as const) {
+  for (const [text, mikro, zeigt] of [['1.000', 1_000_000, '1 AEQ'], ['1.234', 1_234_000, '1,234 AEQ'], ['1,234', 1_234_000, '1,234 AEQ'], ['12,50', 12_500_000, '12,5 AEQ'], ['1000', 1_000_000_000, '1000 AEQ']] as const) {
     await act(async () => mitId('empfangen-betrag').props.onChangeText(text));
     expect([codeLesen(code())?.betrag, mitId('empfangen-code-betrag').props.children]).toEqual([mikro, zeigt]);
   }
@@ -140,6 +144,31 @@ test('Passt der Schluessel nicht zur Wallet, oder lehnt die Person ab: kein Code
   expect([code(), texte().includes('abgelehnt')]).toEqual([undefined, true]);
 });
 
+test('Waehrend der Abfrage ist der Knopf gesperrt; ein Fehler gehoert zur Wallet, die da offen war', async () => {
+  let nein: (e: Error) => void = () => {};
+  mockGeld = { ...mockGeld, entsperren: jest.fn(() => new Promise<void>((_, n) => (nein = n))) };
+  await zeigen();
+  expect(mitId('empfangen-code-zeigen').props.disabled).toBe(false);
+  await druecken('empfangen-code-zeigen');
+  expect(mitId('empfangen-code-zeigen').props.disabled).toBe(true);
+  mockWallet = { ...mockWallet, address: ANDERE.adresse };
+  await zeigen();
+  await act(async () => nein(new Error('abgelehnt')));
+  expect([mitId('empfangen-code-zeigen').props.disabled, !!mitId('empfangen-fehler')]).toEqual([false, false]);
+  mockWallet = { ...mockWallet, address: ICH.adresse };
+  await zeigen();
+  expect(texte()).toContain('abgelehnt');
+});
+
+test('Ein Fehler ohne Text hat trotzdem einen Satz, ein Fehler der Bibliothek den seiner Art', async () => {
+  for (const [e, grund] of [[new Error(''), 'node.qtArtUnbekannt'], [new QuantenSFehler('Ablage voll', 'geraet'), 'node.qtArtGeraet (Ablage voll)']] as const) {
+    mockGeld = { ...mockGeld, entsperren: jest.fn(async () => { throw e; }) };
+    await zeigen();
+    await druecken('empfangen-code-zeigen');
+    expect([mitId('empfangen-fehler').props.children].flat().join('')).toBe(`geld.fehler ${JSON.stringify({ grund })}`);
+  }
+});
+
 test('Eine fremde Wallet (WalletConnect) und eine ohne Registrierung zeigen keinen Code', async () => {
   await eigeneStelleMerken(mockGeld.u.ablage, ICH.adresse, wege('11').wallet);
   mockWallet = { ...mockWallet, mode: 'walletconnect' };
@@ -151,7 +180,7 @@ test('Eine fremde Wallet (WalletConnect) und eine ohne Registrierung zeigen kein
 });
 
 test('Die Liste: vorlaeufig heisst nie erhalten; Ungepruefte stehen dabei; ist die Wallet gesperrt, sagt es die Seite', async () => {
-  const v = (stand: 'erhalten' | 'abgewiesen') => ({ vorlaeufig: { stand, grund: 'ende' as const, seit: 1 } });
+  const v = (stand: 'erhalten' | 'unklar' | 'abgewiesen') => ({ vorlaeufig: { stand, grund: 'ende' as const, seit: 1 } });
   daten.set(EMPFANG, JSON.stringify([
     eintrag({ k: '01'.repeat(32) }),
     eintrag({ k: '02'.repeat(32), ...v('erhalten') }),
@@ -159,12 +188,14 @@ test('Die Liste: vorlaeufig heisst nie erhalten; Ungepruefte stehen dabei; ist d
     eintrag({ k: '04'.repeat(32), stand: 'erhalten' }),
     eintrag({ k: '05'.repeat(32), stand: 'unklar' }),
     eintrag({ k: '06'.repeat(32), stand: 'abgewiesen' }),
+    eintrag({ k: '08'.repeat(32), ...v('unklar') }),
+    eintrag({ k: '09'.repeat(32), versuche: 0 }), // nie angemeldet
   ]));
   const offen = [{ k: '01'.repeat(32), von: ANDERE.adresse }, { k: '07'.repeat(32), von: ANDERE.adresse }];
   mockGeld = { ...mockGeld, stand: { ...HINTERGRUND_LEER, offen, gesperrt: { empfang: 'wallet' } } };
   await zeigen();
-  const zeilen = r.root.findAllByType(RN.Text).map((x: any) => x.props.children).filter((x: unknown) => typeof x === 'string' && x.startsWith('2.5 AEQ'));
-  expect(zeilen).toEqual(['geld.eAbgewiesen', 'geld.eUnklar', 'geld.eErhalten', 'geld.eLaeuft', 'geld.eVorlaeufig', 'geld.eLaeuft'].map((x) => `2.5 AEQ · ${x}`));
+  const zeilen = r.root.findAllByType(RN.Text).map((x: any) => x.props.children).filter((x: unknown) => typeof x === 'string' && x.startsWith('2,5 AEQ'));
+  expect(zeilen).toEqual(['geld.ePruefen', 'geld.ePruefen', 'geld.eAbgewiesen', 'geld.eUnklar', 'geld.eErhalten', 'geld.ePruefen', 'geld.eVorlaeufig', 'geld.eLaeuft'].map((x) => `2,5 AEQ · ${x}`));
   expect(r.root.findAll((n: any) => n.props?.testID === 'empfangen-offen' && typeof n.type === 'string')).toHaveLength(1);
   await druecken('empfangen-entsperren');
   expect(mockGeld.entsperren).toHaveBeenCalledTimes(1);

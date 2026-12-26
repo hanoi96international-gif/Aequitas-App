@@ -1304,7 +1304,7 @@ const zh: Translations = {
     nurLokal: "此功能需要使用存放在本应用中的钱包。你的钱包连接的是另一个应用。",
     keinMensch: "只有注册为真人的钱包才能接收量子货币。请先注册。如果你的真人身份已在保险库中，目前还不能从那里收款。",
     betragFrei: "金额（AEQ，可留空）",
-    betragFalsch: "请输入至少 1 AEQ 的金额，最多六位小数。",
+    betragFalsch: "请输入 1 到 999999999 AEQ 之间的金额，最多六位小数。",
     codeZeigen: "显示我的代码",
     codeKopieren: "复制代码",
     codeTeilen: "分享代码",

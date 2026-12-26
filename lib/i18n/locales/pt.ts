@@ -1304,7 +1304,7 @@ const pt: Translations = {
     nurLokal: "Isto funciona com uma carteira que está nesta app. A tua está ligada a outra app.",
     keinMensch: "Só carteiras registadas como humanas podem receber dinheiro quântico. Regista-te primeiro. Se a tua condição humana já está no cofre, a partir daí ainda não funciona.",
     betragFrei: "Valor em AEQ (pode ficar vazio)",
-    betragFalsch: "Introduz um valor de pelo menos 1 AEQ, com seis casas decimais no máximo.",
+    betragFalsch: "Introduz um valor de 1 a 999999999 AEQ, com seis casas decimais no máximo.",
     codeZeigen: "Mostrar o meu código",
     codeKopieren: "Copiar código",
     codeTeilen: "Partilhar código",

@@ -786,10 +786,12 @@ describe('Nr. 140 Teil 1: feste Codes der Lesefehler', () => {
     expect(mitArtTyp.sort()).toEqual(
       [
         // Die Token-Seite liest die Art nur aus einem QuantenSFehler und nur
-        // über ihre Tabelle ART_TEXT (Nr. 140 Teil 2a-2).
+        // über die Tabelle ART_TEXT (Nr. 140 Teil 2a-2).
         "app/quanten-token.tsx|import { QuantenSFehler, type Bestellung, type QuantenSArt, type QuantenSCode } from '@/lib/quantenS';",
         'app/quanten-token.tsx|type Grund = { text: string; code?: QuantenSCode; art?: QuantenSArt };',
-        'app/quanten-token.tsx|const ART_TEXT: Record<QuantenSArt, TranslationKey> = {',
+        "lib/quantenSFehlerText.ts|import { QuantenSFehler, fehlerMeldung, type QuantenSArt } from './quantenS';",
+        'lib/quantenSFehlerText.ts|export const ART_TEXT: Record<QuantenSArt, TranslationKey> = {',
+        'lib/quantenSFehlerText.ts|art?: QuantenSArt;',
         'lib/quantenS.ts|export type QuantenSArt = (typeof ARTEN)[number];',
         'lib/quantenS.ts|readonly art?: QuantenSArt;',
         'lib/quantenS.ts|constructor(text: string, grund?: QuantenSCode | QuantenSArt) {',

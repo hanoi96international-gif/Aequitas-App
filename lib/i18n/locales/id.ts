@@ -1304,7 +1304,7 @@ const id: Translations = {
     nurLokal: "Ini berfungsi dengan dompet yang ada di aplikasi ini. Dompetmu terhubung ke aplikasi lain.",
     keinMensch: "Hanya dompet yang terdaftar sebagai manusia yang dapat menerima uang kuantum. Daftar dulu. Jika status manusiamu sudah ada di brankas, dari sana belum bisa.",
     betragFrei: "Jumlah dalam AEQ (boleh kosong)",
-    betragFalsch: "Masukkan jumlah minimal 1 AEQ, paling banyak enam angka di belakang koma.",
+    betragFalsch: "Masukkan jumlah dari 1 sampai 999999999 AEQ, paling banyak enam angka di belakang koma.",
     codeZeigen: "Tampilkan kode saya",
     codeKopieren: "Salin kode",
     codeTeilen: "Bagikan kode",

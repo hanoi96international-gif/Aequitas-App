@@ -1357,6 +1357,7 @@ export interface Translations {
     /** Empfangen: Die Wallet ist kein registrierter Mensch; auch, wenn das Menschsein im Tresor liegt. */
     keinMensch: string;
     betragFrei: string;
+    /** Die Grenzen von betragLesen (lib/quantenSBezahlCode.ts). */
     betragFalsch: string;
     codeZeigen: string;
     codeKopieren: string;
@@ -1366,7 +1367,7 @@ export interface Translations {
     entsperren: string;
     eingaenge: string;
     keineEingaenge: string;
-    /** Eine Vorlage ist da, noch ungeprueft. */
+    /** Eine Vorlage ist da, noch ungeprueft, oder eine Pruefung sprach dagegen, gilt aber noch nicht. Allein oder nach dem Betrag. */
     ePruefen: string;
     /** Angemeldet; das Urteil der Kette steht aus. */
     eLaeuft: string;

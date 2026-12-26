@@ -1304,7 +1304,7 @@ const fr: Translations = {
     nurLokal: "Cela fonctionne avec un portefeuille présent dans cette application. Le tien est relié à une autre application.",
     keinMensch: "Seuls les portefeuilles enregistrés comme humains peuvent recevoir de l’argent quantique. Inscris-toi d’abord. Si ton statut humain est déjà dans le coffre, cela ne fonctionne pas encore depuis là.",
     betragFrei: "Montant en AEQ (peut rester vide)",
-    betragFalsch: "Saisis un montant d’au moins 1 AEQ, avec six décimales au maximum.",
+    betragFalsch: "Saisis un montant de 1 à 999999999 AEQ, avec six décimales au maximum.",
     codeZeigen: "Afficher mon code",
     codeKopieren: "Copier le code",
     codeTeilen: "Partager le code",

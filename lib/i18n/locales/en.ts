@@ -1304,7 +1304,7 @@ const en: Translations = {
     nurLokal: "This works with a wallet that lives in this app. Yours is connected to another app.",
     keinMensch: "Only wallets registered as a human can receive quantum money. Register first. If your humanity is already in the vault, it does not work from there yet.",
     betragFrei: "Amount in AEQ (may stay empty)",
-    betragFalsch: "Enter an amount of at least 1 AEQ, with no more than six decimal places.",
+    betragFalsch: "Enter an amount from 1 to 999999999 AEQ, with no more than six decimal places.",
     codeZeigen: "Show my code",
     codeKopieren: "Copy code",
     codeTeilen: "Share code",

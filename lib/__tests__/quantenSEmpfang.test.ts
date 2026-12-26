@@ -1114,6 +1114,13 @@ describe('Die Liste der Ergebnisse', () => {
     expect((await empfangLesen(g.u.ablage)).map((e) => e.k)).toEqual([...voll.slice(1).map((e) => e.k), k]);
   });
 
+  test('Ein Eintrag mit den Feldern `gesendet` und `ueberholt` der ersten Fassung bleibt lesbar, ohne sie', async () => {
+    const { g } = await bezahlt();
+    const e = eintrag(1, 'laeuft');
+    g.u.ablage.daten.set(EMPFANG, JSON.stringify([{ ...e, gesendet: true, ueberholt: true }]));
+    expect(await empfangLesen(g.u.ablage)).toEqual([e]);
+  });
+
   test('Beschaedigt: Was fuer sich gilt, bleibt; sie haelt keine Zahlung auf', async () => {
     const gut = eintrag(1, 'erhalten');
     const schlecht = [null, 5, [], { ...gut, k: 'x' }, { ...gut, an: 'x' }, { ...gut, von: 1 }, { ...gut, deckung: -1 }, { ...gut, stand: 'bezahlt' }, { ...gut, fehl: 0.5 }, { ...gut, gesehen: undefined }, { ...gut, zeit: null }, { ...gut, versuche: undefined },
