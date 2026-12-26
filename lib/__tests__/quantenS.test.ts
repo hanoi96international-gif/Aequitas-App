@@ -541,13 +541,15 @@ describe('N1 der Nachpruefung von #226: Meldung eines gefangenen Fehlers', () =>
   });
 
   test('eine Seite kuerzt nur dort auf 200 Zeichen, wo keine Meldung der Wallet ankommt', () => {
-    const stellen = appDateien().filter((d) => /\.tsx$/.test(d)).flatMap((d) => [...lies(d).matchAll(/fehlerMeldung\((\w+)\)/g)].map((m) => `${d}|${m[1]}`));
+    const stellen = appDateien().filter((d) => /\.tsx$/.test(d)).flatMap((d) => [...lies(d).matchAll(/fehler(?:Meldung|Angabe)\((\w+)\)/g)].map((m) => `${d}|${m[1]}`));
     expect(stellen.sort()).toEqual([
       'app/(tabs)/identity.tsx|e', // Loeschen beim Coordinator
       'app/biometric-capture.tsx|e', // Buergschaft beim Coordinator
       'app/biometric-capture.tsx|proveResult', // Antwort des Knotens
       'app/biometric-capture.tsx|r', // Antwort des Knotens
       'app/coordinator-binden.tsx|e', // Abfrage beim Coordinator
+      'app/empfangen.tsx|e', // Ablage im Geraet
+      'app/empfangen.tsx|e', // Abfrage des Geraets und eigener Schluessel; nur mit der Wallet dieser App
       'app/quanten-ausgabe.tsx|e',
       'app/quanten-ausgabe.tsx|e',
       'app/quanten-token.tsx|e',

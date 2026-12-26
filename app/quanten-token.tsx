@@ -28,6 +28,7 @@ import { paketAbholen, type PaketWarten } from '@/lib/quantenSInhaberinPaket';
 import { annahmeWegBStand, annehmenWegB, istWegBVorlage, oeffnungenAnfordern, oeffnungenSammeln } from '@/lib/quantenSStelleWegB';
 import { annehmenAlsStelle, stelleKennung, stelleSchluesselHolen, validatorKennung, type AnnahmeErgebnis, type AnnahmeSchritt } from '@/lib/quantenSStelle';
 import { adresseVon, fehlerMeldung } from '@/lib/quantenS';
+import { ART_TEXT } from '@/lib/quantenSFehlerText';
 import { nachweisAbwarten } from '@/lib/quantenSNachweis';
 import { nachweisFuehren, nachweiseAufraeumen, type NachweisLage, type NachweisSchritt } from '@/lib/quantenSStelleNachweis';
 import { aeqText } from '@/lib/quantenW';
@@ -56,17 +57,6 @@ const GRUND_TEXT: Record<QuantenSCode, TranslationKey> = {
   zustand_unlesbar: 'node.qtGrundForm',
   keine_ablage: 'node.qtGrundAblage',
   kein_schluessel: 'node.qtGrundSchluessel',
-};
-
-/** Nr. 140 Teil 2: Text je Art eines Fehlers der Bibliothek (QuantenSFehler.art). */
-const ART_TEXT: Record<QuantenSArt, TranslationKey> = {
-  netz: 'node.qtArtNetz',
-  antwort: 'node.qtArtAntwort',
-  eingabe: 'node.qtArtEingabe',
-  reihenfolge: 'node.qtArtReihenfolge',
-  kette: 'node.qtArtKette',
-  pruefung: 'node.qtArtPruefung',
-  geraet: 'node.qtArtGeraet',
 };
 
 /** Nr. 140 Teil 2b: Text je Grund, warum paketAbholen noch wartet (PaketWarten). */

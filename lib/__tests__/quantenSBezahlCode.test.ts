@@ -3,9 +3,10 @@ jest.mock('expo-secure-store', () => ({}));
 jest.mock('expo-crypto', () => ({ getRandomBytes: () => new Uint8Array(0) }));
 jest.mock('../config', () => ({ API_BASE: 'https://knoten.test/api' }));
 import { ethers } from 'ethers';
+import { LOCALES } from '../i18n/languages';
 import { DECKUNG_MIN } from '../quantenSAusgeber';
 import { WalletGesperrt } from '../quantenSAutomatik';
-import { CODE_MAX, EIGENER_SCHLUESSEL, codeLesen, codeText, eigeneStelle, eigeneStelleMerken } from '../quantenSBezahlCode';
+import { CODE_MAX, EIGENER_SCHLUESSEL, aeqGenau, betragLesen, codeLesen, codeText, eigeneStelle, eigeneStelleMerken } from '../quantenSBezahlCode';
 
 const wallet = (n: number) => {
   const privat = '0x' + String(n).repeat(64).slice(0, 64);
@@ -85,4 +86,27 @@ test('Nie ein fremder Schluessel: nicht nach einem Wechsel der Wallet, nicht bes
   await expect(eigeneStelleMerken(s, A.stelle.adresse, { entsperren: async () => ({ privateKey: B.privat }) })).rejects.toThrow('gehoert nicht');
   await expect(eigeneStelleMerken(s, A.stelle.adresse, { entsperren: async () => { throw new WalletGesperrt(); } })).rejects.toThrow(WalletGesperrt);
   expect(s.daten.size).toBe(0);
+});
+
+test('Der gezeigte Betrag traegt das Dezimalzeichen der Sprache, nie ein Tausenderzeichen und nie genau drei Nachkommastellen', () => {
+  const zeigt = LOCALES.map((l) => [l, aeqGenau(1_234_000, l), aeqGenau(1_234_000_000, l)]);
+  const mit = (z: string) => (l: string) => [l, `1${z}2340 AEQ`, '1234 AEQ'];
+  expect(zeigt.filter(([, x]) => x.includes(','))).toEqual(LOCALES.filter((l) => ['de', 'es', 'fr', 'id', 'it', 'pt', 'ru', 'tr'].includes(l)).map(mit(',')));
+  expect(zeigt.filter(([, x]) => !x.includes(','))).toEqual(LOCALES.filter((l) => ['ar', 'en', 'hi', 'zh'].includes(l)).map(mit('.')));
+});
+
+test('Arabische, persische und Devanagari-Ziffern zaehlen wie 0 bis 9', () => {
+  for (const [null_, trenner] of [[0x660, '٫'], [0x6f0, '٫'], [0x966, '.']] as const) {
+    const ziffern = (x: string) => x.replace(/[0-9]/g, (z) => String.fromCharCode(null_ + Number(z)));
+    for (const x of ['1234567890', '9876543210']) expect(betragLesen(ziffern(x.slice(0, 9)))).toBe(Number(x.slice(0, 9)) * 1_000_000);
+    expect([betragLesen(ziffern('10') + trenner + ziffern('05')), betragLesen(ziffern('9'.repeat(10)))]).toEqual([10_050_000, null]);
+  }
+});
+
+test('Ein eingetippter Betrag wird genau gelesen und gezeigt, nie gerundet', () => {
+  const gut: [string, number, string][] = [['1', 1_000_000, '1 AEQ'], [' 12,5 ', 12_500_000, '12.5 AEQ'], ['1.000001', 1_000_001, '1.000001 AEQ'], ['0100.10', 100_100_000, '100.1 AEQ'], ['5.007', 5_007_000, '5.0070 AEQ'], ['2.0305', 2_030_500, '2.0305 AEQ'], ['999999999.999999', 999_999_999_999_999, '999999999.999999 AEQ']];
+  for (const [text, mikro, zeigt] of gut) expect([betragLesen(text), aeqGenau(mikro, 'en'), aeqGenau(mikro, 'de')]).toEqual([mikro, zeigt, zeigt.replace('.', ',')]);
+  for (const x of ['', ' ', '0', '0,999999', '1,0000001', '1.', '.5', '1,2,3', '1.000,5', '1e3', '+1', '-1', '٠', '１', '1٫2٫3', '1 0', '1000000000', 'NaN', '9'.repeat(400)]) expect([x, betragLesen(x)]).toEqual([x, null]);
+  // Jeder gelesene Betrag passt in den Code und kommt genauso wieder heraus.
+  for (const [, mikro] of gut) expect(codeLesen(codeText({ an: A.stelle, betrag: mikro }))).toEqual({ an: A.stelle, betrag: mikro });
 });

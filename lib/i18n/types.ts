@@ -1348,4 +1348,36 @@ export interface Translations {
     lnKnopf: string;
     codeKnopf: string;
   };
+  geld: {
+    zurueck: string;
+    empfangenTitel: string;
+    empfangenText: string;
+    /** Bezahlen und Empfangen: Die Wallet liegt in einer anderen App (WalletConnect). */
+    nurLokal: string;
+    /** Empfangen: Die Wallet ist kein registrierter Mensch; auch, wenn das Menschsein im Tresor liegt. */
+    keinMensch: string;
+    betragFrei: string;
+    /** Die Grenzen von betragLesen (lib/quantenSBezahlCode.ts). */
+    betragFalsch: string;
+    codeZeigen: string;
+    codeKopieren: string;
+    codeTeilen: string;
+    /** Der Lauf im Hintergrund holt und loest nichts ein, solange die Wallet gesperrt ist. */
+    gesperrtEmpfang: string;
+    entsperren: string;
+    eingaenge: string;
+    keineEingaenge: string;
+    /** Eine Vorlage ist da, noch ungeprueft, oder eine Pruefung sprach dagegen, gilt aber noch nicht. Allein oder nach dem Betrag. */
+    ePruefen: string;
+    /** Angemeldet; das Urteil der Kette steht aus. */
+    eLaeuft: string;
+    /** Eingeloest, das Ergebnis gilt aber erst nach einer Frist (vorlaeufig in lib/quantenSEmpfang.ts). */
+    eVorlaeufig: string;
+    eErhalten: string;
+    eUnklar: string;
+    eAbgewiesen: string;
+    /** {adresse}: der Absender des Briefs; ob diese Wallet auch bezahlt hat, prueft niemand. */
+    briefVon: string;
+    fehler: string;
+  };
 }
