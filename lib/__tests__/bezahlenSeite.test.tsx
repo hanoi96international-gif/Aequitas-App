@@ -52,6 +52,8 @@ const ANDERE = stelle('33');
 const K = 'ab'.repeat(32);
 const plan = (mehr: object = {}) => ({ ausgeber: ICH.adresse, deckung: 5_000_000, bedarf: 10_500_000, ziel: 10_500_000, ausTresor: null, ...mehr });
 const angebot = (mehr: object = {}) => ({ an: LADEN, deckung: 5_000_000, pfand: 5_500_000, plan: plan(), ...mehr });
+/** Sekunden */
+const HEUTE = Math.floor(Date.now() / 1000);
 const TRESOR = { von: '0x' + 'cc'.repeat(20), mikro: 7_000_000, wei: 7n * 10n ** 18n, gebuehr: 7_000 };
 const laufend = (mehr: Partial<Zahlung>): Zahlung => ({
   stand: 'ausgabe', id: 'cd'.repeat(16), an: LADEN, deckung: 5_000_000, ausgeber: ICH.adresse, zeit: 1, knoten: 1, versuche: 0, k: K, seit: 1, gesendet: 1, ohneAntwort: 0,
@@ -366,8 +368,9 @@ describe('Die laufende Zahlung', () => {
   test.each([
     ['noch nie gesendet', { gesendet: 0, ohneAntwort: 0 }, false],
     ['gesendet, der Briefkasten antwortet nicht', { gesendet: 5, ohneAntwort: 1 }, false],
-    ['der Briefkasten hat ihn', { gesendet: 5, ohneAntwort: 0, angekommen: 5 }, true],
-    ['er hat ihn, nur die Wiederholung blieb ohne Antwort', { gesendet: 50_000, ohneAntwort: 1, angekommen: 5 }, true],
+    ['der Briefkasten hat ihn', { gesendet: 5, ohneAntwort: 0, angekommen: HEUTE }, true],
+    ['er hat ihn, nur die Wiederholung blieb ohne Antwort', { gesendet: 50_000, ohneAntwort: 1, angekommen: HEUTE }, true],
+    ['der Brief ist verfallen', { gesendet: 5, ohneAntwort: 0, angekommen: HEUTE - 8 * 86400 }, false],
   ] as [string, Partial<Zahlung>, boolean][])('„Bezahlt“ steht erst da, wenn der Briefkasten den Brief hat; bis dahin auch, dass die App offen bleiben muss (%s)', async (_was, mehr, da) => {
     await mitZahlung({ stand: 'zugestellt', ...mehr });
     expect(['geld.sZugestellt', 'geld.sZustellen', 'geld.laeuftWeiter'].map((x) => texte().includes(x))).toEqual([da, !da, !da]);

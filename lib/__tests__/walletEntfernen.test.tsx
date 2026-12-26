@@ -15,7 +15,7 @@ jest.mock('expo-router', () => ({
 jest.mock('react-native-safe-area-context', () => ({ SafeAreaView: ({ children }: any) => children }));
 jest.mock('@/contexts/LanguageContext', () => ({ useLanguage: () => ({ t: (k: string) => k, lang: 'de' }) }));
 jest.mock('@/contexts/WalletContext', () => ({ useWallet: () => mockWallet }));
-jest.mock('@/contexts/QuantengeldContext', () => ({ useQuantengeld: () => ({ stand: { offen: [], zahlung: null, gesperrt: {}, fehler: {} }, entsperren: jest.fn() }) }));
+jest.mock('@/contexts/QuantengeldContext', () => ({ useQuantengeld: () => ({ stand: { offen: [], zahlung: null, gesperrt: {}, fehler: {} }, u: { speicher: { lesen: async () => null } }, entsperren: jest.fn() }) }));
 jest.mock('@/lib/signer', () => ({ withTimeout: (p: Promise<any>) => p }));
 jest.mock('@/lib/api', () => ({
   getWirtschaftKonto: jest.fn(async () => null),

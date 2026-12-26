@@ -20,7 +20,7 @@
  * Summe ("—"), nie eine zu kleine.
  */
 import React from 'react';
-import { Alert } from 'react-native';
+import { Alert, AppState } from 'react-native';
 const TestRenderer: any = require('react-test-renderer');
 const { act } = TestRenderer;
 
@@ -38,6 +38,10 @@ const mockZustand = jest.fn();
 const mockWStand = jest.fn();
 let mockGeld: any;
 const mockEntsperren = jest.fn();
+/** Der sichere Speicher des Geraets, in dem der Eintrag der Zahlung liegt. */
+const mockDaten = new Map<string, string>();
+const mockU = { speicher: { lesen: async (k: string) => mockDaten.get(k) ?? null } };
+let zurueckInDieApp: () => void;
 let mockScanner: any;
 jest.mock('expo-router', () => ({
   router: { push: jest.fn(), canGoBack: () => false, back: jest.fn() },
@@ -45,9 +49,9 @@ jest.mock('expo-router', () => ({
 }));
 jest.mock('expo-clipboard', () => ({ setStringAsync: jest.fn() }));
 jest.mock('react-native-safe-area-context', () => ({ SafeAreaView: ({ children }: any) => children }));
-jest.mock('@/contexts/LanguageContext', () => ({ useLanguage: () => ({ t: (k: string) => k, lang: 'de' }) }));
+jest.mock('@/contexts/LanguageContext', () => ({ useLanguage: () => ({ t: (k: string, p?: { adresse?: string }) => (p?.adresse ? `${k} ${p.adresse}` : k), lang: 'de' }) }));
 jest.mock('@/contexts/WalletContext', () => ({ useWallet: () => mockWallet }));
-jest.mock('@/contexts/QuantengeldContext', () => ({ useQuantengeld: () => ({ stand: mockGeld, entsperren: mockEntsperren }) }));
+jest.mock('@/contexts/QuantengeldContext', () => ({ useQuantengeld: () => ({ stand: mockGeld, u: mockU, entsperren: mockEntsperren }) }));
 // Die echte Frist (lib/signer.ts), damit die Fristen des Tabs mitgeprueft werden.
 jest.mock('@/lib/signer', () => ({ withTimeout: (...a: [Promise<any>, number, string]) => jest.requireActual('@/lib/signer').withTimeout(...a) }));
 jest.mock('@/lib/api', () => ({
@@ -74,8 +78,10 @@ jest.mock('@/components/Verlauf', () => ({ Verlauf: () => null }));
 
 import { router } from 'expo-router';
 import Wallet from '../../app/(tabs)/wallet';
-import { zahlungKurz } from '../../components/ZahlungKarte';
 import { FRIST_MS } from '../frist';
+import { QuantenSFehler } from '../quantenS';
+import { ZAHLUNG, type Zahlung } from '../quantenSZahlung';
+import { stelle } from './hilfe/dienstWelt';
 
 function wallet(mode: string, address: string) {
   return { address, mode, balance: { balance: 5, tusd_balance: 0 }, signer: { address, sendTransaction: jest.fn(async () => '0x' + 'cd'.repeat(32)), signMessage: jest.fn() }, refreshBalance: jest.fn(), disconnectWallet: jest.fn() };
@@ -143,6 +149,13 @@ beforeEach(() => {
   mockZustand.mockReset().mockImplementation(async () => null);
   mockWStand.mockReset();
   mockGeld = { offen: [], zahlung: null, gesperrt: {}, fehler: {} };
+  mockDaten.clear();
+  const horcher = new Set<(s: any) => void>();
+  zurueckInDieApp = () => horcher.forEach((h) => h('active'));
+  jest.spyOn(AppState, 'addEventListener').mockImplementation(((_: string, h: (s: any) => void) => {
+    horcher.add(h);
+    return { remove: () => horcher.delete(h) };
+  }) as any);
   mockEntsperren.mockReset().mockImplementation(async () => {});
   (router.push as jest.Mock).mockClear();
   alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
@@ -509,7 +522,24 @@ describe('Wallet-Tab, Quantengeld', () => {
     mockGeld = { ...mockGeld, ...geld };
     return tab(false);
   };
-  const z = (stand: string, weiter: string, mehr: object = {}) => ({ zahlung: { stand, weiter, ...mehr } });
+  const TK = 'ab'.repeat(32);
+  /** Legt den Eintrag der Zahlung ins Geraet. vor: Vor so vielen Sekunden nahm der Briefkasten den Brief an. */
+  const eintrag = ({ vor, ...mehr }: Partial<Zahlung> & { vor?: number }) => {
+    const jetzt = Math.floor(Date.now() / 1000);
+    const z: Zahlung = {
+      stand: 'ausgabe', id: 'cd'.repeat(16), an: stelle('22'), deckung: 5_000_000, ausgeber: ALT, zeit: 1, knoten: 1, versuche: 0, k: TK, seit: 1, gesendet: 1, ohneAntwort: 0,
+      validatoren: [{ adresse: ALT_B, api: 'https://v.test' }], ...(vor === undefined ? {} : { angekommen: jetzt - vor }), ...mehr,
+    };
+    mockDaten.set(ZAHLUNG, JSON.stringify(z));
+  };
+  const schritt = (stand: string, weiter: string, mehr: object = {}) => ({ zahlung: { stand, weiter, k: TK, ...mehr } });
+  const netz = { fehler: { zahlung: { text: 'x', art: 'netz' } } };
+  const geraet = { fehler: { zahlung: { text: 'x', art: 'geraet' } } };
+  /** Was der Tab zur Zahlung sagt; null: nichts. */
+  const satz = (r: any) => {
+    const karte = mitId(r, 'wallet-zahlung')[0];
+    return karte ? karte.findAll((n: any) => n.type === 'Text').map((n: any) => n.props.children)[1] : null;
+  };
 
   it('Bezahlen und Empfangen stehen oben; Adresse, Senden und die Seiten fuer Fachleute erst nach dem Aufklappen', async () => {
     const r = await lokal({});
@@ -527,41 +557,81 @@ describe('Wallet-Tab, Quantengeld', () => {
     expect(['wallet-zahlung', 'wallet-eingang', 'wallet-gesperrt', 'wallet-fremd'].map((id) => da1(r, id))).toEqual([0, 0, 0, 0]);
   });
 
-  it.each([
-    [z('ausgabe', 'warten'), 'geld.sAusgabe'],
-    [z('bezahlen', 'sofort'), 'geld.sBezahlen'],
+  it.each<[string, Parameters<typeof eintrag>[0], object, string | null]>([
+    ['wird vorbereitet', { stand: 'ausgabe' }, {}, 'geld.sAusgabe'],
+    ['wird bezahlt', { stand: 'bezahlen' }, schritt('bezahlen', 'sofort'), 'geld.sBezahlen'],
+    ['kein Netz', { stand: 'bezahlen' }, netz, 'geld.sBezahlen'],
     // Bezahlt nur, solange der Brief im Briefkasten der anderen Person liegt.
-    [z('zugestellt', 'sofort'), 'geld.sZustellen'],
-    [z('zugestellt', 'warten'), 'geld.sZustellen'],
-    [{ ...z('zugestellt', 'sofort'), fehler: { zahlung: { text: 'x', art: 'netz' } } }, 'geld.sZustellen'],
-    [z('zugestellt', 'spaeter', { vor: 60 }), 'geld.sZugestellt'],
-    [z('zugestellt', 'warten', { vor: 60 }), 'geld.sZugestellt'],
-    [z('zugestellt', 'spaeter', { vor: 9 * 86400 }), 'geld.sZustellen'],
-    [{ ...z('zugestellt', 'spaeter', { vor: 60 }), fehler: { zahlung: { text: 'x', art: 'netz' } } }, 'geld.sZugestellt'],
-    [z('zugestellt', 'spaeter', { ergebnis: 'eingeloest' }), 'geld.sPruefen'],
-    [z('zurueckholen', 'warten'), 'geld.sZurueckholen'],
-    [z('ausgabe', 'aufladen', { pfand: 1 }), 'geld.wartetAufDich'],
-    [z('bezahlen', 'bestaetigen'), 'geld.wartetAufDich'],
-    [{ ...z('bezahlen', 'warten'), fehler: { zahlung: { text: 'x', art: 'geraet' } } }, 'geld.wartetAufDich'],
-    [{ fehler: { zahlung: { text: 'x', art: 'geraet' } } }, 'geld.wartetAufDich'],
-    [{ ...z('bezahlen', 'warten'), fehler: { zahlung: { text: 'x', art: 'netz' } } }, 'geld.sBezahlen'],
-    [z('beendet', 'fertig', { ergebnis: 'eingeloest' }), null],
-    [{ fehler: { empfang: { text: 'x', art: 'geraet' } } }, null],
-  ])('Die laufende Zahlung in einem Satz: %j -> %s', async (geld, text) => {
-    // vor: Vor so vielen Sekunden nahm der Briefkasten den Brief an.
-    const { vor, ...zahlung } = ('zahlung' in geld ? geld.zahlung : {}) as { vor?: number };
-    const r = await lokal(vor === undefined ? geld : { ...geld, zahlung: { ...zahlung, angekommen: Math.floor(Date.now() / 1000) - vor } });
-    expect(da1(r, 'wallet-zahlung')).toBe(text ? 1 : 0);
+    ['noch nicht im Briefkasten', { stand: 'zugestellt' }, schritt('zugestellt', 'warten'), 'geld.sZustellen'],
+    ['im Briefkasten', { stand: 'zugestellt', vor: 60 }, schritt('zugestellt', 'spaeter'), 'geld.sZugestellt'],
+    ['im Briefkasten, jetzt kein Netz', { stand: 'zugestellt', vor: 60 }, netz, 'geld.sZugestellt'],
+    ['genau acht Tage alt', { stand: 'zugestellt', vor: 8 * 86400 }, netz, 'geld.sZustellen'],
+    ['nach der Uhr erst morgen angekommen', { stand: 'zugestellt', vor: -86400 }, netz, 'geld.sZustellen'],
+    ['das Ende wird geprueft', { stand: 'zugestellt', vor: 60 }, schritt('zugestellt', 'warten', { ergebnis: 'eingeloest' }), 'geld.sPruefen'],
+    ['kommt zurueck', { stand: 'zurueckholen' }, schritt('zurueckholen', 'warten'), 'geld.sZurueckholen'],
+    // Ohne die Person geht es nicht weiter.
+    ['das Pfand fehlt', { stand: 'ausgabe' }, schritt('ausgabe', 'aufladen', { pfand: 1 }), 'geld.wartetAufDich'],
+    ['die Freigabe ist abgelaufen', { stand: 'bezahlen' }, schritt('bezahlen', 'bestaetigen'), 'geld.wartetAufDich'],
+    ['der Schritt einer frueheren Zahlung', { stand: 'bezahlen' }, schritt('bezahlen', 'bestaetigen', { k: 'ef'.repeat(32) }), 'geld.sBezahlen'],
+    ['das Geraet kann nicht weiter', { stand: 'bezahlen' }, geraet, 'geld.wartetAufDich'],
+    ['laesst sich nicht zurueckholen', { stand: 'zurueckholen', untauglich: 'offen' }, { ...schritt('zurueckholen', 'warten'), fehler: { zahlung: { text: 'x', art: 'pruefung' } } }, 'geld.wartetAufDich'],
+    ['der Betrag ist aufgegeben', { stand: 'zurueckholen', untauglich: 'trotzdem' }, {}, 'geld.sZurueckholen'],
+    // Eine andere Wallet der App ist offen: Mit ihr geht diese Zahlung nicht weiter.
+    ['eine andere Wallet', { stand: 'bezahlen', ausgeber: ALT_B }, schritt('bezahlen', 'bestaetigen'), `geld.andereWallet ${ALT_B}`],
+    ['eine andere Wallet, angekommen', { stand: 'zugestellt', vor: 60, ausgeber: ALT_B }, {}, `geld.andereWallet ${ALT_B}`],
+    // Ein Ende, das nicht „bezahlt“ heisst, verschwindet nicht von selbst.
+    ['bezahlt und angekommen', { stand: 'beendet', ergebnis: 'eingeloest' }, {}, null],
+    ['gescheitert', { stand: 'beendet', ergebnis: 'gescheitert' }, {}, 'geld.rGescheitert'],
+    ['abgelaufen', { stand: 'beendet', ergebnis: 'abgelaufen' }, {}, 'geld.rAbgelaufen'],
+    ['tot', { stand: 'beendet', ergebnis: 'tot' }, {}, 'geld.rTot'],
+    ['zurueck auf der anderen Wallet', { stand: 'beendet', ergebnis: 'zurueckgeholt', ausgeber: ALT_B }, {}, `geld.rZurueckgeholt geld.andereWallet ${ALT_B}`],
+  ])('Die Zahlung in einem Satz (%s)', async (_was, z, geld, text) => {
+    eintrag(z);
+    const r = await lokal(geld);
+    expect(satz(r)).toBe(text);
     if (!text) return;
-    expect(texte(r)).toContain(text);
     await tippe(r, 'wallet-zahlung');
     expect(router.push).toHaveBeenLastCalledWith('/bezahlen');
   });
 
-  it('Gelingt seit der letzten Zustellung kein Schritt, gilt „Bezahlt“ genau acht Tage, und nie vor der Zustellung', () => {
-    const s = z('zugestellt', 'spaeter', { angekommen: 1000 }) as Parameters<typeof zahlungKurz>[0];
-    const kurz = (jetzt: number) => zahlungKurz({ ...s, fehler: { zahlung: { text: 'x', art: 'netz' } } }, jetzt);
-    expect([kurz(999), kurz(1000), kurz(1000 + 8 * 86400 - 1), kurz(1000 + 8 * 86400)]).toEqual(['geld.sZustellen', 'geld.sZugestellt', 'geld.sZugestellt', 'geld.sZustellen']);
+  it('Ohne Zahlung steht nichts da, auch wenn der Empfang klemmt; ist ihr Eintrag beschaedigt, wartet er auf die Person', async () => {
+    expect(satz(await lokal({ fehler: { empfang: { text: 'x', art: 'geraet' } } }))).toBeNull();
+    mockDaten.set(ZAHLUNG, '{kaputt');
+    expect(satz(await lokal(geraet))).toBe('geld.wartetAufDich');
+  });
+
+  it('Mit einer Wallet aus einer anderen App steht nichts von der Zahlung da', async () => {
+    eintrag({ stand: 'bezahlen' });
+    mockWallet = wallet('walletconnect', ALT);
+    expect(satz(await tab(false))).toBeNull();
+  });
+
+  it('Nach jeder Runde des Laufs steht der neue Stand da', async () => {
+    eintrag({ stand: 'bezahlen' });
+    const r = await lokal({});
+    expect(satz(r)).toBe('geld.sBezahlen');
+    eintrag({ stand: 'zugestellt', vor: 0 });
+    mockGeld = { ...mockGeld };
+    await act(async () => r.update(<Wallet />));
+    await fertig();
+    expect(satz(r)).toBe('geld.sZugestellt');
+  });
+
+  it('Die eigene Zahlung erkennt er auch, wenn die Adresse Grossbuchstaben hat', async () => {
+    eintrag({ stand: 'bezahlen', ausgeber: AN.toLowerCase() });
+    mockWallet = wallet('local', AN);
+    mockGelesen.mockImplementation(async () => null);
+    expect(satz(await tab(false))).toBe('geld.sBezahlen');
+  });
+
+  it('Nach der Rueckkehr in die App heisst es nicht mehr „Bezahlt“, wenn der Brief inzwischen verfallen ist', async () => {
+    eintrag({ stand: 'zugestellt', vor: 60 });
+    const r = await lokal({});
+    expect(satz(r)).toBe('geld.sZugestellt');
+    jest.setSystemTime(Date.now() + 8 * 86400_000);
+    await act(async () => zurueckInDieApp());
+    await fertig();
+    expect(satz(r)).toBe('geld.sZustellen');
   });
 
   it('Ein Eingang in Arbeit fuehrt zu Empfangen', async () => {
@@ -586,6 +656,24 @@ describe('Wallet-Tab, Quantengeld', () => {
     });
     await tippe(r, 'wallet-entsperren');
     expect(mockEntsperren).toHaveBeenCalledTimes(1);
+    expect(da1(r, 'wallet-entsperren-fehler')).toBe(0);
+  });
+
+  it('Gehoert die Zahlung einer anderen Wallet, bietet der Tab dafuer kein Entsperren an, fuer den Empfang schon', async () => {
+    eintrag({ stand: 'bezahlen', ausgeber: ALT_B });
+    expect(da1(await lokal({ gesperrt: { zahlung: 'wallet' } }), 'wallet-gesperrt')).toBe(0);
+    const r = await lokal({ gesperrt: { zahlung: 'wallet', empfang: 'wallet' } }, 'mensch');
+    expect(texte(r)).toContain('geld.gesperrtEmpfang');
+    expect(texte(r)).not.toContain('geld.gesperrtZahlung');
+  });
+
+  it('Antwortet das Geraet beim Entsperren nicht, steht das da, bis ein neuer Versuch beginnt', async () => {
+    const r = await lokal({ gesperrt: { zahlung: 'wallet' } });
+    mockEntsperren.mockRejectedValueOnce(new QuantenSFehler('App neu starten', 'geraet'));
+    await tippe(r, 'wallet-entsperren');
+    expect(da1(r, 'wallet-entsperren-fehler')).toBe(1);
+    await tippe(r, 'wallet-entsperren');
+    expect(da1(r, 'wallet-entsperren-fehler')).toBe(0);
   });
 });
 

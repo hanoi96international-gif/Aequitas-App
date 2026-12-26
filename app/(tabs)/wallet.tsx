@@ -20,9 +20,11 @@ import { pruefeSenden, SENDE_FEHLER_TEXT, tresorFehler } from '@/lib/tresorSende
 import { empfangsAdresse, gesamt, sendeQuelle, tokenFachLaden, tokenTeil, wert, type TokenFach, type TresorFach } from '@/lib/walletFaecher';
 import { standardUmgebung, zustandAnzeigen } from '@/lib/quantenSInhaberin';
 import { WALLET_MELDUNG_MAX, fehlerMeldung } from '@/lib/quantenS';
+import { fehlerAngabe, fehlerText } from '@/lib/quantenSFehlerText';
 import { holeQuantenWStand } from '@/lib/quantenW';
 import { fetchMitFrist, FRIST_MS } from '@/lib/frist';
 import { useTresorSenden } from '@/hooks/use-tresor-senden';
+import { useZahlung } from '@/hooks/use-zahlung';
 import { QrScanner } from '@/components/QrScanner';
 import { Kasse } from '@/components/Kasse';
 import { Verlauf } from '@/components/Verlauf';
@@ -39,6 +41,8 @@ export default function Wallet() {
   const { address, mode, balance, signer, refreshBalance, disconnectWallet } = useWallet();
   const { t, lang } = useLanguage();
   const { stand: geld, entsperren } = useQuantengeld();
+  const { zahlung: eintrag } = useZahlung();
+  const [entsperrFehler, setEntsperrFehler] = useState('');
   // Adresse, Senden aus dem Tresor und die Seiten fuer Fachleute; bezahlt wird mit Quantengeld (app/bezahlen.tsx).
   const [erweitert, setErweitert] = useState(false);
   const [showReceive, setShowReceive] = useState(false);
@@ -167,8 +171,11 @@ export default function Wallet() {
   const ohneQuelle = quelle === 'keine' || tresorInaktiv;
   // Quantengeld: worauf der Lauf im Hintergrund wartet. Dass Zahlungen nur bei offener
   // Wallet ankommen, steht nur da, wo welche ankommen koennen (Mensch auf dieser Adresse).
-  const zahlung = zahlungKurz(geld);
-  const gesperrt = geld.gesperrt.zahlung
+  const eigene = mode === 'local' && address ? address.toLowerCase() : null;
+  const zahlung = zahlungKurz(t, eintrag, geld, eigene);
+  // Die Zahlung einer anderen Wallet geht auch entsperrt nicht weiter.
+  const fremd = !!eintrag && eintrag !== 'unlesbar' && eintrag.ausgeber !== eigene;
+  const gesperrt = geld.gesperrt.zahlung && !fremd
     ? ('geld.gesperrtZahlung' as const)
     : geld.gesperrt.empfang && (konto?.art === 'mensch' || geld.offen.length > 0)
       ? ('geld.gesperrtEmpfang' as const)
@@ -181,6 +188,15 @@ export default function Wallet() {
   const frei = freierRest(mensch);
   const gg = imGleichgewicht(mensch) || imGleichgewicht(quellKonto);
   const zuWenig = betragGueltig && quellGuthaben !== null && betragZahl + gebuehr > quellGuthaben + 1e-9;
+
+  // Ein Nein der Person braucht keinen Satz. Antwortet das Geraet nicht, steht da, was hilft.
+  const entsperrenJetzt = () => {
+    setEntsperrFehler('');
+    entsperren().catch((e) => {
+      const f = fehlerAngabe(e);
+      if (f.art === 'geraet') setEntsperrFehler(t('geld.fehler', { grund: fehlerText(t, f) }));
+    });
+  };
 
   function onScan(data: string) {
     setScannerOffen(false);
@@ -426,7 +442,7 @@ export default function Wallet() {
         {zahlung ? (
           <TouchableOpacity style={S.card} onPress={() => router.push('/bezahlen')} activeOpacity={0.85} testID="wallet-zahlung">
             <Text style={S.cardTitle}>{t('geld.bezahlenTitel').toLocaleUpperCase(lang)}</Text>
-            <Text style={S.fachText}>{t(zahlung)}</Text>
+            <Text style={S.fachText}>{zahlung}</Text>
           </TouchableOpacity>
         ) : null}
         {geld.offen.length > 0 ? (
@@ -438,9 +454,10 @@ export default function Wallet() {
         {gesperrt ? (
           <View style={[S.card, S.hinweisKarte]} testID="wallet-gesperrt">
             <Text style={[S.hinweisText, S.abstandUnten]}>{t(gesperrt)}</Text>
-            <TouchableOpacity style={S.fachKnopf} onPress={() => void entsperren().catch(() => {})} activeOpacity={0.85} accessibilityRole="button" testID="wallet-entsperren">
+            <TouchableOpacity style={S.fachKnopf} onPress={entsperrenJetzt} activeOpacity={0.85} accessibilityRole="button" testID="wallet-entsperren">
               <Text style={S.einstiegText}>{t('geld.entsperren')}</Text>
             </TouchableOpacity>
+            {entsperrFehler ? <Text style={[S.hinweisText, S.abstandOben]} testID="wallet-entsperren-fehler">{entsperrFehler}</Text> : null}
           </View>
         ) : null}
 
