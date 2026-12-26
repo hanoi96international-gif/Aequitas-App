@@ -133,6 +133,15 @@ test('Im Vordergrund laeuft genau einer; im Hintergrund keiner, und der Schluess
   expect(mockLesen).toHaveBeenCalledTimes(1);
 });
 
+test('Braucht der Lauf den Schluessel nicht mehr, vergisst er ihn; der Lauf bleibt', async () => {
+  await rendern();
+  await wert.u.speicher.lesen(SCHLUESSEL);
+  expect(await still(0)).toBe('geheim');
+  mockLaeufe[0].w.leeren();
+  await expect(still(0)).rejects.toThrow(SchluesselGesperrt);
+  expect([laufende(), mockLesen.mock.calls.length]).toEqual([1, 1]);
+});
+
 test('Beginnt die App im Hintergrund, laeuft erst im Vordergrund etwas', async () => {
   (AppState as any).currentState = 'background';
   await rendern();
