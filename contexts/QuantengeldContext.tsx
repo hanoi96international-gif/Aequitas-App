@@ -24,8 +24,10 @@ interface Wert {
   wege: ZahlungWege;
   /**
    * Fragt ab, was der Lauf braucht, und stoesst ihn an. Lehnt die Person ab, wirft es
-   * sofort. Ist die eigene Zahlung nicht lesbar, entsperrt es die Wallet trotzdem (zum
-   * Empfangen); den Fehler meldet der Lauf. Laeuft es schon, gilt dieselbe Abfrage.
+   * sofort, und ebenso, wenn die App danach nicht binnen ZURUECK_MS wieder im
+   * Vordergrund ist (dann ist die Wallet wieder gesperrt). Ist die eigene Zahlung nicht
+   * lesbar, entsperrt es die Wallet trotzdem (zum Empfangen); den Fehler meldet der
+   * Lauf. Laeuft es schon, gilt dieselbe Abfrage.
    */
   entsperren: () => Promise<void>;
   anstossen: () => void;
@@ -87,6 +89,7 @@ export function QuantengeldProvider({ children }: { children: React.ReactNode })
   }, [wallet, m, wege, anhalten]);
 
   const abfragen = useCallback(async () => {
+    let da = false;
     try {
       // Der Schluessel des Tokens zuerst: Seine Abfrage nimmt der App den
       // Vordergrund, und dabei sperrt sich die Wallet (lib/wallet.ts).
@@ -96,13 +99,14 @@ export function QuantengeldProvider({ children }: { children: React.ReactNode })
       if (wartet || brauchtSchluessel(z)) await schluesselFehlt(m.u);
       await unlockWallet();
     } finally {
-      const da = await zurueck();
+      da = await zurueck();
       abfrage.current = null;
       if (!da) {
         anhalten();
         lockWallet();
       }
     }
+    if (!da) throw new Error('Die App war nach der Abfrage nicht im Vordergrund, die Wallet ist wieder gesperrt');
     lauf.current?.anstossen();
   }, [m, anhalten]);
   const entsperren = useCallback(() => (abfrage.current ??= abfragen()), [abfragen]);

@@ -228,16 +228,17 @@ describe('Entsperren', () => {
     expect(laufende()).toBe(0);
   });
 
-  test('Verlaesst die Person die App waehrend der Abfrage, ist danach alles gesperrt und nichts laeuft', async () => {
+  test('Verlaesst die Person die App waehrend der Abfrage, ist danach alles gesperrt, nichts laeuft, und es wirft (Pruefung von #257)', async () => {
     mockZahlung = { stand: 'bezahlen' };
     mockUnlock.mockImplementation(async () => appWird('background'));
     await rendern();
-    let p: Promise<void>;
-    await act(async () => { p = wert.entsperren(); });
+    let p: Promise<string>;
+    await act(async () => { p = wert.entsperren().then(() => 'offen', (e: Error) => e.message); });
     // Ein anderer Zustand als der Vordergrund zaehlt nicht als Rueckkehr.
     await act(async () => { appWird('inactive'); });
     expect(laufende()).toBe(1);
-    await act(async () => { jest.advanceTimersByTime(ZURUECK_MS); await p; });
+    await act(async () => { jest.advanceTimersByTime(ZURUECK_MS); });
+    expect(await p!).toContain('nicht im Vordergrund');
     expect([laufende(), mockEreignisse]).toEqual([0, [`lesen ${SCHLUESSEL}`, 'sperren']]);
     await expect(still(0)).rejects.toThrow(SchluesselGesperrt);
     await act(async () => appWird('active'));

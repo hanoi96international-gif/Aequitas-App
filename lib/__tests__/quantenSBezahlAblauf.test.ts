@@ -1,6 +1,7 @@
 /**
  * lib/quantenSBezahlAblauf.ts gegen die nachgebaute Kette (hilfe/zahlungsWelt.ts):
- * Aus dem Tresor geht nie mehr, als die Person bestaetigt hat, und nichts wird
+ * Aus dem Tresor geht nie mehr, als die Person bestaetigt hat, zu jeder
+ * Bestaetigung hoechstens einmal, und nichts wird
  * aufgegeben, ohne dass sie K und den Verlust gesehen hat.
  */
 jest.mock('expo-secure-store', () => ({}));
@@ -10,10 +11,10 @@ import { adresseVon } from '../quantenS';
 import { AngebotVeraltet, angebotHolen, freigeben, nachfuellen, pfandAngebot, zahlungAufgeben, type BezahlWege, type Rueckfrage } from '../quantenSBezahlAblauf';
 import { ABWARTEN_VERSUCHE, bedarfFuer, pfandFuer, zielFuer } from '../quantenSDeckung';
 import { ausgabeLesen, beginnen } from '../quantenSDienstAusgabe';
-import { AUSGABE_ANKER, SCHLUESSEL, zustandAnzeigen } from '../quantenSInhaberin';
-import { ZAHLUNG, zahlungLesen, zahlungSchritt } from '../quantenSZahlung';
+import { AUSGABE_ANKER, SCHLUESSEL, neu, vergessen, zustandAnzeigen } from '../quantenSInhaberin';
+import { ZAHLUNG, ZahlungVerloren, zahlungAbbrechen, zahlungLesen, zahlungSchritt, zahlungZurueckholen } from '../quantenSZahlung';
 import { AUSGEBER, DECKUNG, STELLEN, stelle } from './hilfe/dienstWelt';
-import { AN, freigeben as direktFreigeben, token, zahlungsWelt, type ZWelt } from './hilfe/zahlungsWelt';
+import { AN, PFAND, freigeben as direktFreigeben, token, zahlungsWelt, type ZWelt } from './hilfe/zahlungsWelt';
 
 const ICH = adresseVon(AUSGEBER);
 const TRESOR = '0x' + '7e'.repeat(20);
@@ -25,10 +26,12 @@ interface Probe {
   tresor: { stand: number; adresse: string | null; ankunft: boolean };
   /** Was der Reihe nach geschah */
   folge: string[];
+  /** je anstossen(): Stand die Zahlung da schon im Geraet? */
+  angestossen: boolean[];
 }
 function probe(): Probe {
   const w = zahlungsWelt();
-  const p = { w, folge: [], tresor: { stand: 20_000_000, adresse: TRESOR, ankunft: true } } as unknown as Probe;
+  const p = { w, folge: [], angestossen: [], tresor: { stand: 20_000_000, adresse: TRESOR, ankunft: true } } as unknown as Probe;
   p.b = {
     u: w.u,
     w: w.z,
@@ -44,6 +47,7 @@ function probe(): Probe {
       p.tresor.stand -= t.mikro + t.gebuehr;
       if (p.tresor.ankunft) w.guthaben += t.mikro;
     },
+    anstossen: () => void p.angestossen.push(w.u.speicher.daten.has(ZAHLUNG)),
   };
   return p;
 }
@@ -56,8 +60,10 @@ describe('Bezahlen', () => {
     const a = await angebotHolen(p.b, f);
     expect([a.an, a.deckung, a.pfand, a.plan.ausTresor]).toEqual([AN, DECKUNG, pfandFuer(DECKUNG), null]);
     expect([p.folge, await freigegeben(p)]).toEqual([[], null]);
+    expect(p.angestossen).toEqual([]);
     await freigeben(p.b, a);
     expect([p.folge, await freigegeben(p)]).toEqual([['entsperren'], 'ausgabe']);
+    expect(p.angestossen).toEqual([true]); // sonst begaenne sie erst mit der naechsten Runde
   });
 
   test('Fehlt Geld, kommt genau das Bestaetigte aus dem Tresor, vor dem Entsperren', async () => {
@@ -71,15 +77,17 @@ describe('Bezahlen', () => {
     expect([await freigegeben(p), p.w.guthaben]).toEqual(['ausgabe', zielFuer(DECKUNG)]);
   });
 
-  test('Ein zweiter Versuch sendet nicht noch einmal, wenn das Geld inzwischen da ist', async () => {
+  test('Kommt das Geld eines ersten Versuchs an, waehrend die Person das zweite Angebot bestaetigt, sendet es nicht noch einmal', async () => {
     const p = probe();
     p.w.guthaben = 1_000_000;
     const a = await angebotHolen(p.b, f);
     p.tresor.ankunft = false;
     await expect(freigeben(p.b, a)).rejects.toThrow('noch nicht auf der Wallet');
-    expect([p.folge.length, await freigegeben(p)]).toEqual([1, null]);
+    expect([p.folge.length, await freigegeben(p), p.angestossen]).toEqual([1, null, []]);
+    const zweites = await angebotHolen(p.b, f);
+    expect(zweites.plan.ausTresor).toEqual(a.plan.ausTresor);
     p.w.guthaben += a.plan.ausTresor!.mikro;
-    await freigeben(p.b, a);
+    await freigeben(p.b, zweites);
     expect([p.folge.length, p.folge[1], await freigegeben(p)]).toEqual([2, 'entsperren', 'ausgabe']);
   });
 
@@ -115,7 +123,7 @@ describe('Bezahlen', () => {
     await expect(freigeben(p.b, a)).rejects.toThrow('abgelehnt');
     p.b.ausTresor = ausTresor;
     p.b.entsperren = async () => { throw new Error('gesperrt'); };
-    await expect(freigeben(p.b, a)).rejects.toThrow('gesperrt');
+    await expect(freigeben(p.b, await angebotHolen(p.b, f))).rejects.toThrow('gesperrt');
     expect(await freigegeben(p)).toBeNull();
   });
 
@@ -128,6 +136,84 @@ describe('Bezahlen', () => {
     const a = await angebotHolen(p.b, f);
     await expect(freigeben(p.b, a)).rejects.toThrow('noch nicht auf der Wallet');
     expect(gewartet).toBe(ABWARTEN_VERSUCHE - 1);
+  });
+});
+
+describe('Pruefung von #257: Eine Bestaetigung gilt einmal', () => {
+  const ausTresor = (p: Probe) => p.folge.filter((x) => x.startsWith('tresor'));
+  /** Wallet mit zu wenig Geld: Jede Zahlung braucht den Tresor. */
+  const knapp = () => {
+    const p = probe();
+    p.w.guthaben = 1_000_000;
+    return p;
+  };
+
+  test('Dasselbe Angebot zweimal zugleich: Der Tresor sendet einmal, und es gibt eine Zahlung', async () => {
+    const p = knapp();
+    const a = await angebotHolen(p.b, f);
+    const r = await Promise.allSettled([freigeben(p.b, a), freigeben(p.b, a)]);
+    expect(r.map((x) => x.status)).toEqual(['fulfilled', 'rejected']);
+    expect((r[1] as PromiseRejectedResult).reason).toBeInstanceOf(AngebotVeraltet);
+    expect([ausTresor(p).length, p.tresor.stand]).toEqual([1, 20_000_000 - a.plan.ausTresor!.mikro]);
+  });
+
+  test('Zwei bestaetigte Angebote zugleich: Das zweite sendet nichts, denn es laeuft schon eine Zahlung', async () => {
+    const p = knapp();
+    const [a, b] = [await angebotHolen(p.b, f), await angebotHolen(p.b, f)];
+    const r = await Promise.allSettled([freigeben(p.b, a), freigeben(p.b, b)]);
+    expect((r[1] as PromiseRejectedResult).reason.message).toContain('schon eine Zahlung');
+    expect(ausTresor(p)).toHaveLength(1);
+  });
+
+  test('Dasselbe Angebot noch einmal, waehrend die Zahlung laeuft und nach ihrem Ende: Es sendet nichts und bezahlt nichts', async () => {
+    const p = knapp();
+    const a = await angebotHolen(p.b, f);
+    await freigeben(p.b, a);
+    p.w.guthaben = 1_000_000;
+    await expect(freigeben(p.b, a)).rejects.toBeInstanceOf(AngebotVeraltet);
+    await zahlungAbbrechen(p.w.u);
+    await zahlungAbbrechen(p.w.u);
+    expect(await zahlungLesen(p.w.u)).toBeNull();
+    await expect(freigeben(p.b, a)).rejects.toBeInstanceOf(AngebotVeraltet);
+    expect([ausTresor(p).length, await freigegeben(p)]).toEqual([1, null]);
+  });
+
+  test('Ein Angebot, das nicht so vorlag, gilt nicht', async () => {
+    const p = knapp();
+    const a = await angebotHolen(p.b, f);
+    for (const x of [{ ...a }, { ...a, deckung: 2 * DECKUNG }, { ...a, an: stelle('32') }]) await expect(freigeben(p.b, x)).rejects.toBeInstanceOf(AngebotVeraltet);
+    expect([p.folge, await freigegeben(p)]).toEqual([[], null]);
+  });
+
+  test.each<[string, (p: Probe) => void | Promise<void>, string]>([
+    ['ist die empfangende Person kein Mensch mehr', (p) => void p.w.menschen.delete(AN.adresse), 'empfangende Wallet ist kein'],
+    ['liegt inzwischen eine Ausgabe von Hand im Geraet', async (p) => {
+      p.w.guthaben = 10_000_000;
+      await beginnen(p.w.u, p.w.w, p.w.f);
+      p.w.guthaben = 1_000_000;
+    }, 'liegt schon'],
+  ])('Zwischen Angebot und Bestaetigung %s: Der Tresor sendet nichts', async (_, aendern, grund) => {
+    const p = knapp();
+    const a = await angebotHolen(p.b, f);
+    await aendern(p);
+    await expect(freigeben(p.b, a)).rejects.toThrow(grund);
+    expect(p.folge).toEqual([]);
+  });
+
+  test('Wechselt die Wallet nach der Bestaetigung, bezahlt die neue nicht; wechselt sie vorher, sendet auch der Tresor nichts', async () => {
+    const andere = stelle('44');
+    const p = probe();
+    p.w.menschen.add(andere.adresse);
+    const a = await angebotHolen(p.b, f);
+    p.w.w.wallet.entsperren = p.w.z.wallet.entsperren = async () => ({ privateKey: '0x' + '44'.repeat(32) });
+    await expect(freigeben(p.b, a)).rejects.toThrow('gewechselt');
+    expect([await freigegeben(p), await ausgabeLesen(p.w.u)]).toEqual([null, null]);
+    const q = knapp();
+    q.w.menschen.add(andere.adresse);
+    const x = await angebotHolen(q.b, f);
+    q.b.wallet = andere.adresse;
+    await expect(freigeben(q.b, x)).rejects.toBeInstanceOf(AngebotVeraltet);
+    expect([q.folge, await freigegeben(q)]).toEqual([[], null]);
   });
 });
 
@@ -155,6 +241,9 @@ describe('Vor dem Angebot', () => {
     await direktFreigeben(p.w);
     const z = await zahlungLesen(p.w.u);
     await p.w.u.speicher.schreiben(ZAHLUNG, JSON.stringify({ ...z, stand: 'aufgeben', ergebnis: 'abgebrochen' }), false);
+    // Was mit dem Rest nichts zu tun hat, prueft es trotzdem (Pruefung von #257).
+    await expect(angebotHolen(p.b, { ...f, an: stelle('99') })).rejects.toThrow('eigene Wallet');
+    await expect(angebotHolen(p.b, { ...f, an: stelle('32') })).rejects.toThrow('empfangende Wallet ist kein');
     const a = await angebotHolen(p.b, f);
     await freigeben(p.b, a);
     expect(await freigegeben(p)).toBe('ausgabe');
@@ -162,20 +251,100 @@ describe('Vor dem Angebot', () => {
 });
 
 describe('Nachfuellen fuers Pfand', () => {
-  test('Nur das Pfand, nur das Bestaetigte', async () => {
+  /** Der Token ist ausgegeben und abgeholt; zum Binden fehlt das Geld. */
+  async function ohnePfand(): Promise<Probe> {
     const p = probe();
+    await direktFreigeben(p.w);
+    for (let i = 0; i < 20 && (await freigegeben(p)) !== 'bezahlen'; i++) await zahlungSchritt(p.w.u, p.w.z);
     p.w.guthaben = 0;
+    expect(await zahlungSchritt(p.w.u, p.w.z)).toMatchObject({ stand: 'bezahlen', weiter: 'aufladen', pfand: PFAND });
+    return p;
+  }
+  const binden = (p: Probe) => zahlungSchritt(p.w.u, p.w.z);
+
+  test('Nur das Pfand, nur das Bestaetigte, und danach bindet der Lauf', async () => {
+    const p = await ohnePfand();
     const plan = await pfandAngebot(p.b, DECKUNG);
-    expect([plan.bedarf, plan.ausTresor?.mikro]).toEqual([pfandFuer(DECKUNG), plan.ziel]);
+    expect([plan.bedarf, plan.ausTresor?.mikro]).toEqual([PFAND, plan.ziel]);
     expect(plan.ziel).toBeLessThan(bedarfFuer(DECKUNG));
+    const [zweiter, teurer] = [await pfandAngebot(p.b, DECKUNG), await pfandAngebot(p.b, DECKUNG)];
     await nachfuellen(p.b, plan);
-    expect([p.folge, p.w.guthaben]).toEqual([[`tresor ${plan.ziel} an ${ICH}`], plan.ziel]);
-    await nachfuellen(p.b, plan); // schon da
-    expect(p.folge).toHaveLength(1);
+    expect([p.folge, p.w.guthaben, p.angestossen]).toEqual([[`tresor ${plan.ziel} an ${ICH}`], plan.ziel, [true]]);
+    await nachfuellen(p.b, zweiter); // schon da
     p.w.guthaben = 0;
     p.b.d.konto = async () => ({ art: 'frei', aktiv: false, guthaben: 20 });
+    await expect(nachfuellen(p.b, teurer)).rejects.toBeInstanceOf(AngebotVeraltet);
+    expect(p.folge).toHaveLength(1);
+    p.w.guthaben = plan.ziel;
+    expect(await binden(p)).toMatchObject({ stand: 'zugestellt' });
+  });
+
+  test('Pruefung von #257: Derselbe Plan noch einmal, zugleich oder spaeter, sendet nichts', async () => {
+    const p = await ohnePfand();
+    const plan = await pfandAngebot(p.b, DECKUNG);
+    const r = await Promise.allSettled([nachfuellen(p.b, plan), nachfuellen(p.b, plan)]);
+    expect((r[1] as PromiseRejectedResult).reason).toBeInstanceOf(AngebotVeraltet);
+    p.w.guthaben = 0;
     await expect(nachfuellen(p.b, plan)).rejects.toBeInstanceOf(AngebotVeraltet);
     expect(p.folge).toHaveLength(1);
+  });
+
+  test('Pruefung von #257: Ist das Pfand gebunden oder gibt es keine Zahlung dazu, sendet auch ein bestaetigter Plan nichts mehr', async () => {
+    const p = await ohnePfand();
+    const [plan, zweiter] = [await pfandAngebot(p.b, DECKUNG), await pfandAngebot(p.b, DECKUNG)];
+    await expect(pfandAngebot(p.b, DECKUNG + 1)).rejects.toThrow('das Pfand noch fehlt');
+    await expect(pfandAngebot({ ...p.b, wallet: stelle('44').adresse }, DECKUNG)).rejects.toThrow('das Pfand noch fehlt');
+    await nachfuellen(p.b, plan);
+    await binden(p);
+    expect(p.w.gebunden).toHaveLength(1);
+    p.w.guthaben = 0;
+    await expect(nachfuellen(p.b, zweiter)).rejects.toThrow('das Pfand noch fehlt');
+    await expect(pfandAngebot(p.b, DECKUNG)).rejects.toThrow('das Pfand noch fehlt');
+    await expect(pfandAngebot(probe().b, DECKUNG)).rejects.toThrow('das Pfand noch fehlt');
+    expect(p.folge).toHaveLength(1);
+  });
+
+  test('Auch zum Zurueckholen braucht es das Pfand; vor dem Abholen und fuer einen anderen Token im Geraet nicht', async () => {
+    const p = await ohnePfand();
+    await zahlungZurueckholen(p.w.u);
+    const plan = await pfandAngebot(p.b, DECKUNG);
+    await nachfuellen(p.b, plan);
+    expect([p.folge.length, await freigegeben(p)]).toEqual([1, 'zurueckholen']);
+    p.w.guthaben = 0;
+    p.w.u.speicher.daten.delete(SCHLUESSEL);
+    await vergessen(p.w.u, { tokenAufgeben: token(p.w).k });
+    await neu(p.w.u, 1104, 1, STELLEN, p.w.f.validatoren);
+    await expect(pfandAngebot(p.b, DECKUNG)).rejects.toThrow('das Pfand noch fehlt');
+    const frisch = probe();
+    await direktFreigeben(frisch.w);
+    await expect(pfandAngebot(frisch.b, DECKUNG)).rejects.toThrow('das Pfand noch fehlt');
+  });
+
+  test('Ist die Wallet nach der Bestaetigung eine andere, sendet es nichts', async () => {
+    const p = await ohnePfand();
+    const plan = await pfandAngebot(p.b, DECKUNG);
+    p.b.wallet = stelle('44').adresse;
+    await expect(nachfuellen(p.b, plan)).rejects.toThrow('das Pfand noch fehlt');
+    expect(p.folge).toEqual([]);
+  });
+
+  test('Bindet der Lauf, sobald das Geld da ist, und das Guthaben sinkt wieder, ist es trotzdem angekommen', async () => {
+    const p = await ohnePfand();
+    const plan = await pfandAngebot(p.b, DECKUNG);
+    const { ausTresor } = p.b;
+    p.b.ausTresor = async (t, an) => {
+      await ausTresor(t, an);
+      await binden(p);
+    };
+    await nachfuellen(p.b, plan);
+    expect([p.w.gebunden.length, p.w.guthaben < PFAND]).toEqual([1, true]);
+  });
+
+  test('Kommt das Geld nicht an, sagt es das', async () => {
+    const p = await ohnePfand();
+    p.tresor.ankunft = false;
+    await expect(nachfuellen(p.b, await pfandAngebot(p.b, DECKUNG))).rejects.toThrow('noch nicht auf der Wallet');
+    expect(p.angestossen).toEqual([]);
   });
 });
 
@@ -195,7 +364,7 @@ describe('Aufgeben', () => {
   test('Ist nichts gebunden, fragt es nicht', async () => {
     const w = zahlungsWelt();
     await direktFreigeben(w);
-    expect(await zahlungAufgeben(w.u, sagt())).toBe(true);
+    expect(await zahlungAufgeben(w.u, sagt())).toBe('erledigt');
     expect([fragen, (await zahlungLesen(w.u))?.ergebnis, await ausgabeLesen(w.u)]).toEqual([[], 'abgebrochen', null]);
   });
 
@@ -212,21 +381,25 @@ describe('Aufgeben', () => {
     await ausgegeben(w);
     w.u.speicher.daten.delete(SCHLUESSEL);
     const vorher = inhalt(w);
-    const frage = { art: 'verlust', k: token(w).k, deckung: DECKUNG, gesendet: false };
-    expect(await zahlungAufgeben(w.u, sagt(false))).toBe(false);
+    const frage = { art: 'verlust', k: token(w).k, deckung: DECKUNG, pfand: 0, gesendet: false };
+    expect(await zahlungAufgeben(w.u, sagt(false))).toBe('nein');
     expect([fragen, inhalt(w)]).toEqual([[frage], vorher]);
-    expect(await zahlungAufgeben(w.u, sagt(true))).toBe(true);
+    expect(await zahlungAufgeben(w.u, sagt(true))).toBe('erledigt');
     expect([fragen[1], (await zahlungLesen(w.u))?.ergebnis]).toEqual([frage, 'verloren']);
   });
 
-  test('Ging die Vorlage schon hinaus, sagt die Rueckfrage es', async () => {
+  test('Ging die Vorlage schon hinaus, sagt die Rueckfrage es, und auch das Pfand', async () => {
     const w = zahlungsWelt();
     await direktFreigeben(w);
     for (let i = 0; i < 20 && !w.briefe.length; i++) await zahlungSchritt(w.u, w.z);
     w.u.speicher.daten.delete(SCHLUESSEL);
     w.u.ablage.daten.delete('aequitas.quantenS.zahlung.vorlage');
-    expect(await zahlungAufgeben(w.u, sagt(false))).toBe(false);
-    expect(fragen).toEqual([{ art: 'verlust', k: token(w).k, deckung: DECKUNG, gesendet: true }]);
+    expect(await zahlungAufgeben(w.u, sagt(false))).toBe('nein');
+    const frage = { art: 'verlust', k: token(w).k, deckung: DECKUNG, pfand: PFAND, gesendet: true };
+    // Verschweigt der Knoten das Pfand, nennt die Rueckfrage es trotzdem.
+    delete token(w).pfand_inhaberin;
+    expect(await zahlungAufgeben(w.u, sagt(false))).toBe('nein');
+    expect(fragen).toEqual([frage, frage]);
   });
 
   test('Zustand der Ausgabe verloren: erst das eine, dann das andere, jedes einmal', async () => {
@@ -235,10 +408,10 @@ describe('Aufgeben', () => {
     const { k } = token(w);
     w.u.ablage.daten.clear();
     const vorher = inhalt(w);
-    expect(await zahlungAufgeben(w.u, sagt(false))).toBe(false);
-    expect(await zahlungAufgeben(w.u, sagt(true, false))).toBe(false);
+    expect(await zahlungAufgeben(w.u, sagt(false))).toBe('nein');
+    expect(await zahlungAufgeben(w.u, sagt(true, false))).toBe('nein');
     expect(inhalt(w)).toEqual(vorher);
-    expect(await zahlungAufgeben(w.u, sagt(true, true))).toBe(true);
+    expect(await zahlungAufgeben(w.u, sagt(true, true))).toBe('erledigt');
     expect(fragen.map((r) => (r.art === 'verlust' ? r.k : r.art))).toEqual(['beschaedigt', 'beschaedigt', k, 'beschaedigt', k]);
   });
 
@@ -246,19 +419,19 @@ describe('Aufgeben', () => {
     const p = probe();
     await p.w.u.speicher.schreiben(AUSGABE_ANKER, 'kaputt', false);
     await expect(angebotHolen(p.b, f)).rejects.toThrow();
-    expect(await zahlungAufgeben(p.w.u, sagt(false))).toBe(false);
+    expect(await zahlungAufgeben(p.w.u, sagt(false))).toBe('nein');
     await expect(angebotHolen(p.b, f)).rejects.toThrow();
-    expect(await zahlungAufgeben(p.w.u, sagt(true))).toBe(true);
-    expect(fragen).toEqual([{ art: 'beschaedigt' }, { art: 'beschaedigt' }]);
+    expect(await zahlungAufgeben(p.w.u, sagt(true))).toBe('erledigt');
+    expect(fragen).toEqual([{ art: 'beschaedigt', verlust: true }, { art: 'beschaedigt', verlust: true }]);
     expect((await angebotHolen(p.b, f)).deckung).toBe(DECKUNG);
   });
 
   test('Ohne Zahlung fragt es nicht und laesst eine Ausgabe von Hand liegen', async () => {
     const w = zahlungsWelt();
-    expect(await zahlungAufgeben(w.u, sagt())).toBe(true);
+    expect(await zahlungAufgeben(w.u, sagt())).toBe('erledigt');
     await beginnen(w.u, w.w, { ...w.f, stellen: STELLEN });
     const vorher = inhalt(w);
-    expect(await zahlungAufgeben(w.u, sagt())).toBe(true);
+    expect(await zahlungAufgeben(w.u, sagt())).toBe('belegt');
     expect([fragen, inhalt(w)]).toEqual([[], vorher]);
   });
 
@@ -267,18 +440,72 @@ describe('Aufgeben', () => {
     await direktFreigeben(w);
     await zahlungSchritt(w.u, w.z);
     await w.u.speicher.schreiben(ZAHLUNG, 'kaputt', false);
-    expect(await zahlungAufgeben(w.u, sagt(true))).toBe(true);
-    expect([fragen, (await zahlungLesen(w.u))?.ergebnis, await ausgabeLesen(w.u), await zustandAnzeigen(w.u), w.ausgaben.length]).toEqual([[{ art: 'beschaedigt' }], 'abgebrochen', null, null, 0]);
+    expect(await zahlungAufgeben(w.u, sagt(true))).toBe('erledigt');
+    expect([fragen, (await zahlungLesen(w.u))?.ergebnis, await ausgabeLesen(w.u), await zustandAnzeigen(w.u), w.ausgaben.length]).toEqual([[{ art: 'beschaedigt', verlust: false }], 'abgebrochen', null, null, 0]);
   });
 
-  test('Nur der Eintrag der Zahlung ist kaputt, der Token schon ausgegeben: Er kommt auf die eigene Wallet zurueck, bezahlt wird nichts', async () => {
+  test.each<[string, (w: ZWelt) => Promise<void>]>([
+    ['ist kaputt', (w) => w.u.speicher.schreiben(ZAHLUNG, 'kaputt', false)],
+    ['fehlt', (w) => w.u.speicher.loeschen(ZAHLUNG)],
+  ])('Der Eintrag der Zahlung %s, der Token ist schon ausgegeben: Er kommt auf die eigene Wallet zurueck, bezahlt wird nichts', async (_, schaden) => {
     const w = zahlungsWelt();
     await ausgegeben(w);
-    await w.u.speicher.schreiben(ZAHLUNG, 'kaputt', false);
-    expect(await zahlungAufgeben(w.u, sagt(true))).toBe(true);
+    await schaden(w);
+    expect(await zahlungAufgeben(w.u, sagt(true))).toBe('erledigt');
     expect(await zahlungLesen(w.u)).toMatchObject({ stand: 'ausgabe', zurueck: true, k: token(w).k, an: AN, deckung: DECKUNG, ausgeber: ICH });
     for (let i = 0; i < 20 && !token(w).anmeldung; i++) await zahlungSchritt(w.u, w.z);
     expect([token(w).anmeldung?.stelle, w.briefe.length, w.ausgaben.length]).toEqual([ICH, 0, 1]);
+  });
+
+  test('Pruefung von #257: Fehlt der Eintrag der Zahlung ganz, ist ihre Ausgabe keine Sackgasse: Es fragt, und danach ist alles frei', async () => {
+    const p = probe();
+    await direktFreigeben(p.w);
+    await zahlungSchritt(p.w.u, p.w.z);
+    await p.w.u.speicher.loeschen(ZAHLUNG);
+    await expect(angebotHolen(p.b, f)).rejects.toBeInstanceOf(ZahlungVerloren); // daran erkennt die Seite, dass Aufgeben hilft
+    const vorher = inhalt(p.w);
+    expect(await zahlungAufgeben(p.w.u, sagt(false))).toBe('nein');
+    expect(inhalt(p.w)).toEqual(vorher);
+    expect(await zahlungAufgeben(p.w.u, sagt(true))).toBe('erledigt');
+    expect(fragen).toEqual([{ art: 'beschaedigt', verlust: false }, { art: 'beschaedigt', verlust: false }]);
+    expect([await freigegeben(p), await zustandAnzeigen(p.w.u), p.w.ausgaben.length]).toEqual(['beendet', null, 0]);
+    expect((await angebotHolen(p.b, f)).deckung).toBe(DECKUNG);
+  });
+
+  test.each<[string, number, string]>([
+    ['ohne Bestellung im Geraet: danach ist es frei', 0, 'erledigt'],
+    ['mit ihrer Bestellung im Geraet: Die sperrt weiter, und es sagt das', 1, 'belegt'],
+  ])('Pruefung von #257: Zahlung und Ausgabe beide kaputt, %s', async (_, schritte, ergebnis) => {
+    const p = probe();
+    await direktFreigeben(p.w);
+    for (let i = 0; i < schritte; i++) await zahlungSchritt(p.w.u, p.w.z);
+    await p.w.u.speicher.schreiben(ZAHLUNG, 'kaputt', false);
+    await p.w.u.speicher.schreiben(AUSGABE_ANKER, 'kaputt', false);
+    const bestellt = await zustandAnzeigen(p.w.u);
+    expect(bestellt === null).toBe(schritte === 0);
+    expect(await zahlungAufgeben(p.w.u, sagt(true))).toBe(ergebnis);
+    expect([fragen, await zahlungLesen(p.w.u), await ausgabeLesen(p.w.u), await zustandAnzeigen(p.w.u)]).toEqual([[{ art: 'beschaedigt', verlust: true }], null, null, bestellt]);
+    if (ergebnis === 'erledigt') expect((await angebotHolen(p.b, f)).deckung).toBe(DECKUNG);
+    else await expect(angebotHolen(p.b, f)).rejects.toThrow('liegt schon');
+  });
+
+  test('Pruefung von #257: Ist nur die Ausgabe verloren und K noch unbekannt, nennt die Rueckfrage den Betrag, der verloren sein kann', async () => {
+    const w = zahlungsWelt();
+    await direktFreigeben(w);
+    w.u.ablage.daten.clear();
+    expect(await zahlungAufgeben(w.u, sagt(true))).toBe('erledigt');
+    expect([fragen, (await zahlungLesen(w.u))?.ergebnis]).toEqual([[{ art: 'beschaedigt', verlust: true, deckung: DECKUNG }], 'verloren']);
+  });
+
+  test('Laesst sich danach nur gerade nicht lesen, ob das Geraet frei ist, sagt es nicht, dass es das ist', async () => {
+    const w = zahlungsWelt();
+    const { lesen } = w.u.speicher;
+    let mal = 0;
+    w.u.speicher.lesen = async (n) => {
+      if (n === AUSGABE_ANKER && mal++) throw new Error('gesperrt');
+      return lesen(n);
+    };
+    await expect(zahlungAufgeben(w.u, sagt())).rejects.toThrow('gesperrt');
   });
 
   test('Ein unerwarteter Fehler ist keine Rueckfrage', async () => {

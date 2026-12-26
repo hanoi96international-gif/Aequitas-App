@@ -157,8 +157,10 @@ export class ZahlungVerloren extends QuantenSFehler {}
 export class VerlustBestaetigen extends QuantenSFehler {
   constructor(
     readonly k: string,
-    /** Mikro-AEQ, die verloren gehen; nach dem Binden auch das Pfand */
+    /** Mikro-AEQ, die verloren gehen: der Wert des Tokens */
     readonly deckung: number,
+    /** Mikro-AEQ Pfand, das mit ihm gebunden ist und verloren geht, wenn ihn niemand mehr einloest; 0 = noch keines */
+    readonly pfand: number,
     /** Die Vorlage ging schon hinaus: Die empfangende Person kann den Token noch einloesen. */
     readonly gesendet: boolean,
   ) {
@@ -308,43 +310,67 @@ async function auftragPruefen(u: Umgebung, f: Auftrag): Promise<Stelle> {
   return an;
 }
 
-/** Darf diese Wallet an diese Person bezahlen, und ist das Geraet frei fuer einen Token? */
-async function wegFrei(u: Umgebung, w: ZahlungWege, an: Stelle, ausgeber: string): Promise<void> {
+/** Darf diese Wallet an diese Person bezahlen? */
+async function paarPruefen(w: ZahlungWege, an: Stelle, ausgeber: string): Promise<void> {
   if (ausgeber === an.adresse) fehler('eine Zahlung an die eigene Wallet', 'eingabe');
   if ((await w.istMensch(an.adresse)) !== true) fehler('die empfangende Wallet ist kein registrierter Mensch', 'kette');
-  if ((await ausgabeLesen(u)) || (await zustandAnzeigen(u))) fehler('auf diesem Geraet liegt schon ein Token, eine Bestellung oder eine Ausgabe', 'reihenfolge');
+}
+
+/** Ist das Geraet frei fuer einen Token? Nur zu rufen, wenn keine Zahlung laeuft: Eine Ausgabe, die trotzdem zu einer gehoert, hat ihren Eintrag verloren (zahlungAbbrechen). */
+async function geraetFrei(u: Umgebung): Promise<void> {
+  const a = await ausgabeLesen(u);
+  if (a?.zu !== undefined) throw new ZahlungVerloren('der Eintrag der Zahlung zu einer Ausgabe auf diesem Geraet fehlt', 'geraet');
+  if (a || (await zustandAnzeigen(u))) fehler('auf diesem Geraet liegt schon ein Token, eine Bestellung oder eine Ausgabe', 'reihenfolge');
 }
 
 /**
- * Dieselben Pruefungen vorab, mit der gesperrten Wallet: Die Seite ruft es, bevor
- * sie der Person die Zahlung vorlegt oder dafuer Geld aus dem Tresor holt. Es
- * aendert nichts und ersetzt nichts: zahlungFreigeben prueft alles noch einmal.
+ * Dieselben Pruefungen vorab, mit der gesperrten Wallet: Der Ablauf ruft es, bevor
+ * er der Person die Zahlung vorlegt, und noch einmal, bevor dafuer Geld aus dem
+ * Tresor geht. Es aendert nichts und ersetzt nichts: zahlungFreigeben prueft alles
+ * noch einmal. Liegt noch der Rest einer aufgegebenen Zahlung da, raeumt ihn erst
+ * zahlungFreigeben weg; so lange bleibt nur offen, ob das Geraet danach frei ist.
  */
 export function zahlungVorpruefen(u: Umgebung, w: ZahlungWege, f: Auftrag & { ausgeber: string }): Promise<void> {
   return nacheinander(async () => {
     const an = await auftragPruefen(u, f);
     if ((await w.istMensch(f.ausgeber)) !== true) fehler('die Wallet ist kein registrierter Mensch', 'kette');
-    // Den Rest einer aufgegebenen Zahlung raeumt erst zahlungFreigeben weg.
-    if ((await zahlungLesen(u))?.stand !== 'aufgeben') await wegFrei(u, w, an, f.ausgeber.toLowerCase());
+    await paarPruefen(w, an, f.ausgeber.toLowerCase());
+    if ((await zahlungLesen(u))?.stand !== 'aufgeben') await geraetFrei(u);
   });
 }
 
 /**
- * Die Freigabe der Person: genau diesen Betrag an genau diese Person. Prueft
+ * Wartet die Zahlung dieser Wallet ueber diesen Betrag noch auf ihr Pfand? Fragt
+ * die Kette. Es laeuft in der Reihe der Schritte: Bindet gerade einer, ist er
+ * danach fertig.
+ */
+export function pfandFehlt(u: Umgebung, f: { deckung: number; ausgeber: string }): Promise<boolean> {
+  return nacheinander(async () => {
+    const z = await zahlungLesen(u);
+    if (!z || (z.stand !== 'bezahlen' && z.stand !== 'zurueckholen') || z.deckung !== f.deckung || z.ausgeber !== f.ausgeber.toLowerCase()) return false;
+    return (await inhaberinLesen(u))?.k === z.k && (await pfandOffen(u, z)) !== null;
+  });
+}
+
+/**
+ * Die Freigabe der Person: genau diesen Betrag an genau diese Person, von genau
+ * dieser Wallet (`ausgeber`; ist gerade eine andere offen, wirft es). Prueft
  * alles, was sich vorher pruefen laesst (dazu beginnen in
  * lib/quantenSDienstAusgabe.ts: Guthaben, eigene Wallet, Validatoren), und
  * sichert die Zahlung. Wirft es oder endet die App dabei, ist nichts
  * freigegeben: Bis alles geprueft ist, steht die Zahlung als `aufgeben` da, und
  * der naechste Schritt raeumt nur auf.
  */
-export function zahlungFreigeben(u: Umgebung, w: ZahlungWege, f: Auftrag): Promise<Zahlung> {
+export function zahlungFreigeben(u: Umgebung, w: ZahlungWege, f: Auftrag & { ausgeber: string }): Promise<Zahlung> {
   return nacheinander(async () => {
     const an = await auftragPruefen(u, f);
     const alt = await zahlungLesen(u);
     if (alt?.stand === 'aufgeben') await aufgeben(u, alt);
     const s = schluesselAus((await w.wallet.entsperren()).privateKey);
     const ausgeber = adresseVon(s);
-    await wegFrei(u, w, an, ausgeber);
+    if (ausgeber !== f.ausgeber.toLowerCase()) fehler('die Wallet hat seit der Bestaetigung gewechselt', 'reihenfolge');
+    await paarPruefen(w, an, ausgeber);
+    await geraetFrei(u);
     const id = u.zufall(16);
     if (!(id instanceof Uint8Array) || id.length !== 16) fehler('Zufall', 'geraet');
     const z: Zahlung = { stand: 'aufgeben', id: ethers.hexlify(id).slice(2), an, deckung: f.deckung, ausgeber, zeit: jetztSek(u), knoten: await knotenZeit(u), versuche: 0, ergebnis: 'abgebrochen' };
@@ -441,13 +467,20 @@ export function zahlungSchritt(u: Umgebung, w: ZahlungWege): Promise<ZahlungSchr
   });
 }
 
-/** Merkmal der Bestellung, K und Validatoren der Ausgabe in der Zahlung sichern, bevor es weitergeht. */
+/** Was die Zahlung aus ihrer Ausgabe braucht, um ohne sie weiterzukommen: das Merkmal der Bestellung, K und mit K die Validatoren. */
+const ausgabeAngaben = (a: AusgabeZustand): Pick<Zahlung, 'bestellung' | 'k' | 'validatoren'> => ({
+  bestellung: bestellungMerkmal(a.bestellung?.basen_verschluesselt?.map(basenHash)),
+  k: a.k,
+  validatoren: a.k === undefined ? undefined : a.validatoren.map(({ adresse, api }) => ({ adresse, api })),
+});
+
+/** Diese Angaben in der Zahlung sichern, bevor es weitergeht. */
 async function ausgabeMerken(u: Umgebung, z: Zahlung, a: AusgabeZustand): Promise<Zahlung> {
-  const bestellung = bestellungMerkmal(a.bestellung?.basen_verschluesselt?.map(basenHash)) ?? z.bestellung;
-  if (bestellung === z.bestellung && a.k === z.k && z.ende === undefined) return z;
-  const validatoren = a.k === undefined ? undefined : a.validatoren.map(({ adresse, api }) => ({ adresse, api }));
+  const neu = ausgabeAngaben(a);
+  neu.bestellung ??= z.bestellung;
+  if (neu.bestellung === z.bestellung && neu.k === z.k && z.ende === undefined) return z;
   // Ist K neu, ist noch nichts eingereicht: Reicht der Platz nicht, laesst sich die Zahlung noch abbrechen.
-  return schreiben(u, { ...z, bestellung, k: a.k, validatoren, ende: undefined }, a.k === z.k ? 0 : ZAHLUNG_RESERVE);
+  return schreiben(u, { ...z, ...neu, ende: undefined }, neu.k === z.k ? 0 : ZAHLUNG_RESERVE);
 }
 
 /** Soll fuer diese Zahlung nichts mehr eingereicht werden? Dann das Ergebnis, mit dem sie endet, sonst null. */
@@ -522,16 +555,23 @@ async function tokenDa(u: Umgebung, z: Zahlung): Promise<ZahlungSchritt> {
   return { stand: neu.stand, weiter: 'sofort', k: z.k };
 }
 
+/** Das Pfand, das die Kette vor der Bindung des Tokens im Geraet noch nimmt; null = keines (mehr). */
+async function pfandOffen(u: Umgebung, z: Zahlung): Promise<number | null> {
+  const p = await pfandVorBindung(u);
+  if (!p.noetig) return null;
+  if (p.betrag !== pfandFuer(z.deckung)) fehler('die Kette verlangt ein anderes Pfand als freigegeben', 'pruefung');
+  return p.betrag;
+}
+
 /** Binden (mit Pfand der eigenen Wallet), Stelle b waehlen und die Vorlage sichern; ein ZahlungSchritt, wenn fuer das Pfand Guthaben oder noch der Block fehlt. */
 async function vorlegen(u: Umgebung, w: ZahlungWege, z: Zahlung, b: 0 | 1): Promise<Vorlage | ZahlungSchritt> {
   let pfand: Parameters<typeof einloesen>[3];
-  const p = await pfandVorBindung(u);
-  if (p.noetig) {
-    if (p.betrag !== pfandFuer(z.deckung)) fehler('die Kette verlangt ein anderes Pfand als freigegeben', 'pruefung');
+  const betrag = await pfandOffen(u, z);
+  if (betrag !== null) {
     const da = await w.kontostand(z.ausgeber);
-    if (!Number.isSafeInteger(da) || da < p.betrag) return { stand: z.stand, weiter: 'aufladen', k: z.k, pfand: p.betrag };
+    if (!Number.isSafeInteger(da) || da < betrag) return { stand: z.stand, weiter: 'aufladen', k: z.k, pfand: betrag };
     const s = await schluesselVon(w, z.ausgeber);
-    pfand = { betrag: p.betrag, geber: { adresse: z.ausgeber, unterschreiben: async (m) => unterschreiben(s, m) } };
+    pfand = { betrag, geber: { adresse: z.ausgeber, unterschreiben: async (m) => unterschreiben(s, m) } };
   }
   try {
     return await vorlageSichern(u, z, await einloesen(u, b, undefined, pfand, BINDEN_WARTEN_MS));
@@ -810,12 +850,14 @@ interface AbbruchOption {
  *   wenn er beendet ist: Dann endet die Zahlung mit ihren Schritten von allein und
  *   mit dem richtigen Ergebnis. Ohne die Option wirft es VerlustBestaetigen mit
  *   allem, was die Rueckfrage braucht.
- * - { verlorenAufraeumen: true }: Beschaedigt ist der Zustand der Zahlung selbst
- *   (ZahlungVerloren). Gibt es ihre Ausgabe noch, bricht es die Zahlung daran ab
- *   oder laesst sie den Token zurueckholen (ausAusgabe); ein Token, der schon im
- *   Geraet liegt, bleibt dort. Oder beschaedigt ist der Zustand einer Ausgabe
- *   (AusgabeVerloren), auch ohne Zahlung: Dann sperrte sie jede neue. Kennt die
- *   Zahlung ihrer Ausgabe dabei schon ein K, kann sie eingereicht sein. Hat das
+ * - { verlorenAufraeumen: true }: Der Eintrag der Zahlung ist beschaedigt oder
+ *   fehlt, obwohl ihre Ausgabe noch da ist (ZahlungVerloren). Dann bricht es die
+ *   Zahlung an der Ausgabe ab oder laesst sie den Token zurueckholen (ausAusgabe).
+ *   Oder beschaedigt ist der Zustand einer Ausgabe (AusgabeVerloren), auch ohne
+ *   Zahlung: Dann sperrte sie jede neue. Ist beides beschaedigt, geht beides weg.
+ *   Eine Bestellung oder ein Token im Geraet bleibt dabei und sperrt weiter, denn
+ *   die Zahlung dazu kennt niemand mehr (nochBelegt sagt es). Kennt die Zahlung
+ *   einer beschaedigten Ausgabe schon ein K, kann sie eingereicht sein. Hat das
  *   Geraet noch alles, um den Token abzuholen, wirft es, bis sie sicher in keinen
  *   Block mehr kommt und der Knoten den Token ueber ENDE_PRUEFEN Sekunden hinweg
  *   nicht kennt: Der erste Aufruf danach beginnt die Frist, einer nach ihr raeumt
@@ -825,17 +867,18 @@ interface AbbruchOption {
  */
 export function zahlungAbbrechen(u: Umgebung, opt?: AbbruchOption): Promise<void> {
   return nacheinander(async () => {
-    let z: Zahlung | null;
+    let z: Zahlung | null = null;
     try {
       z = await zahlungLesen(u);
     } catch (e) {
       if (opt?.verlorenAufraeumen !== true || !(e instanceof ZahlungVerloren)) throw e;
-      z = await ausAusgabe(u);
+    }
+    if (!z) {
+      z = await ausAusgabe(u, opt);
       if (!z) return u.speicher.loeschen(ZAHLUNG);
       await schreiben(u, z);
       if (z.k !== undefined) return; // vielleicht eingereicht: Der naechste Schritt holt den Token zurueck
     }
-    if (!z) return ausgabeAufraeumen(u, opt);
     if (z.stand === 'beendet') return u.speicher.loeschen(ZAHLUNG);
     if (z.stand !== 'aufgeben') {
       const { ergebnis, k } = await abbruch(u, z, opt);
@@ -852,31 +895,70 @@ export function zahlungAbbrechen(u: Umgebung, opt?: AbbruchOption): Promise<void
 }
 
 /**
- * Der Eintrag der Zahlung ist beschaedigt, ihre Ausgabe aber lesbar: die Zahlung
- * daraus, als eine, die die Person nicht mehr will. Ihre Schritte raeumen die
- * Ausgabe dann weg oder holen den Token zurueck; sonst bliebe er liegen, und die
- * Ausgabe sperrte jede neue. null: Es gibt keine Ausgabe einer Zahlung.
+ * Es gibt keinen lesbaren Eintrag einer Zahlung, aber vielleicht noch ihre Ausgabe:
+ * die Zahlung daraus, als eine, die die Person nicht mehr will. Ihre Schritte
+ * raeumen die Ausgabe dann weg oder holen den Token zurueck; sonst bliebe er
+ * liegen, und die Ausgabe sperrte jede neue. Als Zeit der Freigabe gilt die der
+ * Ausgabe, denn daran haengt, wann sie sicher in keinen Block mehr kommt (abbruch);
+ * kennt sie noch keine, ist sie nicht eingereicht, und es gilt jetzt.
+ * null: Es gibt keine Ausgabe einer Zahlung. Eine von Hand bleibt, eine, die nicht
+ * lesbar ist, geht weg. Aendert etwas nur mit { verlorenAufraeumen: true }, sonst
+ * wirft es ZahlungVerloren oder AusgabeVerloren.
  */
-async function ausAusgabe(u: Umgebung): Promise<Zahlung | null> {
-  let a: AusgabeZustand | null = null;
+async function ausAusgabe(u: Umgebung, opt?: AbbruchOption): Promise<Zahlung | null> {
+  let a: AusgabeZustand | null;
   try {
     a = await ausgabeLesen(u);
   } catch (e) {
-    if (!(e instanceof AusgabeVerloren)) throw e;
-  }
-  if (!a || a.zu === undefined || !ID.test(a.zu)) return null;
-  const { deckung, ausgeber, k, validatoren } = a;
-  return { stand: 'ausgabe', id: a.zu, an: a.stellen[0], deckung, ausgeber, zeit: 0, knoten: 0, versuche: VERSUCHE_MAX, zurueck: true, ...(k === undefined ? {} : { k, validatoren: validatoren.map(({ adresse, api }) => ({ adresse, api })) }) };
-}
-
-/** Ohne Zahlung: Eine Ausgabe, deren Zustand verloren ist, sperrt jede neue. Mit { verlorenAufraeumen: true } geht sie weg, sonst wirft es AusgabeVerloren. */
-async function ausgabeAufraeumen(u: Umgebung, opt?: AbbruchOption): Promise<void> {
-  try {
-    await ausgabeLesen(u);
-  } catch (e) {
     if (opt?.verlorenAufraeumen !== true || !(e instanceof AusgabeVerloren)) throw e;
     await abbrechen(u, { verlorenAufraeumen: true });
+    return null;
   }
+  if (!a || a.zu === undefined || !ID.test(a.zu)) return null;
+  if (opt?.verlorenAufraeumen !== true) throw new ZahlungVerloren('der Eintrag der Zahlung zu einer Ausgabe auf diesem Geraet fehlt', 'geraet');
+  const zeit = a.zeit ?? jetztSek(u);
+  return { stand: 'ausgabe', id: a.zu, an: a.stellen[0], deckung: a.deckung, ausgeber: a.ausgeber, zeit, knoten: zeit, versuche: VERSUCHE_MAX, zurueck: true, ...ausgabeAngaben(a) };
+}
+
+/**
+ * Was steht auf dem Spiel, wenn zahlungAbbrechen mit { verlorenAufraeumen: true }
+ * beschaedigte Daten wegraeumt? Fuer die Rueckfrage davor. verlust: Danach kann
+ * ein Token verloren sein, dessen K niemand mehr kennt, mit Wert (deckung in
+ * Mikro-AEQ, wenn bekannt) und Pfand. false: Es endet ohne Verlust oder holt den
+ * Token zurueck, oder es folgt noch die Rueckfrage zu VerlustBestaetigen mit K.
+ */
+export async function schadenAnsehen(u: Umgebung): Promise<{ verlust: boolean; deckung?: number }> {
+  try {
+    if ((await ausgabeLesen(u))?.zu !== undefined) return { verlust: false };
+  } catch (e) {
+    if (!(e instanceof AusgabeVerloren)) throw e;
+  }
+  try {
+    const z = await zahlungLesen(u);
+    if (z) return z.k === undefined ? { verlust: true, deckung: z.deckung } : { verlust: false };
+  } catch (e) {
+    if (!(e instanceof ZahlungVerloren)) throw e;
+  }
+  return { verlust: true };
+}
+
+/**
+ * Sperrt etwas im Geraet jede neue Zahlung, das nicht von allein weggeht: eine
+ * Bestellung, ein Token oder eine Ausgabe, die zu keiner Zahlung (mehr) gehoert,
+ * auch eine, die nicht lesbar ist? Daran kommt die Person nur auf der Token-Seite.
+ */
+export function nochBelegt(u: Umgebung): Promise<boolean> {
+  return nacheinander(async () => {
+    const z = await zahlungLesen(u);
+    if (z && z.stand !== 'beendet') return false; // Ihre Schritte raeumen auf.
+    try {
+      await geraetFrei(u);
+      return false;
+    } catch (e) {
+      if (e instanceof QuantenSFehler) return true;
+      throw e;
+    }
+  });
 }
 
 /** Darf diese Zahlung enden, und mit welchem Ergebnis? Sonst wirft es. */
@@ -915,7 +997,11 @@ async function abbruch(u: Umgebung, z: Zahlung, opt?: AbbruchOption): Promise<{ 
   if (opt?.tokenAufgeben !== undefined && opt.tokenAufgeben !== k) fehler('das ist nicht der Token dieser Zahlung', 'eingabe');
   const unterschrieben = (z.stand === 'zugestellt' || z.stand === 'zurueckholen') && (await vorlageDa(u, z, st?.inhaber)) !== null;
   if (unterschrieben || (await verwendbar(u, z, a !== null))) fehler('der Token dieser Zahlung laesst sich noch verwenden', 'reihenfolge');
-  if (opt?.tokenAufgeben === undefined) throw new VerlustBestaetigen(k, z.deckung, !!z.gesendet);
+  if (opt?.tokenAufgeben === undefined) {
+    // Nennt der Knoten zu einem gebundenen Token kein Pfand, gilt das volle: lieber zu viel gesagt als zu wenig.
+    const pfand = st?.gebunden !== true ? 0 : ganz(st.pfand_inhaberin) ? st.pfand_inhaberin : pfandFuer(z.deckung);
+    throw new VerlustBestaetigen(k, z.deckung, pfand, !!z.gesendet);
+  }
   return { ergebnis: 'verloren', k };
 }
 

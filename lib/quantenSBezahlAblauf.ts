@@ -9,15 +9,18 @@
 //   zahlungAufgeben  bricht eine Zahlung ab, die nicht mehr weitergeht, mit den
 //                    Rueckfragen, die zahlungAbbrechen verlangt (Nr. 222).
 //
-// AUS DEM TRESOR geht nur, was die Person gesehen hat: Vor jedem Senden plant es
-// neu. Reicht das Guthaben inzwischen (etwa weil ein Senden mit unklarem Ausgang
-// doch gebucht ist), sendet es nichts; braucht es mehr als bestaetigt, wirft es
-// AngebotVeraltet, und die Seite legt ein neues vor.
+// AUS DEM TRESOR geht nur, was die Person gesehen hat, und zu jeder Bestaetigung
+// hoechstens einmal: Ein Angebot gilt fuer genau einen Aufruf, und die Aufrufe
+// laufen nacheinander. Vor jedem Senden plant es neu und prueft noch einmal, ob
+// die Zahlung gehen kann und das Geld noch braucht. Reicht das Guthaben
+// inzwischen (etwa weil ein Senden mit unklarem Ausgang doch gebucht ist), sendet
+// es nichts; braucht es mehr als bestaetigt, wirft es AngebotVeraltet, und die
+// Seite legt ein neues vor.
 import { QuantenSFehler } from './quantenS';
 import { AusgabeVerloren } from './quantenSDienstAusgabe';
 import { deckungAbwarten, deckungPlanen, pfandFuer, pfandPlanen, type DeckungPlan, type DeckungWege } from './quantenSDeckung';
 import type { Umgebung } from './quantenSInhaberin';
-import { VerlustBestaetigen, ZahlungVerloren, zahlungAbbrechen, zahlungFreigeben, zahlungVorpruefen, type Auftrag, type ZahlungWege } from './quantenSZahlung';
+import { VerlustBestaetigen, ZahlungVerloren, nochBelegt, pfandFehlt, schadenAnsehen, zahlungAbbrechen, zahlungFreigeben, zahlungVorpruefen, type Auftrag, type ZahlungWege } from './quantenSZahlung';
 
 export interface BezahlWege {
   u: Umgebung;
@@ -29,6 +32,8 @@ export interface BezahlWege {
   entsperren: () => Promise<void>;
   /** Sendet aus dem Tresor an die Wallet (hooks/use-tresor-senden.ts). Wirft nur, wenn sicher nichts gesendet ist; ist der Ausgang unklar, endet es ohne Fehler. */
   ausTresor: (t: NonNullable<DeckungPlan['ausTresor']>, wallet: string) => Promise<void>;
+  /** Stoesst den Lauf im Hintergrund an (contexts/QuantengeldContext.tsx): Erst jetzt gibt es fuer ihn etwas zu tun. */
+  anstossen: () => void;
 }
 
 export interface Angebot extends Auftrag {
@@ -37,65 +42,122 @@ export interface Angebot extends Auftrag {
   plan: DeckungPlan;
 }
 
-/** Es braucht mehr oder etwas anderes aus dem Tresor, als die Person bestaetigt hat. Gesendet ist nichts. */
+/** Das Angebot gilt nicht (mehr): Es braucht mehr oder etwas anderes aus dem Tresor, als die Person bestaetigt hat, die Wallet ist eine andere, oder es ist schon verwendet. Gesendet ist nichts. */
 export class AngebotVeraltet extends QuantenSFehler {
   constructor() {
-    super('Guthaben oder Gebuehr haben sich geaendert', 'kette');
+    super('das Angebot gilt nicht mehr, es braucht eine neue Bestaetigung', 'kette');
   }
+}
+
+/** Was der Person vorliegt und noch nicht verwendet ist. Eine Kopie oder ein selbst gebautes Angebot steht nicht darin und gilt nicht. */
+const offen = new WeakSet<object>();
+function vorlegen<T extends object>(angebot: T): T {
+  offen.add(angebot);
+  return angebot;
+}
+/** Eine Bestaetigung gilt fuer genau einen Aufruf, auch wenn der scheitert. */
+function verwenden(angebot: object): void {
+  if (!offen.delete(angebot)) throw new AngebotVeraltet();
+}
+
+let reihe: Promise<unknown> = Promise.resolve();
+/** Freigeben und Nachfuellen laufen nacheinander; ein Fehler haelt den naechsten Aufruf nicht auf. */
+function nacheinander<T>(f: () => Promise<T>): Promise<T> {
+  const lauf = reihe.then(f, f);
+  reihe = lauf.catch(() => undefined);
+  return lauf;
 }
 
 export async function angebotHolen(b: BezahlWege, { an, deckung }: Auftrag): Promise<Angebot> {
   await zahlungVorpruefen(b.u, b.w, { an, deckung, ausgeber: b.wallet });
-  return { an, deckung, pfand: pfandFuer(deckung), plan: await deckungPlanen(b.d, b.wallet, deckung) };
+  return vorlegen({ an, deckung, pfand: pfandFuer(deckung), plan: await deckungPlanen(b.d, b.wallet, deckung) });
 }
 
-/** Der Plan fuer das Pfand allein: Der Token ist schon ausgegeben. */
-export const pfandAngebot = (b: BezahlWege, deckung: number): Promise<DeckungPlan> => pfandPlanen(b.d, b.wallet, deckung);
+/** Der Plan fuer das Pfand allein: Der Token der laufenden Zahlung ist schon ausgegeben und noch nicht gebunden. */
+export async function pfandAngebot(b: BezahlWege, deckung: number): Promise<DeckungPlan> {
+  await pfandNoetig(b, deckung);
+  return vorlegen(await pfandPlanen(b.d, b.wallet, deckung));
+}
 
-async function auffuellen(b: BezahlWege, bestaetigt: DeckungPlan, neu: DeckungPlan): Promise<void> {
+async function pfandNoetig(b: BezahlWege, deckung: number): Promise<void> {
+  if (!(await pfandFehlt(b.u, { deckung, ausgeber: b.wallet }))) throw new QuantenSFehler('es gibt keine Zahlung, der das Pfand noch fehlt', 'reihenfolge');
+}
+
+/**
+ * Holt, was nach dem neuen Plan fehlt, und wartet darauf. unnoetig: Braucht die
+ * Zahlung es inzwischen nicht mehr (der Lauf hat gebunden, bevor es hier zu sehen
+ * war), ist nichts mehr abzuwarten.
+ * GRENZE: Verglichen wird die Gebuehr, wie sie aus der Auskunft des Knotens folgt.
+ * Die Ueberweisung selbst traegt keine Obergrenze dafuer; zoege die Kette mehr ab,
+ * koennte die App es nicht verhindern.
+ */
+async function auffuellen(b: BezahlWege, bestaetigt: DeckungPlan, neu: DeckungPlan, unnoetig?: () => Promise<boolean>): Promise<void> {
+  if (neu.ausgeber !== bestaetigt.ausgeber) throw new AngebotVeraltet();
   const t = neu.ausTresor;
   if (!t) return;
   const max = bestaetigt.ausTresor;
   if (!max || max.von !== t.von || t.mikro > max.mikro || t.gebuehr > max.gebuehr) throw new AngebotVeraltet();
   await b.ausTresor(t, neu.ausgeber);
-  if (!(await deckungAbwarten(b.d, neu, b.u.warten))) throw new QuantenSFehler('das Geld aus dem Tresor ist noch nicht auf der Wallet angekommen', 'netz');
+  if (!(await deckungAbwarten(b.d, neu, b.u.warten)) && !(await unnoetig?.())) throw new QuantenSFehler('das Geld aus dem Tresor ist noch nicht auf der Wallet angekommen', 'netz');
 }
 
 /** Nach der Bestaetigung der Person. Danach laeuft die Zahlung von allein; scheitert etwas davor, ist nichts freigegeben. */
-export async function freigeben(b: BezahlWege, a: Angebot): Promise<void> {
-  // Erst das Geld: Die Abfrage des Tresors sperrt die Wallet wieder.
-  await auffuellen(b, a.plan, await deckungPlanen(b.d, b.wallet, a.deckung));
-  await b.entsperren();
-  await zahlungFreigeben(b.u, b.w, { an: a.an, deckung: a.deckung });
+export function freigeben(b: BezahlWege, a: Angebot): Promise<void> {
+  return nacheinander(async () => {
+    verwenden(a);
+    const f = { an: a.an, deckung: a.deckung, ausgeber: a.plan.ausgeber };
+    const neu = await deckungPlanen(b.d, b.wallet, a.deckung);
+    await zahlungVorpruefen(b.u, b.w, f);
+    // Erst das Geld: Die Abfrage des Tresors sperrt die Wallet wieder.
+    await auffuellen(b, a.plan, neu);
+    await b.entsperren();
+    await zahlungFreigeben(b.u, b.w, f);
+    b.anstossen(); // entsperren stiess ihn an, als die Zahlung noch nicht eingetragen war
+  });
 }
 
-export async function nachfuellen(b: BezahlWege, bestaetigt: DeckungPlan): Promise<void> {
-  await auffuellen(b, bestaetigt, await pfandPlanen(b.d, b.wallet, bestaetigt.deckung));
+/** Nach der Bestaetigung eines pfandAngebot: das fehlende Geld aus dem Tresor holen. Binden tut danach der Lauf. */
+export function nachfuellen(b: BezahlWege, bestaetigt: DeckungPlan): Promise<void> {
+  return nacheinander(async () => {
+    verwenden(bestaetigt);
+    const { deckung } = bestaetigt;
+    const neu = await pfandPlanen(b.d, b.wallet, deckung);
+    await pfandNoetig(b, deckung);
+    await auffuellen(b, bestaetigt, neu, async () => !(await pfandFehlt(b.u, { deckung, ausgeber: neu.ausgeber })));
+    b.anstossen();
+  });
 }
 
 export type Rueckfrage =
-  /** Gesicherte Daten sind beschaedigt; aufraeumen? */
-  | { art: 'beschaedigt' }
-  /** Der Token ist nicht mehr zu verwenden; seinen Wert aufgeben? gesendet: Die empfangende Person kann ihn vielleicht noch einloesen. */
-  | { art: 'verlust'; k: string; deckung: number; gesendet: boolean };
+  /** Gesicherte Daten sind beschaedigt; aufraeumen? verlust: Danach kann Geld verloren sein, ohne dass die App den Token nennen kann; deckung: sein Wert in Mikro-AEQ, wenn bekannt, dazu kommt sein Pfand (schadenAnsehen). */
+  | { art: 'beschaedigt'; verlust: boolean; deckung?: number }
+  /** Der Token ist nicht mehr zu verwenden; seinen Wert aufgeben? pfand: Mikro-AEQ, die mit ihm gebunden sind (0 = keine). gesendet: Die empfangende Person kann ihn vielleicht noch einloesen, dann kommt das Pfand zurueck. */
+  | { art: 'verlust'; k: string; deckung: number; pfand: number; gesendet: boolean };
+
+/**
+ * nein: Die Person will nicht, und es ist nichts geaendert. erledigt: Fuer die
+ * Zahlung ist nichts mehr zu tun; holt sie noch einen Token zurueck, macht das der
+ * Lauf. belegt: Sie ist weg, aber im Geraet liegt noch etwas, das jede neue sperrt
+ * (nochBelegt); damit kommt die Person nur auf der Token-Seite weiter.
+ */
+export type Aufgegeben = 'nein' | 'erledigt' | 'belegt';
 
 /**
  * Die Zahlung aufgeben. Jede Rueckfrage stellt es hoechstens einmal und nur, wenn
- * es ohne sie nicht weitergeht. false: Die Person will nicht, und es ist nichts
- * geaendert. Laesst sich der Token noch verwenden, wirft es.
+ * es ohne sie nicht weitergeht. Laesst sich der Token noch verwenden, wirft es.
  */
-export async function zahlungAufgeben(u: Umgebung, fragen: (r: Rueckfrage) => Promise<boolean>): Promise<boolean> {
+export async function zahlungAufgeben(u: Umgebung, fragen: (r: Rueckfrage) => Promise<boolean>): Promise<Aufgegeben> {
   const opt: { verlorenAufraeumen?: boolean; tokenAufgeben?: string } = {};
   for (;;) {
     try {
       await zahlungAbbrechen(u, opt);
-      return true;
+      return (await nochBelegt(u)) ? 'belegt' : 'erledigt';
     } catch (e) {
       if (!opt.verlorenAufraeumen && (e instanceof ZahlungVerloren || e instanceof AusgabeVerloren)) {
-        if (!(await fragen({ art: 'beschaedigt' }))) return false;
+        if (!(await fragen({ art: 'beschaedigt', ...(await schadenAnsehen(u)) }))) return 'nein';
         opt.verlorenAufraeumen = true;
       } else if (opt.tokenAufgeben === undefined && e instanceof VerlustBestaetigen) {
-        if (!(await fragen({ art: 'verlust', k: e.k, deckung: e.deckung, gesendet: e.gesendet }))) return false;
+        if (!(await fragen({ art: 'verlust', k: e.k, deckung: e.deckung, pfand: e.pfand, gesendet: e.gesendet }))) return 'nein';
         opt.tokenAufgeben = e.k;
       } else throw e;
     }

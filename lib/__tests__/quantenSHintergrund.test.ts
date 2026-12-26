@@ -13,7 +13,7 @@ import { HINTERGRUND_LEER, KURZ_MS, LANG_MS, hintergrundGedaechtnis, hintergrund
 import { SCHLUESSEL, type Umgebung } from '../quantenSInhaberin';
 import { ZAHLUNG, ZAHLUNG_VORLAGE, brauchtSchluessel, mitGemerktemSchluessel, zahlungFreigeben, zahlungLesen, zahlungSchritt, type ZahlungWege } from '../quantenSZahlung';
 import { API, AUSGEBER, DECKUNG, JETZT, type Merkspeicher } from './hilfe/dienstWelt';
-import { AN, EMPFAENGERIN, PFAND, token, urteilen, zahlungsWelt, type ZWelt } from './hilfe/zahlungsWelt';
+import { AUFTRAG, EMPFAENGERIN, PFAND, token, urteilen, zahlungsWelt, type ZWelt } from './hilfe/zahlungsWelt';
 
 interface Geraet {
   u: Umgebung & { ablage: Merkspeicher };
@@ -116,7 +116,7 @@ test('Einmal freigegeben: Beide Geraete bringen die Zahlung von allein zu Ende, 
   b.start();
   await vergehen(w, 60);
   expect([a.stand, b.stand, w.ausgaben.length]).toEqual([HINTERGRUND_LEER, HINTERGRUND_LEER, 0]);
-  await zahlungFreigeben(a.m.u, a.wege, { an: AN, deckung: DECKUNG });
+  await zahlungFreigeben(a.m.u, a.wege, AUFTRAG);
   a.lauf!.anstossen();
   await vergehen(w, 600);
   // Gleich vorlaeufig, nach ENDE_PRUEFEN endgueltig (lib/quantenSEmpfang.ts).
@@ -134,7 +134,7 @@ test('Nach einem Neustart in jedem Schritt: Der Lauf fragt nicht nach dem Schlue
   for (let s = 0; ; s++) {
     const w = kette();
     const a = zahlende(w);
-    await zahlungFreigeben(w.u, w.z, { an: AN, deckung: DECKUNG });
+    await zahlungFreigeben(w.u, w.z, AUFTRAG);
     for (let i = 0; i < s; i++) {
       const { weiter } = await zahlungSchritt(w.u, w.z);
       if (weiter === 'warten') jest.setSystemTime(Date.now() + 90_000);
@@ -164,7 +164,7 @@ test('Nach einem Neustart in jedem Schritt: Der Lauf fragt nicht nach dem Schlue
 test('Die Wallet ist gesperrt: Nichts geht hinaus, nichts wird Fehler; entsperrt geht es weiter', async () => {
   const w = kette();
   const [a, b] = [zahlende(w), empfangende(w)];
-  await zahlungFreigeben(w.u, w.z, { an: AN, deckung: DECKUNG });
+  await zahlungFreigeben(w.u, w.z, AUFTRAG);
   b.gesperrt = true;
   a.start();
   b.start();
@@ -181,7 +181,7 @@ test('Hinter dem Knoten liegt ein falscher: Der Empfang scheitert, die eigene Za
   const a = zahlende(w);
   const { fetchFn } = a.u;
   a.u.fetchFn = ((url: string, init?: RequestInit) => (url.startsWith(`${API}/briefkasten/abholen`) ? Promise.resolve({ ok: true, status: 200, text: async () => '[]' } as Response) : fetchFn(url, init))) as unknown as typeof fetch;
-  await zahlungFreigeben(w.u, w.z, { an: AN, deckung: DECKUNG });
+  await zahlungFreigeben(w.u, w.z, AUFTRAG);
   a.start();
   await vergehen(w, 900);
   expect([a.stand.zahlung?.weiter, Object.keys(a.stand.fehler), w.gebunden.length]).toEqual(['spaeter', ['empfang'], 1]);
@@ -190,7 +190,7 @@ test('Hinter dem Knoten liegt ein falscher: Der Empfang scheitert, die eigene Za
 test('Die eigene Zahlung ist nicht lesbar: Der Lauf meldet es, und das Empfangen geht weiter', async () => {
   const w = kette();
   const [a, b] = [zahlende(w), empfangende(w)];
-  await zahlungFreigeben(w.u, w.z, { an: AN, deckung: DECKUNG });
+  await zahlungFreigeben(w.u, w.z, AUFTRAG);
   await b.u.speicher.schreiben(ZAHLUNG, '{"beschaedigt":', true);
   a.start();
   b.start();
@@ -202,7 +202,7 @@ test('Die eigene Zahlung ist nicht lesbar: Der Lauf meldet es, und das Empfangen
 describe('Pruefung von #256', () => {
   /** Eine Zahlung, deren Vorlage auf dem Weg ist, und noch nicht eingeloest. */
   async function zugestellt(w: ZWelt): Promise<void> {
-    await zahlungFreigeben(w.u, w.z, { an: AN, deckung: DECKUNG });
+    await zahlungFreigeben(w.u, w.z, AUFTRAG);
     while ((await zahlungLesen(w.u))!.stand !== 'zugestellt') if ((await zahlungSchritt(w.u, w.z)).weiter === 'warten') jest.setSystemTime(Date.now() + 90_000);
   }
 
@@ -216,7 +216,7 @@ describe('Pruefung von #256', () => {
       if (halten && url.endsWith('/quanten-w/validator/schluessel')) await new Promise<void>((r) => (frei = r));
       return fetchFn(url, init);
     }) as unknown as typeof fetch;
-    await zahlungFreigeben(w.u, w.z, { an: AN, deckung: DECKUNG });
+    await zahlungFreigeben(w.u, w.z, AUFTRAG);
     a.start();
     await vergehen(w, 5);
     expect([frei !== null, w.u.speicher.daten.has(SCHLUESSEL)]).toEqual([true, false]);
@@ -259,7 +259,7 @@ describe('Pruefung von #256', () => {
   test('M2: Ist der Schluessel weg, bevor der Token ausgegeben ist, geht es nach einer Abfrage mit einem neuen zu Ende', async () => {
     const w = kette();
     const a = zahlende(w);
-    await zahlungFreigeben(w.u, w.z, { an: AN, deckung: DECKUNG });
+    await zahlungFreigeben(w.u, w.z, AUFTRAG);
     await zahlungSchritt(w.u, w.z);
     expect([w.u.speicher.daten.delete(SCHLUESSEL), w.ausgaben.length]).toEqual([true, 0]);
     a.start();
@@ -274,7 +274,7 @@ describe('Pruefung von #256', () => {
   test('H4: Fehlt Geld fuer das Pfand, bleibt der Schluessel gemerkt, bis die Zahlung hinausgeht', async () => {
     const w = kette();
     const a = zahlende(w);
-    await zahlungFreigeben(w.u, w.z, { an: AN, deckung: DECKUNG });
+    await zahlungFreigeben(w.u, w.z, AUFTRAG);
     while ((await zahlungLesen(w.u))!.stand !== 'bezahlen') if ((await zahlungSchritt(w.u, w.z)).weiter === 'warten') jest.setSystemTime(Date.now() + 90_000);
     const { guthaben } = w;
     w.guthaben = 0;
@@ -300,7 +300,7 @@ describe('Pruefung von #256', () => {
       if (frei === null && url.endsWith('/quanten-w/validator/schluessel')) await new Promise<void>((r) => (frei = r));
       return fetchFn(url, init);
     }) as unknown as typeof fetch;
-    await zahlungFreigeben(w.u, w.z, { an: AN, deckung: DECKUNG });
+    await zahlungFreigeben(w.u, w.z, AUFTRAG);
     a.start();
     await vergehen(w, 5);
     // Die Wallet bleibt offen: Es liegt nur am Anhalten.
