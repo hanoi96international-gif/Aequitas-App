@@ -1379,5 +1379,73 @@ export interface Translations {
     /** {adresse}: der Absender des Briefs; ob diese Wallet auch bezahlt hat, prueft niemand. */
     briefVon: string;
     fehler: string;
+    bezahlenTitel: string;
+    bezahlenText: string;
+    scannen: string;
+    codeFeld: string;
+    codeFalsch: string;
+    an: string;
+    betrag: string;
+    weiter: string;
+    aendern: string;
+    pfand: string;
+    /** {betrag}: zusaetzlich gebunden, frei erst sieben Tage nach dem Ende des Tokens. */
+    pfandText: string;
+    ausTresor: string;
+    /** {betrag} aus dem Tresor auf die Wallet, {gebuehr} obendrauf. */
+    ausTresorText: string;
+    jetztBezahlen: string;
+    nichtZurueck: string;
+    /** Das Angebot gilt nicht mehr (AngebotVeraltet); aus dem Tresor ging nichts. */
+    veraltet: string;
+    laeuftWeiter: string;
+    sAusgabe: string;
+    sBezahlen: string;
+    sZugestellt: string;
+    sZurueckholen: string;
+    sAufgeben: string;
+    /** Der Token ist beendet, das Ergebnis gilt aber erst nach einer Frist (ENDE_PRUEFEN in lib/quantenSZahlung.ts). */
+    sPruefen: string;
+    rEingeloest: string;
+    rZurueckgeholt: string;
+    rTot: string;
+    rUnbekannt: string;
+    rVerloren: string;
+    rGescheitert: string;
+    rAbgelaufen: string;
+    rAbgebrochen: string;
+    fertig: string;
+    gesperrtZahlung: string;
+    pfandFehlt: string;
+    nachfuellen: string;
+    /** Die Freigabe gilt zwei Tage (FREIGABE_GILT in lib/quantenSZahlung.ts). */
+    bestaetigenNeu: string;
+    /** Zurueckholen geht nicht mehr: Der Token ist schon fuer die empfangende Person gewaehlt. */
+    zuSpaet: string;
+    nochmalBezahlen: string;
+    nochmalFrage: string;
+    nichtBezahlen: string;
+    nichtBezahlenFrage: string;
+    untauglich: string;
+    untauglichKnopf: string;
+    untauglichFrage: string;
+    beschaedigt: string;
+    aufgeben: string;
+    aufgebenBeschaedigt: string;
+    aufgebenVerlust: string;
+    aufgebenGesendet: string;
+    /** Mit dem Token ist auch sein Pfand gebunden. */
+    aufgebenPfand: string;
+    /** Beschaedigte Daten: Danach kann ein Token verloren sein, den die App nicht mehr nennen kann. */
+    aufgebenUnklar: string;
+    aufgebenBetrag: string;
+    token: string;
+    hGuthaben: string;
+    hSelbst: string;
+    hEmpfaenger: string;
+    hAbsender: string;
+    hBelegt: string;
+    zumToken: string;
+    hPfaender: string;
   };
 }
