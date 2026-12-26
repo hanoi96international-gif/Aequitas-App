@@ -1,0 +1,195 @@
+// Die laufende oder zuletzt beendete Zahlung mit Quantengeld: was gerade
+// geschieht, und Knoepfe nur dort, wo es ohne die Person nicht weitergeht. Alles
+// andere macht der Lauf im Hintergrund (lib/quantenSHintergrund.ts).
+//
+// Was Geld kostet oder freigibt, fragt vorher nach und nennt den Betrag.
+import React, { useState } from 'react';
+import { ActivityIndicator, Alert, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+
+import { goldTint, goldTintBorder, theme } from '@/constants/aequitas-theme';
+import { useLanguage, type TranslationKey } from '@/contexts/LanguageContext';
+import { useQuantengeld } from '@/contexts/QuantengeldContext';
+import { nachfuellen, pfandAngebot, zahlungAufgeben, type BezahlWege, type Rueckfrage } from '@/lib/quantenSBezahlAblauf';
+import { aeqGenau } from '@/lib/quantenSBezahlCode';
+import { Hindernis } from '@/lib/quantenSDeckung';
+import { fehlerText } from '@/lib/quantenSFehlerText';
+import { zahlungAbbrechen, zahlungErneuern, zahlungZurueckholen, type Zahlung, type ZahlungErgebnis, type ZahlungStand } from '@/lib/quantenSZahlung';
+
+const STAND_TEXT: Record<Exclude<ZahlungStand, 'beendet'>, TranslationKey> = {
+  ausgabe: 'geld.sAusgabe',
+  bezahlen: 'geld.sBezahlen',
+  zugestellt: 'geld.sZugestellt',
+  zurueckholen: 'geld.sZurueckholen',
+  aufgeben: 'geld.sAufgeben',
+};
+const ERGEBNIS_TEXT: Record<ZahlungErgebnis, TranslationKey> = {
+  eingeloest: 'geld.rEingeloest',
+  zurueckgeholt: 'geld.rZurueckgeholt',
+  tot: 'geld.rTot',
+  unbekannt: 'geld.rUnbekannt',
+  verloren: 'geld.rVerloren',
+  gescheitert: 'geld.rGescheitert',
+  abgelaufen: 'geld.rAbgelaufen',
+  abgebrochen: 'geld.rAbgebrochen',
+};
+
+/** Eine Rueckfrage mit zwei Knoepfen. Wegtippen des Fensters heisst Nein. */
+function useFragen() {
+  const { t } = useLanguage();
+  return (titel: string, text: string, ja: string) =>
+    new Promise<boolean>((fertig) =>
+      Alert.alert(titel, text, [{ text: t('common.cancel'), style: 'cancel', onPress: () => fertig(false) }, { text: ja, onPress: () => fertig(true) }], { cancelable: true, onDismiss: () => fertig(false) }),
+    );
+}
+
+/** Die Zahlung aufgeben, mit allem, was dabei verloren gehen kann, in der Rueckfrage. Bleibt etwas im Geraet, das jede neue Zahlung sperrt, wirft es Hindernis `belegt`: Die Seite fuehrt dann zur Token-Seite. */
+export function useAufgeben(): () => Promise<void> {
+  const sprache = useLanguage();
+  const { t } = sprache;
+  const { u } = useQuantengeld();
+  const fragen = useFragen();
+  return async () => {
+    const r = await zahlungAufgeben(u, (x) => fragen(t('geld.aufgeben'), aufgebenText(sprache, x), t('geld.aufgeben')));
+    if (r === 'belegt') throw new Hindernis('belegt', 'im Geraet liegt noch ein Token, eine Bestellung oder eine Ausgabe', 'reihenfolge');
+  };
+}
+
+function aufgebenText({ t, lang }: ReturnType<typeof useLanguage>, r: Rueckfrage): string {
+  if (r.art === 'beschaedigt') {
+    const saetze = [t('geld.aufgebenBeschaedigt')];
+    if (r.verlust) saetze.push(t('geld.aufgebenUnklar'));
+    if (r.verlust && r.deckung !== undefined) saetze.push(t('geld.aufgebenBetrag', { betrag: aeqGenau(r.deckung, lang) }));
+    return saetze.join(' ');
+  }
+  const saetze = [t('geld.aufgebenVerlust', { betrag: aeqGenau(r.deckung, lang) })];
+  if (r.gesendet) saetze.push(t('geld.aufgebenGesendet'));
+  if (r.pfand > 0) saetze.push(t('geld.aufgebenPfand', { betrag: aeqGenau(r.pfand, lang) }));
+  return `${saetze.join(' ')}\n\n${r.k}`;
+}
+
+/** z = null: Der Eintrag der Zahlung ist nicht lesbar. tun fuehrt eine Handlung aus, zeigt ihren Fehler und laesst keine zweite zugleich zu. */
+export function ZahlungKarte({ z, b, tun, laeuft }: { z: Zahlung | null; b: BezahlWege; tun: (f: () => Promise<void>) => void; laeuft: boolean }) {
+  const { t, lang } = useLanguage();
+  const { stand, u, wege, entsperren, anstossen } = useQuantengeld();
+  const fragen = useFragen();
+  const aufgebenJetzt = useAufgeben();
+  const [ganz, setGanz] = useState(false);
+  // Der Stand des Laufs kann noch der einer frueheren Zahlung sein.
+  const schritt = z && stand.zahlung?.stand === z.stand && stand.zahlung.k === z.k ? stand.zahlung : null;
+  const fehler = stand.fehler.zahlung;
+  const betrag = z ? aeqGenau(z.deckung, lang) : '';
+
+  const dann = (f: () => Promise<unknown>) => tun(async () => {
+    await f();
+    anstossen();
+  });
+
+  const nochmal = () => dann(async () => {
+    if (!(await fragen(t('geld.nochmalBezahlen'), t('geld.nochmalFrage', { betrag, adresse: z!.an.adresse }), t('geld.nochmalBezahlen')))) return;
+    await entsperren();
+    await zahlungErneuern(u, wege);
+  });
+  const nichtBezahlen = () => dann(async () => {
+    if (await fragen(t('geld.nichtBezahlen'), t('geld.nichtBezahlenFrage', { betrag }), t('geld.nichtBezahlen'))) await zahlungZurueckholen(u);
+  });
+  const wertAufgeben = () => dann(async () => {
+    if (await fragen(t('geld.untauglichKnopf'), t('geld.untauglichFrage', { betrag }), t('geld.untauglichKnopf'))) await zahlungZurueckholen(u, { trotzdem: z!.k });
+  });
+  const pfandHolen = () => dann(async () => {
+    const plan = await pfandAngebot(b, z!.deckung);
+    if (!plan?.ausTresor) return; // Das Pfand ist schon gebunden, oder das Guthaben reicht inzwischen.
+    const { mikro, gebuehr } = plan.ausTresor;
+    if (await fragen(t('geld.ausTresor'), t('geld.ausTresorText', { betrag: aeqGenau(mikro, lang), gebuehr: aeqGenau(gebuehr, lang) }), t('geld.nachfuellen'))) {
+      await nachfuellen(b, plan);
+      await entsperren(); // Die Abfrage des Tresors hat die Wallet gesperrt.
+    }
+  });
+  const aufgeben = () => dann(aufgebenJetzt);
+
+  const knopf = (text: string, onPress: () => void, id: string, zweit = false) => (
+    <TouchableOpacity style={[zweit ? S.btnZweit : S.btn, laeuft && S.aus]} disabled={laeuft} onPress={onPress} activeOpacity={0.85} accessibilityRole="button" testID={id}>
+      {laeuft ? <ActivityIndicator color={zweit ? theme.text : '#fff'} /> : <Text style={zweit ? S.btnZweitText : S.btnText}>{text}</Text>}
+    </TouchableOpacity>
+  );
+
+  if (!z) {
+    return (
+      <View style={[S.card, S.hinweis]} testID="zahlung-beschaedigt">
+        <Text style={S.body}>{t('geld.beschaedigt')}</Text>
+        {knopf(t('geld.aufgeben'), aufgeben, 'zahlung-aufgeben')}
+      </View>
+    );
+  }
+  if (z.stand === 'beendet') {
+    return (
+      <View style={S.card} testID={`zahlung-${z.ergebnis}`}>
+        <Text style={S.betrag}>{betrag}</Text>
+        <Text style={S.muted}>{z.an.adresse}</Text>
+        <Text style={S.stand}>{t(ERGEBNIS_TEXT[z.ergebnis!])}{z.ergebnis === 'verloren' && z.gesendet ? ` ${t('geld.aufgebenGesendet')}` : ''}</Text>
+        {knopf(t('geld.fertig'), () => dann(() => zahlungAbbrechen(u)), 'zahlung-fertig')}
+      </View>
+    );
+  }
+
+  const abgelaufen = z.stand === 'bezahlen' && schritt?.weiter === 'bestaetigen';
+  return (
+    <View style={S.card} testID={`zahlung-${z.stand}`}>
+      <Text style={S.betrag}>{betrag}</Text>
+      <Text style={S.muted}>{z.an.adresse}</Text>
+      <Text style={S.stand}>{t(schritt?.ergebnis ? 'geld.sPruefen' : STAND_TEXT[z.stand])}</Text>
+      {z.stand !== 'zugestellt' ? <Text style={S.muted}>{t('geld.laeuftWeiter')}</Text> : null}
+      {stand.gesperrt.zahlung ? (
+        <View style={[S.kasten, S.hinweis]}>
+          <Text style={S.body}>{t('geld.gesperrtZahlung')}</Text>
+          {knopf(t('geld.entsperren'), () => tun(entsperren), 'zahlung-entsperren')}
+        </View>
+      ) : null}
+      {schritt?.weiter === 'aufladen' && schritt.pfand !== undefined ? (
+        <View style={[S.kasten, S.hinweis]}>
+          <Text style={S.body}>{t('geld.pfandFehlt', { betrag: aeqGenau(schritt.pfand, lang) })}</Text>
+          {knopf(t('geld.nachfuellen'), pfandHolen, 'zahlung-nachfuellen')}
+        </View>
+      ) : null}
+      {abgelaufen ? (
+        <View style={[S.kasten, S.hinweis]}>
+          <Text style={S.body}>{t(z.zurueck ? 'geld.zuSpaet' : 'geld.bestaetigenNeu')}</Text>
+          {knopf(t('geld.nochmalBezahlen'), nochmal, 'zahlung-nochmal')}
+        </View>
+      ) : null}
+      {z.stand === 'zurueckholen' && z.untauglich === 'offen' ? (
+        <View style={[S.kasten, S.hinweis]}>
+          <Text style={S.body}>{t('geld.untauglich')}</Text>
+          {knopf(t('geld.untauglichKnopf'), wertAufgeben, 'zahlung-untauglich')}
+        </View>
+      ) : null}
+      {fehler ? (
+        <View style={[S.kasten, S.hinweis]}>
+          <Text style={S.fehler} testID="zahlung-fehler">{t('geld.fehler', { grund: fehlerText(t, fehler) })}</Text>
+          {fehler.art === 'geraet' ? knopf(t('geld.aufgeben'), aufgeben, 'zahlung-aufgeben', true) : null}
+        </View>
+      ) : null}
+      {(z.stand === 'ausgabe' || z.stand === 'bezahlen') && !z.zurueck ? knopf(t('geld.nichtBezahlen'), nichtBezahlen, 'zahlung-nicht-bezahlen', true) : null}
+      {z.k ? (
+        <TouchableOpacity onPress={() => setGanz((x) => !x)} accessibilityRole="button" testID="zahlung-token">
+          <Text style={S.muted} numberOfLines={ganz ? undefined : 1}>{`${t('geld.token')} ${z.k}`}</Text>
+        </TouchableOpacity>
+      ) : null}
+    </View>
+  );
+}
+
+const S = StyleSheet.create({
+  card: { backgroundColor: theme.card, borderRadius: theme.radius, padding: 20, marginTop: 16, borderWidth: 1, borderColor: theme.border },
+  hinweis: { backgroundColor: goldTint, borderColor: goldTintBorder },
+  kasten: { borderRadius: theme.radiusSm, borderWidth: 1, padding: 14, marginTop: 14 },
+  betrag: { color: theme.text, fontSize: 24, fontWeight: '800' },
+  stand: { color: theme.text, fontSize: 15, fontWeight: '600', marginTop: 12, marginBottom: 4 },
+  body: { color: theme.text, fontSize: 14, lineHeight: 20 },
+  muted: { color: theme.muted, fontSize: 12, lineHeight: 17, marginTop: 4 },
+  btn: { marginTop: 14, backgroundColor: theme.accent, borderRadius: theme.radiusPill, padding: 14, alignItems: 'center' },
+  btnZweit: { marginTop: 14, borderWidth: 1, borderColor: theme.border, borderRadius: theme.radiusPill, padding: 12, alignItems: 'center' },
+  aus: { opacity: 0.6 },
+  btnText: { color: '#fff', fontWeight: '700', fontSize: 14 },
+  btnZweitText: { color: theme.text, fontSize: 13, fontWeight: '600' },
+  fehler: { color: '#ff6b6b', fontSize: 13 },
+});
