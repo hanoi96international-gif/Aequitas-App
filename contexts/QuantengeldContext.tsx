@@ -16,6 +16,8 @@ import { lockWallet, unlockWallet } from '@/lib/wallet';
 
 /** So lange darf die App nach einer Abfrage brauchen, um wieder im Vordergrund zu sein. */
 export const ZURUECK_MS = 2000;
+/** So lange wartet `entsperren` hoechstens auf die Person. */
+export const ENTSPERREN_MS = 120_000;
 
 interface Wert {
   stand: HintergrundStand;
@@ -28,6 +30,10 @@ interface Wert {
    * Vordergrund ist (dann ist die Wallet wieder gesperrt). Ist die eigene Zahlung nicht
    * lesbar, entsperrt es die Wallet trotzdem (zum Empfangen); den Fehler meldet der
    * Lauf. Laeuft es schon, gilt dieselbe Abfrage.
+   *
+   * Antwortet die Person nicht binnen ENTSPERREN_MS, wirft es, und der naechste Aufruf
+   * fragt neu. Die Abfrage des Geraets laesst sich nicht zuruecknehmen: Bestaetigt die
+   * Person sie danach noch, ist die Wallet offen, wie nach jedem Entsperren.
    */
   entsperren: () => Promise<void>;
   anstossen: () => void;
@@ -100,7 +106,6 @@ export function QuantengeldProvider({ children }: { children: React.ReactNode })
       await unlockWallet();
     } finally {
       da = await zurueck();
-      abfrage.current = null;
       if (!da) {
         anhalten();
         lockWallet();
@@ -109,7 +114,18 @@ export function QuantengeldProvider({ children }: { children: React.ReactNode })
     if (!da) throw new Error('Die App war nach der Abfrage nicht im Vordergrund, die Wallet ist wieder gesperrt');
     lauf.current?.anstossen();
   }, [m, anhalten]);
-  const entsperren = useCallback(() => (abfrage.current ??= abfragen()), [abfragen]);
+  const entsperren = useCallback(() => {
+    if (abfrage.current) return abfrage.current;
+    let uhr: ReturnType<typeof setTimeout>;
+    const frist = new Promise<never>((_, nein) => {
+      uhr = setTimeout(() => nein(new Error('Die Abfrage des Geraets hat zu lange gedauert')), ENTSPERREN_MS);
+    });
+    const meine: Promise<void> = Promise.race([abfragen(), frist]).finally(() => {
+      clearTimeout(uhr);
+      if (abfrage.current === meine) abfrage.current = null;
+    });
+    return (abfrage.current = meine);
+  }, [abfragen]);
 
   const anstossen = useCallback(() => lauf.current?.anstossen(), []);
   const wert = useMemo(() => ({ stand, u: m.u, wege, entsperren, anstossen }), [stand, m, wege, entsperren, anstossen]);

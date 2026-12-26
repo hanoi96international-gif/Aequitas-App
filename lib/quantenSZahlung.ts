@@ -998,8 +998,8 @@ async function abbruch(u: Umgebung, z: Zahlung, opt?: AbbruchOption): Promise<{ 
   const unterschrieben = (z.stand === 'zugestellt' || z.stand === 'zurueckholen') && (await vorlageDa(u, z, st?.inhaber)) !== null;
   if (unterschrieben || (await verwendbar(u, z, a !== null))) fehler('der Token dieser Zahlung laesst sich noch verwenden', 'reihenfolge');
   if (opt?.tokenAufgeben === undefined) {
-    // Nennt der Knoten zu einem gebundenen Token kein Pfand, gilt das volle: lieber zu viel gesagt als zu wenig.
-    const pfand = st?.gebunden !== true ? 0 : ganz(st.pfand_inhaberin) ? st.pfand_inhaberin : pfandFuer(z.deckung);
+    // Nennt der Knoten zu einem gebundenen Token kein Pfand oder ein kleineres, gilt das volle: lieber zu viel gesagt als zu wenig.
+    const pfand = st?.gebunden !== true ? 0 : Math.max(pfandFuer(z.deckung), ganz(st.pfand_inhaberin) ? st.pfand_inhaberin : 0);
     throw new VerlustBestaetigen(k, z.deckung, pfand, !!z.gesendet);
   }
   return { ergebnis: 'verloren', k };

@@ -185,6 +185,31 @@ describe('Pruefung von #257: Eine Bestaetigung gilt einmal', () => {
     expect([p.folge, await freigegeben(p)]).toEqual([[], null]);
   });
 
+  test('Was vorlag, laesst sich nicht mehr aendern, weder Betrag und Adresse noch der Plan; der Auftrag des Aufrufers bleibt frei (Pruefung von #258)', async () => {
+    const p = knapp();
+    const an = { ...AN };
+    const a = await angebotHolen(p.b, { an, deckung: DECKUNG });
+    const vorher = JSON.stringify(a, (_k, x) => (typeof x === 'bigint' ? String(x) : x));
+    for (const aendern of [
+      () => { a.deckung = 2 * DECKUNG; },
+      () => { a.an = stelle('32'); },
+      () => { a.an.adresse = stelle('32').adresse; },
+      () => { a.plan.ausgeber = stelle('32').adresse; },
+      () => { a.plan.ausTresor = null; },
+      () => { a.plan.ausTresor!.mikro *= 2; },
+    ]) {
+      try {
+        aendern();
+      } catch (e) {
+        expect(e).toBeInstanceOf(TypeError); // nur im strengen Modus; sonst wirkt es nicht
+      }
+    }
+    expect(JSON.stringify(a, (_k, x) => (typeof x === 'bigint' ? String(x) : x))).toBe(vorher);
+    expect([a.plan.ausTresor !== null, Object.isFrozen(an)]).toEqual([true, false]);
+    await freigeben(p.b, a);
+    expect(await zahlungLesen(p.w.u)).toMatchObject({ an: AN, deckung: DECKUNG });
+  });
+
   test.each<[string, (p: Probe) => void | Promise<void>, string]>([
     ['ist die empfangende Person kein Mensch mehr', (p) => void p.w.menschen.delete(AN.adresse), 'empfangende Wallet ist kein'],
     ['liegt inzwischen eine Ausgabe von Hand im Geraet', async (p) => {
@@ -397,10 +422,13 @@ describe('Aufgeben', () => {
     w.u.ablage.daten.delete('aequitas.quantenS.zahlung.vorlage');
     expect(await zahlungAufgeben(w.u, sagt(false))).toBe('nein');
     const frage = { art: 'verlust', k: token(w).k, deckung: DECKUNG, pfand: PFAND, gesendet: true };
-    // Verschweigt der Knoten das Pfand, nennt die Rueckfrage es trotzdem.
-    delete token(w).pfand_inhaberin;
-    expect(await zahlungAufgeben(w.u, sagt(false))).toBe('nein');
-    expect(fragen).toEqual([frage, frage]);
+    // Verschweigt der Knoten das Pfand oder nennt er zu wenig, steht das volle da; nennt er mehr, gilt das.
+    const nennen: [unknown, number][] = [[undefined, PFAND], [0, PFAND], [PFAND - 1, PFAND], [-PFAND, PFAND], ['viel', PFAND], [PFAND + 1, PFAND + 1]];
+    for (const [sagtKnoten] of nennen) {
+      Object.assign(token(w), { pfand_inhaberin: sagtKnoten });
+      expect(await zahlungAufgeben(w.u, sagt(false))).toBe('nein');
+    }
+    expect(fragen).toEqual([frage, ...nennen.map(([, pfand]) => ({ ...frage, pfand }))]);
   });
 
   test('Zustand der Ausgabe verloren: erst das eine, dann das andere, jedes einmal', async () => {

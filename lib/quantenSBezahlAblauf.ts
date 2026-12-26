@@ -22,13 +22,14 @@ import { deckungAbwarten, deckungPlanen, pfandFuer, pfandPlanen, type DeckungPla
 import type { Umgebung } from './quantenSInhaberin';
 import { VerlustBestaetigen, ZahlungVerloren, nochBelegt, pfandFehlt, schadenAnsehen, zahlungAbbrechen, zahlungFreigeben, zahlungVorpruefen, type Auftrag, type ZahlungWege } from './quantenSZahlung';
 
+/** entsperren und ausTresor muessen von selbst in begrenzter Zeit enden: Freigeben und Nachfuellen warten in einer Reihe darauf. Eine Frist hier waere falsch, denn danach koennte ein spaetes Senden neben dem naechsten laufen. */
 export interface BezahlWege {
   u: Umgebung;
   w: ZahlungWege;
   d: DeckungWege;
   /** Adresse der eigenen Wallet */
   wallet: string;
-  /** Fragt die Person nach Biometrie oder Code; wirft, wenn sie ablehnt. */
+  /** Fragt die Person nach Biometrie oder Code; wirft, wenn sie ablehnt oder nicht rechtzeitig antwortet (ENTSPERREN_MS in contexts/QuantengeldContext.tsx). */
   entsperren: () => Promise<void>;
   /** Sendet aus dem Tresor an die Wallet (hooks/use-tresor-senden.ts). Wirft nur, wenn sicher nichts gesendet ist; ist der Ausgang unklar, endet es ohne Fehler. */
   ausTresor: (t: NonNullable<DeckungPlan['ausTresor']>, wallet: string) => Promise<void>;
@@ -49,11 +50,16 @@ export class AngebotVeraltet extends QuantenSFehler {
   }
 }
 
-/** Was der Person vorliegt und noch nicht verwendet ist. Eine Kopie oder ein selbst gebautes Angebot steht nicht darin und gilt nicht. */
+/** Was der Person vorliegt und noch nicht verwendet ist. Eine Kopie oder ein selbst gebautes Angebot steht nicht darin und gilt nicht; aendern laesst es sich auch nicht (einfrieren). */
 const offen = new WeakSet<object>();
 function vorlegen<T extends object>(angebot: T): T {
-  offen.add(angebot);
+  offen.add(einfrieren(angebot));
   return angebot;
+}
+/** Friert x samt allem darin ein. */
+function einfrieren<T extends object>(x: T): T {
+  for (const y of Object.values(x)) if (y && typeof y === 'object') einfrieren(y);
+  return Object.freeze(x);
 }
 /** Eine Bestaetigung gilt fuer genau einen Aufruf, auch wenn der scheitert. */
 function verwenden(angebot: object): void {
@@ -69,6 +75,7 @@ function nacheinander<T>(f: () => Promise<T>): Promise<T> {
 }
 
 export async function angebotHolen(b: BezahlWege, { an, deckung }: Auftrag): Promise<Angebot> {
+  an = { ...an }; // Eingefroren wird die Kopie, nicht das Objekt des Aufrufers.
   await zahlungVorpruefen(b.u, b.w, { an, deckung, ausgeber: b.wallet });
   return vorlegen({ an, deckung, pfand: pfandFuer(deckung), plan: await deckungPlanen(b.d, b.wallet, deckung) });
 }
