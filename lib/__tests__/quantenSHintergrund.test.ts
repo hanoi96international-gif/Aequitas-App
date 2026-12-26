@@ -11,7 +11,7 @@ import { WalletGesperrt } from '../quantenSAutomatik';
 import { empfangLesen } from '../quantenSEmpfang';
 import { HINTERGRUND_LEER, KURZ_MS, LANG_MS, hintergrundGedaechtnis, hintergrundStarten, type Hintergrund, type HintergrundGedaechtnis, type HintergrundStand } from '../quantenSHintergrund';
 import { SCHLUESSEL, type Umgebung } from '../quantenSInhaberin';
-import { ZAHLUNG_VORLAGE, brauchtSchluessel, mitGemerktemSchluessel, zahlungFreigeben, zahlungLesen, zahlungSchritt, type ZahlungWege } from '../quantenSZahlung';
+import { ZAHLUNG, ZAHLUNG_VORLAGE, brauchtSchluessel, mitGemerktemSchluessel, zahlungFreigeben, zahlungLesen, zahlungSchritt, type ZahlungWege } from '../quantenSZahlung';
 import { API, AUSGEBER, DECKUNG, JETZT, type Merkspeicher } from './hilfe/dienstWelt';
 import { AN, EMPFAENGERIN, PFAND, token, urteilen, zahlungsWelt, type ZWelt } from './hilfe/zahlungsWelt';
 
@@ -185,6 +185,18 @@ test('Hinter dem Knoten liegt ein falscher: Der Empfang scheitert, die eigene Za
   a.start();
   await vergehen(w, 900);
   expect([a.stand.zahlung?.weiter, Object.keys(a.stand.fehler), w.gebunden.length]).toEqual(['spaeter', ['empfang'], 1]);
+});
+
+test('Die eigene Zahlung ist nicht lesbar: Der Lauf meldet es, und das Empfangen geht weiter', async () => {
+  const w = kette();
+  const [a, b] = [zahlende(w), empfangende(w)];
+  await zahlungFreigeben(w.u, w.z, { an: AN, deckung: DECKUNG });
+  await b.u.speicher.schreiben(ZAHLUNG, '{"beschaedigt":', true);
+  a.start();
+  b.start();
+  await vergehen(w, 600);
+  expect((await empfangLesen(b.u.ablage)).map((e) => e.vorlaeufig?.stand)).toEqual(['erhalten']);
+  expect([Object.keys(b.stand.fehler), b.stand.fehler.zahlung!.text.length > 0, b.stand.gesperrt]).toEqual([['zahlung'], true, {}]);
 });
 
 describe('Pruefung von #256', () => {
