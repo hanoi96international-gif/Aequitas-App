@@ -458,6 +458,8 @@ describe('Angriffe und Fehlerfaelle: nie etwas anderes als freigegeben', () => {
     const w = welt();
     await beginnen(w.u, w.w, { ...w.f, zu: 'eine' });
     await abbrechen(w.u, { zu: 'andere' });
+    // Ohne Kennung (von Hand) auch mit den Optionen fuer Verlorenes nicht: Sie gehoert der Zahlung.
+    for (const opt of [undefined, {}, { verlorenAufraeumen: true }, { tokenAufgeben: 'ab'.repeat(32) }]) expect(await art(abbrechen(w.u, opt))).toBe('reihenfolge');
     expect((await ausgabeLesen(w.u))?.zu).toBe('eine');
     await abbrechen(w.u, { zu: 'eine' });
     expect(await ausgabeLesen(w.u)).toBeNull();

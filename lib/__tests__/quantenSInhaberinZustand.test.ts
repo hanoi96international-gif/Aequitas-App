@@ -885,6 +885,10 @@ describe('Nr. 140 Teil 1: feste Codes der Lesefehler', () => {
         "lib/quantenSDienstAusgabe.ts|throw new AusgabeGescheitert(fehlerMeldung(f) || 'Antworten nicht auswertbar', 'pruefung');",
         "lib/quantenSDienstAusgabe.ts|throw new AusgabeVerloren('Ausgabe im Geraet beschaedigt (Anker)', 'geraet');",
         "lib/quantenSDienstAusgabe.ts|super('der Token dieser Ausgabe steht schon auf der Kette', 'reihenfolge');",
+        // QA3c Teil 3: die Rueckfragen der Seite „Bezahlen“.
+        "lib/quantenSZahlung.ts|super('der Token dieser Zahlung laesst sich nur noch aufgeben', 'reihenfolge');",
+        "lib/quantenSBezahlAblauf.ts|super('das Angebot gilt nicht mehr, es braucht eine neue Bestaetigung', 'kette');",
+        "lib/quantenSBezahlAblauf.ts|if (!(await deckungAbwarten(b.d, neu, b.u.warten)) && !(await unnoetig?.())) throw new QuantenSFehler('das Geld aus dem Tresor ist noch nicht auf der Wallet angekommen', 'netz');",
         "lib/quantenSDienstAusgabe.ts|if (roh === null || roh.length > ZUSTAND_MAX || sha(roh) !== a.hash) throw new AusgabeVerloren('Ausgabe im Geraet beschaedigt oder ausgetauscht', 'geraet');",
         "lib/quantenSDienstAusgabe.ts|if (!s || adresseVon(s) !== z.bestellung!.inhaberin) throw new AusgabeGescheitert('der Schluessel der Inhaberin liegt nicht mehr im Geraet', 'reihenfolge');",
         "lib/quantenSDienstAusgabe.ts|if (summe + da.laenge > ANTWORTEN_MAX) throw new AusgabeGescheitert('Antworten zu gross fuer die Ablage', 'geraet');",
@@ -898,7 +902,8 @@ describe('Nr. 140 Teil 1: feste Codes der Lesefehler', () => {
     // AbweisungFehler und WalletGesperrt rufen super nur mit einer Meldung, ohne
     // Code. ZustandVerloren, AusgabeGescheitert und AusgabeVerloren haben keinen
     // eigenen Konstruktor; ihre Aufrufe mit Code oder Art stehen in der Liste davor.
-    // TokenAufKette und HuelleZuFrueh haben einen: Ihre Art steht fest, ihr super steht in derselben Liste.
+    // TokenAufKette, HuelleZuFrueh, VerlustBestaetigen und AngebotVeraltet haben
+    // einen: Ihre Art steht fest, ihr super steht in derselben Liste.
     // mitArt (Teil 2f) fasst nur genau QuantenSFehler an, keine Unterklasse:
     // AbweisungFehler und WalletGesperrt behalten so ihre Klasse.
     expect([...klasseSonst].sort()).toEqual(
@@ -915,6 +920,8 @@ describe('Nr. 140 Teil 1: feste Codes der Lesefehler', () => {
         'lib/quantenSInhaberin.ts|export class ZustandVerloren extends QuantenSFehler {}',
         'lib/quantenSDienstAusgabe.ts|export class AusgabeGescheitert extends QuantenSFehler {}',
         'lib/quantenSDienstAusgabe.ts|export class TokenAufKette extends QuantenSFehler {',
+        'lib/quantenSZahlung.ts|export class VerlustBestaetigen extends QuantenSFehler {',
+        'lib/quantenSBezahlAblauf.ts|export class AngebotVeraltet extends QuantenSFehler {',
         'lib/quantenSDienstAusgabe.ts|export class AusgabeVerloren extends QuantenSFehler {}',
         'lib/quantenSZahlung.ts|export class ZahlungVerloren extends QuantenSFehler {}',
         'lib/quantenSAusgeber.ts|export class AbweisungFehler extends QuantenSFehler {',

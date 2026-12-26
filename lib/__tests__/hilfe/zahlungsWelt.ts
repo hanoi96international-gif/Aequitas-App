@@ -101,7 +101,9 @@ export function zahlungsWelt(): ZWelt {
   return w;
 }
 
-export const freigeben = (w: ZWelt) => zahlungFreigeben(w.u, w.z, { an: AN, deckung: DECKUNG });
+/** Was die Person in den Tests freigibt. */
+export const AUFTRAG = { an: AN, deckung: DECKUNG, ausgeber: adresseVon(AUSGEBER) };
+export const freigeben = (w: ZWelt) => zahlungFreigeben(w.u, w.z, AUFTRAG);
 export const token = (w: ZWelt) => [...w.kette.values()][0];
 
 /** Schritte, bis die empfangende Person dran ist; ein Fehler zaehlt wie ein Neustart der App, und nach `warten` vergeht der Abstand der Automatik. */

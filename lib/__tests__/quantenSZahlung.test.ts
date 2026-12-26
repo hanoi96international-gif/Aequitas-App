@@ -36,7 +36,7 @@ import {
   type ZahlungWege,
 } from '../quantenSZahlung';
 import { API, AUSGEBER, DECKUNG, JETZT, STELLEN, VAL, stelle, type Welt } from './hilfe/dienstWelt';
-import { AN, EMPFAENGERIN, PFAND, bisZugestellt, freigeben, token, urteilen, zahlungsWelt, type ZWelt } from './hilfe/zahlungsWelt';
+import { AN, AUFTRAG, EMPFAENGERIN, PFAND, bisZugestellt, freigeben, token, urteilen, zahlungsWelt, type ZWelt } from './hilfe/zahlungsWelt';
 
 /** Die Kette hat den Token beendet: Das Geraet fragt ENDE_PRUEFEN lang nach und loescht so lange nichts; dann nennt es das Ergebnis. */
 async function zuEnde(w: ZWelt, ergebnis: string): Promise<void> {
@@ -299,7 +299,7 @@ describe('Freigabe', () => {
     w.z = { ...w.z, wallet: { entsperren: async () => { abfragen++; return wallet.entsperren(); } } };
     const { schreiben } = w.u.speicher;
     w.u.speicher.schreiben = async (k, v, g) => { geschrieben++; return schreiben(k, v, g); };
-    const an = (a: { adresse: string; schluessel: string }, deckung = DECKUNG) => art(zahlungFreigeben(w.u, w.z, { an: a, deckung }));
+    const an = (a: { adresse: string; schluessel: string }, deckung = DECKUNG) => art(zahlungFreigeben(w.u, w.z, { ...AUFTRAG, an: a, deckung }));
     // Falsche Eingaben fallen auf, bevor die Person nach Face ID oder Code gefragt wird.
     expect(await an({ adresse: AN.adresse, schluessel: pubVon('32'.repeat(32)) })).toBe('eingabe');
     expect(await an(AN, 999_999)).toBe('eingabe');
@@ -308,6 +308,18 @@ describe('Freigabe', () => {
     expect(await an(stelle('99'))).toBe('eingabe');
     expect(await an(stelle('32'))).toBe('kette');
     expect([await zahlungLesen(w.u), w.anfragen.length, geschrieben]).toEqual([null, 0, 0]);
+  });
+
+  test('Pruefung von #257: Ist inzwischen eine andere Wallet offen, auch eine von einem Menschen, bezahlt sie nicht', async () => {
+    const w = zahlungsWelt();
+    w.menschen.add(stelle('44').adresse);
+    const { wallet } = w.z;
+    w.z.wallet = { entsperren: async () => ({ privateKey: '0x' + '44'.repeat(32) }) };
+    await expect(freigeben(w)).rejects.toThrow('gewechselt');
+    expect([await zahlungLesen(w.u), await ausgabeLesen(w.u)]).toEqual([null, null]);
+    w.z.wallet = wallet;
+    await zahlungFreigeben(w.u, w.z, { ...AUFTRAG, ausgeber: ethers.getAddress(AUFTRAG.ausgeber) }); // die Schreibweise zaehlt nicht
+    expect((await zahlungLesen(w.u))?.ausgeber).toBe(AUFTRAG.ausgeber);
   });
 
   test('Eine zweite Zahlung, solange die erste laeuft, geht nicht', async () => {
@@ -1072,6 +1084,34 @@ describe('Ausweg, wenn der Token nicht mehr zu verwenden ist', () => {
     genauEineZahlung(x);
   });
 
+  test.each([
+    ['ohne Schritt dazwischen', false],
+    ['mit einem Schritt dazwischen', true],
+  ])('Pruefung von #257: Der Knoten kennt die Ausgabe noch nicht, und erst geht der Eintrag der Zahlung verloren, dann ihre Ausgabe (%s): Es bleibt alles, und kommt sie an, kommt der Token zurueck', async (_, schritt) => {
+    const w = zahlungsWelt();
+    await ausgegeben(w);
+    const { k, zeit } = (await ausgabeLesen(w.u))!;
+    const { bestellung } = (await zahlungLesen(w.u))!;
+    const t = token(w);
+    w.kette.delete(k!);
+    w.zeit += 3600;
+    await w.u.speicher.schreiben(ZAHLUNG, 'kaputt', false);
+    const auf = { verlorenAufraeumen: true };
+    await zahlungAbbrechen(w.u, auf);
+    expect(await zahlungLesen(w.u)).toMatchObject({ stand: 'ausgabe', zurueck: true, k, zeit, knoten: zeit, bestellung });
+    if (schritt) expect(await zahlungSchritt(w.u, w.z)).toMatchObject({ stand: 'ausgabe', weiter: 'warten' });
+    ausgabeWeg(w);
+    const vorher = [...w.u.speicher.daten, ...w.u.ablage.daten];
+    for (let i = 0; i < 3; i++) {
+      await expect(zahlungAbbrechen(w.u, auf)).rejects.toThrow('steht (noch) nicht auf der Kette');
+      w.zeit += ENDE_PRUEFEN;
+    }
+    expect([...w.u.speicher.daten, ...w.u.ablage.daten]).toEqual(vorher);
+    w.kette.set(k!, t);
+    expect(await bisZurueck(w)).toBe('zurueckgeholt');
+    expect([w.ausgaben.length, w.briefe.length]).toEqual([1, 0]);
+  });
+
   test('N2: Eine einzelne Antwort „kenne ich nicht“ loescht Bestellung und Schluessel nie; kennt der Knoten den Token wieder, beginnt die Frist neu', async () => {
     const w = zahlungsWelt();
     await ausgegeben(w);
@@ -1407,10 +1447,11 @@ describe('Angriffe', () => {
       await expect(zahlungAbbrechen(w.u)).rejects.toBeInstanceOf(ZahlungVerloren);
       await expect(freigeben(w)).rejects.toBeInstanceOf(ZahlungVerloren);
     }
-    await zahlungAbbrechen(w.u, { verlorenAufraeumen: true });
-    expect(await zahlungLesen(w.u)).toBeNull();
+    // Ihre Ausgabe geht mit: Sonst sperrte sie jede neue Zahlung.
     expect((await ausgabeLesen(w.u))?.stand).toBe('angelegt');
-    expect(w.ausgaben).toHaveLength(0);
+    await zahlungAbbrechen(w.u, { verlorenAufraeumen: true });
+    expect(await zahlungLesen(w.u)).toMatchObject({ stand: 'beendet', ergebnis: 'abgebrochen' });
+    expect([await ausgabeLesen(w.u), w.ausgaben.length]).toEqual([null, 0]);
   });
 
   test('Eine fremde Ausgabe oder ein fremder Token im Geraet wird nie fuer diese Zahlung genommen', async () => {
@@ -2034,7 +2075,7 @@ describe('Eine Abfrage je Zahlung', () => {
       return roh(k);
     };
     const m = mitGemerktemSchluessel(w.u);
-    await zahlungFreigeben(m.u, w.z, { an: AN, deckung: DECKUNG });
+    await zahlungFreigeben(m.u, w.z, AUFTRAG);
     expect(await zahlungRunde(m.u, w.z)()).toBe('fertig');
     expect(gelesen).toBe(0);
     genauEineZahlung(w);

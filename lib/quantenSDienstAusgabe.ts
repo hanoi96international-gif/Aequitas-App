@@ -749,6 +749,8 @@ export function abbrechenAb(z: AusgabeZustand): number | null {
  * Bestellung nicht mehr, ist nichts zu schuetzen, und es geht in jedem Stand.
  * Eine Bestellung, die nicht zu dieser Ausgabe gehoert, bleibt.
  * { zu }: nur die Ausgabe mit dieser Kennung; eine andere bleibt unberuehrt.
+ * Eine Ausgabe, die zu einer Zahlung gehoert (AusgabeZustand.zu), gibt nur diese
+ * auf (lib/quantenSZahlung.ts): Ohne ihre Kennung wirft es.
  *
  * Hat die Person zu dieser Bestellung schon von Hand einen Token abgeholt,
  * bleibt er im Geraet, und nur die Ausgabe geht weg: sofort, wenn es der Token
@@ -778,6 +780,7 @@ export function abbrechen(u: Umgebung, opt?: { verlorenAufraeumen?: boolean; tok
       return loeschen(u);
     }
     if (!z || (opt?.zu !== undefined && z.zu !== opt.zu)) return;
+    if (z.zu !== undefined && opt?.zu === undefined) fehler('die Ausgabe gehoert zu einer Zahlung', 'reihenfolge');
     const da = await inhaberinLesen(u);
     const abgeholt = da?.k !== undefined;
     if (da && da.k !== z.k && (z.stand === 'eingereicht' || z.stand === 'ausgegeben')) {
