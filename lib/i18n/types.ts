@@ -1395,12 +1395,15 @@ export interface Translations {
     /** {betrag} aus dem Tresor auf die Wallet, {gebuehr} obendrauf. */
     ausTresorText: string;
     jetztBezahlen: string;
+    /** Vor der Freigabe; auch, dass Betrag und Pfand ohne Frist gebunden bleiben, wenn nie eingeloest wird. */
     nichtZurueck: string;
     /** Das Angebot gilt nicht mehr (AngebotVeraltet); aus dem Tresor ging nichts. */
     veraltet: string;
     laeuftWeiter: string;
     sAusgabe: string;
     sBezahlen: string;
+    /** Unterschrieben, aber der Briefkasten der anderen Person hat den Brief noch nicht. */
+    sZustellen: string;
     sZugestellt: string;
     sZurueckholen: string;
     sAufgeben: string;
@@ -1416,6 +1419,10 @@ export interface Translations {
     rAbgebrochen: string;
     fertig: string;
     gesperrtZahlung: string;
+    /** {adresse}: die Wallet, die bezahlt hat; offen ist gerade eine andere. */
+    andereWallet: string;
+    /** Folgt auf andereWallet, solange die Zahlung laeuft. */
+    andereWalletWeiter: string;
     pfandFehlt: string;
     nachfuellen: string;
     /** Die Freigabe gilt zwei Tage (FREIGABE_GILT in lib/quantenSZahlung.ts). */
@@ -1425,12 +1432,17 @@ export interface Translations {
     nochmalBezahlen: string;
     nochmalFrage: string;
     nichtBezahlen: string;
+    /** {pfand}: auch das Zurueckholen bindet es, wenn es noch frei ist. */
     nichtBezahlenFrage: string;
+    /** Das Nein zu nichtBezahlenFrage. */
+    weiterBezahlen: string;
     untauglich: string;
     untauglichKnopf: string;
     untauglichFrage: string;
     beschaedigt: string;
     aufgeben: string;
+    /** Das Nein zu jeder Rueckfrage ueber das Aufgeben. */
+    nichtAufgeben: string;
     aufgebenBeschaedigt: string;
     aufgebenVerlust: string;
     aufgebenGesendet: string;

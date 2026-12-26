@@ -60,6 +60,8 @@ export default function Bezahlen() {
   const [leseFehler, setLeseFehler] = useState('');
   const [laeuft, setLaeuft] = useState(false);
   const beschaeftigt = useRef(false);
+  /** Der Betrag im Feld stammt aus dem Code, nicht von der Person. */
+  const ausCode = useRef(false);
 
   // Nach jeder Runde des Hintergrunds (stand) und jeder eigenen Handlung neu.
   useEffect(() => {
@@ -137,12 +139,22 @@ export default function Bezahlen() {
   const gilt = angebot && angebot.plan.ausgeber === wallet ? angebot : null;
   const eigener = fehler?.wallet === wallet ? fehler : null;
 
+  // Waehrend ein Angebot gerechnet wird, aendert sich nichts mehr daran: Sonst
+  // erschiene es zu Angaben, die nicht mehr dastehen.
   const eingeben = (text: string) => {
+    if (beschaeftigt.current) return;
     const neu = codeLesen(text);
     setRoh(text.slice(0, CODE_MAX + 1)); // zu lang bleibt zu lang
     setAngebot(null);
     setFehler(null);
     if (neu?.betrag !== undefined) setBetrag(aeqGenau(neu.betrag, lang).replace(' AEQ', ''));
+    else if (ausCode.current) setBetrag(''); // Er gehoerte zum vorigen Code.
+    ausCode.current = neu?.betrag !== undefined;
+  };
+  const betragEingeben = (text: string) => {
+    if (beschaeftigt.current) return;
+    ausCode.current = false;
+    setBetrag(text.slice(0, 20));
   };
   const weiter = () => tun(async () => setAngebot(await angebotHolen(b!, { an: code!.an, deckung: mikro! })));
   const bezahlen = (a: Angebot) => tun(async () => {
@@ -205,13 +217,13 @@ export default function Bezahlen() {
             <Text style={S.body}>{t('geld.bezahlenText')}</Text>
             {knopf(t('geld.scannen'), () => setScannen(true), 'bezahlen-scannen', { zweit: code !== null })}
             <Text style={S.label}>{t('geld.codeFeld')}</Text>
-            <TextInput style={S.input} value={roh} onChangeText={eingeben} autoCapitalize="none" autoCorrect={false} multiline testID="bezahlen-code" />
+            <TextInput style={S.input} value={roh} onChangeText={eingeben} editable={!laeuft} autoCapitalize="none" autoCorrect={false} multiline testID="bezahlen-code" />
             {roh.trim() !== '' && !code ? <Text style={S.fehler} testID="bezahlen-code-falsch">{t('geld.codeFalsch')}</Text> : null}
             {code ? (
               <>
                 {zeile(t('geld.an'), code.an.adresse, 'bezahlen-an')}
                 <Text style={S.label}>{t('geld.betrag')}</Text>
-                <TextInput style={S.input} value={betrag} onChangeText={(x) => setBetrag(x.slice(0, 20))} keyboardType="decimal-pad" testID="bezahlen-betrag" />
+                <TextInput style={S.input} value={betrag} onChangeText={betragEingeben} editable={!laeuft} keyboardType="decimal-pad" testID="bezahlen-betrag" />
                 {betrag.trim() !== '' && mikro === null ? <Text style={S.fehler}>{t('geld.betragFalsch')}</Text> : null}
                 {knopf(t('geld.weiter'), weiter, 'bezahlen-weiter', { aus: mikro === null })}
               </>
@@ -228,7 +240,7 @@ export default function Bezahlen() {
         ) : null}
       </ScrollView>
       <QrScanner
-        visible={scannen}
+        visible={scannen && !laeuft}
         onClose={() => setScannen(false)}
         onScanned={(x) => {
           setScannen(false);

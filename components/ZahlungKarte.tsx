@@ -11,7 +11,7 @@ import { useLanguage, type TranslationKey } from '@/contexts/LanguageContext';
 import { useQuantengeld } from '@/contexts/QuantengeldContext';
 import { nachfuellen, pfandAngebot, zahlungAufgeben, type BezahlWege, type Rueckfrage } from '@/lib/quantenSBezahlAblauf';
 import { aeqGenau } from '@/lib/quantenSBezahlCode';
-import { Hindernis } from '@/lib/quantenSDeckung';
+import { Hindernis, pfandFuer } from '@/lib/quantenSDeckung';
 import { fehlerText } from '@/lib/quantenSFehlerText';
 import { zahlungAbbrechen, zahlungErneuern, zahlungZurueckholen, type Zahlung, type ZahlungErgebnis, type ZahlungStand } from '@/lib/quantenSZahlung';
 
@@ -33,12 +33,16 @@ const ERGEBNIS_TEXT: Record<ZahlungErgebnis, TranslationKey> = {
   abgebrochen: 'geld.rAbgebrochen',
 };
 
-/** Eine Rueckfrage mit zwei Knoepfen. Wegtippen des Fensters heisst Nein. */
+/**
+ * Eine Rueckfrage mit zwei Knoepfen. Wegtippen des Fensters heisst Nein. nein: der
+ * Text des Nein-Knopfs. Wo gefragt wird, ob etwas enden soll, hiesse „Abbrechen“
+ * fuer viele Ja; dort steht deshalb, was bei Nein geschieht.
+ */
 function useFragen() {
   const { t } = useLanguage();
-  return (titel: string, text: string, ja: string) =>
+  return (titel: string, text: string, ja: string, nein = t('common.cancel')) =>
     new Promise<boolean>((fertig) =>
-      Alert.alert(titel, text, [{ text: t('common.cancel'), style: 'cancel', onPress: () => fertig(false) }, { text: ja, onPress: () => fertig(true) }], { cancelable: true, onDismiss: () => fertig(false) }),
+      Alert.alert(titel, text, [{ text: nein, style: 'cancel', onPress: () => fertig(false) }, { text: ja, onPress: () => fertig(true) }], { cancelable: true, onDismiss: () => fertig(false) }),
     );
 }
 
@@ -49,7 +53,7 @@ export function useAufgeben(): () => Promise<void> {
   const { u } = useQuantengeld();
   const fragen = useFragen();
   return async () => {
-    const r = await zahlungAufgeben(u, (x) => fragen(t('geld.aufgeben'), aufgebenText(sprache, x), t('geld.aufgeben')));
+    const r = await zahlungAufgeben(u, (x) => fragen(t('geld.aufgeben'), aufgebenText(sprache, x), t('geld.aufgeben'), t('geld.nichtAufgeben')));
     if (r === 'belegt') throw new Hindernis('belegt', 'im Geraet liegt noch ein Token, eine Bestellung oder eine Ausgabe', 'reihenfolge');
   };
 }
@@ -90,10 +94,10 @@ export function ZahlungKarte({ z, b, tun, laeuft }: { z: Zahlung | null; b: Beza
     await zahlungErneuern(u, wege);
   });
   const nichtBezahlen = () => dann(async () => {
-    if (await fragen(t('geld.nichtBezahlen'), t('geld.nichtBezahlenFrage', { betrag }), t('geld.nichtBezahlen'))) await zahlungZurueckholen(u);
+    if (await fragen(t('geld.nichtBezahlen'), t('geld.nichtBezahlenFrage', { betrag, pfand: aeqGenau(pfandFuer(z!.deckung), lang) }), t('geld.nichtBezahlen'), t('geld.weiterBezahlen'))) await zahlungZurueckholen(u);
   });
   const wertAufgeben = () => dann(async () => {
-    if (await fragen(t('geld.untauglichKnopf'), t('geld.untauglichFrage', { betrag }), t('geld.untauglichKnopf'))) await zahlungZurueckholen(u, { trotzdem: z!.k });
+    if (await fragen(t('geld.untauglichKnopf'), t('geld.untauglichFrage', { betrag }), t('geld.untauglichKnopf'), t('geld.nichtAufgeben'))) await zahlungZurueckholen(u, { trotzdem: z!.k });
   });
   const pfandHolen = () => dann(async () => {
     const plan = await pfandAngebot(b, z!.deckung);
@@ -120,37 +124,48 @@ export function ZahlungKarte({ z, b, tun, laeuft }: { z: Zahlung | null; b: Beza
       </View>
     );
   }
+  // Mit einer anderen offenen Wallet geht die Zahlung nicht weiter: Unterschreiben kann nur z.ausgeber.
+  const fremd = z.ausgeber !== b.wallet;
   if (z.stand === 'beendet') {
     return (
       <View style={S.card} testID={`zahlung-${z.ergebnis}`}>
         <Text style={S.betrag}>{betrag}</Text>
         <Text style={S.muted}>{z.an.adresse}</Text>
         <Text style={S.stand}>{t(ERGEBNIS_TEXT[z.ergebnis!])}{z.ergebnis === 'verloren' && z.gesendet ? ` ${t('geld.aufgebenGesendet')}` : ''}</Text>
+        {fremd ? <Text style={S.muted} testID="zahlung-andere-wallet">{t('geld.andereWallet', { adresse: z.ausgeber })}</Text> : null}
         {knopf(t('geld.fertig'), () => dann(() => zahlungAbbrechen(u)), 'zahlung-fertig')}
       </View>
     );
   }
 
+  // Zugestellt heisst: Das Geld ist fuer die andere Person bestimmt. Ob ihr
+  // Briefkasten den Brief hat, sagen erst gesendet und ohneAntwort.
+  const imBriefkasten = z.stand === 'zugestellt' && !!z.gesendet && z.ohneAntwort === 0;
   const abgelaufen = z.stand === 'bezahlen' && schritt?.weiter === 'bestaetigen';
   return (
     <View style={S.card} testID={`zahlung-${z.stand}`}>
       <Text style={S.betrag}>{betrag}</Text>
       <Text style={S.muted}>{z.an.adresse}</Text>
-      <Text style={S.stand}>{t(schritt?.ergebnis ? 'geld.sPruefen' : STAND_TEXT[z.stand])}</Text>
-      {z.stand !== 'zugestellt' ? <Text style={S.muted}>{t('geld.laeuftWeiter')}</Text> : null}
-      {stand.gesperrt.zahlung ? (
+      <Text style={S.stand}>{t(schritt?.ergebnis ? 'geld.sPruefen' : z.stand === 'zugestellt' && !imBriefkasten ? 'geld.sZustellen' : STAND_TEXT[z.stand])}</Text>
+      {!imBriefkasten ? <Text style={S.muted}>{t('geld.laeuftWeiter')}</Text> : null}
+      {fremd ? (
+        <View style={[S.kasten, S.hinweis]}>
+          <Text style={S.body} testID="zahlung-andere-wallet">{`${t('geld.andereWallet', { adresse: z.ausgeber })} ${t('geld.andereWalletWeiter')}`}</Text>
+        </View>
+      ) : null}
+      {stand.gesperrt.zahlung && !fremd ? (
         <View style={[S.kasten, S.hinweis]}>
           <Text style={S.body}>{t('geld.gesperrtZahlung')}</Text>
           {knopf(t('geld.entsperren'), () => tun(entsperren), 'zahlung-entsperren')}
         </View>
       ) : null}
-      {schritt?.weiter === 'aufladen' && schritt.pfand !== undefined ? (
+      {schritt?.weiter === 'aufladen' && schritt.pfand !== undefined && !fremd ? (
         <View style={[S.kasten, S.hinweis]}>
           <Text style={S.body}>{t('geld.pfandFehlt', { betrag: aeqGenau(schritt.pfand, lang) })}</Text>
           {knopf(t('geld.nachfuellen'), pfandHolen, 'zahlung-nachfuellen')}
         </View>
       ) : null}
-      {abgelaufen ? (
+      {abgelaufen && !fremd ? (
         <View style={[S.kasten, S.hinweis]}>
           <Text style={S.body}>{t(z.zurueck ? 'geld.zuSpaet' : 'geld.bestaetigenNeu')}</Text>
           {knopf(t('geld.nochmalBezahlen'), nochmal, 'zahlung-nochmal')}

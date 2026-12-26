@@ -95,6 +95,8 @@ const antworten = async (wie: 'ja' | 'nein' | 'weg') => {
   await act(async () => (wie === 'weg' ? opt.onDismiss() : knoepfe[wie === 'ja' ? 1 : 0].onPress()));
   await fertig();
 };
+const knopfTexte = () => alert.mock.calls[alert.mock.calls.length - 1][2].map((k: { text: string }) => k.text);
+const texte = (): string[] => r.root.findAllByType(RN.Text).map((x: any) => [x.props.children].flat().join(''));
 const bisAngebot = async () => {
   await zeigen();
   await tippen('bezahlen-code', codeText({ an: LADEN, betrag: 5_000_000 }));
@@ -148,6 +150,76 @@ describe('Freigeben', () => {
     mockAblauf.angebotHolen.mockResolvedValueOnce(angebot({ plan: plan({ ausTresor: TRESOR }) }));
     await druecken('bezahlen-bestaetigen');
     expect([text('bezahlen-fehler'), text('bezahlen-tresor').includes('7 AEQ'), mockGeld.anstossen.mock.calls.length, mockAblauf.freigeben.mock.calls.length]).toEqual(['geld.veraltet', true, 0, 1]);
+  });
+
+  /** Haelt das naechste Angebot an, bis weiter() es liefert. */
+  const angehalten = () => {
+    let weiter: () => void = () => {};
+    mockAblauf.angebotHolen.mockImplementationOnce((_b: unknown, a: any) => new Promise((fertig1) => (weiter = () => fertig1(angebot(a)))));
+    return async () => {
+      await act(async () => weiter());
+      await fertig();
+    };
+  };
+  /** Was die Seite waehrend der Rechnung noch annimmt: Tippen, Einfuegen und ein Scan, der gerade noch ankam. */
+  const dazwischen = async () => {
+    expect([mitId('bezahlen-code').props.editable, mitId('bezahlen-betrag').props.editable]).toEqual([false, false]);
+    await tippen('bezahlen-betrag', '77');
+    await tippen('bezahlen-code', codeText({ an: ANDERE, betrag: 9_000_000 }));
+    await act(async () => r.root.findByType(QrScanner).props.onScanned(codeText({ an: ANDERE, betrag: 9_000_000 })));
+    expect([text('bezahlen-an'), mitId('bezahlen-betrag').props.value]).toEqual([LADEN.adresse, '5']);
+  };
+
+  test('Waehrend ein Angebot gerechnet wird, aendern sich Code und Betrag nicht: Es erscheint nur zu dem, was dasteht', async () => {
+    const weiter = angehalten();
+    await bisAngebot();
+    await dazwischen();
+    await weiter();
+    expect([!!mitId('bezahlen-angebot'), text('bezahlen-an')]).toEqual([true, LADEN.adresse]);
+    await druecken('bezahlen-aendern');
+    expect([mitId('bezahlen-code').props.editable, mitId('bezahlen-betrag').props.editable, mitId('bezahlen-betrag').props.value]).toEqual([true, true, '5']);
+    await tippen('bezahlen-betrag', '6');
+    expect(mitId('bezahlen-betrag').props.value).toBe('6');
+  });
+
+  test('Dasselbe, wenn ein veraltetes Angebot neu gerechnet wird', async () => {
+    await bisAngebot();
+    mockAblauf.freigeben.mockRejectedValueOnce(new AngebotVeraltet());
+    const weiter = angehalten();
+    await druecken('bezahlen-bestaetigen');
+    await dazwischen();
+    await weiter();
+    expect([!!mitId('bezahlen-angebot'), text('bezahlen-an'), text('bezahlen-fehler')]).toEqual([true, LADEN.adresse, 'geld.veraltet']);
+  });
+
+  test('Die Kamera ist zu, waehrend ein Angebot gerechnet wird', async () => {
+    await zeigen();
+    await tippen('bezahlen-code', codeText({ an: LADEN, betrag: 5_000_000 }));
+    const weiter = angehalten();
+    const { onPress } = mitId('bezahlen-weiter').props;
+    await druecken('bezahlen-scannen');
+    expect(r.root.findByType(QrScanner).props.visible).toBe(true);
+    await act(async () => onPress()); // getippt, bevor die Kamera aufging
+    expect(r.root.findByType(QrScanner).props.visible).toBe(false);
+    await weiter();
+  });
+
+  test('Der Betrag aus einem Code verschwindet mit diesem Code, ein selbst eingegebener bleibt', async () => {
+    await zeigen();
+    const nach = async (code: string) => {
+      await tippen('bezahlen-code', code);
+      return mitId('bezahlen-betrag')?.props.value;
+    };
+    expect(await nach(codeText({ an: LADEN, betrag: 5_000_000 }))).toBe('5');
+    expect(await nach(codeText({ an: ANDERE }))).toBe('');
+    expect(await nach(codeText({ an: LADEN, betrag: 5_000_000 }))).toBe('5');
+    expect(await nach('kein Code')).toBeUndefined();
+    expect(await nach(codeText({ an: ANDERE }))).toBe('');
+    await tippen('bezahlen-betrag', '3');
+    expect(await nach(codeText({ an: LADEN }))).toBe('3');
+    expect(await nach(codeText({ an: LADEN, betrag: 5_000_000 }))).toBe('5');
+    await tippen('bezahlen-betrag', '4');
+    expect(await nach(codeText({ an: ANDERE }))).toBe('4');
   });
 
   test('Scheitert die Freigabe, stoesst sie nichts an; der Code bleibt fuer den naechsten Versuch', async () => {
@@ -275,6 +347,39 @@ describe('Die laufende Zahlung', () => {
     for (const id of ['entsperren', 'nachfuellen', 'nochmal', 'untauglich', 'aufgeben', 'nicht-bezahlen', 'fertig']) expect([id, !!mitId(`zahlung-${id}`)]).toEqual([id, false]);
   });
 
+  test.each([
+    ['noch nie gesendet', { gesendet: 0, ohneAntwort: 0 }, false],
+    ['gesendet, der Briefkasten antwortet nicht', { gesendet: 5, ohneAntwort: 1 }, false],
+    ['der Briefkasten hat ihn', { gesendet: 5, ohneAntwort: 0 }, true],
+  ])('„Bezahlt“ steht erst da, wenn der Briefkasten den Brief hat; bis dahin auch, dass die App offen bleiben muss (%s)', async (_was, mehr, da) => {
+    await mitZahlung({ stand: 'zugestellt', ...mehr });
+    expect(['geld.sZugestellt', 'geld.sZustellen', 'geld.laeuftWeiter'].map((x) => texte().includes(x))).toEqual([da, !da, !da]);
+  });
+
+  describe('Die Zahlung gehoert zu einer anderen Wallet', () => {
+    const genannt = `geld.andereWallet ${JSON.stringify({ adresse: ANDERE.adresse })}`;
+
+    test.each([
+      ['entsperren', { stand: 'bezahlen' }, { gesperrt: { zahlung: 'wallet' } }],
+      ['nachfuellen', { stand: 'bezahlen' }, { zahlung: { stand: 'bezahlen', weiter: 'aufladen', k: K, pfand: 5_500_000 } }],
+      ['nochmal', { stand: 'bezahlen' }, { zahlung: { stand: 'bezahlen', weiter: 'bestaetigen', k: K } }],
+    ] as const)('Sie wird genannt; der Knopf, der ihren Schluessel oder ihr Guthaben braucht, fehlt (%s)', async (knopf, z, stand) => {
+      await mitZahlung(z, stand);
+      expect([!!mitId(`zahlung-${knopf}`), !!mitId('zahlung-andere-wallet')]).toEqual([true, false]);
+      await act(async () => r.unmount());
+      r = undefined;
+      await mitZahlung({ ...z, ausgeber: ANDERE.adresse }, stand);
+      expect([!!mitId(`zahlung-${knopf}`), text('zahlung-andere-wallet')]).toEqual([false, `${genannt} geld.andereWalletWeiter`]);
+      // Nicht bezahlen braucht keinen Schluessel.
+      expect(!!mitId('zahlung-nicht-bezahlen')).toBe(true);
+    });
+
+    test('Beendet: Sie wird genannt, damit niemand das Geld auf der offenen Wallet sucht', async () => {
+      await mitZahlung({ stand: 'beendet', ergebnis: 'zurueckgeholt', ausgeber: ANDERE.adresse });
+      expect([text('zahlung-andere-wallet'), !!mitId('zahlung-fertig')]).toEqual([genannt, true]);
+    });
+  });
+
   test('Gesperrt: ein Knopf entsperrt; fehlt danach noch der Schluessel des Tokens, bleibt er stehen', async () => {
     await mitZahlung({}, { gesperrt: { zahlung: 'wallet' } });
     expect(mockGeld.entsperren).not.toHaveBeenCalled();
@@ -289,6 +394,9 @@ describe('Die laufende Zahlung', () => {
     await mitZahlung({ stand: 'bezahlen' });
     await druecken('zahlung-nicht-bezahlen');
     expect(mockZahlung.zahlungZurueckholen).not.toHaveBeenCalled();
+    // Auch das Zurueckholen bindet das Pfand. „Abbrechen“ hiesse hier fuer viele: die Zahlung abbrechen.
+    expect(alert.mock.calls[0][1]).toBe(`geld.nichtBezahlenFrage ${JSON.stringify({ betrag: '5 AEQ', pfand: '5,5 AEQ' })}`);
+    expect(knopfTexte()).toEqual(['geld.weiterBezahlen', 'geld.nichtBezahlen']);
     await antworten(wie);
     expect(mockZahlung.zahlungZurueckholen.mock.calls).toEqual(wie === 'ja' ? [[mockGeld.u]] : []);
   });
@@ -341,6 +449,7 @@ describe('Die laufende Zahlung', () => {
   test.each(['nein', 'ja'] as const)('Untauglich: den Betrag aufgeben erst nach der Rueckfrage, und nur diesen Token (%s)', async (wie) => {
     await mitZahlung({ stand: 'zurueckholen', untauglich: 'offen' });
     await druecken('zahlung-untauglich');
+    expect(knopfTexte()).toEqual(['geld.nichtAufgeben', 'geld.untauglichKnopf']);
     await antworten(wie);
     expect(mockZahlung.zahlungZurueckholen.mock.calls).toEqual(wie === 'ja' ? [[mockGeld.u, { trotzdem: K }]] : []);
   });
@@ -351,6 +460,7 @@ describe('Die laufende Zahlung', () => {
     await mitZahlung({ stand: 'bezahlen' }, { fehler: { zahlung: { text: 'x', art: 'geraet' } } });
     await druecken('zahlung-aufgeben');
     const frage: string = alert.mock.calls[0][1];
+    expect(knopfTexte()).toEqual(['geld.nichtAufgeben', 'geld.aufgeben']);
     await antworten('weg');
     await expect(mockAblauf.zahlungAufgeben.mock.results[0].value).resolves.toBe('nein');
     return frage;
@@ -409,7 +519,6 @@ describe('Die laufende Zahlung', () => {
 
   test('Noch in der Pruefung heisst ein Ergebnis nie endgueltig', async () => {
     await mitZahlung({ stand: 'zugestellt' }, { zahlung: { stand: 'zugestellt', weiter: 'warten', k: K, ergebnis: 'eingeloest' } });
-    const texte = r.root.findAllByType(RN.Text).map((x: any) => [x.props.children].flat().join(''));
-    expect([texte.includes('geld.sPruefen'), texte.includes('geld.rEingeloest')]).toEqual([true, false]);
+    expect([texte().includes('geld.sPruefen'), texte().includes('geld.rEingeloest')]).toEqual([true, false]);
   });
 });
