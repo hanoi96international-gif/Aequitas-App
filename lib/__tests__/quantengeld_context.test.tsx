@@ -262,7 +262,7 @@ describe('Entsperren', () => {
     await act(async () => appWird('inactive')); // Es wartet noch jemand: kein Anhalten.
     expect(laufende()).toBe(1);
     await act(async () => { appWird('active'); jest.advanceTimersByTime(1); });
-    expect(await eins.aus()).toContain('zu lange');
+    expect(await eins.aus()).toContain('neu starten');
     expect([mockLaeufe[0].angestossen, mockUnlock.mock.calls.length]).toEqual([0, 1]);
 
     const zwei = await aufruf();
@@ -287,7 +287,7 @@ describe('Entsperren', () => {
     await frist();
     const zwei = await aufruf();
     await act(async () => nein(new Error('abgelehnt')));
-    expect([await eins.aus(), await zwei.aus(), mockUnlock.mock.calls.length]).toEqual([expect.stringContaining('zu lange'), 'abgelehnt', 1]);
+    expect([await eins.aus(), await zwei.aus(), mockUnlock.mock.calls.length]).toEqual([expect.stringContaining('neu starten'), 'abgelehnt', 1]);
   });
 
   test.each([[false, 0], [true, 1]])('Antwortet das Geraet zum Schluessel des Tokens erst nach der Frist, fragt es nur weiter, wenn wieder jemand wartet: %s (Pruefung von #258)', async (wartet, fragen) => {
@@ -297,7 +297,7 @@ describe('Entsperren', () => {
     await rendern();
     const eins = await aufruf();
     await frist();
-    expect(await eins.aus()).toContain('zu lange');
+    expect(await eins.aus()).toContain('neu starten');
     const zwei = wartet ? await aufruf() : null;
     await act(async () => spaet(GEHEIM));
     expect([mockLesen.mock.calls.length, mockUnlock.mock.calls.length, mockLaeufe[0].angestossen]).toEqual([1, fragen, fragen]);
@@ -313,7 +313,7 @@ describe('Entsperren', () => {
     await act(async () => appWird('background'));
     expect(laufende()).toBe(1);
     await frist();
-    expect([await eins.aus(), laufende()]).toEqual([expect.stringContaining('zu lange'), 0]);
+    expect([await eins.aus(), laufende()]).toEqual([expect.stringContaining('neu starten'), 0]);
     await expect(still(0)).rejects.toThrow(SchluesselGesperrt);
     await act(async () => spaet());
     await frist(ZURUECK_MS);
@@ -329,7 +329,7 @@ describe('Entsperren', () => {
     let p: Promise<string>;
     await act(async () => { p = wert.entsperren().then(() => 'offen', (e: Error) => e.message); });
     await act(async () => { jest.advanceTimersByTime(ENTSPERREN_MS); });
-    expect(await p!).toContain('zu lange');
+    expect(await p!).toContain('neu starten');
     await act(async () => appWird('background'));
     await act(async () => spaet());
     await act(async () => { jest.advanceTimersByTime(ZURUECK_MS); });

@@ -59,6 +59,7 @@ function Navigation() {
         <Stack.Screen name="coordinator-binden" options={{ presentation: 'modal', headerShown: false }} />
         <Stack.Screen name="pruefer" options={{ headerShown: false }} />
         <Stack.Screen name="quantengeld" options={{ headerShown: false }} />
+        <Stack.Screen name="bezahlen" options={{ headerShown: false }} />
         <Stack.Screen name="empfangen" options={{ headerShown: false }} />
         <Stack.Screen name="quanten-token" options={{ headerShown: false }} />
         <Stack.Screen name="quanten-ausgabe" options={{ headerShown: false }} />

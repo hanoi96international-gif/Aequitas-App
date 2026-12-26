@@ -56,6 +56,8 @@ const mockGeschrieben: string[] = [];
 // { ...requireActual(...) } gaebe quantenSStelle dann eine Kopie des halb
 // geladenen Moduls, in der etwa STELLE_SCHLUESSEL noch undefined ist. Der Proxy
 // liest jeden nicht ersetzten Namen erst beim Zugriff aus dem echten Modul.
+// Der Eintrag einer Zahlung im Geraet (lib/quantenSZahlung.ts), oder keiner.
+let mockLaufend: string | null = null;
 jest.mock('@/lib/quantenSInhaberin', () => {
   const echt = jest.requireActual('@/lib/quantenSInhaberin');
   const ersatz: Record<string, unknown> = {
@@ -64,6 +66,7 @@ jest.mock('@/lib/quantenSInhaberin', () => {
       return {
         speicher: {
           lesen: async (k: string) => {
+            if (k === 'aequitas.quantenS.zahlung') return mockLaufend;
             if (mockWeg.has(k)) throw new Error(echt.SCHLUESSEL_WEG);
             if (mockKaputt.has(k)) throw new Error('Schluesselbund nicht lesbar');
             return m.get(k) ?? null;
@@ -141,6 +144,59 @@ beforeEach(() => {
   mockWeg.clear();
   mockKaputt.clear();
   mockGeschrieben.length = 0;
+  mockLaufend = null;
+});
+
+describe('Laeuft eine Zahlung, ruehrt die Seite Bestellung und Token nicht an', () => {
+  const zahlung = (stand: string, ergebnis?: string) => JSON.stringify({
+    stand, ergebnis, id: 'cd'.repeat(16), an: { adresse: '0x' + '1'.repeat(40), schluessel: '04' }, deckung: 5_000_000, ausgeber: '0x' + '2'.repeat(40), zeit: 1, knoten: 1, versuche: 0,
+    k: 'ab'.repeat(32), validatoren: [{ adresse: '0x' + '3'.repeat(40), api: 'https://v.test' }], seit: 1, gesendet: 1, ohneAntwort: 0,
+  });
+  /** Jeder Schritt von Hand einmal, wie die Seite ihn anbietet. */
+  const alleSchritte = async () => {
+    const alert = jest.spyOn(RN.Alert, 'alert').mockImplementation(() => {});
+    mockNeu.mockResolvedValue({ n: 1104, basen: ['0'], stellen: [] });
+    mockPaket.mockResolvedValue({ stand: 'angenommen' });
+    mockEinloesen.mockResolvedValue({ k: 'ab'.repeat(32), b: 0, x: '1', vorlage: '0x' });
+    const druecken = async (zustand: object | null, tun: (r: any) => unknown) => {
+      mockZustand.mockResolvedValue(zustand);
+      mockBestellung.mockResolvedValue(null);
+      const r = await zeigen();
+      await act(async () => void tun(r));
+      await act(async () => {});
+      return r;
+    };
+    const token = { n: 10, v: 2, stellen: ['0x1', '0x2'], gebunden: false };
+    mockZustand.mockResolvedValue(null);
+    const r = await zeigen();
+    const eingaben = r.findAllByType(RN.TextInput);
+    await act(async () => { eingaben[2].props.onChangeText(stelle(3)); eingaben[3].props.onChangeText(stelle(5)); });
+    await act(async () => knopf(r, 'node.qtAnlegen').props.onPress());
+    await druecken({ ...token, wegB: true }, (x) => knopf(x, 'node.qbPaketAbholen').props.onPress());
+    await druecken({ ...token, k: 'ab'.repeat(32) }, (x) => knopf(x, 'node.qtStelle').props.onPress());
+    await druecken(token, (x) => x.findByProps({ testID: 'vergessen' }).props.onPress());
+    await act(async () => (alert.mock.calls.at(-1) as any[])[2][1].onPress());
+    await act(async () => {});
+    mockZustand.mockResolvedValue(token);
+    const a = await zeigen();
+    const felder = a.findAllByType(RN.TextInput);
+    await act(async () => { felder[0].props.onChangeText('ab'.repeat(32)); felder[1].props.onChangeText(`0x${'3'.repeat(40)}=https://v.test`); });
+    await act(async () => knopf(a, 'node.qtAbholen').props.onPress());
+    alert.mockRestore();
+    return [mockNeu, mockPaket, mockEinloesen, mockVergessen, mockAbholen].map((f) => (f as jest.Mock).mock.calls.length);
+  };
+  test.each(['ausgabe', 'bezahlen', 'zugestellt', 'zurueckholen'])('Stand %s: kein Schritt von Hand', async (stand) => {
+    mockLaufend = zahlung(stand);
+    expect(await alleSchritte()).toEqual([0, 0, 0, 0, 0]);
+  });
+  test('Ein beschaedigter Eintrag gilt als laufend', async () => {
+    mockLaufend = '{kaputt';
+    expect(await alleSchritte()).toEqual([0, 0, 0, 0, 0]);
+  });
+  test.each([null, zahlung('beendet', 'eingeloest'), zahlung('aufgeben', 'abgebrochen')])('Ohne laufende Zahlung geht jeder', async (roh) => {
+    mockLaufend = roh;
+    expect(await alleSchritte()).toEqual([1, 1, 1, 1, 1]);
+  });
 });
 
 test('ohne Bestellung: nur Bestellen; die Bestellung geht mit den gelesenen Stellen an neu', async () => {

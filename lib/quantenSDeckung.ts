@@ -55,6 +55,17 @@ export const AUSKUNFT_FRIST_MS = 15_000;
 /** Reserve: ein Tausendstel des Bedarfs, etwa sechs Tagesrunden der Umlaufabgabe. */
 const RESERVE_TEILER = 1_000;
 
+/**
+ * Warum eine Zahlung gar nicht erst beginnt, mit einem festen Wort, zu dem die
+ * Seite einen Satz in der Sprache der Person hat (app/bezahlen.tsx).
+ */
+export type HindernisWas = 'guthaben' | 'selbst' | 'empfaenger' | 'absender' | 'belegt' | 'pfaender';
+export class Hindernis extends QuantenSFehler {
+  constructor(readonly was: HindernisWas, text: string, art: QuantenSArt) {
+    super(text, art);
+  }
+}
+
 function fehler(text: string, art: QuantenSArt): never {
   throw new QuantenSFehler(text, art);
 }
@@ -182,7 +193,7 @@ async function ausTresorBis(w: DeckungWege, plan: DeckungPlan, da: number, ziele
   } catch {
     fehler('Tresor nicht lesbar', 'geraet');
   }
-  if (roh === null) fehler('Guthaben der Wallet reicht nicht', 'kette');
+  if (roh === null) throw new Hindernis('guthaben', 'Guthaben der Wallet reicht nicht', 'kette');
   const von = roh.trim().toLowerCase();
   if (!ADRESSE.test(von) || von === plan.ausgeber) fehler('Tresor: Adresse', 'geraet');
   const imTresor = await mikroVon(w, von);
@@ -198,7 +209,7 @@ async function ausTresorBis(w: DeckungWege, plan: DeckungPlan, da: number, ziele
     if (!Number.isSafeInteger(gebuehr) || gebuehr < 0) fehler('Gebuehr: Antwort passt nicht', 'antwort');
     if (mikro + gebuehr <= imTresor) return { ...plan, ziel: bis, ausTresor: { von, mikro, wei: BigInt(mikro) * WEI_JE_MIKRO, gebuehr } };
   }
-  fehler('Guthaben von Wallet und Tresor reicht zusammen nicht', 'kette');
+  throw new Hindernis('guthaben', 'Guthaben von Wallet und Tresor reicht zusammen nicht', 'kette');
 }
 
 /**

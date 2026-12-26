@@ -723,7 +723,7 @@ describe('Nr. 140 Teil 1: feste Codes der Lesefehler', () => {
         if (/(?<![A-Za-z0-9_])QuantenSArt(?![A-Za-z0-9_])/.test(zeile)) mitArtTyp.push(`${datei}|${zeile.trim()}`);
       }
       for (const m of q.matchAll(ANHAENGEN)) anhaengen.push(`${datei}|${zeileBei(q, m.index!)}`);
-      for (const m of q.matchAll(/(?<![A-Za-z0-9_.])(?:new\s+(?:QuantenSFehler|ZustandVerloren|AusgabeGescheitert|AusgabeVerloren)|super)\s*\(/g)) {
+      for (const m of q.matchAll(/(?<![A-Za-z0-9_.])(?:new\s+(?:QuantenSFehler|ZustandVerloren|AusgabeGescheitert|AusgabeVerloren|Hindernis)|super)\s*\(/g)) {
         if (imKommentar(q, m.index!)) continue;
         if (argumente(q, m.index! + m[0].length).length >= 2) zweitesArgument.push(`${datei}|${zeileBei(q, m.index!)}`);
       }
@@ -789,9 +789,11 @@ describe('Nr. 140 Teil 1: feste Codes der Lesefehler', () => {
         // über die Tabelle ART_TEXT (Nr. 140 Teil 2a-2).
         "app/quanten-token.tsx|import { QuantenSFehler, type Bestellung, type QuantenSArt, type QuantenSCode } from '@/lib/quantenS';",
         'app/quanten-token.tsx|type Grund = { text: string; code?: QuantenSCode; art?: QuantenSArt };',
+        // Was eine Seite zu einer Art zeigt; mit den Seiten Bezahlen und Empfangen geteilt.
         "lib/quantenSFehlerText.ts|import { QuantenSFehler, fehlerMeldung, type QuantenSArt } from './quantenS';",
         'lib/quantenSFehlerText.ts|export const ART_TEXT: Record<QuantenSArt, TranslationKey> = {',
         'lib/quantenSFehlerText.ts|art?: QuantenSArt;',
+        'lib/quantenSDeckung.ts|constructor(readonly was: HindernisWas, text: string, art: QuantenSArt) {',
         'lib/quantenS.ts|export type QuantenSArt = (typeof ARTEN)[number];',
         'lib/quantenS.ts|readonly art?: QuantenSArt;',
         'lib/quantenS.ts|constructor(text: string, grund?: QuantenSCode | QuantenSArt) {',
@@ -867,6 +869,19 @@ describe('Nr. 140 Teil 1: feste Codes der Lesefehler', () => {
     expect(zweitesArgument.sort()).toEqual(
       [
         'lib/quantenSInhaberin.ts|throw new QuantenSFehler(text, grund);',
+        // Das Geraet antwortet beim Entsperren nicht.
+        "contexts/QuantengeldContext.tsx|if (!abfrage.current) throw new QuantenSFehler(ZU_LANGE, 'geraet'); // Niemand wartet mehr: nicht noch einmal fragen.",
+        "contexts/QuantengeldContext.tsx|uhr = setTimeout(() => nein(new QuantenSFehler(ZU_LANGE, 'geraet')), ENTSPERREN_MS);",
+        // Was eine Zahlung nicht beginnen laesst: Die Seite Bezahlen hat dazu je einen Satz.
+        'lib/quantenSDeckung.ts|super(text, art);',
+        "components/ZahlungKarte.tsx|if (r === 'belegt') throw new Hindernis('belegt', 'im Geraet liegt noch ein Token, eine Bestellung oder eine Ausgabe', 'reihenfolge');",
+        "lib/quantenSDeckung.ts|if (roh === null) throw new Hindernis('guthaben', 'Guthaben der Wallet reicht nicht', 'kette');",
+        "lib/quantenSDeckung.ts|throw new Hindernis('guthaben', 'Guthaben von Wallet und Tresor reicht zusammen nicht', 'kette');",
+        "lib/quantenSZahlung.ts|if (a || (await zustandAnzeigen(u))) throw new Hindernis('belegt', 'auf diesem Geraet liegt schon ein Token, eine Bestellung oder eine Ausgabe', 'reihenfolge');",
+        "lib/quantenSZahlung.ts|if ((await pfaenderLesen(ablageVon(u))).length >= PFAENDER_MAX) throw new Hindernis('pfaender', 'zu viele offene Pfaender', 'reihenfolge');",
+        "lib/quantenSZahlung.ts|if ((await w.istMensch(an.adresse)) !== true) throw new Hindernis('empfaenger', 'die empfangende Wallet ist kein registrierter Mensch', 'kette');",
+        "lib/quantenSZahlung.ts|if ((await w.istMensch(f.ausgeber)) !== true) throw new Hindernis('absender', 'die Wallet ist kein registrierter Mensch', 'kette');",
+        "lib/quantenSZahlung.ts|if (ausgeber === an.adresse) throw new Hindernis('selbst', 'eine Zahlung an die eigene Wallet', 'eingabe');",
         'lib/quantenSInhaberin.ts|throw new ZustandVerloren(text, code);',
         'lib/quantenSInhaberinPaket.ts|throw new QuantenSFehler(text, art);',
         'lib/quantenSNachweis.ts|throw new QuantenSFehler(text, art);',
@@ -924,6 +939,7 @@ describe('Nr. 140 Teil 1: feste Codes der Lesefehler', () => {
         'lib/quantenSDienstAusgabe.ts|export class TokenAufKette extends QuantenSFehler {',
         'lib/quantenSZahlung.ts|export class VerlustBestaetigen extends QuantenSFehler {',
         'lib/quantenSBezahlAblauf.ts|export class AngebotVeraltet extends QuantenSFehler {',
+        'lib/quantenSDeckung.ts|export class Hindernis extends QuantenSFehler {',
         'lib/quantenSDienstAusgabe.ts|export class AusgabeVerloren extends QuantenSFehler {}',
         'lib/quantenSZahlung.ts|export class ZahlungVerloren extends QuantenSFehler {}',
         'lib/quantenSAusgeber.ts|export class AbweisungFehler extends QuantenSFehler {',

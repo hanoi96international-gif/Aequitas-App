@@ -31,6 +31,7 @@ import { adresseVon, fehlerMeldung } from '@/lib/quantenS';
 import { ART_TEXT } from '@/lib/quantenSFehlerText';
 import { nachweisAbwarten } from '@/lib/quantenSNachweis';
 import { nachweisFuehren, nachweiseAufraeumen, type NachweisLage, type NachweisSchritt } from '@/lib/quantenSStelleNachweis';
+import { handwegFrei } from '@/lib/quantenSZahlung';
 import { aeqText } from '@/lib/quantenW';
 import { hasStoredWallet, unlockWallet } from '@/lib/wallet';
 import { QrScanner } from '@/components/QrScanner';
@@ -203,8 +204,15 @@ export default function QuantenToken() {
     }
   };
 
+  // Diese Schritte aendern Bestellung oder Token im Geraet; laeuft eine Zahlung, gehoeren sie ihr.
+  const vonHand = (name: string, f: () => Promise<void>) =>
+    schritt(name, async () => {
+      await handwegFrei(u);
+      await f();
+    });
+
   const anlegen = () =>
-    schritt('neu', async () => {
+    vonHand('neu', async () => {
       const stellen: [ReturnType<typeof stelleLesen>, ReturnType<typeof stelleLesen>] = [stelleLesen(stelle0), stelleLesen(stelle1)];
       const best = wegB ? await neuWegB(u, Number(n), kWegB, stellen) : await neu(u, Number(n), Number(v), stellen, verschluesseln ? validatorenLesen(validatoren) : undefined);
       setBestellung(best);
@@ -212,12 +220,12 @@ export default function QuantenToken() {
       setMeldung({ ok: true, text: t('node.qtAngelegt') });
     });
   const holen = () =>
-    schritt('abholen', async () => {
+    vonHand('abholen', async () => {
       await abholen(u, k, validatorenLesen(validatoren));
       setMeldung({ ok: true, text: t('node.qtAbgeholt') });
     });
   const paketHolen = () =>
-    schritt('paket', async () => {
+    vonHand('paket', async () => {
       const r = await paketAbholen(u);
       if (r.stand === 'angenommen') {
         setMeldung({ ok: true, text: t('node.qtAbgeholt') });
@@ -236,7 +244,7 @@ export default function QuantenToken() {
       ]),
     );
   const vorlegen = (b: 0 | 1) =>
-    schritt('einloesen', async () => {
+    vonHand('einloesen', async () => {
       // P3/P5b: ab dem Stichtag der Pfaender nimmt die Bindung die Deckung als
       // Pfand -- von der Menschen-Wallet, erst nach ausdruecklicher Bestaetigung.
       const pv = await pfandVorBindung(u);
@@ -395,7 +403,7 @@ export default function QuantenToken() {
         text: t(ungeprueft ? 'node.qtVergessenEndgueltig' : 'node.qtVergessen'),
         style: 'destructive',
         onPress: () =>
-          void schritt('vergessen', async () => {
+          void vonHand('vergessen', async () => {
             await (ungeprueft ? vergessen(u, { verlorenAufraeumen: true }) : vergessen(u));
             setBestellung(null);
             setVorlage(null);

@@ -1379,5 +1379,85 @@ export interface Translations {
     /** {adresse}: der Absender des Briefs; ob diese Wallet auch bezahlt hat, prueft niemand. */
     briefVon: string;
     fehler: string;
+    bezahlenTitel: string;
+    bezahlenText: string;
+    scannen: string;
+    codeFeld: string;
+    codeFalsch: string;
+    an: string;
+    betrag: string;
+    weiter: string;
+    aendern: string;
+    pfand: string;
+    /** {betrag}: zusaetzlich gebunden, frei erst sieben Tage nach dem Ende des Tokens. */
+    pfandText: string;
+    ausTresor: string;
+    /** {betrag} aus dem Tresor auf die Wallet, {gebuehr} obendrauf. */
+    ausTresorText: string;
+    jetztBezahlen: string;
+    /** Vor der Freigabe; auch, dass Betrag und Pfand ohne Frist gebunden bleiben, wenn nie eingeloest wird. */
+    nichtZurueck: string;
+    /** Das Angebot gilt nicht mehr (AngebotVeraltet); aus dem Tresor ging nichts. */
+    veraltet: string;
+    laeuftWeiter: string;
+    sAusgabe: string;
+    sBezahlen: string;
+    /** Unterschrieben, aber der Briefkasten der anderen Person hat den Brief noch nicht. */
+    sZustellen: string;
+    sZugestellt: string;
+    sZurueckholen: string;
+    sAufgeben: string;
+    /** Der Token ist beendet, das Ergebnis gilt aber erst nach einer Frist (ENDE_PRUEFEN in lib/quantenSZahlung.ts). */
+    sPruefen: string;
+    rEingeloest: string;
+    rZurueckgeholt: string;
+    rTot: string;
+    rUnbekannt: string;
+    rVerloren: string;
+    rGescheitert: string;
+    rAbgelaufen: string;
+    rAbgebrochen: string;
+    fertig: string;
+    gesperrtZahlung: string;
+    /** {adresse}: die Wallet, die bezahlt hat; offen ist gerade eine andere. */
+    andereWallet: string;
+    /** Folgt auf andereWallet, solange die Zahlung laeuft. */
+    andereWalletWeiter: string;
+    pfandFehlt: string;
+    nachfuellen: string;
+    /** Die Freigabe gilt zwei Tage (FREIGABE_GILT in lib/quantenSZahlung.ts). */
+    bestaetigenNeu: string;
+    /** Zurueckholen geht nicht mehr: Der Token ist schon fuer die empfangende Person gewaehlt. */
+    zuSpaet: string;
+    nochmalBezahlen: string;
+    nochmalFrage: string;
+    nichtBezahlen: string;
+    /** {pfand}: auch das Zurueckholen bindet es, wenn es noch frei ist. */
+    nichtBezahlenFrage: string;
+    /** Das Nein zu nichtBezahlenFrage. */
+    weiterBezahlen: string;
+    untauglich: string;
+    untauglichKnopf: string;
+    untauglichFrage: string;
+    beschaedigt: string;
+    aufgeben: string;
+    /** Das Nein zu jeder Rueckfrage ueber das Aufgeben. */
+    nichtAufgeben: string;
+    aufgebenBeschaedigt: string;
+    aufgebenVerlust: string;
+    aufgebenGesendet: string;
+    /** Mit dem Token ist auch sein Pfand gebunden. */
+    aufgebenPfand: string;
+    /** Beschaedigte Daten: Danach kann ein Token verloren sein, den die App nicht mehr nennen kann. */
+    aufgebenUnklar: string;
+    aufgebenBetrag: string;
+    token: string;
+    hGuthaben: string;
+    hSelbst: string;
+    hEmpfaenger: string;
+    hAbsender: string;
+    hBelegt: string;
+    zumToken: string;
+    hPfaender: string;
   };
 }

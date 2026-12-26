@@ -521,6 +521,8 @@ describe('N1 der Nachpruefung von #226: Meldung eines gefangenen Fehlers', () =>
       "app/(tabs)/wallet.tsx|if (!d.success) throw new Error(d.message || t('wallet.faucetFailed'));",
       // Kein Fehler: die EIP-712-Nachricht der Registrierung.
       "lib/identity.ts|signer.signTypedData(td.domain, td.types, td.message as unknown as Record<string, unknown>),",
+      // Die Klasse Gesagt der Seite: Ihr Text kommt aus t(...).
+      "app/bezahlen.tsx|if (e instanceof Gesagt) return setFehler({ text: e.message, wallet });",
       // Eigene Fehler (QuantenSFehler) und fehlerMeldung selbst; IBM kuerzt selbst.
       "lib/ibmQuantum.ts|const m = j?.errors?.[0]?.message ?? j?.message ?? j?.error;",
       "lib/quantenS.ts|if (e instanceof QuantenSFehler) return e.message;",
@@ -544,6 +546,8 @@ describe('N1 der Nachpruefung von #226: Meldung eines gefangenen Fehlers', () =>
     const stellen = appDateien().filter((d) => /\.tsx$/.test(d)).flatMap((d) => [...lies(d).matchAll(/fehler(?:Meldung|Angabe)\((\w+)\)/g)].map((m) => `${d}|${m[1]}`));
     expect(stellen.sort()).toEqual([
       'app/(tabs)/identity.tsx|e', // Loeschen beim Coordinator
+      'app/bezahlen.tsx|e', // Eintrag der Zahlung im Geraet
+      'app/bezahlen.tsx|e', // Ablauf der Zahlung; nur mit der Wallet dieser App
       'app/biometric-capture.tsx|e', // Buergschaft beim Coordinator
       'app/biometric-capture.tsx|proveResult', // Antwort des Knotens
       'app/biometric-capture.tsx|r', // Antwort des Knotens

@@ -8,6 +8,7 @@ import React, { createContext, useCallback, useContext, useEffect, useMemo, useR
 import { AppState } from 'react-native';
 
 import { useWallet } from '@/contexts/WalletContext';
+import { QuantenSFehler } from '@/lib/quantenS';
 import { zahlungWege } from '@/lib/quantenSGeraet';
 import { HINTERGRUND_LEER, hintergrundGedaechtnis, hintergrundStarten, type Hintergrund, type HintergrundStand } from '@/lib/quantenSHintergrund';
 import { schluesselFehlt, standardUmgebung, type Umgebung } from '@/lib/quantenSInhaberin';
@@ -18,7 +19,8 @@ import { lockWallet, unlockWallet } from '@/lib/wallet';
 export const ZURUECK_MS = 2000;
 /** So lange wartet `entsperren` hoechstens auf die Person. */
 export const ENTSPERREN_MS = 120_000;
-const ZU_LANGE = 'Die Abfrage des Geraets hat zu lange gedauert';
+/** Endet eine Abfrage des Geraets nie, haengen sich auch spaetere Aufrufe an sie; dann hilft nur ein Neustart der App. */
+const ZU_LANGE = 'Das Geraet hat nicht geantwortet. Hilft ein zweiter Versuch nicht, die App bitte neu starten.';
 
 interface Wert {
   stand: HintergrundStand;
@@ -110,7 +112,7 @@ export function QuantengeldProvider({ children }: { children: React.ReactNode })
       const wartet = Object.values(gedaechtnis.current.stand.gesperrt).includes('schluessel');
       // Liegt nachweislich keiner im Geraet, weiss es der Lauf danach auch und macht damit weiter.
       if (wartet || brauchtSchluessel(z)) await schluesselFehlt(m.u);
-      if (!abfrage.current) throw new Error(ZU_LANGE); // Niemand wartet mehr: nicht noch einmal fragen.
+      if (!abfrage.current) throw new QuantenSFehler(ZU_LANGE, 'geraet'); // Niemand wartet mehr: nicht noch einmal fragen.
       await unlockWallet();
     } finally {
       da = await zurueck();
@@ -129,7 +131,7 @@ export function QuantengeldProvider({ children }: { children: React.ReactNode })
     });
     let uhr: ReturnType<typeof setTimeout>;
     const frist = new Promise<never>((_, nein) => {
-      uhr = setTimeout(() => nein(new Error(ZU_LANGE)), ENTSPERREN_MS);
+      uhr = setTimeout(() => nein(new QuantenSFehler(ZU_LANGE, 'geraet')), ENTSPERREN_MS);
     });
     abfrage.current = Promise.race([geraet.current, frist]).finally(() => {
       clearTimeout(uhr);
