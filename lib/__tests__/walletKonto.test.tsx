@@ -42,14 +42,19 @@ const mockEntsperren = jest.fn();
 const mockDaten = new Map<string, string>();
 const mockU = { speicher: { lesen: async (k: string) => mockDaten.get(k) ?? null } };
 let zurueckInDieApp: () => void;
+/** Der Tab ist wieder zu sehen. */
+let mockWiederDa: () => void;
 let mockScanner: any;
 jest.mock('expo-router', () => ({
   router: { push: jest.fn(), canGoBack: () => false, back: jest.fn() },
-  useFocusEffect: (cb: () => void) => require('react').useEffect(() => cb(), [cb]),
+  useFocusEffect: (cb: () => void) => {
+    mockWiederDa = cb;
+    require('react').useEffect(() => cb(), [cb]);
+  },
 }));
 jest.mock('expo-clipboard', () => ({ setStringAsync: jest.fn() }));
 jest.mock('react-native-safe-area-context', () => ({ SafeAreaView: ({ children }: any) => children }));
-jest.mock('@/contexts/LanguageContext', () => ({ useLanguage: () => ({ t: (k: string, p?: { adresse?: string }) => (p?.adresse ? `${k} ${p.adresse}` : k), lang: 'de' }) }));
+jest.mock('@/contexts/LanguageContext', () => ({ useLanguage: () => ({ t: (k: string, p?: { adresse?: string; grund?: string }) => [k, p?.adresse ?? p?.grund].filter(Boolean).join(' '), lang: 'de' }) }));
 jest.mock('@/contexts/WalletContext', () => ({ useWallet: () => mockWallet }));
 jest.mock('@/contexts/QuantengeldContext', () => ({ useQuantengeld: () => ({ stand: mockGeld, u: mockU, entsperren: mockEntsperren }) }));
 // Die echte Frist (lib/signer.ts), damit die Fristen des Tabs mitgeprueft werden.
@@ -615,6 +620,31 @@ describe('Wallet-Tab, Quantengeld', () => {
     await act(async () => r.update(<Wallet />));
     await fertig();
     expect(satz(r)).toBe('geld.sZugestellt');
+  });
+
+  it('Ist die Zahlung auf der Seite beendet, steht im Tab nichts mehr davon, sobald er wieder zu sehen ist', async () => {
+    eintrag({ stand: 'beendet', ergebnis: 'gescheitert' });
+    const r = await lokal({});
+    expect(satz(r)).toBe('geld.rGescheitert');
+    mockDaten.clear();
+    await act(async () => mockWiederDa());
+    await fertig();
+    expect(satz(r)).toBeNull();
+  });
+
+  it('Laesst sich der Eintrag nicht lesen, steht der Grund da; wurde er schon gelesen, gilt der letzte Stand', async () => {
+    const lesen = jest.spyOn(mockU.speicher, 'lesen').mockRejectedValue(new QuantenSFehler('gesperrt', 'geraet'));
+    const r = await lokal({});
+    expect(satz(r)).toBe('geld.fehler node.qtArtGeraet (gesperrt)');
+    mockWallet = wallet('walletconnect', ALT);
+    expect(satz(await tab(false))).toBeNull();
+    lesen.mockRestore();
+    eintrag({ stand: 'bezahlen' });
+    const s = await lokal({});
+    jest.spyOn(mockU.speicher, 'lesen').mockRejectedValue(new QuantenSFehler('gesperrt', 'geraet'));
+    await act(async () => mockWiederDa());
+    await fertig();
+    expect(satz(s)).toBe('geld.sBezahlen');
   });
 
   it('Die eigene Zahlung erkennt er auch, wenn die Adresse Grossbuchstaben hat', async () => {

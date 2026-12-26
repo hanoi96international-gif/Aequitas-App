@@ -41,7 +41,7 @@ export default function Wallet() {
   const { address, mode, balance, signer, refreshBalance, disconnectWallet } = useWallet();
   const { t, lang } = useLanguage();
   const { stand: geld, entsperren } = useQuantengeld();
-  const { zahlung: eintrag } = useZahlung();
+  const { zahlung: eintrag, fehler: leseFehler, neuLesen } = useZahlung();
   const [entsperrFehler, setEntsperrFehler] = useState('');
   // Adresse, Senden aus dem Tresor und die Seiten fuer Fachleute; bezahlt wird mit Quantengeld (app/bezahlen.tsx).
   const [erweitert, setErweitert] = useState(false);
@@ -118,7 +118,8 @@ export default function Wallet() {
   useFocusEffect(
     useCallback(() => {
       setNeuLaden((n) => n + 1);
-    }, []),
+      neuLesen(); // Auf der Seite „Bezahlen“ hat die Person die Zahlung vielleicht gerade beendet.
+    }, [neuLesen]),
   );
   useEffect(() => {
     if (neuLaden > 0) {
@@ -172,7 +173,8 @@ export default function Wallet() {
   // Quantengeld: worauf der Lauf im Hintergrund wartet. Dass Zahlungen nur bei offener
   // Wallet ankommen, steht nur da, wo welche ankommen koennen (Mensch auf dieser Adresse).
   const eigene = mode === 'local' && address ? address.toLowerCase() : null;
-  const zahlung = zahlungKurz(t, eintrag, geld, eigene);
+  // Liess sich der Eintrag noch nie lesen, steht der Grund da; sonst gilt der letzte.
+  const zahlung = eigene && eintrag === undefined && leseFehler ? t('geld.fehler', { grund: fehlerText(t, leseFehler) }) : zahlungKurz(t, eintrag, geld, eigene);
   // Die Zahlung einer anderen Wallet geht auch entsperrt nicht weiter.
   const fremd = !!eintrag && eintrag !== 'unlesbar' && eintrag.ausgeber !== eigene;
   const gesperrt = geld.gesperrt.zahlung && !fremd
