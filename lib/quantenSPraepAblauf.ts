@@ -42,7 +42,7 @@
 
 import { ethers } from 'ethers';
 import { abholen, ablegen, quittieren, type Brief } from './briefkasten';
-import { QuantenSFehler, abschnitt, adresseVon, fehlerMeldung, unterschreiben, unterschriftVon } from './quantenS';
+import { N_NEU_MAX, QuantenSFehler, abschnitt, adresseVon, fehlerMeldung, unterschreiben, unterschriftVon } from './quantenS';
 import { vorlagenAufnehmen } from './quantenSEingang';
 import { Zusammensetzer, einpacken, oeffnen, type Nachricht } from './quantenSHuelle';
 import type { Speicher } from './quantenSInhaberin';
@@ -261,6 +261,10 @@ export async function auftragBeantworten(
     let mess = await tresor.messungLaden(q.k);
     if (mess && JSON.stringify(mess.auftrag) !== JSON.stringify(q)) fehler('schon ein anderer Auftrag für dieses K');
     if (!mess) {
+      // Einen groesseren Token gibt die Kette ab dem Stichtag nicht mehr aus, die
+      // Messung waere umsonst. Was schon misst oder gemessen ist, geht weiter: Sonst
+      // verfiele die Bestellung, und der Ausgeber verloere sein Pfand.
+      if (q.n > N_NEU_MAX) fehler(`Auftrag: höchstens ${N_NEU_MAX} Stellen`);
       mess = { k: q.k, auftrag: q, seed: tresor.neuerSeed(), pub: m.pub, jobs: [], zeit: jetzt };
       await tresor.messungSpeichern(mess);
     }

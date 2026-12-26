@@ -66,9 +66,9 @@ const HEX = /^(?:[0-9a-f]{2})+$/;
 const SIG = /^0x[0-9a-f]{130}$/;
 const FELDER = ['an', 'art', 'gesamt', 'id', 'nutzlast', 'sig', 'teil', 'teile', 'v', 'von', 'zeit'];
 
-/** Die Uhr des Absenders geht gegen diese um mehr als ZEIT_SPIEL vor. Ab `ab` (Sekunden) gilt die Hülle. */
+/** Die Uhr des Absenders geht gegen diese um mehr als ZEIT_SPIEL vor. zeit: die der Hülle (Sekunden). */
 export class HuelleZuFrueh extends QuantenSFehler {
-  constructor(readonly ab: number) {
+  constructor(readonly zeit: number) {
     super('Hülle: Zeit außerhalb des Fensters', 'pruefung');
   }
 }
@@ -165,7 +165,7 @@ export function oeffnen(schluessel: string, inhaltHex: string, jetztSek: number)
   if (typeof h.von !== 'string' || !ADRESSE.test(h.von)) fehler('Hülle: von', 'antwort');
   if (typeof h.id !== 'string' || !ID.test(h.id)) fehler('Hülle: id', 'antwort');
   if (!ganz(h.zeit) || h.zeit === 0) fehler('Hülle: Zeit', 'antwort');
-  if (h.zeit > jetztSek + ZEIT_SPIEL) throw new HuelleZuFrueh(h.zeit - ZEIT_SPIEL);
+  if (h.zeit > jetztSek + ZEIT_SPIEL) throw new HuelleZuFrueh(h.zeit);
   if (h.zeit < jetztSek - ALTER_MAX) fehler('Hülle: Zeit außerhalb des Fensters', 'pruefung');
   if (!ganz(h.teile) || h.teile < 1 || h.teile > teileMax(h.art as Art) || !ganz(h.teil) || h.teil >= h.teile) fehler('Hülle: Teil', 'antwort');
   if (typeof h.gesamt !== 'string' || !HEX64.test(h.gesamt)) fehler('Hülle: gesamt', 'antwort');

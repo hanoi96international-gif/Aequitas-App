@@ -93,12 +93,12 @@ function welt() {
       return { ok: a !== null, status: a === null ? 404 : 200, text: async () => JSON.stringify(a) } as unknown as Response;
     }) as unknown as typeof fetch,
   };
-  const einwerfen = (inhalt: string, von = ZAHLT, an = AN) => void w.kasten.push({ id: ++w.id, an, von: adresseVon(von), inhalt, zeit: w.zeit });
+  const einwerfen = (inhalt: string, von = ZAHLT, an = AN, voraus = 0) => void w.kasten.push({ id: ++w.id, an, von: adresseVon(von), inhalt, zeit: w.zeit + voraus });
   return Object.assign(w, {
     u,
     einwerfen,
     huelle: (art: Art, inhalt: string | Uint8Array, von = ZAHLT, an = ICH, voraus = 0) =>
-      einpacken(von, { adresse: adresseVon(an), pub: pubVon(an) }, art, typeof inhalt === 'string' ? ethers.toUtf8Bytes(inhalt) : inhalt, w.zeit + voraus, zufall).forEach((b) => einwerfen(b, von, adresseVon(an))),
+      einpacken(von, { adresse: adresseVon(an), pub: pubVon(an) }, art, typeof inhalt === 'string' ? ethers.toUtf8Bytes(inhalt) : inhalt, w.zeit + voraus, zufall).forEach((b) => einwerfen(b, von, adresseVon(an), voraus)),
     holen: () => {
       w.rufe.length = 0;
       return briefeHolen(u, w.wallet);
@@ -290,11 +290,19 @@ describe('Weg B behaelt seine Briefe', () => {
     expect([w.ids()[0], w.kasten.length, JSON.parse(w.daten.get(BRIEFE_NACH)!).nach]).toEqual([33, JE_SEITE + 1, 65]);
   });
 
-  test('Wartet niemand, fragt es auch bei fremden Briefen auf mehreren Seiten nur einmal', async () => {
-    const w = welt();
-    for (let i = 0; i <= JE_SEITE; i++) w.huelle('auftrag', '{}');
-    await w.holen();
-    expect([w.ids(), w.rufe]).toEqual([[], ['abholen 0', 'praeparatoren', 'quittieren 32', 'abholen 32', 'quittieren 33']]);
+  test('Die Person beginnt waehrend eines Aufrufs eine Annahme in Weg B: Die Oeffnung auf der naechsten Seite bleibt', async () => {
+    for (const beginnt of [false, true]) {
+      const w = welt();
+      for (let i = 0; i < JE_SEITE; i++) w.huelle('auftrag', '{}');
+      w.huelle('oeffnung', '{}');
+      w.stoeren = (r) => {
+        if (beginnt && r === 'quittieren 32') (annahme(w, kNr(77)), (w.token = { [kNr(77)]: {} }));
+        return null;
+      };
+      await w.holen();
+      expect(w.rufe.slice(0, 4)).toEqual(['abholen 0', 'praeparatoren', 'quittieren 32', 'abholen 32']);
+      expect(w.ids()).toEqual(beginnt ? [33] : []);
+    }
   });
 
   test('Ein Brief, der erst noch lesbar wird, hinter einem fremden: Der Zaehler bleibt vor ihm stehen', async () => {
@@ -370,12 +378,29 @@ describe('Angriffe', () => {
     expect(w.ids()).toEqual([]);
   });
 
-  test('Eine erfundene Zeit weit in der Zukunft haelt den Kasten nicht auf', async () => {
+  test.each([
+    ['weiter voraus, als der Knoten annimmt', 2 * ZEIT_SPIEL + 1, 2 * ZEIT_SPIEL + 1],
+    ['anders als beim Einwurf', 2 * ZEIT_SPIEL, 0],
+    ['eine Sekunde anders als beim Einwurf', ZEIT_SPIEL + 1, ZEIT_SPIEL],
+  ])('Eine erfundene Zeit haelt den Kasten nicht auf: %s', async (_, innen, aussen) => {
     const w = welt();
-    vorlage(w, 1, ZAHLT, ICH, 2 * ZEIT_SPIEL + 1);
+    vorlage(w, 1, ZAHLT, ICH, innen);
+    w.kasten[0].zeit = w.zeit + aussen;
     vorlage(w, 2);
     expect(await w.holen()).toMatchObject({ neu: [{ k: kNr(2) }], mehr: false, abgelehnt: ['Hülle: Zeit außerhalb des Fensters'] });
     expect(w.ids()).toEqual([]);
+  });
+
+  test('Viele Briefe mit immer spaeteren Zeiten halten ihn zusammen nicht laenger auf als einer', async () => {
+    const w = welt();
+    // Die eigene Uhr geht ZEIT_SPIEL nach: So weit im Voraus nimmt der Knoten gerade noch an.
+    for (let i = 0; i < 2 * SEITEN_MAX; i++) vorlage(w, 1, '44'.repeat(32), ICH, ZEIT_SPIEL + 1 + i);
+    for (let i = 0; i < SEITEN_MAX * JE_SEITE; i++) w.einwerfen('00', '55'.repeat(32));
+    vorlage(w, 2);
+    expect(await w.holen()).toMatchObject({ neu: [], mehr: false });
+    w.zeit += 2 * SEITEN_MAX; // alle sind lesbar
+    while ((await w.holen()).mehr);
+    expect([w.ids(), await w.eingang()]).toEqual([[], [1, 2]]);
   });
 
   test('Eine falsche Antwort des Knotens quittiert nichts', async () => {

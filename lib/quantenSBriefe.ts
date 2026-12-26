@@ -18,9 +18,13 @@
 //     geht mit weg.
 //   - Ein Brief, dessen Absender die Uhr vorgeht, wird erst noch lesbar
 //     (HuelleZuFrueh). Ab ihm bleibt alles liegen, und der naechste Aufruf liest
-//     ihn noch einmal. Der Knoten laesst jeder Seite ZEIT_SPIEL Sekunden, ein
-//     ehrlicher Brief ist also nach hoechstens so langer Zeit lesbar. Einer mit
-//     einer Zeit weiter voraus gilt als unlesbar; sonst hielte er den Kasten auf.
+//     ihn noch einmal. Das gilt nur, wenn die Huelle die Zeit nennt, mit der er
+//     beim Knoten eingeworfen wurde, wie bei jedem Absender dieser App: Der Knoten
+//     nimmt hoechstens ZEIT_SPIEL Sekunden im Voraus an, und die eigene Uhr geht
+//     hoechstens so weit nach (sonst liefert er nichts aus). Darum ist jeder
+//     solche Brief spaetestens ZEIT_SPIEL Sekunden nach dem Einwurf lesbar, auch
+//     wenn viele mit immer spaeteren Zeiten hintereinander liegen. Jede andere
+//     Zeit ist erfunden: Der Brief gilt als unlesbar und haelt nichts auf.
 //
 // REIHENFOLGE: Es arbeitet Seite fuer Seite. Eine Vorlage liegt im Eingang, bevor
 // ihr Brief quittiert ist. Endet die App dazwischen, kommt der Brief noch einmal,
@@ -130,7 +134,6 @@ async function holen(u: BriefUmgebung, wallet: WalletSchluessel): Promise<BriefB
   const zs = new Zusammensetzer();
   const start = await zaehlerLesen(u.ablage, ich, jetzt());
   const aus: BriefBericht = { neu: [], mehr: true, abgelehnt: [] };
-  let wegB: Promise<boolean> | undefined;
   /** Weiter vorn liegt ein Brief, auf den Weg B wartet: nur noch merken, nichts mehr quittieren. */
   let belegt = start.nach > 0;
   /** Weiter vorn liegt ein Brief, der erst noch lesbar wird: auch nichts mehr merken. */
@@ -150,7 +153,7 @@ async function holen(u: BriefUmgebung, wallet: WalletSchluessel): Promise<BriefB
         const m = fremd ? null : zs.hinzu(teil, jetzt());
         if (m) fertig.push(m);
       } catch (e) {
-        if (e instanceof HuelleZuFrueh && e.ab <= jetzt() + ZEIT_SPIEL) zuFrueh = true;
+        if (e instanceof HuelleZuFrueh && e.zeit === b.zeit && e.zeit <= jetzt() + 2 * ZEIT_SPIEL) zuFrueh = true;
         aus.abgelehnt.push(fehlerMeldung(e).slice(0, 200));
       }
       if (!zuFrueh) erledigt.push({ id: b.id, fremd });
@@ -160,7 +163,8 @@ async function holen(u: BriefUmgebung, wallet: WalletSchluessel): Promise<BriefB
     aus.abgelehnt.push(...ein.abgelehnt);
     let weg = belegt ? [] : erledigt;
     const fremd = weg.findIndex((b) => b.fremd);
-    if (fremd >= 0 && (await (wegB ??= wegBArbeit(u, ich)))) {
+    // Je Seite neu gefragt: Eine Aufgabe in Weg B kann waehrend dieses Aufrufs beginnen.
+    if (fremd >= 0 && (await wegBArbeit(u, ich))) {
       belegt = true;
       weg = erledigt.slice(0, fremd);
     }
