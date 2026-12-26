@@ -314,10 +314,10 @@ describe('Entsperren', () => {
     expect(r instanceof SchluesselGesperrt).toBe(false);
   });
 
-  test('Eine nicht lesbare Zahlung haelt das Empfangen nicht auf: Die Wallet ist danach offen, und der Fehler kommt trotzdem (Pruefung von #256)', async () => {
+  test('Eine nicht lesbare Zahlung haelt das Empfangen nicht auf: Die Wallet ist danach offen, den Fehler meldet der Lauf (Pruefung von #256)', async () => {
     mockZahlung = new ZahlungVerloren('beschaedigt');
     await rendern();
-    await act(async () => { await expect(wert.entsperren()).rejects.toThrow(ZahlungVerloren); });
+    await act(async () => { await expect(wert.entsperren()).resolves.toBeUndefined(); });
     expect(mockEreignisse).toEqual(['entsperren', 'anstossen']);
   });
 });

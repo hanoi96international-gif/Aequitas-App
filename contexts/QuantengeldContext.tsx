@@ -25,7 +25,7 @@ interface Wert {
   /**
    * Fragt ab, was der Lauf braucht, und stoesst ihn an. Lehnt die Person ab, wirft es
    * sofort. Ist die eigene Zahlung nicht lesbar, entsperrt es die Wallet trotzdem (zum
-   * Empfangen) und wirft danach. Laeuft es schon, gilt dieselbe Abfrage.
+   * Empfangen); den Fehler meldet der Lauf. Laeuft es schon, gilt dieselbe Abfrage.
    */
   entsperren: () => Promise<void>;
   anstossen: () => void;
@@ -87,14 +87,10 @@ export function QuantengeldProvider({ children }: { children: React.ReactNode })
   }, [wallet, m, wege, anhalten]);
 
   const abfragen = useCallback(async () => {
-    const unlesbar: unknown[] = [];
     try {
       // Der Schluessel des Tokens zuerst: Seine Abfrage nimmt der App den
       // Vordergrund, und dabei sperrt sich die Wallet (lib/wallet.ts).
-      const z = await zahlungLesen(m.u).catch((e: unknown) => {
-        unlesbar.push(e);
-        return null;
-      });
+      const z = await zahlungLesen(m.u).catch(() => null);
       const wartet = Object.values(gedaechtnis.current.stand.gesperrt).includes('schluessel');
       // Liegt nachweislich keiner im Geraet, weiss es der Lauf danach auch und macht damit weiter.
       if (wartet || brauchtSchluessel(z)) await schluesselFehlt(m.u);
@@ -108,7 +104,6 @@ export function QuantengeldProvider({ children }: { children: React.ReactNode })
       }
     }
     lauf.current?.anstossen();
-    if (unlesbar.length > 0) throw unlesbar[0];
   }, [m, anhalten]);
   const entsperren = useCallback(() => (abfrage.current ??= abfragen()), [abfragen]);
 
