@@ -42,7 +42,7 @@ export interface Angebot extends Auftrag {
   plan: DeckungPlan;
 }
 
-/** Das Angebot gilt nicht (mehr): Es braucht mehr oder etwas anderes aus dem Tresor, als die Person bestaetigt hat, die Wallet ist eine andere, oder es ist schon verwendet. Gesendet ist nichts. */
+/** Das Angebot gilt nicht (mehr): Es braucht mehr oder etwas anderes aus dem Tresor, als die Person bestaetigt hat, die Zahlung braucht es nicht mehr, die Wallet ist eine andere, oder es ist schon verwendet. Gesendet ist nichts. */
 export class AngebotVeraltet extends QuantenSFehler {
   constructor() {
     super('das Angebot gilt nicht mehr, es braucht eine neue Bestaetigung', 'kette');
@@ -73,14 +73,10 @@ export async function angebotHolen(b: BezahlWege, { an, deckung }: Auftrag): Pro
   return vorlegen({ an, deckung, pfand: pfandFuer(deckung), plan: await deckungPlanen(b.d, b.wallet, deckung) });
 }
 
-/** Der Plan fuer das Pfand allein: Der Token der laufenden Zahlung ist schon ausgegeben und noch nicht gebunden. */
-export async function pfandAngebot(b: BezahlWege, deckung: number): Promise<DeckungPlan> {
-  await pfandNoetig(b, deckung);
+/** Der Plan fuer das Pfand allein: Der Token der laufenden Zahlung ist schon ausgegeben. null: Ihr fehlt kein Pfand (mehr), oder es gibt sie nicht. */
+export async function pfandAngebot(b: BezahlWege, deckung: number): Promise<DeckungPlan | null> {
+  if (!(await pfandFehlt(b.u, { deckung, ausgeber: b.wallet }))) return null;
   return vorlegen(await pfandPlanen(b.d, b.wallet, deckung));
-}
-
-async function pfandNoetig(b: BezahlWege, deckung: number): Promise<void> {
-  if (!(await pfandFehlt(b.u, { deckung, ausgeber: b.wallet }))) throw new QuantenSFehler('es gibt keine Zahlung, der das Pfand noch fehlt', 'reihenfolge');
 }
 
 /**
@@ -122,8 +118,9 @@ export function nachfuellen(b: BezahlWege, bestaetigt: DeckungPlan): Promise<voi
     verwenden(bestaetigt);
     const { deckung } = bestaetigt;
     const neu = await pfandPlanen(b.d, b.wallet, deckung);
-    await pfandNoetig(b, deckung);
-    await auffuellen(b, bestaetigt, neu, async () => !(await pfandFehlt(b.u, { deckung, ausgeber: neu.ausgeber })));
+    const fehlt = () => pfandFehlt(b.u, { deckung, ausgeber: neu.ausgeber });
+    if (!(await fehlt())) throw new AngebotVeraltet();
+    await auffuellen(b, bestaetigt, neu, async () => !(await fehlt()));
     b.anstossen();
   });
 }

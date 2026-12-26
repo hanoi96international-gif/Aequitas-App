@@ -888,7 +888,6 @@ describe('Nr. 140 Teil 1: feste Codes der Lesefehler', () => {
         // QA3c Teil 3: die Rueckfragen der Seite „Bezahlen“.
         "lib/quantenSZahlung.ts|super('der Token dieser Zahlung laesst sich nur noch aufgeben', 'reihenfolge');",
         "lib/quantenSBezahlAblauf.ts|super('das Angebot gilt nicht mehr, es braucht eine neue Bestaetigung', 'kette');",
-        "lib/quantenSBezahlAblauf.ts|if (!(await pfandFehlt(b.u, { deckung, ausgeber: b.wallet }))) throw new QuantenSFehler('es gibt keine Zahlung, der das Pfand noch fehlt', 'reihenfolge');",
         "lib/quantenSBezahlAblauf.ts|if (!(await deckungAbwarten(b.d, neu, b.u.warten)) && !(await unnoetig?.())) throw new QuantenSFehler('das Geld aus dem Tresor ist noch nicht auf der Wallet angekommen', 'netz');",
         "lib/quantenSDienstAusgabe.ts|if (roh === null || roh.length > ZUSTAND_MAX || sha(roh) !== a.hash) throw new AusgabeVerloren('Ausgabe im Geraet beschaedigt oder ausgetauscht', 'geraet');",
         "lib/quantenSDienstAusgabe.ts|if (!s || adresseVon(s) !== z.bestellung!.inhaberin) throw new AusgabeGescheitert('der Schluessel der Inhaberin liegt nicht mehr im Geraet', 'reihenfolge');",
