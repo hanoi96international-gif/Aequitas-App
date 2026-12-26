@@ -88,9 +88,9 @@ test('Nie ein fremder Schluessel: nicht nach einem Wechsel der Wallet, nicht bes
   expect(s.daten.size).toBe(0);
 });
 
-test('Der gezeigte Betrag traegt das Dezimalzeichen der Sprache, nie ein Tausenderzeichen', () => {
+test('Der gezeigte Betrag traegt das Dezimalzeichen der Sprache, nie ein Tausenderzeichen und nie genau drei Nachkommastellen', () => {
   const zeigt = LOCALES.map((l) => [l, aeqGenau(1_234_000, l), aeqGenau(1_234_000_000, l)]);
-  const mit = (z: string) => (l: string) => [l, `1${z}234 AEQ`, '1234 AEQ'];
+  const mit = (z: string) => (l: string) => [l, `1${z}2340 AEQ`, '1234 AEQ'];
   expect(zeigt.filter(([, x]) => x.includes(','))).toEqual(LOCALES.filter((l) => ['de', 'es', 'fr', 'id', 'it', 'pt', 'ru', 'tr'].includes(l)).map(mit(',')));
   expect(zeigt.filter(([, x]) => !x.includes(','))).toEqual(LOCALES.filter((l) => ['ar', 'en', 'hi', 'zh'].includes(l)).map(mit('.')));
 });
@@ -104,7 +104,7 @@ test('Arabische, persische und Devanagari-Ziffern zaehlen wie 0 bis 9', () => {
 });
 
 test('Ein eingetippter Betrag wird genau gelesen und gezeigt, nie gerundet', () => {
-  const gut: [string, number, string][] = [['1', 1_000_000, '1 AEQ'], [' 12,5 ', 12_500_000, '12.5 AEQ'], ['1.000001', 1_000_001, '1.000001 AEQ'], ['0100.10', 100_100_000, '100.1 AEQ'], ['999999999.999999', 999_999_999_999_999, '999999999.999999 AEQ']];
+  const gut: [string, number, string][] = [['1', 1_000_000, '1 AEQ'], [' 12,5 ', 12_500_000, '12.5 AEQ'], ['1.000001', 1_000_001, '1.000001 AEQ'], ['0100.10', 100_100_000, '100.1 AEQ'], ['5.007', 5_007_000, '5.0070 AEQ'], ['2.0305', 2_030_500, '2.0305 AEQ'], ['999999999.999999', 999_999_999_999_999, '999999999.999999 AEQ']];
   for (const [text, mikro, zeigt] of gut) expect([betragLesen(text), aeqGenau(mikro, 'en'), aeqGenau(mikro, 'de')]).toEqual([mikro, zeigt, zeigt.replace('.', ',')]);
   for (const x of ['', ' ', '0', '0,999999', '1,0000001', '1.', '.5', '1,2,3', '1.000,5', '1e3', '+1', '-1', '٠', '１', '1٫2٫3', '1 0', '1000000000', 'NaN', '9'.repeat(400)]) expect([x, betragLesen(x)]).toEqual([x, null]);
   // Jeder gelesene Betrag passt in den Code und kommt genauso wieder heraus.

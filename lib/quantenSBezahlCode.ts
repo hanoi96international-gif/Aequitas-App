@@ -81,12 +81,12 @@ export function betragLesen(text: string): number | null {
 const KOMMA: ReadonlySet<Locale> = new Set<Locale>(['de', 'es', 'fr', 'id', 'it', 'pt', 'ru', 'tr']);
 
 /**
- * Mikro-AEQ genau, ohne Nullen am Ende (aeqText in lib/quantenW.ts rundet), mit dem
- * Dezimalzeichen der Sprache und ohne Tausenderzeichen: Wer auf Deutsch „1.234“ tippt
- * und tausend meint, sieht hier „1,234“.
+ * Mikro-AEQ genau (aeqText in lib/quantenW.ts rundet), mit dem Dezimalzeichen der
+ * Sprache und ohne Tausenderzeichen. Nullen am Ende fallen weg, aber es stehen nie genau
+ * drei Nachkommastellen da: „1,234“ hiesse in manchen Regionen tausend, „1,2340“ nirgends.
  */
 export function aeqGenau(mikro: number, sprache: Locale): string {
-  const rest = String(mikro % 1_000_000).padStart(6, '0').replace(/0+$/, '');
+  const rest = String(mikro % 1_000_000).padStart(6, '0').replace(/0+$/, '').replace(/^...$/, '$&0');
   return `${Math.floor(mikro / 1_000_000)}${rest && `${KOMMA.has(sprache) ? ',' : '.'}${rest}`} AEQ`;
 }
 

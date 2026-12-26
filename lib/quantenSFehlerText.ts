@@ -1,5 +1,6 @@
 // Was eine Seite zu einem Fehler des Quantengelds zeigt. Die Meldungen der
-// Bibliothek sind deutsch; darum steht davor ein Satz in der Sprache der Person.
+// Bibliothek sind deutsch; hat der Fehler eine Art, steht darum davor ein Satz in der
+// Sprache der Person. Sonst steht nur die Meldung da, ohne Meldung ein allgemeiner Satz.
 import type { TranslationKey } from '@/contexts/LanguageContext';
 import { QuantenSFehler, fehlerMeldung, type QuantenSArt } from './quantenS';
 

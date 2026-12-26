@@ -83,7 +83,7 @@ test('Unter dem Code steht der Betrag, der darin steht, nicht der eingetippte Te
   await eigeneStelleMerken(mockGeld.u.ablage, ICH.adresse, wege('11').wallet);
   await zeigen();
   expect([codeLesen(code()), mitId('empfangen-code-betrag')]).toEqual([{ an: ICH }, undefined]);
-  for (const [text, mikro, zeigt] of [['1.000', 1_000_000, '1 AEQ'], ['1.234', 1_234_000, '1,234 AEQ'], ['1,234', 1_234_000, '1,234 AEQ'], ['12,50', 12_500_000, '12,5 AEQ'], ['1000', 1_000_000_000, '1000 AEQ']] as const) {
+  for (const [text, mikro, zeigt] of [['1.000', 1_000_000, '1 AEQ'], ['1.234', 1_234_000, '1,2340 AEQ'], ['1,234', 1_234_000, '1,2340 AEQ'], ['12,50', 12_500_000, '12,5 AEQ'], ['1000', 1_000_000_000, '1000 AEQ']] as const) {
     await act(async () => mitId('empfangen-betrag').props.onChangeText(text));
     expect([codeLesen(code())?.betrag, mitId('empfangen-code-betrag').props.children]).toEqual([mikro, zeigt]);
   }
