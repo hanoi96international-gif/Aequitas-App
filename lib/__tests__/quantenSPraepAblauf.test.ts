@@ -6,11 +6,12 @@ jest.mock('expo-crypto', () => ({ getRandomBytes: () => new Uint8Array(0) }));
 jest.mock('../config', () => ({ API_BASE: 'https://knoten.test/api' }));
 import { ethers } from 'ethers';
 import vektor from './vektoren/quanten_s_praep_auftrag_vektor.json';
-import { abschnitt, abschnittPruefen, adresseVon, antwortNachricht, eciesOeffnen, hashListe, merkleWurzel, probeHashV2, pubVon, unterschreiben, unterschriftVon } from '../quantenS';
+import { abschnitt, abschnittPruefen, adresseVon, antwortNachricht, basenVerschluesseln, eciesOeffnen, hashListe, merkleWurzel, probeHashV2, pubVon, unterschreiben, unterschriftVon } from '../quantenS';
 import { antwortBauen, sAuftragNachricht, sBestaetigungNachricht, type Antwort } from '../quantenSPraeparieren';
 import { Zusammensetzer, einpacken, oeffnen } from '../quantenSHuelle';
 import type { Speicher } from '../quantenSInhaberin';
 import { runde, type Messer, type PraepUmgebung } from '../quantenSPraepAblauf';
+import { auftragLesen, auftragNachricht } from '../quantenSPraepAuftrag';
 import { PraepTresor, drbg } from '../quantenSPraepTresor';
 
 const API = 'https://knoten.test/api';
@@ -124,6 +125,41 @@ describe('runde der Präparatorin', () => {
     expect(r.wiederholt).toEqual([vektor.auftrag.k]);
     expect(gemessen).toBe(0);
     expect(ethers.hexlify(antwortLesen(k)!.nutzlast)).toBe(ethers.hexlify(erste.nutzlast));
+  });
+
+  // Neue Token haben hoechstens 4.096 Stellen. Ein groesserer Auftrag, der schon
+  // misst oder gemessen ist, wird trotzdem zu Ende gebracht.
+  it('mehr als 4.096 Stellen: kein neuer Auftrag, aber eine laufende Messung geht weiter, auch die Wiederholung', async () => {
+    const x = vektor.auftrag.x;
+    const gross = (n: number) => {
+      const a = abschnitt(n, 3, x)!;
+      const basen = Array.from({ length: a.bis - a.von }, (_, i) => String((i * 5) % 2)).join('');
+      const c = basenVerschluesseln(vektor.auftrag.schluessel[x - 1], vektor.auftrag.validatoren, n, x, vektor.auftrag.inhaberin, basen, drbg('b0'.repeat(32)));
+      const q = auftragLesen(ethers.toUtf8Bytes(JSON.stringify({ ...vektor.auftrag, n, basen_verschluesselt: c })));
+      return { ...q, praeger_sig: unterschreiben(AUSGEBER, auftragNachricht(q)) };
+    };
+    let rufe: (string | null)[][] = [];
+    const messer: Messer = { messen: async (u, t, y, fort) => (rufe.push(fort!.jobs), ideal.messen(u, t, y)) };
+    const lauf = async (u: ReturnType<typeof umgebung>, k: ReturnType<typeof knoten>, q: object, saat: string) => {
+      rufe = [];
+      auftragSenden(k, AUSGEBER, saat, { ...q });
+      return runde(u, wallet, messer);
+    };
+    const k = knoten();
+    const u = umgebung(k.f);
+    const q = gross(4098);
+    expect((await lauf(u, k, q, 'a')).abgelehnt).toEqual([{ k: q.k, grund: 'Auftrag: höchstens 4096 Stellen' }]);
+    const tresor = new PraepTresor(u.geheim, u.ablage, u.zufall);
+    expect([rufe, await tresor.laden(q.k), await tresor.messungLaden(q.k)]).toEqual([[], null, null]);
+    // Von einer frueheren Fassung der App angefangen: mit denselben IBM-Auftraegen weiter.
+    await tresor.messungSpeichern({ k: q.k, auftrag: q, seed: tresor.neuerSeed(), pub: pubVon(AUSGEBER), jobs: ['ibmauftrag1'], zeit: ZEIT });
+    expect(await lauf(u, k, q, 'b')).toMatchObject({ beantwortet: [q.k], abgelehnt: [] });
+    expect(rufe).toEqual([['ibmauftrag1']]);
+    expect(await lauf(u, k, q, 'c')).toMatchObject({ wiederholt: [q.k], abgelehnt: [] });
+    expect(rufe).toEqual([]);
+    // Genau 4.096 Stellen gehen auch neu.
+    const k2 = knoten();
+    expect((await lauf(umgebung(k2.f), k2, gross(4096), 'd')).beantwortet).toEqual([q.k]);
   });
 
   it('lehnt einen Auftrag ab, dessen Hülle nicht vom Ausgeber ist', async () => {

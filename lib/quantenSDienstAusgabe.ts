@@ -53,7 +53,7 @@
 import { ethers } from 'ethers';
 import {
   CHAIN_ID,
-  N_MAX,
+  N_NEU_MAX,
   QuantenSFehler,
   abschnitt,
   adresseVon,
@@ -357,7 +357,7 @@ export function groesseFuer(tol: number, t: number, v: number): number {
   if (!toleranzBekannt(tol) || !Number.isInteger(t) || !Number.isInteger(v) || t < 1 || t > v) return 0;
   const k = kNote(tol, t, v);
   const n = 2 * v * Math.ceil(k / v);
-  return k > 0 && n <= N_MAX && abschnitt(n, v, v) ? n : 0;
+  return k > 0 && n <= N_NEU_MAX && abschnitt(n, v, v) ? n : 0;
 }
 
 const adressen = (z: AusgabeZustand) => z.validatoren.map((a) => a.adresse);

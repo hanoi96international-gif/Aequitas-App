@@ -20,13 +20,16 @@
 //      einer noch unvollständigen Nachricht wird nie gelöscht.
 //
 // Präparatorin und Ausgeber (B4b-4c-2c) teilen sich die Menschen-Wallet und
-// damit den Kasten, ebenso die Person, die bezahlt wird (QA3b). Die Runde ist
-// für sie alle der eine Leser; darum verteilt sie nach Art -- `antwort` an den Ausgeber
+// damit den Kasten, ebenso die Person, die bezahlt wird (QA3b). Auf den Seiten
+// von Weg B liest die Runde für sie alle; darum verteilt sie nach Art -- `antwort` an den Ausgeber
 // (lib/quantenSAusgeberRunde.ts, antwortAufnehmen sichert vor dem Quittieren),
 // `bestaetigung` mit genau {k, x, sig} an den Ausgeber (bestaetigungAufnehmen),
 // `vorlage` in den Eingang (lib/quantenSEingang.ts), jede andere
 // `bestaetigung` (die Anfrage) sowie `auftrag` und `oeffnung` an die
-// Präparatorin. Ein zweiter Leser quittiert Briefe des anderen. Einen gibt es:
+// Präparatorin. Jeder weitere Leser quittiert auch Briefe der anderen. Zwei
+// gibt es. briefeHolen (lib/quantenSBriefe.ts) leert den Kasten von allein und
+// nimmt nur Vorlagen; Briefe der übrigen Arten löscht es nur, wenn diese Wallet
+// in Weg B keine Aufgabe hat (wegBArbeit dort).
 // oeffnungenSammeln (lib/quantenSStelleWegB.ts) liest denselben Kasten, wenn die
 // Annahmestelle in Weg B die Wallet der App ist. Es nimmt Vorlagen wie die Runde
 // in den Eingang; Briefe der übrigen Arten, die für die Runde sind, gehen dort
@@ -39,7 +42,7 @@
 
 import { ethers } from 'ethers';
 import { abholen, ablegen, quittieren, type Brief } from './briefkasten';
-import { QuantenSFehler, abschnitt, adresseVon, fehlerMeldung, unterschreiben, unterschriftVon } from './quantenS';
+import { N_NEU_MAX, QuantenSFehler, abschnitt, adresseVon, fehlerMeldung, unterschreiben, unterschriftVon } from './quantenS';
 import { vorlagenAufnehmen } from './quantenSEingang';
 import { Zusammensetzer, einpacken, oeffnen, type Nachricht } from './quantenSHuelle';
 import type { Speicher } from './quantenSInhaberin';
@@ -258,6 +261,10 @@ export async function auftragBeantworten(
     let mess = await tresor.messungLaden(q.k);
     if (mess && JSON.stringify(mess.auftrag) !== JSON.stringify(q)) fehler('schon ein anderer Auftrag für dieses K');
     if (!mess) {
+      // Einen groesseren Token gibt die Kette ab dem Stichtag nicht mehr aus, die
+      // Messung waere umsonst. Was schon misst oder gemessen ist, geht weiter: Sonst
+      // verfiele die Bestellung, und der Ausgeber verloere sein Pfand.
+      if (q.n > N_NEU_MAX) fehler(`Auftrag: höchstens ${N_NEU_MAX} Stellen`);
       mess = { k: q.k, auftrag: q, seed: tresor.neuerSeed(), pub: m.pub, jobs: [], zeit: jetzt };
       await tresor.messungSpeichern(mess);
     }

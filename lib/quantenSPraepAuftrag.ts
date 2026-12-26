@@ -234,7 +234,8 @@ export function auftragPruefen(q: AbschnittAuftrag, schluessel: string, bestellu
     if (!ADRESSE.test(s) || s === q.inhaberin || (b === 1 && s === q.stellen[0])) fehler(`Annahmestelle ${b}`);
     schluesselPruefen(q.stellen_schluessel[b], s);
   }
-  // Form des Tokens wie die Kette; jede Stelle bekommt mindestens k_note.
+  // Form des Tokens wie die Kette; jede Stelle bekommt mindestens k_note. Die
+  // kleinere Grenze N_NEU_MAX prueft auftragBeantworten, nur vor einer neuen Messung.
   if (q.n < 2 || q.n > N_MAX || q.t < 1 || q.t > T_MAX || v < q.t || v > V_MAX || !toleranzBekannt(q.tol)) fehler('Größen');
   const kn = kNote(q.tol, q.t, v);
   let klein = 0;

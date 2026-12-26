@@ -43,7 +43,7 @@ import {
   unterschriftVon,
   hexZuBits,
   mitArt,
-  N_MAX,
+  N_NEU_MAX,
   V_MAX,
   pubVon,
   QuantenSFehler,
@@ -413,7 +413,7 @@ function httpFehler(vorne: string, status: number): never {
   fehler(`${vorne}HTTP ${status}`, 'netz');
 }
 
-export async function holeJson(u: Umgebung, url: string, max: number): Promise<{ status: number; json: unknown }> {
+export async function holeJson(u: Pick<Umgebung, 'fetchFn'>, url: string, max: number): Promise<{ status: number; json: unknown }> {
   const ctrl = new AbortController();
   const t = setTimeout(() => ctrl.abort(), FRIST_MS);
   try {
@@ -448,7 +448,7 @@ export function beendetAbweisen(st: KettenStand): void {
   fehler('der Token ist beendet (eingeloest oder tot) -- diese Vorlage gilt nicht mehr', 'kette');
 }
 
-export async function stand(u: Umgebung, K: string): Promise<KettenStand | null> {
+export async function stand(u: Pick<Umgebung, 'fetchFn' | 'apiBasis'>, K: string): Promise<KettenStand | null> {
   const { status, json } = await holeJson(u, `${u.apiBasis}/quanten-w/note?k=${K}`, STAND_MAX);
   if (status === 404) return null;
   if (!json || typeof json !== 'object' || Array.isArray(json) || (json as KettenStand).k !== K) fehler('Stand: fremdes K', 'antwort');
@@ -740,7 +740,8 @@ async function neuMit(
   wegB?: string,
   fuerAusgabe = false,
 ): Promise<Bestellung> {
-  if (!Number.isInteger(n) || !Number.isInteger(v) || n < 2 || n > N_MAX || v < 1 || v > V_MAX || !abschnitt(n, v, v)) fehler('n oder v', 'eingabe');
+  if (!Number.isInteger(n) || !Number.isInteger(v) || n < 2 || v < 1 || v > V_MAX || !abschnitt(n, v, v)) fehler('n oder v', 'eingabe');
+  if (n > N_NEU_MAX) fehler('n: mehr Stellen, als die Kette ausgibt', 'eingabe');
   const an = verschluesseln?.map((x) => x.trim().toLowerCase());
   if (verschluesseln && !u.ablage) fehler('keine Ablage fuer die Chiffrate', 'geraet');
   if (verschluesseln && verschluesseln.length !== v) fehler(`v = ${v}, aber ${verschluesseln.length} Validatoren zum Verschluesseln`, 'eingabe');

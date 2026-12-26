@@ -75,7 +75,7 @@ interface Annahme {
   vorlage: string;
 }
 
-async function annahmeLesen(u: Umgebung): Promise<Annahme> {
+async function annahmeLesen(u: Pick<Umgebung, 'ablage'>): Promise<Annahme> {
   if (!u.ablage) fehler('ohne Ablage kein Weg B', 'geraet');
   const roh = await u.ablage.lesen(ANNAHME);
   if (roh === null) fehler('erst die Öffnungen anfordern', 'reihenfolge');
@@ -124,7 +124,7 @@ async function vorpruefen(u: Umgebung, schluessel: string, vorlageRoh: string) {
 }
 
 /** Die laufende Annahme in Weg B (für die Seite), streng gelesen; ohne eine null. */
-export async function annahmeWegBStand(u: Umgebung): Promise<{ k: string; b: 0 | 1; v: number } | null> {
+export async function annahmeWegBStand(u: Pick<Umgebung, 'ablage'>): Promise<{ k: string; b: 0 | 1; v: number } | null> {
   if (!u.ablage || (await u.ablage.lesen(ANNAHME)) === null) return null;
   const a = await annahmeLesen(u);
   return { k: a.k, b: a.b, v: a.validatoren.length };

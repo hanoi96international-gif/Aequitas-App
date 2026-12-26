@@ -300,6 +300,14 @@ describe('Annahmestelle: der ganze Weg', () => {
     expect(w.posts).toHaveLength(0);
   });
 
+  it('Groesse: Ein vorhandener Token mit mehr Stellen, als neue haben duerfen, scheitert nicht an der Groesse', async () => {
+    for (const [n, grund] of [[16384, 'x hat nicht 16384 Bits'], [16386, 'die Kette nennt n = 16386']] as const) {
+      const w = welt();
+      w.kette!.n = n;
+      await expect(annehmenAlsStelle(w.u, SCHL, vorlageText_(), VALIDATOREN)).rejects.toThrow(grund);
+    }
+  });
+
   it('dieses Konto ist gar keine Stelle des Tokens', async () => {
     const w = welt();
     const fremd = new ethers.Wallet('0x' + '83'.repeat(32)).privateKey.slice(2);

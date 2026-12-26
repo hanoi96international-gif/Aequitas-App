@@ -99,6 +99,10 @@ describe('Ablauf', () => {
     for (let v = 1; v <= 16; v++) {
       for (let t = 1; t <= v; t++) {
         const n = groesseFuer(2, t, v);
+        // Bis zur Mehrheit passt ein Token immer unter die Grenze der Kette (N_NEU_MAX).
+        if (t <= Math.floor(v / 2) + 1) {
+          expect([v, t, n > 0 && n <= 3540]).toEqual([v, t, true]);
+        }
         if (n === 0) continue;
         let klein = 0;
         for (let x = 1; x <= v; x++) {
@@ -109,6 +113,8 @@ describe('Ablauf', () => {
       }
     }
     expect([groesseFuer(7, 1, 1), groesseFuer(2, 2, 1), groesseFuer(2, 0, 1), groesseFuer(2, 1, 0)]).toEqual([0, 0, 0, 0]);
+    // Bei 3 % und t = v = 2 waeren es 5.760 Stellen: Die Kette gibt hoechstens 4.096 aus.
+    expect([groesseFuer(4, 3, 7), groesseFuer(3, 2, 2)]).toEqual([3920, 0]);
   });
 });
 

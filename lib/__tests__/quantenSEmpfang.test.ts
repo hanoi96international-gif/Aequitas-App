@@ -582,6 +582,19 @@ describe('M1: Eine einzelne falsche oder veraltete Antwort beendet nichts', () =
     await gilt(g, 'erhalten');
   });
 
+  test('Lief die eigene Anmeldung ab, nachdem der Knoten einmal faelschlich einen Fehlversuch nannte, meldet es sofort neu an', async () => {
+    const { w, g } = await bezahlt();
+    await runde(g);
+    await runde(g);
+    await einmal(w, g, geaendert({ anmeldung: undefined, fehl: 1 }));
+    expect(await erster(g)).toMatchObject({ stand: 'laeuft', vorlaeufig: { stand: 'abgewiesen', grund: 'fehl' } });
+    delete token(w).anmeldung;
+    await runde(g);
+    expect(w.angemeldet).toHaveLength(2);
+    urteilen(w);
+    await gilt(g, 'erhalten');
+  });
+
   describe('N7: Weniger Fehlversuche als bei der eigenen Anmeldung', () => {
     const alterStand = geaendert({ anmeldung: undefined, fehl: 0 });
     /** Der Token hatte schon einen Fehlversuch, die eigene Anmeldung steht auf der Kette. */
@@ -1111,6 +1124,13 @@ describe('Angriffe', () => {
     const r = await runde(g);
     expect(r).toEqual({ fertig: [], offen: [{ k, von: ZAHLT, grund: 'Dienst' }, { k, von: FREMD, grund: 'Dienst' }] });
     expect([gefragt, w.angemeldet.length, await eingang(g)]).toEqual([1, 0, 2]);
+  });
+
+  test('Missbrauch: Ein Fehler mit endlosem Text landet gekuerzt im Ergebnis', async () => {
+    const { w, g } = await bezahlt();
+    g.wege.validatoren = async () => { throw new QuantenSFehler('x'.repeat(100_000), 'netz'); };
+    const r = await runde(g);
+    expect([r.offen[0].grund, w.angemeldet.length]).toEqual(['x'.repeat(200), 0]);
   });
 
   test('N6: Ein Fehler der Ablage bricht die Runde ab, statt als Grund an der Vorlage zu stehen', async () => {

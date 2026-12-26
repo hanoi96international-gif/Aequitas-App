@@ -85,6 +85,8 @@ describe('auftragPruefen weist ab', () => {
     ['falscher Schlüssel einer Präparatorin', () => auftragPruefen(neuUnterschrieben({ schluessel: [vektor.auftrag.schluessel[1], vektor.auftrag.schluessel[1], vektor.auftrag.schluessel[2]] }), ICH, [bestellung()], JETZT), 'Präparatorin 1'],
     ['Annahmestelle = Inhaberin', () => auftragPruefen(neuUnterschrieben({ stellen: [vektor.auftrag.inhaberin, vektor.auftrag.stellen[1]], stellen_schluessel: [vektor.auftrag.inhaberin_schluessel, vektor.auftrag.stellen_schluessel[1]] }), ICH, [bestellung()], JETZT), 'Annahmestelle 0'],
     ['unbekannte Toleranz', () => auftragPruefen(neuUnterschrieben({ tol: 99 }), ICH, [bestellung()], JETZT), 'Größen'],
+    ['mehr Stellen, als ein Token haben kann', () => auftragPruefen(neuUnterschrieben({ n: 16385 }), ICH, [bestellung()], JETZT), 'Größen'],
+    ['so viele Stellen, wie ein Token haben kann: nur die Basen passen nicht', () => auftragPruefen(neuUnterschrieben({ n: 16384 }), ICH, [bestellung()], JETZT), 'verschlüsselte Basen'],
     ['zu wenige Stellen', () => auftragPruefen(neuUnterschrieben({ n: 600 }), ICH, [bestellung()], JETZT), 'zu wenige'],
     ['der Ausgeber selbst im Los (gültig unterschrieben, vom Knoten so gemeldet)', () => {
       const pa = ethers.computeAddress(new ethers.SigningKey('0x' + PRAEGER).publicKey).toLowerCase();
