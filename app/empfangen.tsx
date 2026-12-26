@@ -84,7 +84,8 @@ export default function Empfangen() {
 
   const mikro = betrag.trim() === '' ? undefined : betragLesen(betrag);
   // Nur was zur Wallet gehoert, die gerade offen ist, auch nach einem Wechsel, bevor neu gelesen ist.
-  const zahlcode = wallet && stelle?.adresse === wallet && mikro !== null ? codeText({ an: stelle, betrag: mikro }) : null;
+  const meine = wallet && stelle?.adresse === wallet ? stelle : null;
+  const zahlcode = meine && mikro !== null ? codeText({ an: meine, betrag: mikro }) : null;
   const liste = alle.filter((e) => e.an === wallet).reverse();
   const inListe = new Set(liste.map((e) => e.k));
   const grund = fehler || leseFehler || stand.fehler.empfang?.text || '';
@@ -114,7 +115,7 @@ export default function Empfangen() {
         ) : (
           <View style={S.card}>
             <Text style={S.body}>{t('geld.empfangenText')}</Text>
-            {stelle?.adresse === wallet ? (
+            {meine ? (
               <>
                 <Text style={S.label}>{t('geld.betragFrei')}</Text>
                 <TextInput style={S.input} value={betrag} onChangeText={(x) => setBetrag(x.slice(0, 20))} keyboardType="decimal-pad" testID="empfangen-betrag" />

@@ -111,6 +111,24 @@ test('Nach einem Wechsel der Wallet nie der Code der alten; ihre Eingaenge auch 
   expect(codeLesen(code())?.an).toEqual(ANDERE);
 });
 
+test('Antwortet die Ablage zur alten Wallet erst nach dem Wechsel, bleibt der Code der neuen stehen', async () => {
+  await eigeneStelleMerken(mockGeld.u.ablage, ICH.adresse, wege('11').wallet);
+  const { ablage } = mockGeld.u;
+  let weiter: () => void = () => {};
+  const warten = new Promise<void>((ok) => (weiter = ok));
+  const alt = await ablage.lesen([...daten.keys()][0]);
+  mockGeld = { ...mockGeld, u: { ablage: { ...ablage, lesen: (k: string) => warten.then(() => (k === EMPFANG ? null : alt)) } } };
+  await zeigen(); // Die Antwort zur alten Wallet steht noch aus.
+  mockWallet = { ...mockWallet, address: ANDERE.adresse };
+  mockGeld = { ...mockGeld, wege: wege('22'), u: { ablage } };
+  await eigeneStelleMerken(ablage, ANDERE.adresse, wege('22').wallet);
+  await zeigen();
+  expect(codeLesen(code())?.an).toEqual(ANDERE);
+  weiter();
+  await fertig();
+  expect(codeLesen(code())?.an).toEqual(ANDERE);
+});
+
 test('Passt der Schluessel nicht zur Wallet, oder lehnt die Person ab: kein Code, ein Grund', async () => {
   mockGeld = { ...mockGeld, wege: wege('22') };
   await zeigen();
