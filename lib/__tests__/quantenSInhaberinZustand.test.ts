@@ -832,6 +832,9 @@ describe('Nr. 140 Teil 1: feste Codes der Lesefehler', () => {
         // QA3b Teil 3: der Empfang.
         "lib/quantenSEmpfang.ts|import { QuantenSFehler, adresseVon, fehlerMeldung, unterschriftVon, vorlageText, type KettenStand, type QuantenSArt } from './quantenS';",
         'lib/quantenSEmpfang.ts|function fehler(text: string, art: QuantenSArt): never {',
+        // QA3c: der Lauf im Hintergrund reicht die Art nur weiter.
+        "lib/quantenSHintergrund.ts|import { QuantenSFehler, fehlerMeldung, knotenText, type QuantenSArt } from './quantenS';",
+        'lib/quantenSHintergrund.ts|fehler: Partial<Record<Teil, { text: string; art?: QuantenSArt }>>;',
         // QA3b Teil 2: die Zahlung.
         "lib/quantenSZahlung.ts|import { QuantenSFehler, adresseVon, basenHash, pubVon, unterschreiben, unterschriftVon, vorlageText, type KettenStand, type QuantenSArt } from './quantenS';",
         'lib/quantenSZahlung.ts|function fehler(text: string, art: QuantenSArt): never {',

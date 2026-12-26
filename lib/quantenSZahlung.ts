@@ -98,6 +98,7 @@ import { PFAENDER_MAX, pfaenderLesen, pfandMerken } from './quantenSPfandListe';
 import {
   NochNichtAufKette,
   SCHLUESSEL,
+  SCHLUESSEL_WEG,
   ZustandVerloren,
   abholen,
   chiffrateLesen,
@@ -837,10 +838,11 @@ async function abbruch(u: Umgebung, z: Zahlung, opt?: AbbruchOption): Promise<{ 
 const SCHRITTE_JE_RUNDE = 12;
 
 /**
- * Eine Runde fuer automatikStarten (lib/quantenSAutomatik.ts): Schritte, bis einer
- * warten muss, die Person gefragt ist oder nichts mehr zu tun ist. leeren (von
- * mitGemerktemSchluessel) ruft sie, sobald die Zahlung nicht von allein
- * weitergeht: Dann braucht sie den Schluessel der Inhaberin nicht mehr.
+ * Eine Runde: Schritte, bis einer warten muss, die Person gefragt ist oder nichts
+ * mehr zu tun ist. leeren (von mitGemerktemSchluessel) ruft sie nach der Zustellung
+ * und am Ende: Dann braucht die Zahlung den Schluessel der Inhaberin nicht mehr.
+ * Wartet sie auf die Person ('aufladen', 'bestaetigen'), braucht sie ihn gleich
+ * nach deren Antwort wieder, und er bleibt gemerkt.
  */
 export function zahlungRunde(u: Umgebung, w: ZahlungWege, melden?: (e: ZahlungSchritt) => void, leeren?: () => void): () => Promise<'weiter' | 'fertig' | 'bestaetigen'> {
   return async () => {
@@ -848,9 +850,10 @@ export function zahlungRunde(u: Umgebung, w: ZahlungWege, melden?: (e: ZahlungSc
       const e = await zahlungSchritt(u, w);
       melden?.(e);
       if (e.weiter === 'warten') return 'weiter';
+      if (e.weiter === 'aufladen' || e.weiter === 'bestaetigen') return 'bestaetigen';
       if (e.weiter !== 'sofort') {
         leeren?.();
-        return e.weiter === 'aufladen' || e.weiter === 'bestaetigen' ? 'bestaetigen' : 'fertig';
+        return 'fertig';
       }
     }
     return 'weiter';
@@ -860,40 +863,98 @@ export function zahlungRunde(u: Umgebung, w: ZahlungWege, melden?: (e: ZahlungSc
 // ------------------------------------------------------------ Eine Abfrage je Zahlung
 
 /**
- * Dieselbe Umgebung, die den Schluessel der Inhaberin nach dem ersten Lesen oder
- * Anlegen im Arbeitsspeicher behaelt. Sonst fragte das Geraet waehrend einer
+ * Braucht diese Zahlung bis zur Zustellung noch den Schluessel der Inhaberin? Danach
+ * nur, wenn dem Geraet etwas fehlt (die gesicherte Vorlage, oder beim Aufgeben der
+ * Zustand); das zeigt erst der Schritt selbst, mit SchluesselGesperrt.
+ */
+export function brauchtSchluessel(z: Zahlung | null): boolean {
+  return z !== null && ['ausgabe', 'bezahlen', 'zurueckholen'].includes(z.stand);
+}
+
+/**
+ * Der Schluessel der Inhaberin ist nicht gemerkt; ihn zu lesen, fragte die Person.
+ * Kein QuantenSFehler, wie eine abgebrochene Abfrage: Einen solchen naehme die
+ * Ausgabe als Nachweis, dass der Schluessel fehlt (abholenMoeglich in
+ * lib/quantenSDienstAusgabe.ts).
+ */
+export class SchluesselGesperrt extends Error {
+  constructor() {
+    super('Der Schluessel des Tokens ist gesperrt');
+  }
+}
+
+/** Eine Umgebung fuer einen Lauf im Hintergrund, die die Person nie fragt. */
+export interface StilleUmgebung {
+  u: Umgebung;
+  /** Der Lauf ist zu Ende: u gibt den Schluessel nicht mehr her, und was noch laeuft, merkt sich keinen mehr. */
+  ende: () => void;
+}
+
+/**
+ * u ist dieselbe Umgebung, die den Schluessel der Inhaberin nach dem ersten Lesen
+ * oder Anlegen im Arbeitsspeicher behaelt. Sonst fragte das Geraet waehrend einer
  * Zahlung mehrmals nach Biometrie oder Code. leeren() vergisst ihn; die App ruft
  * es, sobald sie den Vordergrund verlaesst, wie lockWallet fuer die Wallet, und
- * zahlungRunde, sobald die Zahlung nicht von allein weitergeht. Ein Lesen, das
- * dann noch laeuft, merkt sich nichts mehr. Schreibt oder loescht eine andere
- * Umgebung den Schluessel (schluesselFassung), gilt der gemerkte nicht mehr.
+ * zahlungRunde, sobald die Zahlung ihn nicht mehr braucht. Ein Zugriff, der dann
+ * noch laeuft, merkt sich nichts mehr. Schreibt oder loescht eine andere Umgebung
+ * den Schluessel (schluesselFassung), gilt der gemerkte nicht mehr.
+ *
+ * still() gibt eine solche Umgebung fuer einen Lauf im Hintergrund. Weiss der
+ * Arbeitsspeicher nichts vom Schluessel, wirft sie beim Lesen SchluesselGesperrt.
+ * Ergab das letzte Lesen, dass im Geraet keiner (mehr) liegt, sagt sie genau das
+ * (null oder SCHLUESSEL_WEG): Entsperren aenderte daran nichts. u liest in diesem
+ * Fall noch einmal.
  */
-export function mitGemerktemSchluessel(u: Umgebung): { u: Umgebung; leeren: () => void } {
-  let wert: string | null = null;
+export function mitGemerktemSchluessel(u: Umgebung): { u: Umgebung; still: () => StilleUmgebung; leeren: () => void } {
+  // Der Schluessel; null oder SCHLUESSEL_WEG: nachweislich keiner da; undefined: nicht bekannt.
+  type Gemerkt = string | null | Error | undefined;
+  let wert: Gemerkt;
   let fassung = 0;
   let lauf = 0;
   const s = u.speicher;
-  const merken = async <T>(key: string, f: () => Promise<T>, aus: (r: T) => string | null): Promise<T> => {
-    if (key !== SCHLUESSEL) return f();
-    wert = null;
+  const gemerkt = (): Gemerkt => (fassung === schluesselFassung() ? wert : undefined);
+  const merken = async <T>(f: () => Promise<T>, aus: (r: T) => string | null, darf: () => boolean): Promise<T> => {
+    wert = undefined;
     const meiner = ++lauf;
     const zuBeginn = schluesselFassung();
-    const r = await f();
-    if (meiner === lauf) [wert, fassung] = [aus(r), zuBeginn];
-    return r;
+    let neu: Gemerkt;
+    try {
+      const r = await f();
+      neu = aus(r);
+      return r;
+    } catch (e) {
+      if (e instanceof Error && e.message === SCHLUESSEL_WEG) neu = e;
+      throw e;
+    } finally {
+      if (meiner === lauf && darf()) [wert, fassung] = [neu, zuBeginn];
+    }
   };
+  const mit = (lesen: (key: string) => Promise<string | null>, darf: () => boolean): Umgebung => ({
+    ...u,
+    speicher: {
+      lesen: (key) => (key === SCHLUESSEL ? lesen(key) : s.lesen(key)),
+      schreiben: (key, w, geheim) => (key === SCHLUESSEL ? merken(() => s.schreiben(key, w, geheim), () => w, darf) : s.schreiben(key, w, geheim)),
+      loeschen: (key) => (key === SCHLUESSEL ? merken(() => s.loeschen(key), () => null, darf) : s.loeschen(key)),
+    },
+  });
   return {
-    u: {
-      ...u,
-      speicher: {
-        lesen: async (key) => (key === SCHLUESSEL && wert !== null && fassung === schluesselFassung() ? wert : merken(key, () => s.lesen(key), (r) => r)),
-        schreiben: (key, w, geheim) => merken(key, () => s.schreiben(key, w, geheim), () => w),
-        loeschen: (key) => merken(key, () => s.loeschen(key), () => null),
-      },
+    u: mit(async (key) => {
+      const g = gemerkt();
+      return typeof g === 'string' ? g : merken(() => s.lesen(key), (r) => r, () => true);
+    }, () => true),
+    still: () => {
+      let an = true;
+      const lesen = async (): Promise<string | null> => {
+        const g = an ? gemerkt() : undefined;
+        if (g === undefined) throw new SchluesselGesperrt();
+        if (g instanceof Error) throw g;
+        return g;
+      };
+      return { u: mit(lesen, () => an), ende: () => void (an = false) };
     },
     leeren: () => {
       lauf++;
-      wert = null;
+      wert = undefined;
     },
   };
 }
