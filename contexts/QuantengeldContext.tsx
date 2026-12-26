@@ -18,6 +18,7 @@ import { lockWallet, unlockWallet } from '@/lib/wallet';
 export const ZURUECK_MS = 2000;
 /** So lange wartet `entsperren` hoechstens auf die Person. */
 export const ENTSPERREN_MS = 120_000;
+const ZU_LANGE = 'Die Abfrage des Geraets hat zu lange gedauert';
 
 interface Wert {
   stand: HintergrundStand;
@@ -31,9 +32,12 @@ interface Wert {
    * lesbar, entsperrt es die Wallet trotzdem (zum Empfangen); den Fehler meldet der
    * Lauf. Laeuft es schon, gilt dieselbe Abfrage.
    *
-   * Antwortet die Person nicht binnen ENTSPERREN_MS, wirft es, und der naechste Aufruf
-   * fragt neu. Die Abfrage des Geraets laesst sich nicht zuruecknehmen: Bestaetigt die
-   * Person sie danach noch, ist die Wallet offen, wie nach jedem Entsperren.
+   * Antwortet die Person nicht binnen ENTSPERREN_MS, wirft es; ist die App dann nicht
+   * im Vordergrund, haelt der Lauf an wie sonst im Hintergrund. Die Abfrage des
+   * Geraets laesst sich nicht zuruecknehmen. Steht sie noch offen, wartet der naechste
+   * Aufruf auf sie, statt ein zweites Mal zu fragen. Kommt die Antwort, wenn niemand
+   * mehr wartet, folgt keine weitere Abfrage; war es die der Wallet, ist die Wallet
+   * offen, wie nach jedem Entsperren.
    */
   entsperren: () => Promise<void>;
   anstossen: () => void;
@@ -66,7 +70,10 @@ export function QuantengeldProvider({ children }: { children: React.ReactNode })
   const [stand, setStand] = useState(HINTERGRUND_LEER);
   const gedaechtnis = useRef(hintergrundGedaechtnis());
   const lauf = useRef<Hintergrund | null>(null);
+  /** Darauf wartet gerade jemand. */
   const abfrage = useRef<Promise<void> | null>(null);
+  /** Die Abfrage am Geraet; sie kann laenger dauern, als jemand auf sie wartet. */
+  const geraet = useRef<Promise<void> | null>(null);
   const wallet = mode === 'local' ? address : null;
 
   const anhalten = useCallback(() => {
@@ -103,6 +110,7 @@ export function QuantengeldProvider({ children }: { children: React.ReactNode })
       const wartet = Object.values(gedaechtnis.current.stand.gesperrt).includes('schluessel');
       // Liegt nachweislich keiner im Geraet, weiss es der Lauf danach auch und macht damit weiter.
       if (wartet || brauchtSchluessel(z)) await schluesselFehlt(m.u);
+      if (!abfrage.current) throw new Error(ZU_LANGE); // Niemand wartet mehr: nicht noch einmal fragen.
       await unlockWallet();
     } finally {
       da = await zurueck();
@@ -116,16 +124,20 @@ export function QuantengeldProvider({ children }: { children: React.ReactNode })
   }, [m, anhalten]);
   const entsperren = useCallback(() => {
     if (abfrage.current) return abfrage.current;
+    geraet.current ??= abfragen().finally(() => {
+      geraet.current = null;
+    });
     let uhr: ReturnType<typeof setTimeout>;
     const frist = new Promise<never>((_, nein) => {
-      uhr = setTimeout(() => nein(new Error('Die Abfrage des Geraets hat zu lange gedauert')), ENTSPERREN_MS);
+      uhr = setTimeout(() => nein(new Error(ZU_LANGE)), ENTSPERREN_MS);
     });
-    const meine: Promise<void> = Promise.race([abfragen(), frist]).finally(() => {
+    abfrage.current = Promise.race([geraet.current, frist]).finally(() => {
       clearTimeout(uhr);
-      if (abfrage.current === meine) abfrage.current = null;
+      abfrage.current = null;
+      if (!imVordergrund()) anhalten(); // Solange jemand wartet, haelt der Horcher nicht an.
     });
-    return (abfrage.current = meine);
-  }, [abfragen]);
+    return abfrage.current;
+  }, [abfragen, anhalten]);
 
   const anstossen = useCallback(() => lauf.current?.anstossen(), []);
   const wert = useMemo(() => ({ stand, u: m.u, wege, entsperren, anstossen }), [stand, m, wege, entsperren, anstossen]);

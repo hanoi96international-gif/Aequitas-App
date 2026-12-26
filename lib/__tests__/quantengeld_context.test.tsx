@@ -245,31 +245,81 @@ describe('Entsperren', () => {
     expect(laufende()).toBe(1);
   });
 
-  test('Endet die Abfrage des Geraets nicht, wirft es nach der Frist; die naechste fragt neu, und der Hintergrund haelt wieder an (Pruefung von #258)', async () => {
+  /** Ein Aufruf von `entsperren` und was daraus wird. */
+  const aufruf = async () => {
+    let p: Promise<string>;
+    await act(async () => { p = wert.entsperren().then(() => 'offen', (e: Error) => e.message); });
+    return { aus: () => p };
+  };
+  const frist = (ms = ENTSPERREN_MS) => act(async () => { jest.advanceTimersByTime(ms); });
+
+  test('Endet die Abfrage des Geraets nicht, wirft es nach der Frist; der naechste Aufruf wartet auf dieselbe, und danach fragt es wieder neu (Pruefung von #258)', async () => {
     let spaet: () => void = () => {};
     mockUnlock.mockImplementationOnce(() => new Promise<void>((r) => (spaet = r)));
     await rendern();
-    let p: Promise<string>;
-    await act(async () => { p = wert.entsperren().then(() => 'offen', (e: Error) => e.message); });
-    await act(async () => { jest.advanceTimersByTime(ENTSPERREN_MS - 1); });
-    await act(async () => appWird('inactive')); // die Abfrage laeuft noch: kein Anhalten
+    const eins = await aufruf();
+    await frist(ENTSPERREN_MS - 1);
+    await act(async () => appWird('inactive')); // Es wartet noch jemand: kein Anhalten.
     expect(laufende()).toBe(1);
     await act(async () => { appWird('active'); jest.advanceTimersByTime(1); });
-    expect(await p!).toContain('zu lange');
+    expect(await eins.aus()).toContain('zu lange');
     expect([mockLaeufe[0].angestossen, mockUnlock.mock.calls.length]).toEqual([0, 1]);
 
-    let frei: () => void = () => {};
-    mockUnlock.mockImplementationOnce(() => new Promise<void>((r) => (frei = r)));
-    await act(async () => { p = wert.entsperren().then(() => 'offen', (e: Error) => e.message); });
-    expect(mockUnlock.mock.calls.length).toBe(2);
-    // Die spaete Antwort auf die erste beendet die zweite nicht: Der Lauf bleibt auch im Hintergrund.
+    const zwei = await aufruf();
+    await frist(ENTSPERREN_MS - 1); // eine eigene, ganze Frist
+    await act(async () => { appWird('inactive'); appWird('active'); });
+    expect([mockUnlock.mock.calls.length, laufende()]).toEqual([1, 1]);
     await act(async () => spaet());
-    await act(async () => appWird('inactive'));
-    expect(laufende()).toBe(1);
-    await act(async () => { appWird('active'); frei(); });
-    expect(await p!).toBe('offen');
+    expect(await zwei.aus()).toBe('offen');
+    expect(mockLaeufe[0].angestossen).toBe(1);
+
+    expect(await (await aufruf()).aus()).toBe('offen');
+    expect(mockUnlock.mock.calls.length).toBe(2);
     await act(async () => appWird('background'));
     expect(laufende()).toBe(0);
+  });
+
+  test('Scheitert die haengende Abfrage spaeter, erfaehrt es, wer wartet, und es erscheint keine zweite (Pruefung von #258)', async () => {
+    let nein: (e: Error) => void = () => {};
+    mockUnlock.mockImplementationOnce(() => new Promise<void>((_, n) => (nein = n)));
+    await rendern();
+    const eins = await aufruf();
+    await frist();
+    const zwei = await aufruf();
+    await act(async () => nein(new Error('abgelehnt')));
+    expect([await eins.aus(), await zwei.aus(), mockUnlock.mock.calls.length]).toEqual([expect.stringContaining('zu lange'), 'abgelehnt', 1]);
+  });
+
+  test.each([[false, 0], [true, 1]])('Antwortet das Geraet zum Schluessel des Tokens erst nach der Frist, fragt es nur weiter, wenn wieder jemand wartet: %s (Pruefung von #258)', async (wartet, fragen) => {
+    let spaet: (s: string) => void = () => {};
+    mockZahlung = { stand: 'bezahlen' };
+    mockLesen.mockImplementationOnce(() => new Promise<string>((r) => (spaet = r)));
+    await rendern();
+    const eins = await aufruf();
+    await frist();
+    expect(await eins.aus()).toContain('zu lange');
+    const zwei = wartet ? await aufruf() : null;
+    await act(async () => spaet(GEHEIM));
+    expect([mockLesen.mock.calls.length, mockUnlock.mock.calls.length, mockLaeufe[0].angestossen]).toEqual([1, fragen, fragen]);
+    if (zwei) expect(await zwei.aus()).toBe('offen');
+  });
+
+  test('Laeuft die Frist ab, waehrend die App im Hintergrund ist, haelt der Lauf an und vergisst den Schluessel (Pruefung von #258)', async () => {
+    mockZahlung = { stand: 'bezahlen' };
+    let spaet: () => void = () => {};
+    mockUnlock.mockImplementationOnce(() => new Promise<void>((r) => (spaet = r)));
+    await rendern();
+    const eins = await aufruf();
+    await act(async () => appWird('background'));
+    expect(laufende()).toBe(1);
+    await frist();
+    expect([await eins.aus(), laufende()]).toEqual([expect.stringContaining('zu lange'), 0]);
+    await expect(still(0)).rejects.toThrow(SchluesselGesperrt);
+    await act(async () => spaet());
+    await frist(ZURUECK_MS);
+    expect(mockEreignisse).toEqual([`lesen ${SCHLUESSEL}`, 'sperren']);
+    await act(async () => appWird('active'));
+    expect(laufende()).toBe(1);
   });
 
   test('Kommt die Antwort nach der Frist, waehrend die App im Hintergrund ist, bleibt die Wallet gesperrt', async () => {
