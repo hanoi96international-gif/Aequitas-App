@@ -9,10 +9,11 @@ jest.mock('expo-crypto', () => ({ getRandomBytes: () => new Uint8Array(0) }));
 jest.mock('../config', () => ({ API_BASE: 'https://knoten.test/api' }));
 import { adresseVon } from '../quantenS';
 import { AngebotVeraltet, angebotHolen, freigeben, nachfuellen, pfandAngebot, zahlungAufgeben, type BezahlWege, type Rueckfrage } from '../quantenSBezahlAblauf';
-import { ABWARTEN_VERSUCHE, bedarfFuer, pfandFuer, zielFuer } from '../quantenSDeckung';
+import { ABWARTEN_VERSUCHE, Hindernis, bedarfFuer, pfandFuer, zielFuer, type HindernisWas } from '../quantenSDeckung';
 import { ausgabeLesen, beginnen } from '../quantenSDienstAusgabe';
 import { AUSGABE_ANKER, SCHLUESSEL, neu, vergessen, zustandAnzeigen } from '../quantenSInhaberin';
-import { ZAHLUNG, ZahlungVerloren, zahlungAbbrechen, zahlungLesen, zahlungSchritt, zahlungZurueckholen } from '../quantenSZahlung';
+import { PFAENDER, PFAENDER_MAX } from '../quantenSPfandListe';
+import { ZAHLUNG, ZahlungVerloren, handwegFrei, zahlungAbbrechen, zahlungLesen, zahlungSchritt, zahlungZurueckholen } from '../quantenSZahlung';
 import { AUSGEBER, DECKUNG, STELLEN, stelle } from './hilfe/dienstWelt';
 import { AN, PFAND, freigeben as direktFreigeben, token, zahlungsWelt, type ZWelt } from './hilfe/zahlungsWelt';
 
@@ -242,22 +243,40 @@ describe('Pruefung von #257: Eine Bestaetigung gilt einmal', () => {
   });
 });
 
+test('Laeuft eine Zahlung oder ist sie nicht lesbar, geht von Hand nichts; vorher und danach schon', async () => {
+  const p = probe();
+  const { u } = p.w;
+  await handwegFrei(u);
+  await direktFreigeben(p.w);
+  await expect(handwegFrei(u)).rejects.toThrow('laeuft eine Zahlung');
+  await zahlungZurueckholen(u);
+  await expect(handwegFrei(u)).rejects.toThrow('laeuft eine Zahlung');
+  await zahlungAbbrechen(u);
+  expect(await freigegeben(p)).toBe('beendet');
+  await handwegFrei(u);
+  await u.speicher.schreiben(ZAHLUNG, '{kaputt', false);
+  await expect(handwegFrei(u)).rejects.toThrow('beschaedigt');
+});
+
 describe('Vor dem Angebot', () => {
-  test.each<[string, (p: Probe) => Partial<typeof f> | void | Promise<void>, string]>([
-    ['an sich selbst', () => ({ an: stelle('99') }), 'eigene Wallet'],
-    ['an keinen Menschen', () => ({ an: stelle('32') }), 'empfangende Wallet ist kein'],
-    ['mit fremdem Schluessel', () => ({ an: { adresse: AN.adresse, schluessel: stelle('32').schluessel } }), 'gehoert nicht'],
-    ['zu wenig', () => ({ deckung: 999_999 }), 'mindestens'],
-    ['die eigene Wallet ist kein Mensch', (p) => void p.w.menschen.delete(ICH), 'die Wallet ist kein'],
-    ['es laeuft schon eine Zahlung', async (p) => void (await direktFreigeben(p.w)), 'schon eine Zahlung'],
-    ['es liegt schon eine Ausgabe im Geraet', async (p) => void (await beginnen(p.w.u, p.w.w, p.w.f)), 'liegt schon'],
-    ['Wallet und Tresor reichen nicht', (p) => void ((p.w.guthaben = 1), (p.tresor.stand = 1)), 'reicht'],
-  ])('%s: kein Angebot, nichts gesendet, niemand gefragt', async (_, stellen, grund) => {
+  test.each<[string, (p: Probe) => Partial<typeof f> | void | Promise<void>, string, HindernisWas | undefined]>([
+    ['an sich selbst', () => ({ an: stelle('99') }), 'eigene Wallet', 'selbst'],
+    ['an keinen Menschen', () => ({ an: stelle('32') }), 'empfangende Wallet ist kein', 'empfaenger'],
+    ['mit fremdem Schluessel', () => ({ an: { adresse: AN.adresse, schluessel: stelle('32').schluessel } }), 'gehoert nicht', undefined],
+    ['zu wenig', () => ({ deckung: 999_999 }), 'mindestens', undefined],
+    ['die eigene Wallet ist kein Mensch', (p) => void p.w.menschen.delete(ICH), 'die Wallet ist kein', 'absender'],
+    ['es laeuft schon eine Zahlung', async (p) => void (await direktFreigeben(p.w)), 'schon eine Zahlung', undefined],
+    ['es liegt schon eine Ausgabe im Geraet', async (p) => void (await beginnen(p.w.u, p.w.w, p.w.f)), 'liegt schon', 'belegt'],
+    ['zu viele Pfaender sind offen', (p) => p.w.u.ablage.schreiben(PFAENDER, JSON.stringify(Array.from({ length: PFAENDER_MAX }, (_, i) => ({ k: String(i).padStart(64, '0'), zeit: 1 }))), false), 'offene Pfaender', 'pfaender'],
+    ['die Wallet reicht nicht, und es gibt keinen Tresor', (p) => void ((p.w.guthaben = 1), (p.tresor.adresse = null)), 'reicht', 'guthaben'],
+    ['Wallet und Tresor reichen nicht', (p) => void ((p.w.guthaben = 1), (p.tresor.stand = 1)), 'reicht', 'guthaben'],
+  ])('%s: kein Angebot, nichts gesendet, niemand gefragt', async (_, stellen, grund, was) => {
     const p = probe();
     const anders = (await stellen(p)) ?? {};
     const vorher = [...p.w.u.speicher.daten, ...p.w.u.ablage.daten];
     p.w.w.wallet.entsperren = async () => { throw new Error('gefragt'); };
-    await expect(angebotHolen(p.b, { ...f, ...anders })).rejects.toThrow(grund);
+    const e = await angebotHolen(p.b, { ...f, ...anders }).catch((x) => x);
+    expect([e.message, e instanceof Hindernis ? e.was : undefined]).toEqual([expect.stringContaining(grund), was]); // das Wort, zu dem die Seite einen Satz hat
     expect([p.folge, [...p.w.u.speicher.daten, ...p.w.u.ablage.daten]]).toEqual([[], vorher]);
   });
 
