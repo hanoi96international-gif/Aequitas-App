@@ -296,7 +296,10 @@ describe('Weg B behaelt seine Briefe', () => {
       for (let i = 0; i < JE_SEITE; i++) w.huelle('auftrag', '{}');
       w.huelle('oeffnung', '{}');
       w.stoeren = (r) => {
-        if (beginnt && r === 'quittieren 32') (annahme(w, kNr(77)), (w.token = { [kNr(77)]: {} }));
+        if (beginnt && r === 'quittieren 32') {
+          annahme(w, kNr(77));
+          w.token = { [kNr(77)]: {} };
+        }
         return null;
       };
       await w.holen();
