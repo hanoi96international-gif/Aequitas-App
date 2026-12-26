@@ -239,6 +239,8 @@ export interface ZahlungSchritt {
   weiter: 'sofort' | 'warten' | 'spaeter' | 'aufladen' | 'bestaetigen' | 'fertig';
   k?: string;
   pfand?: number;
+  /** `zugestellt`: wie in der Zahlung; gilt nur, solange der Brief liegt (briefLiegt) */
+  angekommen?: number;
   /** vor `beendet`: vorlaeufig, solange das Ende des Tokens noch geprueft wird (ENDE_PRUEFEN) */
   ergebnis?: ZahlungErgebnis;
 }
@@ -721,7 +723,7 @@ async function zustellen(u: Umgebung, w: ZahlungWege, vorher: Zahlung): Promise<
   if (st.anmeldung != null) {
     // Sie loest schon ein, also kam der Brief an, auch wenn die Antwort darauf ausblieb.
     if (z.angekommen === undefined) await schreiben(u, { ...z, angekommen: jetzt });
-    return { stand: 'zugestellt', weiter: 'spaeter', k: z.k };
+    return { stand: 'zugestellt', weiter: 'spaeter', k: z.k, angekommen: z.angekommen ?? jetzt };
   }
   // Eine Sendung aus der Zukunft gibt es nicht: Dann ging die Uhr falsch.
   if (jetzt >= z.gesendet! + abstand(z.ohneAntwort!) || z.gesendet! > jetzt) {
@@ -731,9 +733,9 @@ async function zustellen(u: Umgebung, w: ZahlungWege, vorher: Zahlung): Promise<
     const versuch = await schreiben(u, { ...z, gesendet: jetzt, ohneAntwort: z.ohneAntwort! + 1 });
     await vorlageSenden(u, s, { adresse: z.an.adresse, pub: z.an.schluessel }, v);
     await schreiben(u, { ...versuch, ohneAntwort: 0, angekommen: jetzt });
-    return { stand: 'zugestellt', weiter: 'spaeter', k: z.k };
+    return { stand: 'zugestellt', weiter: 'spaeter', k: z.k, angekommen: jetzt };
   }
-  return { stand: 'zugestellt', weiter: z.ohneAntwort! > 0 ? 'warten' : 'spaeter', k: z.k };
+  return { stand: 'zugestellt', weiter: z.ohneAntwort! > 0 ? 'warten' : 'spaeter', k: z.k, angekommen: z.angekommen };
 }
 
 /**

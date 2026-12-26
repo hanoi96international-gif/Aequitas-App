@@ -8,7 +8,12 @@
  * einem Wechsel der Wallet), sendet und empfaengt er nicht; eine spaete Antwort
  * zur vorigen Wallet zaehlt nicht. Ohne Tresor rechnet er weder Hoechstbetrag
  * noch Gebuehr aus. Ein zweites Bestaetigen, waehrend ein Senden laeuft, tut nichts.
- * Klassisch sendet nur WalletConnect.
+ * Mit WalletConnect sendet der Tab nicht: Die klassische Ueberweisung gibt es
+ * in der App nicht mehr.
+ *
+ * Quantengeld: Bezahlen und Empfangen stehen oben; Adresse, Senden aus dem
+ * Tresor und die Seiten fuer Fachleute erst nach dem Aufklappen. Der Tab sagt,
+ * worauf der Lauf im Hintergrund wartet.
  *
  * Fach Token: Der Quanten-Token der App zaehlt zum Kontostand. Ist sein
  * Zustand im Geraet nicht lesbar oder sein Wert unbekannt, gibt es keine
@@ -31,6 +36,9 @@ const mockSenden = jest.fn();
 const mockKonten = new Map<string, any>();
 const mockZustand = jest.fn();
 const mockWStand = jest.fn();
+let mockGeld: any;
+const mockEntsperren = jest.fn();
+let mockScanner: any;
 jest.mock('expo-router', () => ({
   router: { push: jest.fn(), canGoBack: () => false, back: jest.fn() },
   useFocusEffect: (cb: () => void) => require('react').useEffect(() => cb(), [cb]),
@@ -39,6 +47,7 @@ jest.mock('expo-clipboard', () => ({ setStringAsync: jest.fn() }));
 jest.mock('react-native-safe-area-context', () => ({ SafeAreaView: ({ children }: any) => children }));
 jest.mock('@/contexts/LanguageContext', () => ({ useLanguage: () => ({ t: (k: string) => k, lang: 'de' }) }));
 jest.mock('@/contexts/WalletContext', () => ({ useWallet: () => mockWallet }));
+jest.mock('@/contexts/QuantengeldContext', () => ({ useQuantengeld: () => ({ stand: mockGeld, entsperren: mockEntsperren }) }));
 // Die echte Frist (lib/signer.ts), damit die Fristen des Tabs mitgeprueft werden.
 jest.mock('@/lib/signer', () => ({ withTimeout: (...a: [Promise<any>, number, string]) => jest.requireActual('@/lib/signer').withTimeout(...a) }));
 jest.mock('@/lib/api', () => ({
@@ -51,14 +60,21 @@ jest.mock('@/lib/tresor', () => ({
   tresorStand: (a: string) => mockStand(a),
   ausTresorSenden: (...a: unknown[]) => mockSenden(...a),
 }));
-jest.mock('@/lib/quantenSInhaberin', () => ({ standardUmgebung: () => ({}), zustandAnzeigen: () => mockZustand() }));
-jest.mock('@/lib/quantenW', () => ({ holeQuantenWStand: (k: string) => mockWStand(k) }));
+jest.mock('@/lib/quantenSInhaberin', () => ({ ...jest.requireActual('@/lib/quantenSInhaberin'), standardUmgebung: () => ({}), zustandAnzeigen: () => mockZustand() }));
+jest.mock('@/lib/quantenW', () => ({ ...jest.requireActual('@/lib/quantenW'), holeQuantenWStand: (k: string) => mockWStand(k) }));
 jest.mock('react-native-qrcode-svg', () => () => null);
-jest.mock('@/components/QrScanner', () => ({ QrScanner: () => null }));
+jest.mock('@/components/QrScanner', () => ({
+  QrScanner: (p: any) => {
+    mockScanner = p;
+    return null;
+  },
+}));
 jest.mock('@/components/Kasse', () => ({ Kasse: () => null }));
 jest.mock('@/components/Verlauf', () => ({ Verlauf: () => null }));
 
+import { router } from 'expo-router';
 import Wallet from '../../app/(tabs)/wallet';
+import { zahlungKurz } from '../../components/ZahlungKarte';
 import { FRIST_MS } from '../frist';
 
 function wallet(mode: string, address: string) {
@@ -78,24 +94,24 @@ type Aufschub = ReturnType<typeof aufschub<string | null>>;
 
 const fertig = () => act(async () => new Promise<void>((weiter) => setImmediate(weiter)));
 const offen: any[] = [];
-async function tab() {
+/** auf: mit aufgeklapptem Teil „Erweitert“. */
+async function tab(auf = true) {
   let r: any;
   await act(async () => {
     r = TestRenderer.create(<Wallet />);
   });
   offen.push(r);
   await fertig();
+  if (auf) await tippe(r, 'wallet-erweitert');
   return r;
+}
+async function tippe(r: any, id: string) {
+  await act(async () => {
+    mitId(r, id)[0].props.onPress();
+  });
 }
 const mitId = (r: any, id: string) => r.root.findAll((n: any) => n.props?.testID === id && typeof n.type !== 'string');
 const sendeKnopf = (r: any) => mitId(r, 'wallet-senden')[0];
-// Drueckt den Knopf mit diesem Text (etwa "Empfangen").
-async function druecke(r: any, text: string) {
-  const knopf = r.root.findAll((n: any) => typeof n.type !== 'string' && n.props?.onPress && n.findAll((m: any) => m.type === 'Text' && m.props.children === text).length > 0)[0];
-  await act(async () => {
-    knopf.props.onPress();
-  });
-}
 const texte = (r: any): string[] =>
   r.root.findAll((n: any) => n.type === 'Text').map((n: any) => [].concat(n.props.children).filter((c) => typeof c === 'string').join(''));
 async function eingeben(r: any, an: string, betrag: string) {
@@ -126,6 +142,9 @@ beforeEach(() => {
   mockKonten.clear();
   mockZustand.mockReset().mockImplementation(async () => null);
   mockWStand.mockReset();
+  mockGeld = { offen: [], zahlung: null, gesperrt: {}, fehler: {} };
+  mockEntsperren.mockReset().mockImplementation(async () => {});
+  (router.push as jest.Mock).mockClear();
   alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
 });
 afterEach(async () => {
@@ -233,7 +252,7 @@ describe('Wallet-Tab mit Tresor', () => {
     mockWallet = wallet('local', ALT);
     mockGelesen.mockImplementation(async () => TRESOR);
     const r = await tab();
-    await druecke(r, 'wallet.receive');
+    await tippe(r, 'wallet-adresse');
     const empfang = () => mitId(r, 'empfangsadresse')[0]?.props.children;
     expect(empfang()).toBe(TRESOR);
     mockKonten.set(ALT, { aktiv: true, art: 'mensch' });
@@ -293,7 +312,7 @@ describe('Wallet-Tab, solange offen ist, ob es einen Tresor gibt', () => {
     expect(await senden(r, alert)).toBeNull();
     expect(mockSenden).not.toHaveBeenCalled();
     expect(mockWallet.signer.sendTransaction).not.toHaveBeenCalled();
-    await druecke(r, 'wallet.receive');
+    await tippe(r, 'wallet-adresse');
     expect(mitId(r, 'empfangsadresse')).toHaveLength(0);
   });
 
@@ -403,7 +422,7 @@ describe('Wallet-Tab, solange offen ist, ob es einen Tresor gibt', () => {
   });
 });
 
-describe('Wallet-Tab, klassisch', () => {
+describe('Wallet-Tab ohne klassisches Senden', () => {
   it('Missbrauch: eine Wallet in der App ohne Tresor sendet nicht, auch nicht klassisch, und bekommt den Hinweis zum Einrichten', async () => {
     mockWallet = wallet('local', ALT);
     mockGelesen.mockImplementation(async () => null);
@@ -417,18 +436,22 @@ describe('Wallet-Tab, klassisch', () => {
     expect(mockSenden).not.toHaveBeenCalled();
   });
 
-  it('WalletConnect sendet klassisch, liest keinen Tresor und zeigt den Hinweis', async () => {
+  it('Missbrauch: mit WalletConnect gibt es kein Senden, auch nicht nach dem Scannen einer Adresse; der Hinweis steht oben', async () => {
     mockWallet = wallet('walletconnect', ALT);
+    const zu = await tab(false);
+    expect(mitId(zu, 'wallet-fremd')).toHaveLength(1);
+    expect(texte(zu)).toContain('wallet.wcHinweis');
     const r = await tab();
     expect(mockGelesen).not.toHaveBeenCalled();
-    expect(texte(r)).toContain('wallet.wcHinweis');
     expect(mitId(r, 'konto-keiner')).toHaveLength(0);
-    await eingeben(r, AN, '1');
-    const los = await senden(r, alert);
-    await act(async () => {
-      await los.onPress();
-    });
-    expect(mockWallet.signer.sendTransaction.mock.calls).toEqual([[{ to: AN, value: 10n ** 18n }]]);
+    const ohneSenden = () => [mitId(r, 'wallet-senden').length, mitId(r, 'wallet-alles').length, r.root.findAll((n: any) => n.props?.placeholder === 'wallet.recipientPlaceholder').length];
+    expect(ohneSenden()).toEqual([0, 0, 0]);
+    await tippe(r, 'wallet-scannen');
+    expect(mockScanner.visible).toBe(true);
+    await act(async () => mockScanner.onScanned(AN));
+    expect(texte(r)).toContain('✗ wallet.wcHinweis');
+    expect(ohneSenden()).toEqual([0, 0, 0]);
+    expect(mockWallet.signer.sendTransaction).not.toHaveBeenCalled();
   });
 
   it('Missbrauch: ohne Tresor rechnet der Tab nicht mit der alten Adresse: kein ALLES, keine Gebuehr und Summe, dafuer der Hinweis', async () => {
@@ -442,11 +465,8 @@ describe('Wallet-Tab, klassisch', () => {
     expect(texte(r)).not.toContain('wallet.totalLabel');
   });
 
-  it.each([
-    ['einem Tresor', 'local', '100'],
-    ['WalletConnect', 'walletconnect', '5'],
-  ] as const)('mit %s stehen ALLES, Gebuehr und Summe da, ohne den Hinweis', async (_name, mode, guthaben) => {
-    mockWallet = wallet(mode, ALT);
+  it('mit einem Tresor stehen ALLES, Gebuehr und Summe da, ohne den Hinweis', async () => {
+    mockWallet = wallet('local', ALT);
     mockGelesen.mockImplementation(async () => TRESOR);
     mockKonten.set(ALT, { aktiv: true, art: 'mensch', gleichgewicht: true });
     mockKonten.set(TRESOR, { aktiv: true, art: 'mensch', gleichgewicht: true });
@@ -454,54 +474,118 @@ describe('Wallet-Tab, klassisch', () => {
     await act(async () => {
       mitId(r, 'wallet-alles')[0].props.onPress();
     });
-    expect(r.root.find((n: any) => n.props?.placeholder === 'wallet.amountPlaceholder' && n.props.onChangeText).props.value).toBe(guthaben);
+    expect(r.root.find((n: any) => n.props?.placeholder === 'wallet.amountPlaceholder' && n.props.onChangeText).props.value).toBe('100');
     expect(mitId(r, 'wallet-gebuehr')).toHaveLength(1);
     expect(texte(r)).not.toContain('wallet.sendenErstKonto');
   });
 
-  it('Missbrauch: Wechsel von WalletConnect zu einer Wallet ohne Tresor bei offener Rueckfrage: der lokale Schluessel unterschreibt nichts', async () => {
-    mockWallet = wallet('walletconnect', ALT);
-    const vorher = mockWallet;
-    mockGelesen.mockImplementation(async () => null);
+  it('Missbrauch: Wechsel zu WalletConnect bei offener Rueckfrage: Das Ja gilt dem Tresor der gefragten Wallet, die fremde unterschreibt nichts', async () => {
+    mockWallet = wallet('local', ALT);
+    mockGelesen.mockImplementation(async () => TRESOR);
     const r = await tab();
     await eingeben(r, AN, '1');
     const los = await senden(r, alert);
-    expect(los).not.toBeNull();
-    mockWallet = wallet('local', ALT_B);
+    mockWallet = wallet('walletconnect', ALT_B);
     await act(async () => {
       r.update(<Wallet />);
     });
     await fertig();
-    expect(mitId(r, 'konto-keiner')).toHaveLength(1);
-    expect(sendeKnopf(r).props.disabled).toBe(true);
-    expect(await senden(r, alert)).toBeNull();
-    // Das Ja gilt der Wallet, die gefragt wurde.
+    expect(mitId(r, 'wallet-senden')).toHaveLength(0);
     await act(async () => {
       await los.onPress();
     });
-    expect(vorher.signer.sendTransaction.mock.calls).toEqual([[{ to: AN, value: 10n ** 18n }]]);
+    expect(mockSenden.mock.calls.map((c) => c[2].von)).toEqual([TRESOR]);
     expect(mockWallet.signer.sendTransaction).not.toHaveBeenCalled();
-    expect(mockSenden).not.toHaveBeenCalled();
+  });
+});
+
+describe('Wallet-Tab, Quantengeld', () => {
+  // Ein Knopf traegt seine testID an mehreren Bausteinen.
+  const da1 = (r: any, id: string) => (mitId(r, id).length > 0 ? 1 : 0);
+  const lokal = async (geld: object, art?: string) => {
+    mockWallet = wallet('local', ALT);
+    mockGelesen.mockImplementation(async () => TRESOR);
+    if (art) mockKonten.set(ALT, { aktiv: true, art });
+    mockGeld = { ...mockGeld, ...geld };
+    return tab(false);
+  };
+  const z = (stand: string, weiter: string, mehr: object = {}) => ({ zahlung: { stand, weiter, ...mehr } });
+
+  it('Bezahlen und Empfangen stehen oben; Adresse, Senden und die Seiten fuer Fachleute erst nach dem Aufklappen', async () => {
+    const r = await lokal({});
+    for (const [id, ziel] of [['wallet-bezahlen', '/bezahlen'], ['wallet-empfangen', '/empfangen']]) {
+      await tippe(r, id);
+      expect((router.push as jest.Mock).mock.calls.pop()).toEqual([ziel]);
+    }
+    const fachlich = ['wallet-adresse', 'wallet-senden', 'fach-token-leer', 'einstieg-tresor', 'einstieg-schluessel'];
+    const da = () => fachlich.map((id) => da1(r, id));
+    expect(da()).toEqual([0, 0, 0, 0, 0]);
+    await tippe(r, 'wallet-erweitert');
+    expect(da()).toEqual([1, 1, 1, 1, 1]);
+    await tippe(r, 'wallet-erweitert');
+    expect(da()).toEqual([0, 0, 0, 0, 0]);
+    expect(['wallet-zahlung', 'wallet-eingang', 'wallet-gesperrt', 'wallet-fremd'].map((id) => da1(r, id))).toEqual([0, 0, 0, 0]);
   });
 
-  it('Missbrauch: ein zweites Bestaetigen, waehrend ein klassisches Senden laeuft, sendet nicht noch einmal', async () => {
-    mockWallet = wallet('walletconnect', ALT);
-    const d = aufschub<string>();
-    mockWallet.signer.sendTransaction.mockImplementation(() => d.p);
-    const r = await tab();
-    await eingeben(r, AN, '1');
-    const erster = await senden(r, alert);
-    const zweiter = await senden(r, alert);
-    await act(async () => {
-      void erster.onPress();
+  it.each([
+    [z('ausgabe', 'warten'), 'geld.sAusgabe'],
+    [z('bezahlen', 'sofort'), 'geld.sBezahlen'],
+    // Bezahlt nur, solange der Brief im Briefkasten der anderen Person liegt.
+    [z('zugestellt', 'sofort'), 'geld.sZustellen'],
+    [z('zugestellt', 'warten'), 'geld.sZustellen'],
+    [{ ...z('zugestellt', 'sofort'), fehler: { zahlung: { text: 'x', art: 'netz' } } }, 'geld.sZustellen'],
+    [z('zugestellt', 'spaeter', { vor: 60 }), 'geld.sZugestellt'],
+    [z('zugestellt', 'warten', { vor: 60 }), 'geld.sZugestellt'],
+    [z('zugestellt', 'spaeter', { vor: 9 * 86400 }), 'geld.sZustellen'],
+    [{ ...z('zugestellt', 'spaeter', { vor: 60 }), fehler: { zahlung: { text: 'x', art: 'netz' } } }, 'geld.sZugestellt'],
+    [z('zugestellt', 'spaeter', { ergebnis: 'eingeloest' }), 'geld.sPruefen'],
+    [z('zurueckholen', 'warten'), 'geld.sZurueckholen'],
+    [z('ausgabe', 'aufladen', { pfand: 1 }), 'geld.wartetAufDich'],
+    [z('bezahlen', 'bestaetigen'), 'geld.wartetAufDich'],
+    [{ ...z('bezahlen', 'warten'), fehler: { zahlung: { text: 'x', art: 'geraet' } } }, 'geld.wartetAufDich'],
+    [{ fehler: { zahlung: { text: 'x', art: 'geraet' } } }, 'geld.wartetAufDich'],
+    [{ ...z('bezahlen', 'warten'), fehler: { zahlung: { text: 'x', art: 'netz' } } }, 'geld.sBezahlen'],
+    [z('beendet', 'fertig', { ergebnis: 'eingeloest' }), null],
+    [{ fehler: { empfang: { text: 'x', art: 'geraet' } } }, null],
+  ])('Die laufende Zahlung in einem Satz: %j -> %s', async (geld, text) => {
+    // vor: Vor so vielen Sekunden nahm der Briefkasten den Brief an.
+    const { vor, ...zahlung } = ('zahlung' in geld ? geld.zahlung : {}) as { vor?: number };
+    const r = await lokal(vor === undefined ? geld : { ...geld, zahlung: { ...zahlung, angekommen: Math.floor(Date.now() / 1000) - vor } });
+    expect(da1(r, 'wallet-zahlung')).toBe(text ? 1 : 0);
+    if (!text) return;
+    expect(texte(r)).toContain(text);
+    await tippe(r, 'wallet-zahlung');
+    expect(router.push).toHaveBeenLastCalledWith('/bezahlen');
+  });
+
+  it('Gelingt seit der letzten Zustellung kein Schritt, gilt „Bezahlt“ genau acht Tage, und nie vor der Zustellung', () => {
+    const s = z('zugestellt', 'spaeter', { angekommen: 1000 }) as Parameters<typeof zahlungKurz>[0];
+    const kurz = (jetzt: number) => zahlungKurz({ ...s, fehler: { zahlung: { text: 'x', art: 'netz' } } }, jetzt);
+    expect([kurz(999), kurz(1000), kurz(1000 + 8 * 86400 - 1), kurz(1000 + 8 * 86400)]).toEqual(['geld.sZustellen', 'geld.sZugestellt', 'geld.sZugestellt', 'geld.sZustellen']);
+  });
+
+  it('Ein Eingang in Arbeit fuehrt zu Empfangen', async () => {
+    const r = await lokal({ offen: [{ k: 'ab', von: ALT_B }] });
+    await tippe(r, 'wallet-eingang');
+    expect(router.push).toHaveBeenLastCalledWith('/empfangen');
+  });
+
+  it.each([
+    ['die Zahlung', { gesperrt: { zahlung: 'schluessel', empfang: 'wallet' } }, undefined, 'geld.gesperrtZahlung'],
+    ['den Empfang eines Menschen', { gesperrt: { empfang: 'wallet' } }, 'mensch', 'geld.gesperrtEmpfang'],
+    ['den Empfang, wenn schon etwas da ist', { gesperrt: { empfang: 'wallet' }, offen: [{ k: 'ab', von: ALT_B }] }, 'frei', 'geld.gesperrtEmpfang'],
+    ['nichts, wo nichts ankommen kann', { gesperrt: { empfang: 'wallet' } }, 'frei', null],
+  ])('Gesperrt: der Tab bietet Entsperren an fuer %s; ein Nein bricht nichts', async (_n, geld, art, text) => {
+    const r = await lokal(geld, art);
+    expect(da1(r, 'wallet-gesperrt')).toBe(text ? 1 : 0);
+    if (!text) return;
+    expect(texte(r)).toContain(text);
+    expect(mockEntsperren).not.toHaveBeenCalled();
+    mockEntsperren.mockImplementation(async () => {
+      throw new Error('abgelehnt');
     });
-    await act(async () => {
-      void zweiter.onPress();
-    });
-    expect(mockWallet.signer.sendTransaction).toHaveBeenCalledTimes(1);
-    await act(async () => {
-      d.weiter('0x' + 'cd'.repeat(32));
-    });
+    await tippe(r, 'wallet-entsperren');
+    expect(mockEntsperren).toHaveBeenCalledTimes(1);
   });
 });
 

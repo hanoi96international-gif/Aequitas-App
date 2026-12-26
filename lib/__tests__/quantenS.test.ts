@@ -566,7 +566,7 @@ describe('N1 der Nachpruefung von #226: Meldung eines gefangenen Fehlers', () =>
 
   test('jede Seite, die eine Ueberweisung aus der Wallet sendet, zeigt den Fehler mit sendeFehlerText', () => {
     const seiten = appDateien().filter((d) => /\.tsx$/.test(d) && /\.sendTransaction\(|await auszahlen\(/.test(lies(d)));
-    expect(seiten.sort()).toEqual(['app/(tabs)/wallet.tsx', 'app/tresor.tsx', 'app/unternehmen.tsx']);
+    expect(seiten.sort()).toEqual(['app/tresor.tsx', 'app/unternehmen.tsx']);
     // Vom Senden bis zum ersten catch und dessen erster Zeile.
     for (const d of seiten) expect([d, /(?:\.sendTransaction\(|await auszahlen\()[\s\S]*?\} catch \(e: \w+\) \{\n([^\n]*)/.exec(lies(d))?.[1]]).toEqual([d, expect.stringContaining('sendeFehlerText(e, t)')]);
   });

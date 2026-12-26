@@ -2006,15 +2006,17 @@ describe('Pruefung von #250', () => {
     ablegen('danach');
     await expect(zahlungSchritt(w.u, w.z)).rejects.toThrow();
     expect(await da()).toBeUndefined();
+    expect((await zahlungSchritt(w.u, w.z)).angekommen).toBeUndefined();
     ablegen(null);
     w.zeit += SENDEN_ALLE;
     const an = Math.floor(w.u.jetzt() / 1000);
-    await zahlungSchritt(w.u, w.z);
+    expect(await zahlungSchritt(w.u, w.z)).toMatchObject({ weiter: 'spaeter', angekommen: an });
     expect(await zahlungLesen(w.u)).toMatchObject({ ohneAntwort: 0, angekommen: an });
     ablegen('davor');
     w.zeit += SENDEN_ALLE;
     await expect(zahlungSchritt(w.u, w.z)).rejects.toThrow();
     expect(await zahlungLesen(w.u)).toMatchObject({ ohneAntwort: 1, angekommen: an });
+    expect(await zahlungSchritt(w.u, w.z)).toMatchObject({ weiter: 'warten', angekommen: an });
     // Acht Tage nach der letzten Annahme ist er weg, auch wenn das Geraet gesperrt ist oder kein Netz hat.
     w.stoeren = () => 'davor';
     w.gesperrt = true;
@@ -2054,8 +2056,11 @@ describe('Pruefung von #250', () => {
     await expect(zahlungSchritt(w.u, w.z)).rejects.toThrow();
     expect((await zahlungLesen(w.u))?.angekommen).toBeUndefined();
     token(w).anmeldung = {};
-    await zahlungSchritt(w.u, w.z);
-    expect((await zahlungLesen(w.u))?.angekommen).toBe(Math.floor(w.u.jetzt() / 1000));
+    const an = Math.floor(w.u.jetzt() / 1000);
+    expect((await zahlungSchritt(w.u, w.z)).angekommen).toBe(an);
+    expect((await zahlungLesen(w.u))?.angekommen).toBe(an);
+    w.zeit += 60;
+    expect((await zahlungSchritt(w.u, w.z)).angekommen).toBe(an);
   });
 
   test('Uhr: Eine zurueckgestellte Uhr des Geraets verlaengert die Freigabe nicht', async () => {

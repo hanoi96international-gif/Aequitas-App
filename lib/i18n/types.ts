@@ -108,13 +108,10 @@ export interface Translations {
     title: string;
     copyHint: string;
     addressCopiedMsg: string;
-    receive: string;
     faucet: string;
     yourAddress: string;
-    sendAeq: string;
     recipientPlaceholder: string;
     amountPlaceholder: string;
-    send: string;
     invalidRecipient: string;
     enterAmount: string;
     sendingTx: string;
@@ -192,6 +189,8 @@ export interface Translations {
     /** {betrag}: Guthaben der alten Adresse. */
     altInTresor: string;
     wcHinweis: string;
+    /** Knopf im Wallet-Tab, der Adresse, Senden aus dem Tresor und die Seiten fuer Fachleute aufklappt */
+    erweitert: string;
     /** Ob es einen Tresor gibt, ist nicht lesbar: keine Adresse, kein Senden. */
     kontoUnlesbar: string;
     /** Name des Fachs fuer den Quanten-Token dieser App. */
@@ -1459,5 +1458,7 @@ export interface Translations {
     hBelegt: string;
     zumToken: string;
     hPfaender: string;
+    /** im Wallet-Tab: Die Zahlung kommt ohne die Person nicht weiter; Tippen oeffnet sie */
+    wartetAufDich: string;
   };
 }

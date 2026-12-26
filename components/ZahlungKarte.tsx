@@ -13,7 +13,8 @@ import { nachfuellen, pfandAngebot, zahlungAufgeben, type BezahlWege, type Rueck
 import { aeqGenau } from '@/lib/quantenSBezahlCode';
 import { Hindernis, pfandFuer } from '@/lib/quantenSDeckung';
 import { fehlerText } from '@/lib/quantenSFehlerText';
-import { zahlungAbbrechen, zahlungErneuern, zahlungZurueckholen, type Zahlung, type ZahlungErgebnis, type ZahlungStand } from '@/lib/quantenSZahlung';
+import type { HintergrundStand } from '@/lib/quantenSHintergrund';
+import { briefLiegt, zahlungAbbrechen, zahlungErneuern, zahlungZurueckholen, type Zahlung, type ZahlungErgebnis, type ZahlungStand } from '@/lib/quantenSZahlung';
 
 const STAND_TEXT: Record<Exclude<ZahlungStand, 'beendet'>, TranslationKey> = {
   ausgabe: 'geld.sAusgabe',
@@ -32,6 +33,17 @@ const ERGEBNIS_TEXT: Record<ZahlungErgebnis, TranslationKey> = {
   abgelaufen: 'geld.rAbgelaufen',
   abgebrochen: 'geld.rAbgebrochen',
 };
+
+/** Die laufende Zahlung in einem Satz, nach dem letzten Schritt des Laufs; null: keine, oder beendet. Kommt der Lauf ohne die Person nicht weiter, steht das da; wie es weitergeht, zeigt die Karte. */
+export function zahlungKurz(s: HintergrundStand, jetzt = Date.now() / 1000): TranslationKey | null {
+  const z = s.zahlung;
+  if (s.fehler.zahlung?.art === 'geraet' || (z && (z.weiter === 'aufladen' || z.weiter === 'bestaetigen'))) return 'geld.wartetAufDich';
+  if (!z || z.stand === 'beendet') return null;
+  if (z.ergebnis) return 'geld.sPruefen';
+  // „Bezahlt“ nur, solange der Brief liegt. Scheitern die Schritte seit Tagen, ist z noch der letzte gelungene.
+  const imBriefkasten = z.angekommen !== undefined && briefLiegt(z.angekommen, jetzt);
+  return z.stand === 'zugestellt' && !imBriefkasten ? 'geld.sZustellen' : STAND_TEXT[z.stand];
+}
 
 /**
  * Eine Rueckfrage mit zwei Knoepfen. Wegtippen des Fensters heisst Nein. nein: der
