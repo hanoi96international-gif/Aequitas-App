@@ -207,6 +207,8 @@ export interface Zahlung {
   seit?: number;
   gesendet?: number;
   ohneAntwort?: number;
+  /** Der Briefkasten hat die Vorlage einmal angenommen; das bleibt, auch wenn eine spaetere Sendung scheitert. */
+  angekommen?: true;
   /** Die Person will nicht mehr bezahlen. In `ausgabe`: zurueckholen, sobald der Token da ist. In `bezahlen`: Er war schon fuer die empfangende Person gewaehlt; weiter geht es nur mit einer neuen Freigabe. */
   zurueck?: true;
   /** `zurueckholen`: Fehlversuche des Tokens vor der eigenen Anmeldung */
@@ -264,7 +266,7 @@ export async function zahlungLesen(u: Umgebung): Promise<Zahlung | null> {
     ganz(z.deckung) && typeof z.ausgeber === 'string' && ADRESSE.test(z.ausgeber) && ganz(z.zeit) && ganz(z.knoten) && ganz(z.versuche) &&
     (z.bestellung === undefined || HEX64.test(z.bestellung)) && (z.ende === undefined || ganz(z.ende)) &&
     (z.k === undefined ? !nachToken : HEX64.test(z.k)) && (z.validatoren === undefined ? !nachToken : validatorenGut(z.validatoren)) && (z.stand !== 'zugestellt' || (ganz(z.seit) && ganz(z.gesendet) && ganz(z.ohneAntwort))) &&
-    (z.stand !== 'zurueckholen' || ganz(z.seit)) && (z.angemeldet === undefined || ganz(z.angemeldet)) && (z.zurueck === undefined || z.zurueck === true) &&
+    (z.stand !== 'zurueckholen' || ganz(z.seit)) && (z.angemeldet === undefined || ganz(z.angemeldet)) && (z.zurueck === undefined || z.zurueck === true) && (z.angekommen === undefined || z.angekommen === true) &&
     (z.untauglich === undefined || z.untauglich === 'offen' || z.untauglich === 'trotzdem') &&
     ((z.stand !== 'aufgeben' && z.stand !== 'beendet') || ERGEBNISSE.includes(z.ergebnis as ZahlungErgebnis));
   if (!gut) throw new ZahlungVerloren('Zahlung im Geraet beschaedigt', 'geraet');
@@ -717,7 +719,7 @@ async function zustellen(u: Umgebung, w: ZahlungWege, vorher: Zahlung): Promise<
     // Der Versuch zaehlt, bevor der Brief hinausgeht: Er kann ankommen, auch wenn die Antwort ausbleibt.
     const versuch = await schreiben(u, { ...z, gesendet: jetzt, ohneAntwort: z.ohneAntwort! + 1 });
     await vorlageSenden(u, s, { adresse: z.an.adresse, pub: z.an.schluessel }, v);
-    await schreiben(u, { ...versuch, ohneAntwort: 0 });
+    await schreiben(u, { ...versuch, ohneAntwort: 0, angekommen: true });
     return { stand: 'zugestellt', weiter: 'spaeter', k: z.k };
   }
   return { stand: 'zugestellt', weiter: z.ohneAntwort! > 0 ? 'warten' : 'spaeter', k: z.k };

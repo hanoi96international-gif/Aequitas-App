@@ -202,6 +202,22 @@ describe('Freigeben', () => {
     await act(async () => onPress()); // getippt, bevor die Kamera aufging
     expect(r.root.findByType(QrScanner).props.visible).toBe(false);
     await weiter();
+    expect(r.root.findByType(QrScanner).props.visible).toBe(false); // und bleibt es danach
+  });
+
+  test('Wer „Code scannen“ tippt, waehrend schon gerechnet wird, oeffnet die Kamera auch danach nicht', async () => {
+    await zeigen();
+    await tippen('bezahlen-code', codeText({ an: LADEN, betrag: 5_000_000 }));
+    const weiter = angehalten();
+    const scannen = mitId('bezahlen-scannen').props.onPress;
+    await druecken('bezahlen-weiter');
+    await act(async () => scannen()); // getippt, bevor der Knopf gesperrt aussah
+    expect(r.root.findByType(QrScanner).props.visible).toBe(false);
+    await weiter();
+    expect(r.root.findByType(QrScanner).props.visible).toBe(false);
+    await druecken('bezahlen-aendern');
+    await druecken('bezahlen-scannen');
+    expect(r.root.findByType(QrScanner).props.visible).toBe(true);
   });
 
   test('Der Betrag aus einem Code verschwindet mit diesem Code, ein selbst eingegebener bleibt', async () => {
@@ -350,8 +366,9 @@ describe('Die laufende Zahlung', () => {
   test.each([
     ['noch nie gesendet', { gesendet: 0, ohneAntwort: 0 }, false],
     ['gesendet, der Briefkasten antwortet nicht', { gesendet: 5, ohneAntwort: 1 }, false],
-    ['der Briefkasten hat ihn', { gesendet: 5, ohneAntwort: 0 }, true],
-  ])('„Bezahlt“ steht erst da, wenn der Briefkasten den Brief hat; bis dahin auch, dass die App offen bleiben muss (%s)', async (_was, mehr, da) => {
+    ['der Briefkasten hat ihn', { gesendet: 5, ohneAntwort: 0, angekommen: true }, true],
+    ['er hat ihn, nur die Wiederholung blieb ohne Antwort', { gesendet: 50_000, ohneAntwort: 1, angekommen: true }, true],
+  ] as [string, Partial<Zahlung>, boolean][])('„Bezahlt“ steht erst da, wenn der Briefkasten den Brief hat; bis dahin auch, dass die App offen bleiben muss (%s)', async (_was, mehr, da) => {
     await mitZahlung({ stand: 'zugestellt', ...mehr });
     expect(['geld.sZugestellt', 'geld.sZustellen', 'geld.laeuftWeiter'].map((x) => texte().includes(x))).toEqual([da, !da, !da]);
   });

@@ -121,6 +121,7 @@ export default function Bezahlen() {
       if (beschaeftigt.current) return;
       beschaeftigt.current = true;
       setLaeuft(true);
+      setScannen(false); // und nach der Handlung geht die Kamera nicht von selbst wieder auf
       setFehler(null);
       void f()
         .catch(sagen)
@@ -215,7 +216,7 @@ export default function Bezahlen() {
         ) : (
           <View style={S.card}>
             <Text style={S.body}>{t('geld.bezahlenText')}</Text>
-            {knopf(t('geld.scannen'), () => setScannen(true), 'bezahlen-scannen', { zweit: code !== null })}
+            {knopf(t('geld.scannen'), () => setScannen(!beschaeftigt.current), 'bezahlen-scannen', { zweit: code !== null })}
             <Text style={S.label}>{t('geld.codeFeld')}</Text>
             <TextInput style={S.input} value={roh} onChangeText={eingeben} editable={!laeuft} autoCapitalize="none" autoCorrect={false} multiline testID="bezahlen-code" />
             {roh.trim() !== '' && !code ? <Text style={S.fehler} testID="bezahlen-code-falsch">{t('geld.codeFalsch')}</Text> : null}
@@ -240,7 +241,7 @@ export default function Bezahlen() {
         ) : null}
       </ScrollView>
       <QrScanner
-        visible={scannen && !laeuft}
+        visible={scannen}
         onClose={() => setScannen(false)}
         onScanned={(x) => {
           setScannen(false);

@@ -754,7 +754,7 @@ describe('Zurueckholen', () => {
     const w = await bezahlbar();
     await zahlungZurueckholen(w.u);
     const z = (await zahlungLesen(w.u))!;
-    for (const falsch of [{ seit: undefined }, { zurueck: 1 }, { angemeldet: -1 }, { untauglich: 'ja' }, { k: undefined }]) {
+    for (const falsch of [{ seit: undefined }, { zurueck: 1 }, { angekommen: 1 }, { angemeldet: -1 }, { untauglich: 'ja' }, { k: undefined }]) {
       await w.u.speicher.schreiben(ZAHLUNG, JSON.stringify({ ...z, ...falsch }), false);
       await expect(zahlungSchritt(w.u, w.z)).rejects.toThrow(ZahlungVerloren);
     }
@@ -1994,6 +1994,23 @@ describe('Pruefung von #250', () => {
     w.gesperrt = false;
     await zahlungSchritt(w.u, w.z);
     expect(w.briefe).toHaveLength(1);
+  });
+
+  test('angekommen steht erst nach einer Antwort des Briefkastens und bleibt, wenn eine Wiederholung scheitert', async () => {
+    const w = zahlungsWelt();
+    await bis(w, 'zugestellt');
+    const ablegen = (wo: 'davor' | 'danach' | null) => (w.stoeren = (_i, url) => (url.endsWith('/briefkasten/ablegen') ? wo : null));
+    ablegen('danach');
+    await expect(zahlungSchritt(w.u, w.z)).rejects.toThrow();
+    expect((await zahlungLesen(w.u))?.angekommen).toBeUndefined();
+    ablegen(null);
+    w.zeit += SENDEN_ALLE;
+    await zahlungSchritt(w.u, w.z);
+    expect(await zahlungLesen(w.u)).toMatchObject({ ohneAntwort: 0, angekommen: true });
+    ablegen('davor');
+    w.zeit += SENDEN_ALLE;
+    await expect(zahlungSchritt(w.u, w.z)).rejects.toThrow();
+    expect(await zahlungLesen(w.u)).toMatchObject({ ohneAntwort: 1, angekommen: true });
   });
 
   test('Uhr: Eine zurueckgestellte Uhr des Geraets verlaengert die Freigabe nicht', async () => {

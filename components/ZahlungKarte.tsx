@@ -139,8 +139,8 @@ export function ZahlungKarte({ z, b, tun, laeuft }: { z: Zahlung | null; b: Beza
   }
 
   // Zugestellt heisst: Das Geld ist fuer die andere Person bestimmt. Ob ihr
-  // Briefkasten den Brief hat, sagen erst gesendet und ohneAntwort.
-  const imBriefkasten = z.stand === 'zugestellt' && !!z.gesendet && z.ohneAntwort === 0;
+  // Briefkasten den Brief angenommen hat, sagt erst angekommen.
+  const imBriefkasten = z.stand === 'zugestellt' && !!z.angekommen;
   const abgelaufen = z.stand === 'bezahlen' && schritt?.weiter === 'bestaetigen';
   return (
     <View style={S.card} testID={`zahlung-${z.stand}`}>
