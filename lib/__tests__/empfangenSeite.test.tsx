@@ -75,6 +75,16 @@ test('Der Code kommt erst auf den Knopf (einmal entsperren), danach ohne Abfrage
   expect([codeLesen(code()), mockGeld.entsperren.mock.calls.length]).toEqual([{ an: ICH }, 1]);
 });
 
+test('Unter dem Code steht der Betrag, der darin steht, nicht der eingetippte Text', async () => {
+  await eigeneStelleMerken(mockGeld.u.ablage, ICH.adresse, wege('11').wallet);
+  await zeigen();
+  expect([codeLesen(code()), mitId('empfangen-code-betrag')]).toEqual([{ an: ICH }, undefined]);
+  for (const [text, mikro, zeigt] of [['1.000', 1_000_000, '1 AEQ'], ['12,50', 12_500_000, '12.5 AEQ'], ['1000', 1_000_000_000, '1000 AEQ']] as const) {
+    await act(async () => mitId('empfangen-betrag').props.onChangeText(text));
+    expect([codeLesen(code())?.betrag, mitId('empfangen-code-betrag').props.children]).toEqual([mikro, zeigt]);
+  }
+});
+
 test.each(['0', '0,9', '1,0000001', 'x', '-5', '1e9', '99999999999'])('Ein ungueltiger Betrag (%s): kein Code, auch keiner ohne Betrag', async (betrag) => {
   await eigeneStelleMerken(mockGeld.u.ablage, ICH.adresse, wege('11').wallet);
   await zeigen();
@@ -140,6 +150,16 @@ test('Die Liste: vorlaeufig heisst nie erhalten; Ungepruefte stehen dabei; ist d
   expect(r.root.findAll((n: any) => n.props?.testID === 'empfangen-offen' && typeof n.type === 'string')).toHaveLength(1);
   await druecken('empfangen-entsperren');
   expect(mockGeld.entsperren).toHaveBeenCalledTimes(1);
+});
+
+test('Laesst sich die Ablage nicht lesen, steht es da, und nicht mehr, sobald es wieder geht', async () => {
+  const { ablage } = mockGeld.u;
+  mockGeld = { ...mockGeld, u: { ablage: { ...ablage, lesen: async () => { throw new Error('Ablage zu'); } } } };
+  await zeigen();
+  expect([code(), texte().includes('Ablage zu')]).toEqual([undefined, true]);
+  mockGeld = { ...mockGeld, u: { ablage } };
+  await zeigen();
+  expect(mitId('empfangen-fehler')).toBeUndefined();
 });
 
 test('Ein Fehler des Laufs steht mit seinem Grund da', async () => {

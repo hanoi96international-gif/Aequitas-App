@@ -44,6 +44,7 @@ export default function Empfangen() {
   const [betrag, setBetrag] = useState('');
   const [laeuft, setLaeuft] = useState(false);
   const [fehler, setFehler] = useState('');
+  const [leseFehler, setLeseFehler] = useState('');
 
   // Nach jeder Runde des Hintergrunds (stand) neu.
   useEffect(() => {
@@ -54,9 +55,10 @@ export default function Empfangen() {
         if (weg) return;
         setStelle(s);
         setAlle(l);
+        setLeseFehler('');
       },
       (e) => {
-        if (!weg) setFehler(fehlerMeldung(e).slice(0, GRUND_MAX));
+        if (!weg) setLeseFehler(fehlerMeldung(e).slice(0, GRUND_MAX));
       },
     );
     return () => {
@@ -85,7 +87,7 @@ export default function Empfangen() {
   const zahlcode = wallet && stelle?.adresse === wallet && mikro !== null ? codeText({ an: stelle, betrag: mikro }) : null;
   const liste = alle.filter((e) => e.an === wallet).reverse();
   const inListe = new Set(liste.map((e) => e.k));
-  const grund = fehler || stand.fehler.empfang?.text || '';
+  const grund = fehler || leseFehler || stand.fehler.empfang?.text || '';
 
   const knopf = (text: string, onPress: () => void, id: string) => (
     <TouchableOpacity style={[S.btn, laeuft && S.aus]} disabled={laeuft} onPress={onPress} activeOpacity={0.85} accessibilityRole="button" testID={id}>
@@ -121,6 +123,8 @@ export default function Empfangen() {
                     <View style={S.qr} testID="empfangen-code">
                       <QRCode value={zahlcode} size={230} quietZone={10} backgroundColor="#ffffff" color="#000000" />
                     </View>
+                    {/* So, wie er im Code steht: „1.000“ ist ein AEQ, nicht tausend. */}
+                    {mikro !== undefined ? <Text style={S.betrag} testID="empfangen-code-betrag">{aeqGenau(mikro!)}</Text> : null}
                     <View style={S.reihe}>
                       <TouchableOpacity style={S.btnZweit} onPress={() => void Clipboard.setStringAsync(zahlcode)} accessibilityRole="button" testID="empfangen-kopieren">
                         <Text style={S.btnZweitText}>{t('geld.codeKopieren')}</Text>
@@ -189,6 +193,7 @@ const S = StyleSheet.create({
   label: { color: theme.muted, fontSize: 12, marginTop: 14, marginBottom: 4 },
   input: { borderWidth: 1, borderColor: theme.border, borderRadius: theme.radiusSm, color: theme.text, padding: 12, fontSize: 16 },
   qr: { alignSelf: 'center', marginTop: 18, borderRadius: theme.radiusSm, overflow: 'hidden' },
+  betrag: { color: theme.text, fontSize: 20, fontWeight: '800', textAlign: 'center', marginTop: 10 },
   reihe: { flexDirection: 'row', gap: 10, marginTop: 14 },
   btn: { marginTop: 14, backgroundColor: theme.accent, borderRadius: theme.radiusPill, padding: 14, alignItems: 'center' },
   aus: { opacity: 0.6 },
