@@ -16,7 +16,6 @@ import { PFAENDER, PFAENDER_MAX, pfaenderLesen, pfandMerken } from '../quantenSP
 import { AUSGABE_ANKER, SCHLUESSEL, SCHLUESSEL_WEG, abholen, einloesen, neu, vergessen, zustandAnzeigen, zustandLesen, type Speicher, type ValidatorAngabe } from '../quantenSInhaberin';
 import { OeffnungFehltNoch, nachweiseGesichert } from '../quantenSStelle';
 import {
-  BRIEF_LIEGT,
   ENDE_PRUEFEN,
   FREIGABE_GILT,
   OEFFNUNG_STILL,
@@ -1697,6 +1696,8 @@ describe('Nachpruefung von #250', () => {
 });
 
 describe('Pruefung von #250', () => {
+  const BRIEF_LIEGT = 8 * 86400; // briefkasten.go im Knoten
+
   const eigeneStellen: typeof STELLEN = [AN, { adresse: adresseVon(AUSGEBER), schluessel: pubVon(AUSGEBER) }];
   const schluesselDa = (w: ZWelt) => w.u.speicher.daten.has(SCHLUESSEL);
   /** Von Hand auf der Token-Seite vorgelegt, mit dem Pfand der eigenen Wallet. */
@@ -2027,6 +2028,23 @@ describe('Pruefung von #250', () => {
     w.gesperrt = false;
     await zahlungSchritt(w.u, w.z);
     expect(await da()).toBe(Math.floor(w.u.jetzt() / 1000));
+  });
+
+  test('Ging die Uhr beim Senden vor, gilt der Brief nach der Berichtigung nicht mehr als angekommen, bis er wieder hinausgeht', async () => {
+    const w = zahlungsWelt();
+    await bis(w, 'zugestellt');
+    w.zeit += 30 * 86400;
+    await zahlungSchritt(w.u, w.z);
+    expect((await zahlungLesen(w.u))?.angekommen).toBe(Math.floor(w.u.jetzt() / 1000));
+    w.stoeren = () => 'davor';
+    await zahlungSchritt(w.u, w.z).catch(() => undefined);
+    expect((await zahlungLesen(w.u))?.angekommen).toBe(Math.floor(w.u.jetzt() / 1000));
+    w.zeit -= 30 * 86400;
+    await zahlungSchritt(w.u, w.z).catch(() => undefined);
+    expect((await zahlungLesen(w.u))?.angekommen).toBeUndefined();
+    w.stoeren = () => null;
+    await zahlungSchritt(w.u, w.z);
+    expect((await zahlungLesen(w.u))?.angekommen).toBe(Math.floor(w.u.jetzt() / 1000));
   });
 
   test('Loest die Person schon ein, kam der Brief an, auch wenn die Antwort des Briefkastens ausblieb', async () => {

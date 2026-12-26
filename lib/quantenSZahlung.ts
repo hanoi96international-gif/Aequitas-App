@@ -126,7 +126,7 @@ export const FREIGABE_GILT = 2 * 86400;
 /** So viele Ausgaben beginnt eine Zahlung hoechstens; der Dienst misst je Mensch nur wenige am Tag. */
 export const VERSUCHE_MAX = 3;
 /** So lange (Sekunden) liegt ein Brief im Briefkasten (briefkasten.go im Knoten). */
-export const BRIEF_LIEGT = 8 * 86400;
+const BRIEF_LIEGT = 8 * 86400;
 /** Abstand (Sekunden) zwischen zwei Sendungen derselben Vorlage; je Paar liegen hoechstens 64 Briefe (briefkasten.go im Knoten). */
 export const SENDEN_ALLE = 12 * 3600;
 /** Nach einer Sendung ohne Antwort: der erste Abstand (Sekunden) bis zur naechsten, danach jedes Mal doppelt so lang, hoechstens SENDEN_ALLE. In acht Tagen sind das hoechstens etwa 25 Briefe. */
@@ -708,9 +708,12 @@ async function vorlageHolen(u: Umgebung, z: Zahlung, inhaber: unknown): Promise<
 /** Abstand (Sekunden) zum letzten Versuch, wenn seit der letzten Antwort des Briefkastens schon n ohne Antwort blieben. */
 const abstand = (n: number): number => (n === 0 ? SENDEN_ALLE : Math.min(SENDEN_ALLE, SENDEN_WIEDER * 2 ** (n - 1)));
 
+/** Liegt ein Brief, den der Briefkasten zu dieser Sekunde annahm, dort noch? Liegt sie in der Zukunft, ging die Uhr falsch, und es ist nicht bekannt. */
+export const briefLiegt = (angekommen: number, jetzt: number): boolean => angekommen <= jetzt && jetzt < angekommen + BRIEF_LIEGT;
+
 async function zustellen(u: Umgebung, w: ZahlungWege, vorher: Zahlung): Promise<ZahlungSchritt> {
   // Vor allem, was scheitern kann: Auch ohne Netz und gesperrt gilt ein verfallener Brief nicht als angekommen.
-  if (vorher.angekommen !== undefined && jetztSek(u) >= vorher.angekommen + BRIEF_LIEGT) vorher = await schreiben(u, { ...vorher, angekommen: undefined });
+  if (vorher.angekommen !== undefined && !briefLiegt(vorher.angekommen, jetztSek(u))) vorher = await schreiben(u, { ...vorher, angekommen: undefined });
   const r = await ketteFragen(u, vorher, vorher.seit!);
   if ('schritt' in r) return r.schritt;
   const { st, z } = r;
