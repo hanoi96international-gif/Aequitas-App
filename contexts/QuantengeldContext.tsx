@@ -9,8 +9,8 @@ import { AppState } from 'react-native';
 
 import { useWallet } from '@/contexts/WalletContext';
 import { zahlungWege } from '@/lib/quantenSGeraet';
-import { HINTERGRUND_LEER, hintergrundStarten, type Hintergrund, type HintergrundStand } from '@/lib/quantenSHintergrund';
-import { SCHLUESSEL, standardUmgebung, type Umgebung } from '@/lib/quantenSInhaberin';
+import { HINTERGRUND_LEER, hintergrundGedaechtnis, hintergrundStarten, type Hintergrund, type HintergrundStand } from '@/lib/quantenSHintergrund';
+import { schluesselFehlt, standardUmgebung, type Umgebung } from '@/lib/quantenSInhaberin';
 import { brauchtSchluessel, mitGemerktemSchluessel, zahlungLesen, type ZahlungWege } from '@/lib/quantenSZahlung';
 import { lockWallet, unlockWallet } from '@/lib/wallet';
 
@@ -22,7 +22,11 @@ interface Wert {
   /** Umgebung und Wege fuer die Knoepfe der Oberflaeche; u merkt sich den Schluessel des Tokens. */
   u: Umgebung;
   wege: ZahlungWege;
-  /** Fragt ab, was der Lauf braucht, und stoesst ihn an. Wirft, wenn die Person ablehnt. */
+  /**
+   * Fragt ab, was der Lauf braucht, und stoesst ihn an. Lehnt die Person ab, wirft es
+   * sofort. Ist die eigene Zahlung nicht lesbar, entsperrt es die Wallet trotzdem (zum
+   * Empfangen) und wirft danach. Laeuft es schon, gilt dieselbe Abfrage.
+   */
   entsperren: () => Promise<void>;
   anstossen: () => void;
 }
@@ -52,8 +56,9 @@ export function QuantengeldProvider({ children }: { children: React.ReactNode })
   const [m] = useState(() => mitGemerktemSchluessel(standardUmgebung()));
   const wege = useMemo(() => zahlungWege(m.u), [m]);
   const [stand, setStand] = useState(HINTERGRUND_LEER);
+  const gedaechtnis = useRef(hintergrundGedaechtnis());
   const lauf = useRef<Hintergrund | null>(null);
-  const abfragen = useRef(0);
+  const abfrage = useRef<Promise<void> | null>(null);
   const wallet = mode === 'local' ? address : null;
 
   const anhalten = useCallback(() => {
@@ -64,15 +69,16 @@ export function QuantengeldProvider({ children }: { children: React.ReactNode })
 
   useEffect(() => {
     setStand(HINTERGRUND_LEER);
-    if (!wallet) return;
+    gedaechtnis.current = hintergrundGedaechtnis();
     const starten = () => {
-      lauf.current ??= hintergrundStarten({ ...wege, u: m.still, leeren: m.leeren, melden: setStand });
+      if (wallet) lauf.current ??= hintergrundStarten({ ...wege, still: m.still, leeren: m.leeren, melden: setStand, gedaechtnis: gedaechtnis.current });
     };
     if (imVordergrund()) starten();
     const sub = AppState.addEventListener('change', (s) => {
       if (s === 'active') starten();
       // Eine Abfrage nimmt der App kurz den Vordergrund; danach entscheidet `entsperren`.
-      else if (abfragen.current === 0) anhalten();
+      // Den Schluessel vergisst es auch, wenn ohne Wallet der App nichts laeuft.
+      else if (!abfrage.current) anhalten();
     });
     return () => {
       sub.remove();
@@ -80,23 +86,31 @@ export function QuantengeldProvider({ children }: { children: React.ReactNode })
     };
   }, [wallet, m, wege, anhalten]);
 
-  const entsperren = useCallback(async () => {
-    abfragen.current++;
+  const abfragen = useCallback(async () => {
+    const unlesbar: unknown[] = [];
     try {
       // Der Schluessel des Tokens zuerst: Seine Abfrage nimmt der App den
       // Vordergrund, und dabei sperrt sich die Wallet (lib/wallet.ts).
-      if (brauchtSchluessel(await zahlungLesen(m.u))) await m.u.speicher.lesen(SCHLUESSEL);
+      const z = await zahlungLesen(m.u).catch((e: unknown) => {
+        unlesbar.push(e);
+        return null;
+      });
+      const wartet = Object.values(gedaechtnis.current.stand.gesperrt).includes('schluessel');
+      // Liegt nachweislich keiner im Geraet, weiss es der Lauf danach auch und macht damit weiter.
+      if (wartet || brauchtSchluessel(z)) await schluesselFehlt(m.u);
       await unlockWallet();
     } finally {
       const da = await zurueck();
-      abfragen.current--;
+      abfrage.current = null;
       if (!da) {
         anhalten();
         lockWallet();
       }
     }
     lauf.current?.anstossen();
+    if (unlesbar.length > 0) throw unlesbar[0];
   }, [m, anhalten]);
+  const entsperren = useCallback(() => (abfrage.current ??= abfragen()), [abfragen]);
 
   const anstossen = useCallback(() => lauf.current?.anstossen(), []);
   const wert = useMemo(() => ({ stand, u: m.u, wege, entsperren, anstossen }), [stand, m, wege, entsperren, anstossen]);

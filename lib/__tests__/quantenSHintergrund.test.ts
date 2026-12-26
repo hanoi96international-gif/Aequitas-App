@@ -9,9 +9,9 @@ jest.mock('../config', () => ({ API_BASE: 'https://knoten.test/api' }));
 import { adresseVon } from '../quantenS';
 import { WalletGesperrt } from '../quantenSAutomatik';
 import { empfangLesen } from '../quantenSEmpfang';
-import { HINTERGRUND_LEER, LANG_MS, hintergrundStarten, type Hintergrund, type HintergrundStand } from '../quantenSHintergrund';
+import { HINTERGRUND_LEER, KURZ_MS, LANG_MS, hintergrundGedaechtnis, hintergrundStarten, type Hintergrund, type HintergrundGedaechtnis, type HintergrundStand } from '../quantenSHintergrund';
 import { SCHLUESSEL, type Umgebung } from '../quantenSInhaberin';
-import { brauchtSchluessel, mitGemerktemSchluessel, zahlungFreigeben, zahlungLesen, zahlungSchritt, type ZahlungWege } from '../quantenSZahlung';
+import { ZAHLUNG_VORLAGE, brauchtSchluessel, mitGemerktemSchluessel, zahlungFreigeben, zahlungLesen, zahlungSchritt, type ZahlungWege } from '../quantenSZahlung';
 import { API, AUSGEBER, DECKUNG, JETZT, type Merkspeicher } from './hilfe/dienstWelt';
 import { AN, EMPFAENGERIN, PFAND, token, urteilen, zahlungsWelt, type ZWelt } from './hilfe/zahlungsWelt';
 
@@ -24,7 +24,11 @@ interface Geraet {
   abfragen: number;
   stand: HintergrundStand;
   lauf: Hintergrund | null;
+  gedaechtnis: HintergrundGedaechtnis;
+  /** Die App beginnt neu: Der Arbeitsspeicher ist leer. */
   start: () => void;
+  /** Die App kommt in den Vordergrund zurueck: ein neuer Lauf, derselbe Arbeitsspeicher. */
+  weiter: () => void;
   stop: () => Promise<void>;
 }
 
@@ -68,7 +72,11 @@ function geraet(w: ZWelt, schluessel: string, speicher = w.u.speicher, ablage = 
   } } };
   g.start = () => {
     g.m = mitGemerktemSchluessel(g.u);
-    g.lauf = hintergrundStarten({ ...g.wege, u: g.m.still, leeren: g.m.leeren, melden: (s) => (g.stand = s) });
+    g.gedaechtnis = hintergrundGedaechtnis();
+    g.weiter();
+  };
+  g.weiter = () => {
+    g.lauf = hintergrundStarten({ ...g.wege, still: g.m.still, leeren: g.m.leeren, melden: (s) => (g.stand = s), gedaechtnis: g.gedaechtnis });
     laeufe.push(g.lauf);
   };
   g.stop = async () => {
@@ -115,8 +123,8 @@ test('Einmal freigegeben: Beide Geraete bringen die Zahlung von allein zu Ende, 
   expect((await empfangLesen(b.u.ablage)).map((e) => [e.stand, e.vorlaeufig?.stand])).toEqual([['laeuft', 'erhalten']]);
   await vergehen(w, 900);
   expect((await empfangLesen(b.u.ablage)).map((e) => [e.stand, e.deckung, e.von])).toEqual([['erhalten', DECKUNG, adresseVon(AUSGEBER)]]);
-  expect(a.stand).toMatchObject({ zahlung: { stand: 'beendet', weiter: 'fertig', ergebnis: 'eingeloest' }, gesperrt: [], fehler: {} });
-  expect(b.stand).toMatchObject({ offen: [], gesperrt: [], fehler: {} });
+  expect(a.stand).toMatchObject({ zahlung: { stand: 'beendet', weiter: 'fertig', ergebnis: 'eingeloest' }, gesperrt: {}, fehler: {} });
+  expect(b.stand).toMatchObject({ offen: [], gesperrt: {}, fehler: {} });
   expect([w.ausgaben.length, w.gebunden.length, w.gewaehlt.length, w.angemeldet.length]).toEqual([1, 1, 1, 1]);
   expect([a.abfragen, b.abfragen, w.guthaben]).toEqual([0, 0, 10_000_000 - DECKUNG - PFAND]);
 });
@@ -136,19 +144,19 @@ test('Nach einem Neustart in jedem Schritt: Der Lauf fragt nicht nach dem Schlue
     a.start();
     await vergehen(w, 180);
     if (!brauchtSchluessel(vorher)) {
-      expect([a.stand.gesperrt, a.abfragen]).toEqual([[], 0]);
+      expect([a.stand.gesperrt, a.abfragen]).toEqual([{}, 0]);
       expect(s).toBeGreaterThan(3);
       return;
     }
     if (angelegt) {
       const jetzt = (await zahlungLesen(w.u))!;
-      expect([s, a.stand.gesperrt, a.stand.fehler, a.abfragen, jetzt.ergebnis]).toEqual([s, ['zahlung'], {}, 0, undefined]);
+      expect([s, a.stand.gesperrt, a.stand.fehler, a.abfragen, jetzt.ergebnis]).toEqual([s, { zahlung: 'schluessel' }, {}, 0, undefined]);
       expect(brauchtSchluessel(jetzt)).toBe(true);
       await a.m.u.speicher.lesen(SCHLUESSEL);
       a.lauf!.anstossen();
     }
     await vergehen(w, 900);
-    expect([s, a.stand.zahlung?.weiter, a.stand.gesperrt, a.abfragen, w.ausgaben.length, w.gebunden.length]).toEqual([s, 'spaeter', [], angelegt ? 1 : 0, 1, 1]);
+    expect([s, a.stand.zahlung?.weiter, a.stand.gesperrt, a.abfragen, w.ausgaben.length, w.gebunden.length]).toEqual([s, 'spaeter', {}, angelegt ? 1 : 0, 1, 1]);
     await a.stop();
   }
 });
@@ -161,7 +169,7 @@ test('Die Wallet ist gesperrt: Nichts geht hinaus, nichts wird Fehler; entsperrt
   a.start();
   b.start();
   await vergehen(w, 600);
-  expect([w.briefe.length > 0, b.stand.gesperrt, b.stand.fehler, w.angemeldet.length]).toEqual([true, ['empfang'], {}, 0]);
+  expect([w.briefe.length > 0, b.stand.gesperrt, b.stand.fehler, w.angemeldet.length]).toEqual([true, { empfang: 'wallet' }, {}, 0]);
   b.gesperrt = false;
   b.lauf!.anstossen();
   await vergehen(w, 120);
@@ -177,4 +185,134 @@ test('Hinter dem Knoten liegt ein falscher: Der Empfang scheitert, die eigene Za
   a.start();
   await vergehen(w, 900);
   expect([a.stand.zahlung?.weiter, Object.keys(a.stand.fehler), w.gebunden.length]).toEqual(['spaeter', ['empfang'], 1]);
+});
+
+describe('Pruefung von #256', () => {
+  /** Eine Zahlung, deren Vorlage auf dem Weg ist, und noch nicht eingeloest. */
+  async function zugestellt(w: ZWelt): Promise<void> {
+    await zahlungFreigeben(w.u, w.z, { an: AN, deckung: DECKUNG });
+    while ((await zahlungLesen(w.u))!.stand !== 'zugestellt') if ((await zahlungSchritt(w.u, w.z)).weiter === 'warten') jest.setSystemTime(Date.now() + 90_000);
+  }
+
+  test('M1: Verlaesst die App den Vordergrund, waehrend der Lauf einen Schluessel anlegt, ist er danach nicht gemerkt', async () => {
+    const w = kette();
+    const a = zahlende(w);
+    const { fetchFn } = a.u;
+    let halten = true;
+    let frei: (() => void) | null = null;
+    a.u.fetchFn = (async (url: string, init?: RequestInit) => {
+      if (halten && url.endsWith('/quanten-w/validator/schluessel')) await new Promise<void>((r) => (frei = r));
+      return fetchFn(url, init);
+    }) as unknown as typeof fetch;
+    await zahlungFreigeben(w.u, w.z, { an: AN, deckung: DECKUNG });
+    a.start();
+    await vergehen(w, 5);
+    expect([frei !== null, w.u.speicher.daten.has(SCHLUESSEL)]).toEqual([true, false]);
+    // Der Hintergrund: Der Lauf endet, die Wallet sperrt sich, der Schluessel ist vergessen.
+    a.lauf!.stop();
+    a.m.leeren();
+    a.gesperrt = true;
+    halten = false;
+    frei!();
+    await vergehen(w, 60);
+    await a.lauf!.fertig;
+    expect(w.u.speicher.daten.has(SCHLUESSEL)).toBe(true);
+    // Wieder da und die Wallet offen: Ohne Abfrage geht es nicht weiter.
+    a.gesperrt = false;
+    a.weiter();
+    await vergehen(w, 120);
+    expect([a.stand.gesperrt, a.abfragen, w.gebunden.length]).toEqual([{ zahlung: 'schluessel' }, 0, 0]);
+    await a.m.u.speicher.lesen(SCHLUESSEL);
+    a.lauf!.anstossen();
+    await vergehen(w, 300);
+    expect([a.stand.gesperrt, a.abfragen, w.gebunden.length, w.ausgaben.length]).toEqual([{}, 1, 1, 1]);
+  });
+
+  test('M2: Fehlt nach der Zustellung die gesicherte Vorlage, sagt der Lauf, dass er den Schluessel braucht; danach geht der Brief hinaus', async () => {
+    const w = kette();
+    const a = zahlende(w);
+    await zugestellt(w);
+    w.briefe.length = 0;
+    w.u.ablage.daten.delete(ZAHLUNG_VORLAGE);
+    jest.setSystemTime(Date.now() + 7 * 86_400_000);
+    a.start();
+    await vergehen(w, 60);
+    expect([a.stand.gesperrt, brauchtSchluessel(await zahlungLesen(w.u)), w.briefe.length]).toEqual([{ zahlung: 'schluessel' }, false, 0]);
+    await a.m.u.speicher.lesen(SCHLUESSEL);
+    a.lauf!.anstossen();
+    await vergehen(w, 60);
+    expect([a.stand.gesperrt, a.stand.fehler, w.briefe.length, a.abfragen]).toEqual([{}, {}, 1, 1]);
+  });
+
+  test('M2: Ist der Schluessel weg, bevor der Token ausgegeben ist, geht es nach einer Abfrage mit einem neuen zu Ende', async () => {
+    const w = kette();
+    const a = zahlende(w);
+    await zahlungFreigeben(w.u, w.z, { an: AN, deckung: DECKUNG });
+    await zahlungSchritt(w.u, w.z);
+    expect([w.u.speicher.daten.delete(SCHLUESSEL), w.ausgaben.length]).toEqual([true, 0]);
+    a.start();
+    await vergehen(w, 60);
+    expect([a.stand.gesperrt, w.ausgaben.length]).toEqual([{ zahlung: 'schluessel' }, 0]);
+    expect(await a.m.u.speicher.lesen(SCHLUESSEL)).toBeNull();
+    a.lauf!.anstossen();
+    await vergehen(w, 600);
+    expect([a.stand.gesperrt, a.stand.fehler, a.stand.zahlung?.weiter, a.abfragen, w.ausgaben.length, w.gebunden.length]).toEqual([{}, {}, 'spaeter', 1, 1, 1]);
+  });
+
+  test('H4: Fehlt Geld fuer das Pfand, bleibt der Schluessel gemerkt, bis die Zahlung hinausgeht', async () => {
+    const w = kette();
+    const a = zahlende(w);
+    await zahlungFreigeben(w.u, w.z, { an: AN, deckung: DECKUNG });
+    while ((await zahlungLesen(w.u))!.stand !== 'bezahlen') if ((await zahlungSchritt(w.u, w.z)).weiter === 'warten') jest.setSystemTime(Date.now() + 90_000);
+    const { guthaben } = w;
+    w.guthaben = 0;
+    a.start();
+    await a.m.u.speicher.lesen(SCHLUESSEL);
+    await vergehen(w, 180);
+    expect([a.stand.zahlung?.weiter, a.stand.gesperrt]).toEqual(['aufladen', {}]);
+    w.guthaben = guthaben;
+    a.lauf!.anstossen();
+    await vergehen(w, 180);
+    expect([a.stand.zahlung?.weiter, a.stand.gesperrt, a.abfragen, w.gebunden.length]).toEqual(['spaeter', {}, 1, 1]);
+    // Zugestellt: Jetzt braucht ihn niemand mehr.
+    await a.m.u.speicher.lesen(SCHLUESSEL);
+    expect(a.abfragen).toBe(2);
+  });
+
+  test('H5: Nach dem Anhalten bindet der laufende Teil nichts mehr mit der Wallet', async () => {
+    const w = kette();
+    const a = zahlende(w);
+    const { fetchFn } = a.u;
+    let frei: (() => void) | null = null;
+    a.u.fetchFn = (async (url: string, init?: RequestInit) => {
+      if (frei === null && url.endsWith('/quanten-w/validator/schluessel')) await new Promise<void>((r) => (frei = r));
+      return fetchFn(url, init);
+    }) as unknown as typeof fetch;
+    await zahlungFreigeben(w.u, w.z, { an: AN, deckung: DECKUNG });
+    a.start();
+    await vergehen(w, 5);
+    // Die Wallet bleibt offen: Es liegt nur am Anhalten.
+    a.lauf!.stop();
+    frei!();
+    await vergehen(w, 300);
+    await a.lauf!.fertig;
+    expect([w.ausgaben.length, w.gebunden.length]).toEqual([0, 0]);
+    a.weiter();
+    await a.m.u.speicher.lesen(SCHLUESSEL);
+    await vergehen(w, 300);
+    expect([w.ausgaben.length, w.gebunden.length]).toEqual([1, 1]);
+  });
+
+  test('N4: Ein neuer Lauf nach kurzer Zeit wartet die Pause ab', async () => {
+    const w = kette();
+    const a = zahlende(w);
+    a.start();
+    await vergehen(w, 5);
+    const geholt = () => w.anfragen.length;
+    const vorher = geholt();
+    await a.stop();
+    a.weiter();
+    await jest.advanceTimersByTimeAsync(0);
+    expect([geholt() - vorher, KURZ_MS]).toEqual([0, 15_000]);
+  });
 });

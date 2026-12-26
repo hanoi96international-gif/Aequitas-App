@@ -13,13 +13,14 @@ import { bedarfFuer } from '../quantenSDeckung';
 import { NICHT_MEHR, abbrechen, ausgabeLesen, ausgabeSchritt, beendeteVergessen, beginnen } from '../quantenSDienstAusgabe';
 import { oeffnen } from '../quantenSHuelle';
 import { PFAENDER, PFAENDER_MAX, pfaenderLesen, pfandMerken } from '../quantenSPfandListe';
-import { AUSGABE_ANKER, SCHLUESSEL, abholen, einloesen, neu, vergessen, zustandAnzeigen, zustandLesen, type Speicher, type ValidatorAngabe } from '../quantenSInhaberin';
+import { AUSGABE_ANKER, SCHLUESSEL, SCHLUESSEL_WEG, abholen, einloesen, neu, vergessen, zustandAnzeigen, zustandLesen, type Speicher, type ValidatorAngabe } from '../quantenSInhaberin';
 import { OeffnungFehltNoch, nachweiseGesichert } from '../quantenSStelle';
 import {
   ENDE_PRUEFEN,
   FREIGABE_GILT,
   OEFFNUNG_STILL,
   SENDEN_ALLE,
+  SchluesselGesperrt,
   VERSUCHE_MAX,
   ZAHLUNG,
   ZAHLUNG_VORLAGE,
@@ -2098,7 +2099,7 @@ describe('Eine Abfrage je Zahlung', () => {
     expect(await m.u.speicher.lesen(SCHLUESSEL)).toBeNull();
   });
 
-  test('Pruefung von #250: Geht die Zahlung nicht von allein weiter, vergisst die Runde den Schluessel, vorher nicht', async () => {
+  test('Pruefung von #250: Braucht die Zahlung den Schluessel nicht mehr, vergisst ihn die Runde; wartet sie auf die Person, noch nicht (Pruefung von #256)', async () => {
     const w = zahlungsWelt();
     let geleert = 0;
     const runde = zahlungRunde(w.u, w.z, undefined, () => geleert++);
@@ -2109,8 +2110,92 @@ describe('Eine Abfrage je Zahlung', () => {
     await bis(w, 'bezahlen');
     const { guthaben } = w;
     w.guthaben = 0;
-    expect([await runde(), geleert]).toEqual(['bestaetigen', 1]);
+    expect([await runde(), geleert]).toEqual(['bestaetigen', 0]);
     w.guthaben = guthaben;
-    expect([await runde(), geleert]).toEqual(['fertig', 2]);
+    expect([await runde(), geleert]).toEqual(['fertig', 1]);
+  });
+
+  describe('Pruefung von #256: die Umgebung eines Laufs', () => {
+    const mit = () => {
+      const g = gezaehlt();
+      return { ...g, m: mitGemerktemSchluessel(g.u as any) };
+    };
+    const lies = (x: { u: { speicher: Speicher } }) => x.u.speicher.lesen(SCHLUESSEL);
+
+    test('Nach seinem Ende bekommt ein Lauf den Schluessel nicht mehr, der naechste schon', async () => {
+      const { m, zahl } = mit();
+      const [alt, neuer] = [m.still(), m.still()];
+      await lies(m);
+      expect(await lies(alt)).toBe('eins');
+      alt.ende();
+      await expect(lies(alt)).rejects.toThrow(SchluesselGesperrt);
+      expect([await lies(neuer), zahl()]).toEqual(['eins', 1]);
+    });
+
+    test.each([['beginnt es erst danach', false], ['laeuft es dabei schon', true]])('M1: Legt ein beendeter Lauf noch einen Schluessel an, merkt sich ihn niemand (%s)', async (_, laeuftSchon) => {
+      const { m, u } = mit();
+      const alt = m.still();
+      const beenden = () => {
+        alt.ende();
+        m.leeren();
+      };
+      const { schreiben } = u.speicher;
+      u.speicher.schreiben = async (k, v, geheim) => {
+        if (laeuftSchon) beenden();
+        return schreiben(k, v, geheim);
+      };
+      if (!laeuftSchon) beenden();
+      await alt.u.speicher.schreiben(SCHLUESSEL, 'zwei', true);
+      await expect(lies(m.still())).rejects.toThrow(SchluesselGesperrt);
+      expect(await u.speicher.lesen(SCHLUESSEL)).toBe('zwei');
+    });
+
+    test('M1: Der alte Wert gilt auch dann nicht weiter, wenn ein beendeter Lauf ihn ersetzt', async () => {
+      const { m } = mit();
+      const alt = m.still();
+      alt.ende();
+      await lies(m);
+      await alt.u.speicher.schreiben(SCHLUESSEL, 'zwei', true);
+      await expect(lies(m.still())).rejects.toThrow(SchluesselGesperrt);
+      expect(await lies(m)).toBe('zwei');
+    });
+
+    test('M2: Liegt nachweislich keiner im Geraet, sagt es der Lauf, statt auf das Entsperren zu warten', async () => {
+      const { m, u, zahl } = mit();
+      const s = m.still();
+      await u.speicher.loeschen(SCHLUESSEL);
+      await expect(lies(s)).rejects.toThrow(SchluesselGesperrt);
+      expect(await lies(m)).toBeNull();
+      expect(await lies(s)).toBeNull();
+      // Wer fragen darf, sieht noch einmal nach: Darauf stuetzt sich das Aufgeben.
+      await lies(m);
+      expect(zahl()).toBe(2);
+      m.leeren();
+      await expect(lies(s)).rejects.toThrow(SchluesselGesperrt);
+      // Ebenso, wenn das Geraet ihn ungueltig gemacht hat.
+      u.speicher.lesen = async () => {
+        throw new Error(SCHLUESSEL_WEG);
+      };
+      await expect(lies(m)).rejects.toThrow(SCHLUESSEL_WEG);
+      await expect(lies(s)).rejects.toThrow(SCHLUESSEL_WEG);
+    });
+
+    test('M2: Eine abgelehnte oder gescheiterte Abfrage beweist nichts: Er bleibt gesperrt', async () => {
+      const { m, u } = mit();
+      u.speicher.lesen = async () => {
+        throw new Error('abgebrochen');
+      };
+      await expect(lies(m)).rejects.toThrow('abgebrochen');
+      await expect(lies(m.still())).rejects.toThrow(SchluesselGesperrt);
+    });
+
+    test('M2: Entsteht danach ein Schluessel, gilt „keiner da“ nicht mehr', async () => {
+      const w = zahlungsWelt();
+      const m = mitGemerktemSchluessel(w.u);
+      const s = m.still();
+      expect([await lies(m), await lies(s)]).toEqual([null, null]);
+      await neu(w.u, 1104, 1, STELLEN, w.f.validatoren);
+      await expect(lies(s)).rejects.toThrow(SchluesselGesperrt);
+    });
   });
 });

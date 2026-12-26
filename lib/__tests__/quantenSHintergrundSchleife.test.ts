@@ -9,7 +9,7 @@ jest.mock('../quantenSInhaberin', () => ({ ...jest.requireActual('../quantenSInh
 jest.mock('../quantenSZahlung', () => ({ ...jest.requireActual('../quantenSZahlung'), zahlungLesen: async () => mockTeile.liegtDa, zahlungRunde: (...a: unknown[]) => () => mockTeile.zahlung(...a) }));
 import { QuantenSFehler } from '../quantenS';
 import { WalletGesperrt } from '../quantenSAutomatik';
-import { FEHLER_MAX_MS, HINTERGRUND_LEER, KURZ_MS, LANG_MS, PFAND_MS, hintergrundStarten, type Hintergrund, type HintergrundStand, type HintergrundWege } from '../quantenSHintergrund';
+import { FEHLER_MAX_MS, HINTERGRUND_LEER, KURZ_MS, LANG_MS, PFAND_MS, SCHNELL_MAX, hintergrundGedaechtnis, hintergrundStarten, type Hintergrund, type HintergrundGedaechtnis, type HintergrundStand, type HintergrundWege } from '../quantenSHintergrund';
 import { SchluesselGesperrt } from '../quantenSZahlung';
 
 const START = 1_800_000_000_000;
@@ -21,9 +21,12 @@ type Name = Exclude<keyof typeof mockTeile, 'liegtDa'>;
 const zeiten: Record<Name, number[]> = { briefe: [], empfang: [], zahlung: [], pfand: [] };
 const vor = (ms: number) => jest.advanceTimersByTimeAsync(ms);
 const leeren = jest.fn();
+const geschlossen = jest.fn();
+const entsperren = jest.fn();
+let gedaechtnis: HintergrundGedaechtnis;
 
 function starten(): Hintergrund {
-  const w = { u: { ablage: {}, jetzt: () => Date.now() }, wallet: {}, leeren, melden: (s: HintergrundStand) => { stand = s; gemeldet++; } } as unknown as HintergrundWege;
+  const w = { still: () => ({ u: { ablage: {}, jetzt: () => Date.now() }, ende: geschlossen }), wallet: { entsperren }, leeren, gedaechtnis, melden: (s: HintergrundStand) => { stand = s; gemeldet++; } } as unknown as HintergrundWege;
   const h = hintergrundStarten(w);
   laeufe.push(h);
   return h;
@@ -40,7 +43,8 @@ beforeEach(() => {
   laeufe = [];
   stand = HINTERGRUND_LEER;
   gemeldet = 0;
-  leeren.mockClear();
+  [leeren, geschlossen, entsperren].forEach((f) => f.mockReset());
+  gedaechtnis = hintergrundGedaechtnis();
   mockTeile.liegtDa = {};
   for (const z of Object.values(zeiten)) z.length = 0;
   teil('briefe', () => ({ neu: [], mehr: false, abgelehnt: [] }));
@@ -137,7 +141,7 @@ test('Ein Fehler behaelt seine Art, damit die Seite ihn in ihrer Sprache nennt',
   expect(stand.fehler).toEqual({ zahlung: { text: 'HTTP 503', art: 'netz' }, pfand: { text: 'kaputt', art: undefined } });
 });
 
-test.each([['Wallet', () => new WalletGesperrt()], ['Schluessel', () => new SchluesselGesperrt()]])('Gesperrt (%s): kein Fehler, kein Hochzaehlen; angestossen geht es gleich weiter', async (_, f) => {
+test.each([['wallet', () => new WalletGesperrt()], ['schluessel', () => new SchluesselGesperrt()]])('Gesperrt (%s): Der Stand sagt, was fehlt; kein Fehler, kein Hochzaehlen; angestossen geht es gleich weiter', async (was, f) => {
   let zu = true;
   teil('zahlung', () => {
     if (zu) throw f();
@@ -145,12 +149,27 @@ test.each([['Wallet', () => new WalletGesperrt()], ['Schluessel', () => new Schl
   });
   const h = starten();
   await vor(3 * LANG_MS);
-  expect([zeiten.zahlung, stand.gesperrt, stand.fehler]).toEqual([[0, 1, 2, 3].map((i) => i * LANG_MS), ['zahlung'], {}]);
+  expect([zeiten.zahlung, stand.gesperrt, stand.fehler]).toEqual([[0, 1, 2, 3].map((i) => i * LANG_MS), { zahlung: was }, {}]);
   zu = false;
   await vor(1000);
   h.anstossen();
   await vor(0);
-  expect([zeiten.zahlung.at(-1), stand.gesperrt]).toEqual([3 * LANG_MS + 1000, []]);
+  expect([zeiten.zahlung.at(-1), stand.gesperrt]).toEqual([3 * LANG_MS + 1000, {}]);
+});
+
+test('Fehlt zwei Teilen etwas, nennt der Stand beide, jeden bis zu seiner naechsten Runde', async () => {
+  let zu = true;
+  teil('empfang', () => { throw new WalletGesperrt(); });
+  teil('zahlung', () => {
+    if (zu) throw new SchluesselGesperrt();
+    return 'fertig';
+  });
+  starten();
+  await vor(0);
+  expect(stand.gesperrt).toEqual({ empfang: 'wallet', zahlung: 'schluessel' });
+  zu = false;
+  await vor(LANG_MS);
+  expect(stand.gesperrt).toEqual({ empfang: 'wallet' });
 });
 
 test('Anstossen waehrend einer Runde: nie zwei zugleich, danach genau eine', async () => {
@@ -216,12 +235,175 @@ test('Gesperrt nach einem Fehler: Der Fehler ist weg, es fehlt nur das Entsperre
   });
   starten();
   await vor(0);
-  expect([stand.gesperrt, Object.keys(stand.fehler)]).toEqual([[], ['zahlung']]);
+  expect([stand.gesperrt, Object.keys(stand.fehler)]).toEqual([{}, ['zahlung']]);
   f = new WalletGesperrt();
   await vor(30_000);
-  expect([stand.gesperrt, stand.fehler]).toEqual([['zahlung'], {}]);
+  expect([stand.gesperrt, stand.fehler]).toEqual([{ zahlung: 'wallet' }, {}]);
 });
 
 test('Ohne Ablage beginnt es nicht', () => {
-  expect(() => hintergrundStarten({ u: {} } as unknown as HintergrundWege)).toThrow('Ablage');
+  expect(() => hintergrundStarten({ still: () => ({ u: {} }) } as unknown as HintergrundWege)).toThrow('Ablage');
+});
+
+describe('Pruefung von #256', () => {
+  const stopp = async (h: Hintergrund) => {
+    h.stop();
+    await h.fertig;
+  };
+
+  test('N4: Kommt die App nach kurzer Zeit zurueck, wartet empfang und zahlung den kurzen Abstand ab, das Pfand seine Stunde', async () => {
+    let h = starten();
+    await vor(2000);
+    for (let i = 0; i < 5; i++) {
+      await stopp(h);
+      h = starten();
+      await vor(1000);
+    }
+    expect([zeiten.briefe, zeiten.zahlung, zeiten.pfand]).toEqual([[0], [0], [0]]);
+    await vor(KURZ_MS - 7000);
+    // Danach geht es im gewohnten Abstand weiter.
+    await vor(LANG_MS);
+    expect([zeiten.briefe, zeiten.zahlung, zeiten.pfand]).toEqual([[0, KURZ_MS, KURZ_MS + LANG_MS], [0, KURZ_MS, KURZ_MS + LANG_MS], [0]]);
+    await stopp(h);
+    // Nach laengerer Zeit sofort.
+    await vor(KURZ_MS);
+    starten();
+    await vor(0);
+    expect([zeiten.briefe.at(-1), zeiten.pfand.length]).toEqual([2 * KURZ_MS + LANG_MS, 1]);
+    await vor(PFAND_MS);
+    expect(zeiten.pfand).toEqual([0, PFAND_MS]);
+  });
+
+  test('N4: Fehler zaehlen ueber die Laeufe hinweg, und der Stand bleibt; beim Pfand gilt die ganze Pause', async () => {
+    for (const name of ['briefe', 'pfand'] as const) teil(name, () => { throw new Error('Netz'); });
+    const h = starten();
+    await vor(30_000 + 60_000);
+    expect([zeiten.briefe, zeiten.pfand]).toEqual([[0, 30_000, 90_000], [0, 30_000, 90_000]]);
+    await stopp(h);
+    starten();
+    await vor(KURZ_MS - 1);
+    expect([zeiten.briefe.length, zeiten.pfand.length]).toEqual([3, 3]);
+    await vor(1);
+    expect([zeiten.briefe.at(-1), zeiten.pfand.length, Object.keys(stand.fehler)]).toEqual([90_000 + KURZ_MS, 3, ['pfand', 'empfang']]);
+    await vor(120_000);
+    expect(zeiten.pfand.at(-1)).toBe(90_000 + 120_000);
+    // Der vierte Fehler des Empfangs: 240 Sekunden Pause, nicht wieder 30.
+    expect(zeiten.briefe).toHaveLength(4);
+  });
+
+  test('N4: Endet der Lauf mitten in einem Teil, beginnt der naechste ihn nicht gleich noch einmal; was der alte noch erfaehrt, gilt nicht', async () => {
+    const frei: Record<string, () => void> = {};
+    teil('pfand', async () => {
+      await new Promise<void>((r) => (frei.pfand = r));
+      throw new Error('zu spaet');
+    });
+    const h = starten();
+    await vor(1000);
+    h.stop();
+    starten();
+    await vor(1000);
+    frei.pfand();
+    await h.fertig;
+    await vor(1000);
+    expect([zeiten.pfand, gedaechtnis.stand.fehler, gedaechtnis.takt.pfand.fehler]).toEqual([[0], {}, 0]);
+    teil('pfand', () => ({ geholt: [], offen: [] }));
+    await vor(LANG_MS);
+    expect(zeiten.pfand).toEqual([0, LANG_MS]);
+  });
+
+  test('N4: Stiess die Person noch etwas an, bevor die App weg war, holt es der naechste Lauf gleich nach', async () => {
+    let frei: () => void = () => {};
+    teil('briefe', () => new Promise((r) => (frei = () => r({ neu: [], mehr: false, abgelehnt: [] }))));
+    const h = starten();
+    await vor(1000);
+    h.anstossen();
+    h.stop();
+    frei();
+    await h.fertig;
+    teil('briefe', () => ({ neu: [], mehr: false, abgelehnt: [] }));
+    starten();
+    await vor(0);
+    expect([zeiten.briefe, zeiten.zahlung]).toEqual([[0, 1000], [1000]]);
+  });
+
+  test('N4: Was ein angehaltener Lauf noch findet, steht nicht im Stand des naechsten', async () => {
+    let frei: () => void = () => {};
+    teil('briefe', () => new Promise((r) => (frei = () => r({ neu: [], mehr: false, abgelehnt: [] }))));
+    teil('empfang', () => ({ fertig: [], offen: [{ k: 'k', von: 'v', grund: 'g' }] }));
+    const h = starten();
+    await vor(1000);
+    h.stop();
+    frei();
+    await h.fertig;
+    expect([zeiten.empfang.length, gedaechtnis.stand]).toEqual([1, HINTERGRUND_LEER]);
+  });
+
+  test('N4: Wird die Uhr zwischen zwei Laeufen zurueckgestellt, laeuft der neue gleich', async () => {
+    const h = starten();
+    await vor(1000);
+    await stopp(h);
+    jest.setSystemTime(Date.now() - 86_400_000);
+    starten();
+    await vor(0);
+    expect([zeiten.briefe.length, zeiten.zahlung.length, zeiten.pfand.length]).toEqual([2, 2, 2]);
+  });
+
+  test('H3: Meldet der Knoten immer mehr Briefe, bleibt es nicht beim schnellen Takt; angestossen beginnt er neu', async () => {
+    let mehr = true;
+    teil('briefe', () => ({ neu: [], mehr, abgelehnt: [] }));
+    let h = starten();
+    await vor(SCHNELL_MAX * KURZ_MS);
+    expect(zeiten.briefe).toHaveLength(SCHNELL_MAX + 1);
+    await vor(LANG_MS - 1);
+    expect(zeiten.briefe).toHaveLength(SCHNELL_MAX + 1);
+    await vor(1 + 3 * LANG_MS);
+    expect(zeiten.briefe).toHaveLength(SCHNELL_MAX + 5);
+    // Auch ein neuer Lauf beginnt nicht von vorn: nach der ersten Runde wieder langsam.
+    await stopp(h);
+    h = starten();
+    await vor(LANG_MS);
+    expect(zeiten.briefe).toHaveLength(SCHNELL_MAX + 6);
+    h.anstossen();
+    await vor(2 * KURZ_MS);
+    expect(zeiten.briefe).toHaveLength(SCHNELL_MAX + 9);
+    // Eine ruhige Runde genuegt auch.
+    await vor(SCHNELL_MAX * KURZ_MS);
+    mehr = false;
+    await vor(LANG_MS);
+    mehr = true;
+    await vor(LANG_MS);
+    zeiten.briefe.length = 0;
+    await vor(4 * KURZ_MS);
+    expect(zeiten.briefe).toHaveLength(4);
+  });
+
+  test('H1: Auch ein langer Fehler dieser App hat im Stand hoechstens 200 Zeichen', async () => {
+    teil('zahlung', () => {
+      throw new QuantenSFehler('x'.repeat(234), 'kette');
+    });
+    starten();
+    await vor(0);
+    expect(stand.fehler.zahlung).toEqual({ text: 'x'.repeat(200), art: 'kette' });
+  });
+
+  test('H5: Nach dem Anhalten bekommt der laufende Teil weder Schluessel noch Wallet, und er vergisst den Schluessel des naechsten Laufs nicht', async () => {
+    entsperren.mockResolvedValue({ privateKey: '0x1' });
+    let weiter: () => void = () => {};
+    const erfahren: unknown[] = [];
+    teil('zahlung', async (_u, w, _melden, vergessen) => {
+      erfahren.push(await w.wallet.entsperren());
+      await new Promise<void>((r) => (weiter = r));
+      erfahren.push(await w.wallet.entsperren().catch((e: unknown) => e));
+      vergessen();
+      return 'fertig';
+    });
+    const h = starten();
+    await vor(0);
+    expect(geschlossen).not.toHaveBeenCalled();
+    h.stop();
+    expect(geschlossen).toHaveBeenCalledTimes(1);
+    weiter();
+    await h.fertig;
+    expect([erfahren, entsperren.mock.calls.length, leeren.mock.calls.length]).toEqual([[{ privateKey: '0x1' }, expect.any(WalletGesperrt)], 1, 0]);
+  });
 });

@@ -1,7 +1,7 @@
 // Quantengeld: Bezahlen und Empfangen, ohne dass jemand etwas antippt (QA3c).
 //
-// Solange die App im Vordergrund und die Wallet entsperrt ist, laeuft hier eine
-// Schleife mit drei Teilen, nacheinander:
+// Solange die App im Vordergrund ist, laeuft hier eine Schleife mit drei Teilen,
+// nacheinander:
 //   empfang   den Kasten leeren (lib/quantenSBriefe.ts) und einloesen, was im
 //             Eingang liegt (lib/quantenSEmpfang.ts)
 //   zahlung   die eigene, schon freigegebene Zahlung weiterfuehren
@@ -9,24 +9,32 @@
 //   pfand     faellige Pfaender zurueckholen (pfaenderHolen in lib/quantenSInhaberin.ts)
 //
 // Freigeben, erneuern, zurueckholen und abbrechen kann nur die Person; das ruft
-// die Oberflaeche. Hier wird nie gefragt: Ist die Wallet oder der Schluessel des
-// Tokens gesperrt, meldet der Teil `gesperrt` und wartet auf anstossen().
+// die Oberflaeche. Hier wird nie gefragt: Braucht ein Teil die Wallet oder den
+// Schluessel des Tokens und ist er gesperrt, meldet er in `gesperrt`, was ihm
+// fehlt. Er versucht es alle LANG_MS wieder und gleich nach anstossen(). Was
+// beides nicht braucht, laeuft auch mit gesperrter Wallet.
 //
-// GRENZEN: nie zwei Runden zugleich; je Teil ein Abstand von KURZ_MS, solange
-// etwas laeuft, sonst LANG_MS (pfand: PFAND_MS); nach Fehlern doppelt so lange,
-// hoechstens FEHLER_MAX_MS. Ein Teil, der scheitert, haelt die anderen nicht auf.
+// GRENZEN: nie zwei Runden eines Laufs zugleich; je Teil ein Abstand von KURZ_MS,
+// solange etwas laeuft, sonst LANG_MS (pfand: PFAND_MS). Laeuft etwas laenger als
+// SCHNELL_MAX Runden, gilt auch dafuer LANG_MS, bis es fertig ist oder die Person
+// anstoesst: Ein Knoten, der immer mehr Briefe meldet, haelt das Geraet nicht im
+// schnellen Takt. Nach Fehlern wartet ein Teil doppelt so lange wie zuvor, hoechstens
+// FEHLER_MAX_MS. Ein Teil, der scheitert, haelt die anderen nicht auf. Ein neuer
+// Lauf (die App war kurz weg) setzt Takt und Stand des vorigen fort; auf empfang und
+// zahlung wartet er hoechstens KURZ_MS nach deren letztem Beginn.
 
 import { WalletGesperrt } from './quantenSAutomatik';
-import { QuantenSFehler, fehlerMeldung, type QuantenSArt } from './quantenS';
+import { QuantenSFehler, fehlerMeldung, knotenText, type QuantenSArt } from './quantenS';
 import { briefeHolen } from './quantenSBriefe';
 import { empfangRunde, type EmpfangRunde } from './quantenSEmpfang';
-import { pfaenderHolen, type Umgebung } from './quantenSInhaberin';
-import { SchluesselGesperrt, zahlungLesen, zahlungRunde, type ZahlungSchritt, type ZahlungWege } from './quantenSZahlung';
+import { pfaenderHolen } from './quantenSInhaberin';
+import { SchluesselGesperrt, zahlungLesen, zahlungRunde, type StilleUmgebung, type ZahlungSchritt, type ZahlungWege } from './quantenSZahlung';
 
 export const KURZ_MS = 15_000;
 export const LANG_MS = 60_000;
 export const PFAND_MS = 3_600_000;
 export const FEHLER_MAX_MS = 600_000;
+export const SCHNELL_MAX = 20;
 
 export const TEILE = ['empfang', 'zahlung', 'pfand'] as const;
 export type Teil = (typeof TEILE)[number];
@@ -36,97 +44,141 @@ export interface HintergrundStand {
   offen: EmpfangRunde['offen'];
   /** der letzte Schritt der eigenen Zahlung; null = keine */
   zahlung: ZahlungSchritt | null;
-  /** Teile, die auf die Person warten: Wallet oder Schluessel ist gesperrt */
-  gesperrt: Teil[];
-  /** letzter Fehler je Teil, mit seiner Art, wenn er eine hat (QuantenSFehler); nach der naechsten Runde ohne Fehler ist er weg */
+  /** Teile, die auf die Person warten, und was ihnen fehlt: die Wallet oder der Schluessel des Tokens */
+  gesperrt: Partial<Record<Teil, 'wallet' | 'schluessel'>>;
+  /** letzter Fehler je Teil (hoechstens 200 Zeichen), mit seiner Art, wenn er eine hat (QuantenSFehler); nach der naechsten Runde ohne Fehler ist er weg */
   fehler: Partial<Record<Teil, { text: string; art?: QuantenSArt }>>;
 }
 
-export const HINTERGRUND_LEER: HintergrundStand = { offen: [], zahlung: null, gesperrt: [], fehler: {} };
+export const HINTERGRUND_LEER: HintergrundStand = { offen: [], zahlung: null, gesperrt: {}, fehler: {} };
+
+interface Takt {
+  /** Wann der Teil wieder dran ist, und wie lang seine Pause dafuer sein sollte */
+  ab: number;
+  dauer: number;
+  /** Beginn der letzten Runde */
+  zuletzt: number;
+  /** Fehler und schnelle Runden in Folge */
+  fehler: number;
+  schnell: number;
+}
+
+/** Was von einem Lauf zum naechsten bleibt, nur im Arbeitsspeicher; je Wallet eines. */
+export interface HintergrundGedaechtnis {
+  stand: HintergrundStand;
+  takt: Record<Teil, Takt>;
+}
+
+export function hintergrundGedaechtnis(): HintergrundGedaechtnis {
+  const neu = (): Takt => ({ ab: 0, dauer: 0, zuletzt: -Infinity, fehler: 0, schnell: 0 });
+  return { stand: HINTERGRUND_LEER, takt: { empfang: neu(), zahlung: neu(), pfand: neu() } };
+}
 
 export interface HintergrundWege extends ZahlungWege {
-  /** Umgebung, die nie fragt (still in mitGemerktemSchluessel, lib/quantenSZahlung.ts) */
-  u: Umgebung;
+  /** gibt dem Lauf seine eigene Umgebung, die nie fragt (mitGemerktemSchluessel, lib/quantenSZahlung.ts) */
+  still: () => StilleUmgebung;
   /** vergisst den gemerkten Schluessel */
   leeren: () => void;
   /** nach jedem Teil; der Stand gilt fuer die Anzeige */
   melden: (s: HintergrundStand) => void;
+  gedaechtnis: HintergrundGedaechtnis;
 }
 
 export interface Hintergrund {
   /** Alle Teile gleich noch einmal, etwa nach dem Entsperren oder Freigeben. Waehrend einer Runde: danach, hoechstens einmal. */
   anstossen: () => void;
-  /** Endet nach dem laufenden Teil (jeder Schritt sichert vor dem Senden und laesst sich fortsetzen); danach meldet es nichts mehr. */
+  /**
+   * Beginnt keinen Teil mehr und meldet nichts mehr. Der laufende Teil bekommt weder
+   * Wallet noch Schluessel mehr: Braucht er sie noch einmal, hoert er dort auf. Was er
+   * schon hat, benutzt er zu Ende (hoechstens die Wartezeiten auf Knoten und Validator).
+   * Das ist so gewollt, auch wenn die Person die Wallet wechselt oder entfernt: Er fuehrt
+   * nur fort, was sie freigegeben hat oder was eingegangen ist, und sichert jeden Schritt,
+   * bevor er sendet; mittendrin aufzuhoeren naehme nichts zurueck.
+   */
   stop: () => void;
   fertig: Promise<void>;
 }
 
-export function hintergrundStarten(w: HintergrundWege): Hintergrund {
-  const { ablage } = w.u;
+export function hintergrundStarten({ still, leeren, melden, gedaechtnis: g, ...wege }: HintergrundWege): Hintergrund {
+  const { u, ende: schliessen } = still();
+  const { ablage } = u;
   if (!ablage) throw new Error('keine Ablage fuer den Hintergrund');
-  let s = HINTERGRUND_LEER;
   let ende = false;
   let wecken: () => void = () => {};
+  const w: ZahlungWege = {
+    ...wege,
+    wallet: {
+      entsperren: async () => {
+        if (ende) throw new WalletGesperrt();
+        return wege.wallet.entsperren();
+      },
+    },
+  };
   const setze = (neu: Partial<HintergrundStand>) => {
-    s = { ...s, ...neu };
+    if (!ende) g.stand = { ...g.stand, ...neu };
   };
 
   /** Je Teil: eine Runde. Ergebnis: Millisekunden bis zur naechsten. */
   const teile: Record<Teil, () => Promise<number>> = {
     empfang: async () => {
-      const b = await briefeHolen({ ...w.u, ablage }, w.wallet);
-      const { offen } = await empfangRunde(w.u, w);
+      const b = await briefeHolen({ ...u, ablage }, w.wallet);
+      const { offen } = await empfangRunde(u, w);
       setze({ offen });
       return b.mehr || offen.length > 0 ? KURZ_MS : LANG_MS;
     },
     zahlung: async () => {
-      if ((await zahlungLesen(w.u)) === null) {
+      if ((await zahlungLesen(u)) === null) {
         setze({ zahlung: null });
         return LANG_MS;
       }
-      const weiter = await zahlungRunde(w.u, w, (zahlung) => setze({ zahlung }), w.leeren)();
+      const vergessen = () => {
+        if (!ende) leeren();
+      };
+      const weiter = await zahlungRunde(u, w, (zahlung) => setze({ zahlung }), vergessen)();
       return weiter === 'weiter' ? KURZ_MS : LANG_MS;
     },
     pfand: async () => {
-      await pfaenderHolen(w.u);
+      await pfaenderHolen(u);
       return PFAND_MS;
     },
   };
-  /** Wann der Teil wieder dran ist, und wie lang seine Pause dafuer sein sollte. */
-  const ab: Record<Teil, number> = { empfang: 0, zahlung: 0, pfand: 0 };
-  const dauer: Record<Teil, number> = { empfang: 0, zahlung: 0, pfand: 0 };
-  const inFolge: Record<Teil, number> = { empfang: 0, zahlung: 0, pfand: 0 };
-
+  const { takt } = g;
+  const angestossen = new Set<Teil>();
   // Weiter vorn, als seine Pause reicht: Die Uhr wurde zurueckgestellt.
-  const faellig = (t: Teil): boolean => ab[t] <= w.u.jetzt() || ab[t] > w.u.jetzt() + dauer[t];
+  const faellig = (t: Teil): boolean => takt[t].ab <= u.jetzt() || takt[t].ab > u.jetzt() + takt[t].dauer;
+  const pausieren = (t: Teil, dauer: number, ab = u.jetzt() + dauer) => {
+    takt[t] = { ...takt[t], ab, dauer };
+  };
+  for (const t of ['empfang', 'zahlung'] as const) pausieren(t, Math.min(takt[t].dauer, KURZ_MS), Math.min(takt[t].ab, takt[t].zuletzt + KURZ_MS));
 
   const einTeil = async (t: Teil): Promise<void> => {
-    const { [t]: _, ...fehler } = s.fehler;
-    const gesperrt = s.gesperrt.filter((x) => x !== t);
-    let pause: number;
-    ab[t] = Infinity; // anstossen waehrend der Runde setzt es auf 0
-    try {
-      pause = await teile[t]();
-      inFolge[t] = 0;
+    angestossen.delete(t);
+    takt[t].zuletzt = u.jetzt();
+    pausieren(t, LANG_MS); // Endet der Lauf vor dem Teil, gilt das fuer den naechsten.
+    const r = await teile[t]().then((pause) => ({ pause }), (e: unknown) => ({ e }));
+    if (ende) return;
+    const { [t]: _f, ...fehler } = g.stand.fehler;
+    const { [t]: _g, ...gesperrt } = g.stand.gesperrt;
+    let pause = LANG_MS;
+    if ('pause' in r) {
+      takt[t].fehler = 0;
+      takt[t].schnell = r.pause > KURZ_MS ? 0 : takt[t].schnell + 1;
+      if (takt[t].schnell <= SCHNELL_MAX) pause = r.pause;
       setze({ fehler, gesperrt });
-    } catch (e) {
-      if (e instanceof WalletGesperrt || e instanceof SchluesselGesperrt) {
-        pause = LANG_MS;
-        setze({ fehler, gesperrt: [...gesperrt, t] });
-      } else {
-        pause = Math.min(FEHLER_MAX_MS, KURZ_MS * 2 ** ++inFolge[t]);
-        setze({ fehler: { ...fehler, [t]: { text: fehlerMeldung(e), art: e instanceof QuantenSFehler ? e.art : undefined } }, gesperrt });
-      }
+    } else if (r.e instanceof WalletGesperrt || r.e instanceof SchluesselGesperrt) {
+      setze({ fehler, gesperrt: { ...gesperrt, [t]: r.e instanceof WalletGesperrt ? 'wallet' : 'schluessel' } });
+    } else {
+      pause = Math.min(FEHLER_MAX_MS, KURZ_MS * 2 ** ++takt[t].fehler);
+      setze({ fehler: { ...fehler, [t]: { text: knotenText(fehlerMeldung(r.e)), art: r.e instanceof QuantenSFehler ? r.e.art : undefined } }, gesperrt });
     }
-    dauer[t] = pause;
-    ab[t] = Math.min(ab[t], w.u.jetzt() + pause);
-    if (!ende) w.melden(s);
+    pausieren(t, angestossen.has(t) ? 0 : pause);
+    melden(g.stand);
   };
 
   const schleife = async (): Promise<void> => {
     while (!ende) {
       for (const t of TEILE) if (!ende && faellig(t)) await einTeil(t);
-      const pause = Math.min(...TEILE.map((t) => ab[t])) - w.u.jetzt();
+      const pause = Math.min(...TEILE.map((t) => takt[t].ab)) - u.jetzt();
       if (ende || TEILE.some(faellig)) continue;
       await new Promise<void>((weiter) => {
         const uhr = setTimeout(weiter, pause);
@@ -139,11 +191,16 @@ export function hintergrundStarten(w: HintergrundWege): Hintergrund {
   };
   return {
     anstossen: () => {
-      for (const t of TEILE) ab[t] = 0;
+      for (const t of TEILE) {
+        angestossen.add(t);
+        takt[t].schnell = 0;
+        pausieren(t, 0);
+      }
       wecken();
     },
     stop: () => {
       ende = true;
+      schliessen();
       wecken();
     },
     fertig: schleife(),

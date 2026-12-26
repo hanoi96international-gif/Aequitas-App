@@ -26,14 +26,14 @@ jest.mock('@/lib/wallet', () => ({
   entsperrterSchluessel: () => null,
 }));
 
-interface MockLauf { w: any; endet: boolean; angestossen: number }
+interface MockLauf { w: any; still: any; endet: boolean; angestossen: number }
 const mockLaeufe: MockLauf[] = [];
 jest.mock('@/lib/quantenSHintergrund', () => ({
   ...jest.requireActual('@/lib/quantenSHintergrund'),
   hintergrundStarten: (w: any) => {
-    const l: MockLauf = { w, endet: false, angestossen: 0 };
+    const l: MockLauf = { w, still: w.still(), endet: false, angestossen: 0 };
     mockLaeufe.push(l);
-    return { anstossen: () => { l.angestossen++; mockEreignisse.push('anstossen'); }, stop: () => { l.endet = true; }, fertig: Promise.resolve() };
+    return { anstossen: () => { l.angestossen++; mockEreignisse.push('anstossen'); }, stop: () => { l.endet = true; l.still.ende(); }, fertig: Promise.resolve() };
   },
 }));
 
@@ -42,13 +42,16 @@ jest.mock('@/lib/quantenSInhaberin', () => ({
   ...jest.requireActual('@/lib/quantenSInhaberin'),
   standardUmgebung: () => ({ speicher: { lesen: (k: string) => mockLesen(k), schreiben: async () => {}, loeschen: async () => {} }, ablage: {}, jetzt: () => 0 }),
 }));
-let mockZahlung: { stand: string } | null = null;
-jest.mock('@/lib/quantenSZahlung', () => ({ ...jest.requireActual('@/lib/quantenSZahlung'), zahlungLesen: async () => mockZahlung }));
+let mockZahlung: { stand: string } | Error | null = null;
+jest.mock('@/lib/quantenSZahlung', () => ({ ...jest.requireActual('@/lib/quantenSZahlung'), zahlungLesen: async () => {
+  if (mockZahlung instanceof Error) throw mockZahlung;
+  return mockZahlung;
+} }));
 
 import { QuantengeldProvider, useQuantengeld, ZURUECK_MS } from '@/contexts/QuantengeldContext';
 import { HINTERGRUND_LEER } from '@/lib/quantenSHintergrund';
-import { SCHLUESSEL } from '@/lib/quantenSInhaberin';
-import { SchluesselGesperrt } from '@/lib/quantenSZahlung';
+import { SCHLUESSEL, SCHLUESSEL_WEG } from '@/lib/quantenSInhaberin';
+import { SchluesselGesperrt, ZahlungVerloren } from '@/lib/quantenSZahlung';
 
 let horcher: ((s: string) => void)[] = [];
 /** Die App wechselt in einen Zustand, wie es das Geraet meldet. */
@@ -71,8 +74,10 @@ async function rendern(): Promise<void> {
 }
 const laufende = () => mockLaeufe.filter((l) => !l.endet).length;
 /** Liest den Schluessel so, wie der Lauf es tut: ohne zu fragen. */
-const still = (i: number) => mockLaeufe[i].w.u.speicher.lesen(SCHLUESSEL);
+const still = (i: number) => mockLaeufe[i].still.u.speicher.lesen(SCHLUESSEL);
 
+/** So sieht ein Schluessel aus: 32 Byte in hex. */
+const GEHEIM = 'ab'.repeat(32);
 const echt = AppState.currentState;
 beforeEach(() => {
   jest.useFakeTimers();
@@ -88,7 +93,7 @@ beforeEach(() => {
   mockLaeufe.length = 0;
   mockLesen.mockReset().mockImplementation(async (k: string) => {
     mockEreignisse.push(`lesen ${k}`);
-    return 'geheim';
+    return GEHEIM;
   });
   mockUnlock.mockReset().mockImplementation(async () => {
     mockEreignisse.push('entsperren');
@@ -123,7 +128,7 @@ test('Im Vordergrund laeuft genau einer; im Hintergrund keiner, und der Schluess
   expect(mockLaeufe).toHaveLength(1);
   // Die Seite las den Schluessel einmal: Der Lauf liest ihn mit, ohne zu fragen.
   await wert.u.speicher.lesen(SCHLUESSEL);
-  expect([await still(0), mockLesen.mock.calls.length]).toEqual(['geheim', 1]);
+  expect([await still(0), mockLesen.mock.calls.length]).toEqual([GEHEIM, 1]);
   await act(async () => appWird('background'));
   expect(laufende()).toBe(0);
   await expect(still(0)).rejects.toThrow(SchluesselGesperrt);
@@ -136,10 +141,28 @@ test('Im Vordergrund laeuft genau einer; im Hintergrund keiner, und der Schluess
 test('Braucht der Lauf den Schluessel nicht mehr, vergisst er ihn; der Lauf bleibt', async () => {
   await rendern();
   await wert.u.speicher.lesen(SCHLUESSEL);
-  expect(await still(0)).toBe('geheim');
+  expect(await still(0)).toBe(GEHEIM);
   mockLaeufe[0].w.leeren();
   await expect(still(0)).rejects.toThrow(SchluesselGesperrt);
   expect([laufende(), mockLesen.mock.calls.length]).toEqual([1, 1]);
+});
+
+test('Nach der Rueckkehr in den Vordergrund macht der neue Lauf dort weiter, wo der alte war', async () => {
+  await rendern();
+  await act(async () => { appWird('background'); appWird('active'); });
+  expect(mockLaeufe).toHaveLength(2);
+  expect(mockLaeufe[1].w.gedaechtnis).toBe(mockLaeufe[0].w.gedaechtnis);
+});
+
+test('Ohne Wallet der App laeuft nichts, aber auch dann vergisst sie den Schluessel im Hintergrund (Pruefung von #256)', async () => {
+  mockWallet = { address: W1, mode: 'walletconnect' };
+  await rendern();
+  await wert.u.speicher.lesen(SCHLUESSEL);
+  await wert.u.speicher.lesen(SCHLUESSEL);
+  expect(mockLesen).toHaveBeenCalledTimes(1);
+  await act(async () => { appWird('background'); appWird('active'); });
+  await wert.u.speicher.lesen(SCHLUESSEL);
+  expect([mockLesen.mock.calls.length, mockLaeufe.length]).toEqual([2, 0]);
 });
 
 test('Beginnt die App im Hintergrund, laeuft erst im Vordergrund etwas', async () => {
@@ -152,12 +175,13 @@ test('Beginnt die App im Hintergrund, laeuft erst im Vordergrund etwas', async (
 
 test('Eine andere Wallet: Der alte Lauf endet, sein Stand und der Schluessel sind weg, ein neuer beginnt', async () => {
   await rendern();
-  await act(async () => mockLaeufe[0].w.melden({ ...HINTERGRUND_LEER, gesperrt: ['zahlung'] }));
-  expect(wert.stand.gesperrt).toEqual(['zahlung']);
+  await act(async () => mockLaeufe[0].w.melden({ ...HINTERGRUND_LEER, gesperrt: { zahlung: 'schluessel' } }));
+  expect(wert.stand.gesperrt).toEqual({ zahlung: 'schluessel' });
   await wert.u.speicher.lesen(SCHLUESSEL);
   mockWallet = { address: W2, mode: 'local' };
   await act(async () => gerendert.update(baum()));
   expect([mockLaeufe.map((l) => l.endet), wert.stand]).toEqual([[true, false], HINTERGRUND_LEER]);
+  expect(mockLaeufe[1].w.gedaechtnis).not.toBe(mockLaeufe[0].w.gedaechtnis);
   await expect(still(1)).rejects.toThrow(SchluesselGesperrt);
   // Entfernt die Person die Wallet, laeuft keiner mehr.
   mockWallet = { address: null, mode: 'none' };
@@ -171,7 +195,7 @@ describe('Entsperren', () => {
     await rendern();
     await act(async () => wert.entsperren());
     expect(mockEreignisse).toEqual([`lesen ${SCHLUESSEL}`, 'entsperren', 'anstossen']);
-    expect(await still(0)).toBe('geheim');
+    expect(await still(0)).toBe(GEHEIM);
     expect(mockLesen).toHaveBeenCalledTimes(1);
   });
 
@@ -187,7 +211,7 @@ describe('Entsperren', () => {
     mockLesen.mockImplementation(async () => {
       appWird('inactive');
       appWird('active');
-      return 'geheim';
+      return GEHEIM;
     });
     mockUnlock.mockImplementation(async () => appWird('background'));
     await rendern();
@@ -198,7 +222,7 @@ describe('Entsperren', () => {
     expect([mockLaeufe[0].angestossen, laufende()]).toEqual([0, 1]);
     await act(async () => { appWird('active'); await p; });
     expect([mockLaeufe.length, laufende(), mockLaeufe[0].angestossen, mockEreignisse]).toEqual([1, 1, 1, ['anstossen']]);
-    expect(await still(0)).toBe('geheim');
+    expect(await still(0)).toBe(GEHEIM);
     // Danach gilt wieder: Hintergrund haelt an.
     await act(async () => appWird('background'));
     expect(laufende()).toBe(0);
@@ -233,18 +257,68 @@ describe('Entsperren', () => {
     expect(laufende()).toBe(0);
   });
 
-  test('Zweimal zugleich: Erst nach der letzten Abfrage haelt der Hintergrund wieder an', async () => {
-    const frei: (() => void)[] = [];
-    mockUnlock.mockImplementation(() => new Promise<void>((r) => frei.push(r)));
+  test('Zweimal zugleich ist dieselbe Abfrage; danach haelt der Hintergrund wieder an, und die naechste fragt neu (Pruefung von #256)', async () => {
+    mockZahlung = { stand: 'bezahlen' };
+    let frei: () => void = () => {};
+    mockUnlock.mockImplementation(() => new Promise<void>((r) => (frei = r)));
     await rendern();
     let p: Promise<void>[] = [];
     await act(async () => { p = [wert.entsperren(), wert.entsperren()]; });
-    await act(async () => { frei[0](); await p[0]; });
+    await act(async () => { p.push(wert.entsperren()); });
     await act(async () => { appWird('inactive'); appWird('active'); });
-    expect([mockLaeufe.length, laufende()]).toEqual([1, 1]);
-    await act(async () => { frei[1](); await p[1]; });
+    expect([mockLesen.mock.calls.length, mockUnlock.mock.calls.length, laufende()]).toEqual([1, 1, 1]);
+    await act(async () => { frei(); await Promise.all(p); });
+    expect(mockLaeufe[0].angestossen).toBe(1);
     await act(async () => appWird('background'));
     expect(laufende()).toBe(0);
+    await act(async () => { appWird('active'); p = [wert.entsperren()]; });
+    await act(async () => { frei(); await p[0]; });
+    expect([mockLesen.mock.calls.length, mockUnlock.mock.calls.length]).toEqual([2, 2]);
+  });
+
+  test('Lehnt die Person ab, erfahren es alle, die warten; danach laesst sich neu fragen', async () => {
+    mockUnlock.mockRejectedValueOnce(new Error('abgelehnt'));
+    await rendern();
+    let r: PromiseSettledResult<void>[] = [];
+    await act(async () => { r = await Promise.allSettled([wert.entsperren(), wert.entsperren()]); });
+    expect(r.map((x) => x.status)).toEqual(['rejected', 'rejected']);
+    await act(async () => wert.entsperren());
+    expect([mockUnlock.mock.calls.length, mockLaeufe[0].angestossen]).toEqual([2, 1]);
+  });
+
+  test('Meldet der Lauf, dass ihm der Schluessel fehlt, fragt es danach, auch wenn die Vorlage schon zugestellt ist (Pruefung von #256)', async () => {
+    mockZahlung = { stand: 'zugestellt' };
+    await rendern();
+    const { gedaechtnis } = mockLaeufe[0].w;
+    gedaechtnis.stand = { ...HINTERGRUND_LEER, gesperrt: { empfang: 'wallet', zahlung: 'schluessel' } };
+    await act(async () => wert.entsperren());
+    expect(mockEreignisse).toEqual([`lesen ${SCHLUESSEL}`, 'entsperren', 'anstossen']);
+    // Fehlt nur die Wallet, fragt es nicht nach ihm, auch wenn er nicht mehr gemerkt ist.
+    mockEreignisse.length = 0;
+    mockLaeufe[0].w.leeren();
+    gedaechtnis.stand = { ...HINTERGRUND_LEER, gesperrt: { zahlung: 'wallet' } };
+    await act(async () => wert.entsperren());
+    expect(mockEreignisse).toEqual(['entsperren', 'anstossen']);
+  });
+
+  test.each([
+    ['keiner im Geraet', () => mockLesen.mockResolvedValue(null)],
+    ['ungueltig geworden', () => mockLesen.mockRejectedValue(new Error(SCHLUESSEL_WEG))],
+  ])('Ist der Schluessel des Tokens nachweislich weg (%s), entsperrt es die Wallet trotzdem, und der Lauf weiss es', async (_, stellen) => {
+    mockZahlung = { stand: 'ausgabe' };
+    stellen();
+    await rendern();
+    await act(async () => wert.entsperren());
+    expect(mockEreignisse).toEqual(['entsperren', 'anstossen']);
+    const r = await still(0).catch((e: Error) => e);
+    expect(r instanceof SchluesselGesperrt).toBe(false);
+  });
+
+  test('Eine nicht lesbare Zahlung haelt das Empfangen nicht auf: Die Wallet ist danach offen, und der Fehler kommt trotzdem (Pruefung von #256)', async () => {
+    mockZahlung = new ZahlungVerloren('beschaedigt');
+    await rendern();
+    await act(async () => { await expect(wert.entsperren()).rejects.toThrow(ZahlungVerloren); });
+    expect(mockEreignisse).toEqual(['entsperren', 'anstossen']);
   });
 });
 
