@@ -6,7 +6,7 @@
 // Freigegeben wird genau das, was in der Bestaetigung steht: Empfaenger, Betrag und
 // hoechstens so viel aus dem Tresor. Aendert die Person etwas, wechselt die Wallet
 // oder veraltet das Angebot, gilt es nicht mehr (lib/quantenSBezahlAblauf.ts).
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
 import { router } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -18,13 +18,14 @@ import { useLanguage, type TranslationKey } from '@/contexts/LanguageContext';
 import { useQuantengeld } from '@/contexts/QuantengeldContext';
 import { useWallet } from '@/contexts/WalletContext';
 import { useTresorSenden, type TresorSendenErgebnis } from '@/hooks/use-tresor-senden';
+import { useZahlung } from '@/hooks/use-zahlung';
 import { AngebotVeraltet, angebotHolen, freigeben, type Angebot, type BezahlWege } from '@/lib/quantenSBezahlAblauf';
 import { CODE_MAX, aeqGenau, betragLesen, codeLesen } from '@/lib/quantenSBezahlCode';
 import { Hindernis, type HindernisWas } from '@/lib/quantenSDeckung';
 import { AusgabeVerloren } from '@/lib/quantenSDienstAusgabe';
 import { fehlerAngabe, fehlerText } from '@/lib/quantenSFehlerText';
 import { deckungWege } from '@/lib/quantenSGeraet';
-import { ZahlungVerloren, zahlungLesen, type Zahlung } from '@/lib/quantenSZahlung';
+import { ZahlungVerloren } from '@/lib/quantenSZahlung';
 import { tresorFehler } from '@/lib/tresorSenden';
 
 const HINDERNIS_TEXT: Record<HindernisWas, TranslationKey> = {
@@ -45,43 +46,20 @@ type SeitenFehler = { text: string; was?: 'belegt' | 'aufraeumen'; wallet: strin
 export default function Bezahlen() {
   const { t, lang } = useLanguage();
   const { address, mode } = useWallet();
-  const { stand, u, wege, entsperren, anstossen } = useQuantengeld();
+  const { u, wege, entsperren, anstossen } = useQuantengeld();
   const { senden } = useTresorSenden();
   const aufgeben = useAufgeben();
   const wallet = mode === 'local' && address ? address.toLowerCase() : null;
-  // undefined: noch nicht gelesen; 'unlesbar': beschaedigt.
-  const [zahlung, setZahlung] = useState<Zahlung | null | 'unlesbar' | undefined>(undefined);
-  const [gelesen, setGelesen] = useState(0);
+  const { zahlung, fehler: leseFehler, neuLesen } = useZahlung();
   const [roh, setRoh] = useState('');
   const [betrag, setBetrag] = useState('');
   const [angebot, setAngebot] = useState<Angebot | null>(null);
   const [scannen, setScannen] = useState(false);
   const [fehler, setFehler] = useState<SeitenFehler | null>(null);
-  const [leseFehler, setLeseFehler] = useState('');
   const [laeuft, setLaeuft] = useState(false);
   const beschaeftigt = useRef(false);
   /** Der Betrag im Feld stammt aus dem Code, nicht von der Person. */
   const ausCode = useRef(false);
-
-  // Nach jeder Runde des Hintergrunds (stand) und jeder eigenen Handlung neu.
-  useEffect(() => {
-    let weg = false;
-    zahlungLesen(u).then(
-      (z) => {
-        if (weg) return;
-        setZahlung(z);
-        setLeseFehler('');
-      },
-      (e) => {
-        if (weg) return;
-        if (e instanceof ZahlungVerloren) setZahlung('unlesbar');
-        else setLeseFehler(fehlerText(t, fehlerAngabe(e)));
-      },
-    );
-    return () => {
-      weg = true;
-    };
-  }, [u, stand, gelesen, t]);
 
   const b = useMemo<BezahlWege | null>(
     () =>
@@ -128,10 +106,10 @@ export default function Bezahlen() {
         .finally(() => {
           beschaeftigt.current = false;
           setLaeuft(false);
-          setGelesen((n) => n + 1);
+          neuLesen();
         });
     },
-    [sagen],
+    [sagen, neuLesen],
   );
 
   const code = codeLesen(roh);
@@ -234,7 +212,7 @@ export default function Bezahlen() {
 
         {b && (eigener || leseFehler) ? (
           <View style={[S.card, S.hinweis]}>
-            <Text style={S.fehler} testID="bezahlen-fehler">{eigener?.text ?? leseFehler}</Text>
+            <Text style={S.fehler} testID="bezahlen-fehler">{eigener?.text ?? fehlerText(t, leseFehler!)}</Text>
             {eigener?.was === 'belegt' ? knopf(t('geld.zumToken'), () => router.push('/quanten-token'), 'bezahlen-zum-token', { zweit: true }) : null}
             {eigener?.was === 'aufraeumen' ? knopf(t('geld.aufgeben'), () => tun(aufraeumen), 'bezahlen-aufraeumen', { zweit: true }) : null}
           </View>

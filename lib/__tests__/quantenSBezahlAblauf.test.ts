@@ -10,10 +10,10 @@ jest.mock('../config', () => ({ API_BASE: 'https://knoten.test/api' }));
 import { adresseVon } from '../quantenS';
 import { AngebotVeraltet, angebotHolen, freigeben, nachfuellen, pfandAngebot, zahlungAufgeben, type BezahlWege, type Rueckfrage } from '../quantenSBezahlAblauf';
 import { ABWARTEN_VERSUCHE, Hindernis, bedarfFuer, pfandFuer, zielFuer, type HindernisWas } from '../quantenSDeckung';
-import { ausgabeLesen, beginnen } from '../quantenSDienstAusgabe';
+import { AusgabeVerloren, ausgabeLesen, beginnen } from '../quantenSDienstAusgabe';
 import { AUSGABE_ANKER, SCHLUESSEL, neu, vergessen, zustandAnzeigen } from '../quantenSInhaberin';
 import { PFAENDER, PFAENDER_MAX } from '../quantenSPfandListe';
-import { ZAHLUNG, ZahlungVerloren, handwegFrei, zahlungAbbrechen, zahlungLesen, zahlungSchritt, zahlungZurueckholen } from '../quantenSZahlung';
+import { VerlustBestaetigen, ZAHLUNG, ZahlungVerloren, handwegFrei, zahlungAbbrechen, zahlungLesen, zahlungSchritt, zahlungZurueckholen } from '../quantenSZahlung';
 import { AUSGEBER, DECKUNG, STELLEN, stelle } from './hilfe/dienstWelt';
 import { AN, PFAND, freigeben as direktFreigeben, token, zahlungsWelt, type ZWelt } from './hilfe/zahlungsWelt';
 
@@ -554,6 +554,22 @@ describe('Aufgeben', () => {
       return lesen(n);
     };
     await expect(zahlungAufgeben(w.u, sagt())).rejects.toThrow('gesperrt');
+  });
+
+  test.each<[string, () => Error]>([
+    ['Zahlung beschaedigt', () => new ZahlungVerloren('kaputt', 'zustand_unlesbar')],
+    ['Ausgabe beschaedigt', () => new AusgabeVerloren('kaputt', 'zustand_unlesbar')],
+    ['Token nur noch aufzugeben', () => new VerlustBestaetigen('ab'.repeat(32), DECKUNG, 0, false)],
+  ])('Half das Ja nicht, fragt es nicht endlos weiter, sondern nennt den Fehler (%s)', async (_, machen) => {
+    const spion = jest.spyOn(jest.requireActual('../quantenSZahlung'), 'zahlungAbbrechen');
+    try {
+      // Nach zehn Versuchen waere es eine Schleife.
+      for (let i = 0; i < 10; i++) spion.mockRejectedValueOnce(machen());
+      const fehler = await zahlungAufgeben(zahlungsWelt().u, sagt(...Array(10).fill(true))).then(() => null, (e: Error) => e);
+      expect([fehler?.message, fragen.length, spion.mock.calls.length]).toEqual([machen().message, 1, 2]);
+    } finally {
+      spion.mockRestore();
+    }
   });
 
   test('Ein unerwarteter Fehler ist keine Rueckfrage', async () => {

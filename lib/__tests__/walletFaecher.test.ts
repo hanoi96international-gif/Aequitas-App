@@ -23,8 +23,8 @@ describe('sendeQuelle', () => {
     expect(sendeQuelle('local', LAEDT)).toBe('keine');
     expect(sendeQuelle('local', UNLESBAR)).toBe('keine');
   });
-  it('WalletConnect sendet klassisch, was der Tab auch ueber einen Tresor weiss', () => {
-    for (const t of [DA, KEINER, LAEDT, UNLESBAR]) expect(sendeQuelle('walletconnect', t)).toBe('klassisch');
+  it('Missbrauch: WalletConnect sendet nicht, was der Tab auch ueber einen Tresor weiss', () => {
+    for (const t of [DA, KEINER, LAEDT, UNLESBAR]) expect(sendeQuelle('walletconnect', t)).toBe('keine');
   });
   it('ohne Wallet sendet der Tab nicht', () => {
     for (const m of ['none', null, undefined, 'unsinn']) expect(sendeQuelle(m, DA)).toBe('keine');

@@ -9,11 +9,13 @@ import { ActivityIndicator, Alert, StyleSheet, Text, TouchableOpacity, View } fr
 import { goldTint, goldTintBorder, theme } from '@/constants/aequitas-theme';
 import { useLanguage, type TranslationKey } from '@/contexts/LanguageContext';
 import { useQuantengeld } from '@/contexts/QuantengeldContext';
+import type { ZahlungEintrag } from '@/hooks/use-zahlung';
 import { nachfuellen, pfandAngebot, zahlungAufgeben, type BezahlWege, type Rueckfrage } from '@/lib/quantenSBezahlAblauf';
 import { aeqGenau } from '@/lib/quantenSBezahlCode';
 import { Hindernis, pfandFuer } from '@/lib/quantenSDeckung';
 import { fehlerText } from '@/lib/quantenSFehlerText';
-import { zahlungAbbrechen, zahlungErneuern, zahlungZurueckholen, type Zahlung, type ZahlungErgebnis, type ZahlungStand } from '@/lib/quantenSZahlung';
+import type { HintergrundStand } from '@/lib/quantenSHintergrund';
+import { briefLiegt, zahlungAbbrechen, zahlungErneuern, zahlungZurueckholen, type Zahlung, type ZahlungErgebnis, type ZahlungStand } from '@/lib/quantenSZahlung';
 
 const STAND_TEXT: Record<Exclude<ZahlungStand, 'beendet'>, TranslationKey> = {
   ausgabe: 'geld.sAusgabe',
@@ -32,6 +34,35 @@ const ERGEBNIS_TEXT: Record<ZahlungErgebnis, TranslationKey> = {
   abgelaufen: 'geld.rAbgelaufen',
   abgebrochen: 'geld.rAbgebrochen',
 };
+
+/** Der letzte Schritt des Laufs, wenn er zu dieser Zahlung gehoert; er kann noch der einer frueheren sein. */
+const schrittZu = (z: Zahlung, s: HintergrundStand) => (s.zahlung?.stand === z.stand && s.zahlung.k === z.k ? s.zahlung : null);
+
+/** Zugestellt heisst: Das Geld ist fuer die andere Person bestimmt. Ob ihr Briefkasten den Brief hat, sagt erst angekommen, und nur, solange er dort liegt. */
+const imBriefkasten = (z: Zahlung, jetzt: number): boolean => z.stand === 'zugestellt' && z.angekommen !== undefined && briefLiegt(z.angekommen, jetzt);
+
+/** Was gerade geschieht, solange die Zahlung laeuft. */
+const standText = (z: Zahlung, s: HintergrundStand, jetzt: number): TranslationKey =>
+  schrittZu(z, s)?.ergebnis ? 'geld.sPruefen' : z.stand === 'zugestellt' && !imBriefkasten(z, jetzt) ? 'geld.sZustellen' : STAND_TEXT[z.stand as Exclude<ZahlungStand, 'beendet'>];
+
+const jetztSek = (): number => Math.floor(Date.now() / 1000);
+
+/**
+ * Die Zahlung in einem Satz, fuer den Wallet-Tab; null: Es gibt nichts zu sagen, auch
+ * nach einem guten Ende. Jedes andere Ende steht da, bis die Person es auf der Karte
+ * bestaetigt. Geht es ohne die Person nicht weiter, steht das da; was zu tun ist, zeigt
+ * die Karte. wallet: die offene Wallet der App (klein geschrieben), null: keine.
+ */
+export function zahlungKurz(t: ReturnType<typeof useLanguage>['t'], z: ZahlungEintrag, s: HintergrundStand, wallet: string | null, jetzt = jetztSek()): string | null {
+  if (!z || wallet === null) return null;
+  if (z === 'unlesbar') return t('geld.wartetAufDich');
+  const andere = z.ausgeber !== wallet ? t('geld.andereWallet', { adresse: z.ausgeber }) : '';
+  if (z.stand === 'beendet') return z.ergebnis === 'eingeloest' ? null : `${t(ERGEBNIS_TEXT[z.ergebnis!])} ${andere}`.trim();
+  if (andere) return andere;
+  const weiter = schrittZu(z, s)?.weiter;
+  const wartet = s.fehler.zahlung?.art === 'geraet' || weiter === 'aufladen' || weiter === 'bestaetigen' || (z.stand === 'zurueckholen' && z.untauglich === 'offen');
+  return t(wartet ? 'geld.wartetAufDich' : standText(z, s, jetzt));
+}
 
 /**
  * Eine Rueckfrage mit zwei Knoepfen. Wegtippen des Fensters heisst Nein. nein: der
@@ -78,8 +109,7 @@ export function ZahlungKarte({ z, b, tun, laeuft }: { z: Zahlung | null; b: Beza
   const fragen = useFragen();
   const aufgebenJetzt = useAufgeben();
   const [ganz, setGanz] = useState(false);
-  // Der Stand des Laufs kann noch der einer frueheren Zahlung sein.
-  const schritt = z && stand.zahlung?.stand === z.stand && stand.zahlung.k === z.k ? stand.zahlung : null;
+  const schritt = z && schrittZu(z, stand);
   const fehler = stand.fehler.zahlung;
   const betrag = z ? aeqGenau(z.deckung, lang) : '';
 
@@ -138,16 +168,14 @@ export function ZahlungKarte({ z, b, tun, laeuft }: { z: Zahlung | null; b: Beza
     );
   }
 
-  // Zugestellt heisst: Das Geld ist fuer die andere Person bestimmt. Ob ihr
-  // Briefkasten den Brief hat, sagt erst angekommen.
-  const imBriefkasten = z.stand === 'zugestellt' && z.angekommen !== undefined;
+  const jetzt = jetztSek();
   const abgelaufen = z.stand === 'bezahlen' && schritt?.weiter === 'bestaetigen';
   return (
     <View style={S.card} testID={`zahlung-${z.stand}`}>
       <Text style={S.betrag}>{betrag}</Text>
       <Text style={S.muted}>{z.an.adresse}</Text>
-      <Text style={S.stand}>{t(schritt?.ergebnis ? 'geld.sPruefen' : z.stand === 'zugestellt' && !imBriefkasten ? 'geld.sZustellen' : STAND_TEXT[z.stand])}</Text>
-      {!imBriefkasten ? <Text style={S.muted}>{t('geld.laeuftWeiter')}</Text> : null}
+      <Text style={S.stand}>{t(standText(z, stand, jetzt))}</Text>
+      {!imBriefkasten(z, jetzt) ? <Text style={S.muted}>{t('geld.laeuftWeiter')}</Text> : null}
       {fremd ? (
         <View style={[S.kasten, S.hinweis]}>
           <Text style={S.body} testID="zahlung-andere-wallet">{`${t('geld.andereWallet', { adresse: z.ausgeber })} ${t('geld.andereWalletWeiter')}`}</Text>

@@ -542,11 +542,11 @@ describe('N1 der Nachpruefung von #226: Meldung eines gefangenen Fehlers', () =>
     ].sort());
   });
 
-  test('eine Seite kuerzt nur dort auf 200 Zeichen, wo keine Meldung der Wallet ankommt', () => {
-    const stellen = appDateien().filter((d) => /\.tsx$/.test(d)).flatMap((d) => [...lies(d).matchAll(/fehler(?:Meldung|Angabe)\((\w+)\)/g)].map((m) => `${d}|${m[1]}`));
+  test('eine Seite oder ein Hook kuerzt nur dort auf 200 Zeichen, wo keine Meldung der Wallet ankommt', () => {
+    const stellen = appDateien().filter((d) => /\.tsx$|^hooks\//.test(d)).flatMap((d) => [...lies(d).matchAll(/fehler(?:Meldung|Angabe)\((\w+)\)/g)].map((m) => `${d}|${m[1]}`));
     expect(stellen.sort()).toEqual([
       'app/(tabs)/identity.tsx|e', // Loeschen beim Coordinator
-      'app/bezahlen.tsx|e', // Eintrag der Zahlung im Geraet
+      'app/(tabs)/wallet.tsx|e', // Entsperren der Wallet dieser App; zeigt nur Fehler des Geraets
       'app/bezahlen.tsx|e', // Ablauf der Zahlung; nur mit der Wallet dieser App
       'app/biometric-capture.tsx|e', // Buergschaft beim Coordinator
       'app/biometric-capture.tsx|proveResult', // Antwort des Knotens
@@ -561,12 +561,13 @@ describe('N1 der Nachpruefung von #226: Meldung eines gefangenen Fehlers', () =>
       'app/quantengeld.tsx|e',
       'app/quantenschutz.tsx|e', // Fehler der Wallet faengt zusageHinterlegen
       'components/Kasse.tsx|e', // Zahlungslink und Speicher im Geraet
+      'hooks/use-zahlung.ts|e', // Eintrag der Zahlung im Geraet
     ].sort());
   });
 
   test('jede Seite, die eine Ueberweisung aus der Wallet sendet, zeigt den Fehler mit sendeFehlerText', () => {
     const seiten = appDateien().filter((d) => /\.tsx$/.test(d) && /\.sendTransaction\(|await auszahlen\(/.test(lies(d)));
-    expect(seiten.sort()).toEqual(['app/(tabs)/wallet.tsx', 'app/tresor.tsx', 'app/unternehmen.tsx']);
+    expect(seiten.sort()).toEqual(['app/tresor.tsx', 'app/unternehmen.tsx']);
     // Vom Senden bis zum ersten catch und dessen erster Zeile.
     for (const d of seiten) expect([d, /(?:\.sendTransaction\(|await auszahlen\()[\s\S]*?\} catch \(e: \w+\) \{\n([^\n]*)/.exec(lies(d))?.[1]]).toEqual([d, expect.stringContaining('sendeFehlerText(e, t)')]);
   });
