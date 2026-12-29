@@ -11,8 +11,11 @@ import { useLanguage } from './LanguageContext';
 import { useAbfrageImVordergrund } from '../hooks/use-abfrage';
 
 type WalletMode = 'none' | 'local' | 'walletconnect';
-/** 'reconnect': Nur eine neue Verbindung hilft (NeuVerbinden, lib/signer.ts). */
-export type NetworkStatus = 'idle' | 'pending' | 'ready' | 'error' | 'reconnect';
+/**
+ * 'reconnect': Nur eine neue Verbindung hilft (NeuVerbinden, lib/signer.ts).
+ * 'missing': ebenso, und vorher muss das Netz in die Wallet (netzFehlt).
+ */
+export type NetworkStatus = 'idle' | 'pending' | 'ready' | 'error' | 'reconnect' | 'missing';
 
 /**
  * So lange wartet die App hoechstens auf das Trennen, bevor sie wieder bedienbar
@@ -185,7 +188,7 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
       if (gen !== setupGenRef.current) return;
       if (e instanceof NeuVerbinden) {
         setNetworkError(e.grund || null);
-        setNetworkStatus('reconnect');
+        setNetworkStatus(e.netzFehlt ? 'missing' : 'reconnect');
         return;
       }
       setNetworkStatus('error');
@@ -266,7 +269,7 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
       return mitMeldungNeuVerbinden(wcState.signer, (e) => {
         if (wcStateRef.current !== wcState) return;
         setNetworkError(e.grund || null);
-        setNetworkStatus('reconnect');
+        setNetworkStatus(e.netzFehlt ? 'missing' : 'reconnect');
       });
     }
     if (mode === 'local' && localAddress) return localWalletSigner(localAddress);

@@ -194,6 +194,11 @@ const tr: Translations = {
     reconnectDesc: 'Cüzdanın artık Aequitas ağını tanıyor, ancak bu bağlantı onu henüz kullanamıyor. Bir kez yeniden bağlan ve aynı cüzdanı seç.',
     reconnectBtn: 'YENİDEN BAĞLAN',
     withoutWallet: 'Harici cüzdan olmadan da olur: “BAĞLANTIYI KES” düğmesine dokun ve başlangıç ekranında bu uygulamada yeni bir cüzdan oluştur. Şimdiki cüzdanındaki bakiye ve kayıt o cüzdanda kalır.',
+    missingTitle: 'CÜZDANINDA AĞ EKSİK',
+    missingDesc: 'Bağlantı Aequitas ağını belirtse de cüzdanın bu ağı tanımıyor. Aşağıdaki bilgilerle ağı cüzdanına ekle, sonra “YENİDEN BAĞLAN” düğmesine dokun.',
+    manualHint: 'Ağı elle ekle: Cüzdanının ağ ayarlarında özel bir ağ ekle. Kopyalamak için bir bilgiye dokun.',
+    manualName: 'Ağ adı',
+    manualSymbol: 'Para birimi simgesi',
   },
   trade: {
     heroTitle: '🔄 AEQ ↔ tUSD Takas Et',

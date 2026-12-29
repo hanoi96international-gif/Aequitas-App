@@ -8,8 +8,8 @@ jest.mock('../ketteLive', () => ({
   }),
 }));
 
-import { sendeFehlerText } from '../ueberweisung';
-import { DOMAENE_FALSCHE_KETTE, NETZ_NICHT_FREIGEGEBEN, adresseEinheitlich, sitzungsKetten, withTimeout, walletConnectSigner } from '../signer';
+import { SendenUnklar, sendeFehlerText } from '../ueberweisung';
+import { DOMAENE_FALSCHE_KETTE, NETZ_NICHT_FREIGEGEBEN, NETZ_UNBEKANNT, adresseEinheitlich, sitzungsKetten, withTimeout, walletConnectSigner } from '../signer';
 
 const AEQUITAS_CAIP = 'eip155:1926';
 beforeEach(() => { mockCid = 1926; });
@@ -504,13 +504,13 @@ describe('walletConnectSigner: Fehler beim Senden', () => {
     ['Knoten der Wallet lehnt ab', mitCode(-32000, 'insufficient funds'), 'wallet.err_guthaben'],
     ['Anfrage nicht erlaubt', mitCode(4100, 'nicht erlaubt'), 'wallet.errUnknown (nicht erlaubt)'],
     ['Anfrage unbekannt', mitCode(4200, 'kenne ich nicht'), 'wallet.errUnknown (kenne ich nicht)'],
-    ['Kette unbekannt', mitCode(4902, 'ein neuer Grund'), 'wallet.errUnknown (ein neuer Grund)'],
+    ['Kette unbekannt', mitCode(4902, 'ein neuer Grund'), `wallet.errUnknown (${NETZ_UNBEKANNT} (Wallet: ein neuer Grund))`],
     ['Anfrage ungueltig', mitCode(-32602, 'ein neuer Grund'), 'wallet.errUnknown (ein neuer Grund)'],
     ['Anfrage unlesbar', mitCode(-32700, 'ein neuer Grund'), 'wallet.errUnknown (ein neuer Grund)'],
     ['keine Anfrage', mitCode(-32600, 'ein neuer Grund'), 'wallet.errUnknown (ein neuer Grund)'],
     ['Methode unbekannt', mitCode(-32601, 'ein neuer Grund'), 'wallet.errUnknown (ein neuer Grund)'],
     ['fremdes Netz', new Error('Invalid chainId'), 'wallet.errUnknown (Invalid chainId)'],
-    ['Netz unbekannt', new Error('Unrecognized chain'), 'wallet.errUnknown (Unrecognized chain)'],
+    ['Netz unbekannt', new Error('Unrecognized chain'), `wallet.errUnknown (${NETZ_UNBEKANNT} (Wallet: Unrecognized chain))`],
   ])('klar abgelehnt: %s', async (_name, fehler, text) => {
     expect(await anzeige(fehler)).toBe(text);
   });
@@ -613,5 +613,35 @@ describe('localWalletSigner: EIP-712 nur mit der live gemeldeten ID', () => {
     await expect(kaputt.signTypedData(V8_DOMAIN, { Register: [{ name: 'nonce', type: 'uint256' }] }, { nonce: 0n })).rejects.toThrow('nicht bestätigt');
     expect(spion).toHaveBeenCalledTimes(1);
     spion.mockRestore();
+  });
+});
+
+describe('walletConnectSigner: Die Wallet kennt die freigegebene Kette nicht', () => {
+  const unbekannt = () => Object.assign(new Error('Unrecognized chain ID "0x786"'), { code: 4902 });
+
+  it('einmal umschalten, einmal wiederholen; bleibt sie unbekannt, sagt es NeuVerbinden mit netzFehlt', async () => {
+    const request = jest.fn().mockRejectedValue(unbekannt());
+    const umschalten = jest.fn(async () => {});
+    const signer = walletConnectSigner('0xABC', request, MIT_AEQUITAS, undefined, umschalten);
+    await expect(signer.sendTransaction({ to: '0xDEF', value: 1n })).rejects.toMatchObject({ name: 'NeuVerbinden', traegtNicht: true, netzFehlt: true, code: 4902 });
+    expect(umschalten).toHaveBeenCalledTimes(1);
+    expect(request).toHaveBeenCalledTimes(2);
+  });
+
+  it('fehlt der Verbindung das Recht, hilft weder Umschalten noch Eintragen, auch mit dem Code 4902', async () => {
+    const request = jest.fn().mockRejectedValue(Object.assign(new Error('endowment:caip25 error: x'), { code: 4902 }));
+    const umschalten = jest.fn(async () => {});
+    const signer = walletConnectSigner('0xABC', request, MIT_AEQUITAS, undefined, umschalten);
+    await expect(signer.sendTransaction({ to: '0xDEF', value: 1n })).rejects.toMatchObject({ name: 'NeuVerbinden', netzFehlt: false });
+    await expect(signer.signMessage('hallo')).rejects.toMatchObject({ name: 'NeuVerbinden', netzFehlt: false });
+    expect(umschalten).not.toHaveBeenCalled();
+    expect(request).toHaveBeenCalledTimes(2);
+  });
+
+  it('ein unklarer Fehler beim Senden wird nie wiederholt, auch wenn er zuerst nach einer unbekannten Kette kommt', async () => {
+    const request = jest.fn().mockRejectedValueOnce(unbekannt()).mockRejectedValueOnce(new Error('Verbindung weg'));
+    const signer = walletConnectSigner('0xABC', request, MIT_AEQUITAS, undefined, jest.fn(async () => {}));
+    await expect(signer.sendTransaction({ to: '0xDEF', value: 1n })).rejects.toBeInstanceOf(SendenUnklar);
+    expect(request).toHaveBeenCalledTimes(2);
   });
 });

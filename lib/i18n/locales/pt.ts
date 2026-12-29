@@ -194,6 +194,11 @@ const pt: Translations = {
     reconnectDesc: 'Sua carteira já conhece a rede Aequitas, mas esta conexão ainda não pode usá-la. Reconecte uma vez e escolha a mesma carteira.',
     reconnectBtn: 'RECONECTAR',
     withoutWallet: 'Também funciona sem uma carteira externa: toque em “DESCONECTAR” e crie uma nova carteira neste aplicativo na tela inicial. O saldo e o registro da sua carteira atual permanecem nela.',
+    missingTitle: 'FALTA A REDE NA SUA CARTEIRA',
+    missingDesc: 'Sua carteira não conhece a rede Aequitas, embora a conexão a indique. Adicione-a na carteira com os dados abaixo e depois toque em “RECONECTAR”.',
+    manualHint: 'Adicionar a rede à mão: adicione uma rede personalizada nas configurações de rede da carteira. Toque em um dado para copiá-lo.',
+    manualName: 'Nome da rede',
+    manualSymbol: 'Símbolo da moeda',
   },
   trade: {
     heroTitle: '🔄 Trocar AEQ ↔ tUSD',

@@ -19,6 +19,8 @@ const AEQ = 'eip155:1926';
 const fehler = (code: number, message: string) => Object.assign(new Error(message), { code });
 const RECHT_FEHLER = 'endowment:caip25 error: Received scopeString value(s): eip155:5 for caveat of type "authorizedScopes" that are not supported by the wallet.';
 
+const UNBEKANNT = fehler(4902, 'Unrecognized chain ID "0x786". Try adding the chain using wallet_addEthereumChain first.');
+
 type Art = {
   name: string;
   /** Traegt das hinzugefuegte Netz mit Konto in die Verbindung ein. */
@@ -33,6 +35,8 @@ type Art = {
   addFehler?: Error;
   /** Nach der Freigabe meldet AppKit das Konto selbst, in der Schreibweise der Wallet. */
   appKitKonto?: boolean;
+  /** Nennt die Aequitas-Kette beim Verbinden, auch ohne das Netz zu kennen, und weist Anfragen darueber ab. */
+  nenntUnbekanntes?: boolean;
   /** Steht auf einem anderen Netz und kann nicht umschalten: Das Recht ist ungueltig. */
   falschesNetz?: boolean;
 };
@@ -76,6 +80,13 @@ function mockWelt(anfang: Art) {
       ereignisse.session_delete?.forEach((h) => h({ topic: alt.topic }));
       neu();
     },
+    /** Die Sitzung laeuft ab: Der SignClient loescht sie und meldet nur session_expire; AppKit fuehrt sie weiter. */
+    laeuftAb: () => {
+      const { topic } = sitzung;
+      verwaist = sitzung;
+      sitzung = null;
+      ereignisse.session_expire?.forEach((h) => h({ topic }));
+    },
     /** AppKit liest seinen verwaisten Eintrag neu und findet keinen Provider mehr. */
     providerWeg: false,
     open: jest.fn(),
@@ -94,7 +105,7 @@ function mockWelt(anfang: Art) {
     },
     verbinden() {
       mockTopicNr++;
-      const ketten = ['eip155:1926', 'eip155:19260930', 'eip155:1'].filter((k) => netze.has(k));
+      const ketten = ['eip155:1926', 'eip155:19260930', 'eip155:1'].filter((k) => netze.has(k) || (art.nenntUnbekanntes && k === AEQ));
       konto = Object.fromEntries(ketten.map((k) => [k, true]));
       setzen(ketten);
       hoertZu = true;
@@ -135,10 +146,12 @@ function mockWelt(anfang: Art) {
         }
         if (request.method === 'wallet_switchEthereumChain') {
           if (art.falschesNetz) throw fehler(-32603, RECHT_FEHLER);
+          if (!netze.has(`eip155:${parseInt(request.params[0].chainId, 16)}`)) throw UNBEKANNT;
           return null;
         }
         if (welt.unterschriftHaengt) return welt.unterschriftHaengt;
         if (art.falschesNetz) throw fehler(-32000, 'Invalid chainId');
+        if (art.nenntUnbekanntes && !netze.has(chainId)) throw UNBEKANNT;
         if (!konto[chainId]) throw fehler(-32602, 'Invalid parameters: must provide an Ethereum address.');
         return '0xsig';
       }),
@@ -148,7 +161,15 @@ function mockWelt(anfang: Art) {
 }
 let mockW: ReturnType<typeof mockWelt>;
 
-jest.mock('../ketteLive', () => ({ signierChainId: jest.fn(async () => 1926) }));
+let mockCid: number | null = 1926;
+jest.mock('../ketteLive', () => ({
+  signierChainId: jest.fn(async () => {
+    if (mockCid === null) throw new Error('Aequitas-Netz nicht bestätigt');
+    return mockCid;
+  }),
+}));
+let mockKopieren = jest.fn(async (_wert: string) => true);
+jest.mock('expo-clipboard', () => ({ setStringAsync: (wert: string) => mockKopieren(wert) }));
 jest.mock('../config', () => ({ ...jest.requireActual('../config'), WALLETCONNECT_PROJECT_ID: 'nachbau' }));
 jest.mock('@walletconnect/react-native-compat', () => ({}));
 jest.mock('@react-native-async-storage/async-storage', () => ({
@@ -263,6 +284,8 @@ beforeEach(() => {
   mockAblageKaputt = false;
   mockGespeichert = null;
   mockGuthaben = null;
+  mockCid = 1926;
+  mockKopieren = jest.fn(async (_wert: string) => true);
   _verbindungsStandNeustartFuerTest();
   vordergrund.clear();
   jest.spyOn(AppState, 'addEventListener').mockImplementation(((_e: string, h: any) => {
@@ -763,6 +786,115 @@ it('eine alte Unterschrift, die spaet scheitert, stoert die neue Verbindung nich
   await warte(100);
   expect(w.networkStatus).toBe('ready');
   await neustart();
+  expect(w.networkStatus).toBe('ready');
+  await expect(registriere()).resolves.toBe('0xsig');
+});
+
+describe('Die Verbindung nennt das Netz, die Wallet kennt es nicht', () => {
+  const nennt: Art = { name: 'Andere Wallet', nenntUnbekanntes: true, mitKonto: true };
+
+  it('die Unterschrift laesst es einmal anlegen und gilt dann', async () => {
+    await starte(nennt);
+    expect(w.networkStatus).toBe('ready');
+    expect(methoden()).toEqual([]);
+    await act(async () => { await expect(registriere()).resolves.toBe('0xsig'); });
+    expect(methoden()).toEqual(['eth_signTypedData_v4', 'wallet_switchEthereumChain', 'wallet_addEthereumChain', 'eth_signTypedData_v4']);
+    expect(w.networkStatus).toBe('ready');
+  });
+
+  it('legt sie es nicht an: klare Meldung mit den Angaben, von Hand eingetragen, neu verbunden, die Unterschrift gilt', async () => {
+    await starte({ ...nennt, addFehler: fehler(-32601, 'Method not supported') });
+    await act(async () => { await expect(registriere()).rejects.toMatchObject({ name: 'NeuVerbinden', traegtNicht: true, netzFehlt: true }); });
+    await warte(100);
+    expect(w.networkStatus).toBe('missing');
+    expect(texte()).toContain('network.missingDesc');
+    expect(texte()).not.toContain('network.reconnectDesc');
+    expect(texte()).toContain('/rpc');
+    // Die Rueckkehr aus der Wallet schliesst das Fenster nicht, ein Neustart vergisst es nicht.
+    await zurueckInDieApp(6_000);
+    expect(w.networkStatus).toBe('missing');
+    const vorher = methoden().length;
+    await neustart();
+    expect(w.networkStatus).toBe('missing');
+    expect(methoden()).toHaveLength(vorher);
+    mockW.netze.add(AEQ);
+    await druecke('netz-haupt');
+    await verbinde();
+    expect(w.networkStatus).toBe('ready');
+    await expect(registriere()).resolves.toBe('0xsig');
+  });
+
+  it('legt sie es ohne Konto an, hilft neu verbinden, nicht das Eintragen', async () => {
+    await starte({ ...nennt, mitKonto: false, name: 'MetaMask Wallet' });
+    await act(async () => { await expect(registriere()).rejects.toMatchObject({ traegtNicht: true, netzFehlt: false }); });
+    expect(w.networkStatus).toBe('reconnect');
+  });
+
+  it('ist das Recht der Verbindung ungueltig, ebenso; die Rueckkehr in die App schliesst das Fenster nicht', async () => {
+    await starte({ ...nennt, rechtKaputt: true });
+    await act(async () => { await expect(registriere()).rejects.toMatchObject({ traegtNicht: true, netzFehlt: false }); });
+    expect(w.networkStatus).toBe('reconnect');
+    expect(w.networkError).toContain('eip155:5');
+    await zurueckInDieApp(6_000);
+    expect(w.networkStatus).toBe('reconnect');
+  });
+
+  it('lehnt der Mensch das Anlegen ab, bleibt es eine Ablehnung: eine Anfrage, kein Fenster, keine zweite Unterschrift', async () => {
+    await starte({ ...nennt, addFehler: fehler(4001, 'User rejected the request.') });
+    await act(async () => { await expect(registriere()).rejects.toMatchObject({ code: 4001 }); });
+    expect(w.networkStatus).toBe('ready');
+    expect(methoden()).toEqual(['eth_signTypedData_v4', 'wallet_switchEthereumChain', 'wallet_addEthereumChain']);
+  });
+
+  it('auch eine einfache Unterschrift (personal_sign) meldet es', async () => {
+    await starte(nennt);
+    await act(async () => { await expect(w.signer!.signMessage('Hallo')).rejects.toMatchObject({ netzFehlt: true }); });
+    expect(w.networkStatus).toBe('missing');
+  });
+});
+
+describe('Die Angaben zum Eintragen von Hand', () => {
+  const daten = () => baum.root.findAll((n: any) => n.props.testID === 'netz-daten')[0];
+  const zeilen = () => daten().findAll((n: any) => typeof n.props.onPress === 'function' && typeof n.props.accessibilityLabel === 'string')
+    .map((n: any) => n.props.accessibilityLabel).filter((x: string, i: number, a: string[]) => a.indexOf(x) === i);
+  const abgelehnt: Art = { name: 'Andere Wallet', addFehler: fehler(-32601, 'Method not supported') };
+
+  it.each([[1926, 'Chain ID: 1926'], [19260930, 'Chain ID: 19260930']])('stehen im Fehlerfenster, mit der Chain-ID des Knotens (%d), und lassen sich kopieren', async (cid, zeile) => {
+    mockCid = cid;
+    await starte(abgelehnt);
+    expect(w.networkStatus).toBe('error');
+    expect(zeilen()).toEqual([
+      'network.manualName: Aequitas Chain', expect.stringMatching(/^RPC URL: https:\/\/.+\/rpc$/), zeile,
+      'network.manualSymbol: AEQ', expect.stringMatching(/^Block Explorer URL: https:\/\//),
+    ]);
+    const knopf = daten().findAll((n: any) => n.props.accessibilityLabel === zeile && typeof n.props.onPress === 'function')[0];
+    await act(async () => { knopf.props.onPress(); });
+    expect(mockKopieren.mock.calls).toEqual([[String(cid)]]);
+    expect(texte()).toContain('common.copied');
+  });
+
+  it('fehlen, wenn der Knoten keine Chain-ID bestaetigt', async () => {
+    mockCid = null;
+    await starte(abgelehnt);
+    expect(w.networkStatus).toBe('error');
+    expect(daten()).toBeUndefined();
+  });
+
+  it('fehlen, wenn die Wallet das Netz kennt und nur neu verbunden werden muss', async () => {
+    await starte({ name: 'MetaMask Wallet' });
+    expect(w.networkStatus).toBe('reconnect');
+    expect(daten()).toBeUndefined();
+  });
+});
+
+it('Die Sitzung laeuft ab: Die App laesst sofort los und verbindet neu', async () => {
+  await starte({ name: 'Andere Wallet', mitKonto: true, appKitKonto: true });
+  expect(w.networkStatus).toBe('ready');
+  await act(async () => { mockW.laeuftAb(); });
+  await warte(100);
+  expect(mockW.appKitKonto()).toBe(ADRESSE); // AppKit weiss nichts davon
+  expect([w.mode, w.networkStatus, w.signer]).toEqual(['none', 'idle', null]);
+  await verbinde();
   expect(w.networkStatus).toBe('ready');
   await expect(registriere()).resolves.toBe('0xsig');
 });

@@ -13,8 +13,10 @@ import {
   aequitasNetzEinrichten,
   istAbgelehnt,
   istRechtKaputt,
+  istUnbekannteKette,
   kettenDerSitzung,
   mitMeldungNeuVerbinden,
+  walletAufAequitasSchalten,
   walletConnectSigner,
   warteBis,
   withTimeout,
@@ -213,6 +215,7 @@ export async function resetWalletConnectStorage(): Promise<void> {
  *   hinein (bei MetaMask ohne Konto, siehe ensureNetwork).
  * - 'traegtNicht': Die Wallet hat ueber die freigegebene Kette eine
  *   Unterschrift abgewiesen, weil der Verbindung das Recht oder das Konto fehlt.
+ * - 'netzFehlt': ebenso, weil die Wallet das Netz nicht kennt.
  *
  * Gemerkt wird ein einziger Eintrag, der zur Kennung der Verbindung (Topic)
  * gehoert; eine neue Verbindung hat eine neue Kennung. Er liegt auch in der
@@ -220,7 +223,8 @@ export async function resetWalletConnectStorage(): Promise<void> {
  * ob die App um eine neue Verbindung bittet. Laesst er sich nicht lesen oder
  * schreiben, entscheidet wie ohne ihn die Unterschrift.
  */
-type VerbindungsStand = 'gefragt' | 'traegtNicht';
+type VerbindungsStand = 'gefragt' | 'traegtNicht' | 'netzFehlt';
+const traegtNicht = (s: VerbindungsStand | null) => s === 'traegtNicht' || s === 'netzFehlt';
 export const VERBINDUNG_SCHLUESSEL = `${EIGENER_PRAEFIX}walletconnect.verbindung`;
 let standHier: { topic: string; stand: VerbindungsStand | null } | null = null;
 
@@ -230,7 +234,7 @@ async function verbindungsStand(topic: string): Promise<VerbindungsStand | null>
   try {
     const roh = await eigeneAblage().lesen(VERBINDUNG_SCHLUESSEL);
     const o = typeof roh === 'string' && roh.length <= 300 ? JSON.parse(roh) : null;
-    if (o?.topic === topic && (o.stand === 'gefragt' || o.stand === 'traegtNicht')) stand = o.stand;
+    if (o?.topic === topic && (o.stand === 'gefragt' || traegtNicht(o.stand))) stand = o.stand;
   } catch {
     // Unlesbar: wie ohne Eintrag.
   }
@@ -365,10 +369,13 @@ export function useWalletConnect() {
     };
     client.on('session_update', neu);
     client.on('session_delete', neu);
+    // Laeuft die Sitzung ab (nach etwa sieben Tagen), kommt nur dieses Ereignis.
+    client.on('session_expire', neu);
     client.on('session_event', ereignis);
     return () => {
       client.off?.('session_update', neu);
       client.off?.('session_delete', neu);
+      client.off?.('session_expire', neu);
       client.off?.('session_event', ereignis);
     };
   }, [client]);
@@ -377,7 +384,8 @@ export function useWalletConnect() {
   // Scheitert ein Trennen (kein Netz), hat es seine Listener schon entfernt
   // (ConnectionsController.disconnect) und erfaehrt ein spaeteres Ende von der
   // Wallet aus nicht mehr. Jedes weitere Trennen kehrt dann ohne Wirkung
-  // zurueck, bis die App neu startet. Darum entscheidet der SignClient: Fuehrt
+  // zurueck, bis eine neue Verbindung den alten Eintrag ersetzt oder die App
+  // neu startet. Vom Ablauf einer Sitzung erfaehrt es nie. Darum entscheidet der SignClient: Fuehrt
   // er die Sitzung nicht mehr, ist die Wallet getrennt. Ohne Provider ebenso --
   // ueber eine solche Verbindung geht keine Anfrage mehr.
   const beendet = !provider || (!!topic && !!client?.session?.get && !sitzung());
@@ -425,7 +433,7 @@ export function useWalletConnect() {
   // App, waehrend die Wallet offen ist, weiss sie es nach dem Neustart noch.
   const einrichten = async (chainId: number) => {
     const t = liveRef.current.topic;
-    if (t && !ketten().includes(chainCaip(chainId)) && (await verbindungsStand(t)) !== 'traegtNicht') {
+    if (t && !ketten().includes(chainCaip(chainId)) && !traegtNicht(await verbindungsStand(t))) {
       await standMerken(t, 'gefragt');
     }
     return aequitasNetzEinrichten({
@@ -437,7 +445,10 @@ export function useWalletConnect() {
   };
 
   // Wallet hat Aequitas freigegeben, steht aber auf einem anderen Netz und
-  // lehnt ab (aeltere MetaMask): einmal ausdruecklich umschalten.
+  // lehnt ab (aeltere MetaMask): einmal ausdruecklich umschalten. Kennt sie das
+  // Netz nicht (dort geloescht, oder nur beim Verbinden mit genannt), einmal
+  // anlegen lassen; lehnt nicht der Mensch ab und geht es trotzdem nicht, muss
+  // es von Hand hinein (NeuVerbinden mit netzFehlt).
   const umschalten = async (chainId: number) => {
     const ziel = chainCaip(chainId);
     const alle = ketten();
@@ -451,6 +462,14 @@ export function useWalletConnect() {
       } catch (e) {
         if (istAbgelehnt(e) || (e as any)?.message === WALLET_ANTWORTET_NICHT) throw e;
         if (istRechtKaputt(e)) throw new NeuVerbinden(e, true);
+        if (istUnbekannteKette(e)) {
+          try {
+            return await walletAufAequitasSchalten(senden, wege, kettenAngabenFuer(chainId));
+          } catch (f) {
+            if (istAbgelehnt(f) || (f as any)?.message === WALLET_ANTWORTET_NICHT) throw f;
+            throw f instanceof NeuVerbinden ? new NeuVerbinden({ message: f.grund, code: f.code }, true) : new NeuVerbinden(e, true, true);
+          }
+        }
         letzter = e;
       }
     }
@@ -477,7 +496,7 @@ export function useWalletConnect() {
   const signer: AequitasSigner | null =
     isConnected && address && rawRequest
       ? mitMeldungNeuVerbinden(walletConnectSigner(address, rawRequest, ketten, einrichten, umschalten), (e) => {
-          if (e.traegtNicht && topic && topic === liveRef.current.topic) void standMerken(topic, 'traegtNicht');
+          if (e.traegtNicht && topic && topic === liveRef.current.topic) void standMerken(topic, e.netzFehlt ? 'netzFehlt' : 'traegtNicht');
         })
       : null;
 
@@ -508,7 +527,8 @@ export function useWalletConnect() {
     if (!liveRef.current.provider) throw new Error('No active WalletConnect provider');
     const chainId = await signierChainId();
     const t = liveRef.current.topic;
-    if (t && (await verbindungsStand(t)) === 'traegtNicht') throw new NeuVerbinden();
+    const stand = t ? await verbindungsStand(t) : null;
+    if (traegtNicht(stand)) throw new NeuVerbinden(undefined, true, stand === 'netzFehlt');
     await einrichten(chainId);
     if (t && (await verbindungsStand(t)) === 'gefragt' && istMetaMask(sitzung())) {
       const wallet = walletKennung(sitzung());
@@ -531,7 +551,7 @@ export function useWalletConnect() {
     const caip = chainCaip(await signierChainId());
     if (!(await warteBis(() => ketten().includes(caip), 5_000)) || t !== liveRef.current.topic) return false;
     const stand = await verbindungsStand(t);
-    return stand !== 'traegtNicht' && !(stand === 'gefragt' && istMetaMask(sitzung()));
+    return !traegtNicht(stand) && !(stand === 'gefragt' && istMetaMask(sitzung()));
   };
 
   // Immer die Auswahl der Wallets. Ohne Vorgabe zeigte AppKit das alte Konto,

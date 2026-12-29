@@ -194,6 +194,11 @@ const de: Translations = {
     reconnectDesc: 'Deine Wallet kennt das Aequitas-Netz jetzt, aber diese Verbindung kann es noch nicht nutzen. Verbinde sie einmal neu und wähle wieder dieselbe Wallet.',
     reconnectBtn: 'NEU VERBINDEN',
     withoutWallet: 'Es geht auch ohne fremde Wallet: Tippe auf „TRENNEN“ und erstelle auf dem Startbildschirm eine neue Wallet in dieser App. Guthaben und Registrierung deiner bisherigen Wallet bleiben bei ihr.',
+    missingTitle: 'DAS NETZ FEHLT IN DEINER WALLET',
+    missingDesc: 'Deine Wallet kennt das Aequitas-Netz nicht, obwohl die Verbindung es nennt. Trage es in der Wallet mit den Angaben unten ein und tippe dann auf „NEU VERBINDEN“.',
+    manualHint: 'Netz von Hand eintragen: In den Netzwerk-Einstellungen deiner Wallet ein eigenes Netzwerk hinzufügen. Tippe auf eine Angabe, um sie zu kopieren.',
+    manualName: 'Netzwerkname',
+    manualSymbol: 'Währungssymbol',
   },
   trade: {
     heroTitle: '🔄 AEQ ↔ tUSD tauschen',

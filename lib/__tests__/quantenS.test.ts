@@ -511,6 +511,7 @@ describe('N1 der Nachpruefung von #226: Meldung eines gefangenen Fehlers', () =>
       "lib/signer.ts|if (istAbgelehnt(e) || (e as any)?.message === WALLET_ANTWORTET_NICHT) throw e;",
       "lib/ueberweisung.ts|const text = [roh?.shortMessage, roh?.message, JSON.stringify(roh?.info ?? '')]",
       "lib/walletconnect.ts|if (istAbgelehnt(e) || (e as any)?.message === WALLET_ANTWORTET_NICHT) throw e;",
+      "lib/walletconnect.ts|if (istAbgelehnt(f) || (f as any)?.message === WALLET_ANTWORTET_NICHT) throw f;",
       // Der Grund des Knotens (apiPost gibt seine Antwort ungeprueft weiter) geht
       // als neuer Fehler weiter; die Seite zeigt ihn mit fehlerMeldung.
       "app/(tabs)/identity.tsx|if (!result.success) throw new Error(result.message || t('identity.registrationFailed'));",

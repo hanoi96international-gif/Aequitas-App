@@ -19,6 +19,9 @@ export const DOMAENE_FALSCHE_KETTE = 'EIP-712-Domaene muss die Chain-ID tragen, 
 export const NETZ_NICHT_FREIGEGEBEN =
   'Deine Wallet kennt das Aequitas-Netz jetzt, hat es aber noch nicht für diese Verbindung freigegeben. Bitte die Wallet neu verbinden.';
 
+export const NETZ_UNBEKANNT =
+  'Diese Verbindung nennt das Aequitas-Netz, deine Wallet kennt es aber nicht. Bitte das Netz in der Wallet eintragen und dann neu verbinden.';
+
 /**
  * Diese Verbindung traegt das Aequitas-Netz nicht, und ein neuer Versuch ueber
  * dieselbe Verbindung aendert daran nichts. Hilft: trennen und neu verbinden.
@@ -26,15 +29,20 @@ export const NETZ_NICHT_FREIGEGEBEN =
  * Konto zusammen frei. `code` und `grund` sind Code und Meldung der Wallet,
  * wenn sie welche nannte. `traegtNicht`: Die Wallet hat eine Anfrage ueber die
  * freigegebene Kette abgewiesen; das gilt, solange diese Verbindung besteht
- * (sonst fehlte nur die Freigabe, und die kann noch kommen).
+ * (sonst fehlte nur die Freigabe, und die kann noch kommen). `netzFehlt`: Die
+ * Verbindung nennt die Kette, die Wallet kennt sie aber nicht; vor dem neuen
+ * Verbinden muss das Netz in die Wallet.
  */
 export class NeuVerbinden extends Error {
   readonly code: unknown;
   readonly grund: string;
   readonly traegtNicht: boolean;
-  constructor(ursache?: unknown, traegtNicht = false) {
+  readonly netzFehlt: boolean;
+  constructor(ursache?: unknown, traegtNicht = false, netzFehlt = false) {
     const grund = ursache === undefined ? '' : walletMeldung(ursache);
-    super(grund ? `${NETZ_NICHT_FREIGEGEBEN} (Wallet: ${grund})` : NETZ_NICHT_FREIGEGEBEN);
+    const text = netzFehlt ? NETZ_UNBEKANNT : NETZ_NICHT_FREIGEGEBEN;
+    super(grund ? `${text} (Wallet: ${grund})` : text);
+    this.netzFehlt = netzFehlt;
     this.name = 'NeuVerbinden';
     this.grund = grund;
     this.traegtNicht = traegtNicht;
@@ -352,8 +360,8 @@ export function walletConnectSigner(
   // nachgeholfen.
   walletWechseln?: (chainId: number) => Promise<unknown>,
   // Schaltet eine Wallet, die das Netz schon freigegeben hat, aber auf
-  // einem anderen steht, dorthin um (wallet_switchEthereumChain). Ohne
-  // Angabe: walletWechseln.
+  // einem anderen steht, dorthin um (wallet_switchEthereumChain); kennt sie es
+  // nicht, laesst es das Netz anlegen. Ohne Angabe: walletWechseln.
   walletUmschalten?: (chainId: number) => Promise<void>,
   chainIdLesen: ChainIdLesen = chainIdLive,
 ): AequitasSigner {
@@ -370,6 +378,15 @@ export function walletConnectSigner(
       throw istKontoNichtFreigegeben(e) || istRechtKaputt(e) ? new NeuVerbinden(e, true) : e;
     }
   };
+  // Letzter Versuch: Kennt die Wallet die freigegebene Kette nicht, hilft kein
+  // weiterer ueber diese Verbindung.
+  const zuletzt = async (args: { method: string; params: unknown[] }, weg?: string) => {
+    try {
+      return await anfragen(args, weg);
+    } catch (e) {
+      throw !(e instanceof NeuVerbinden) && istUnbekannteKette(e) ? new NeuVerbinden(e, true, true) : e;
+    }
+  };
   const aufAequitas = async (args: { method: string; params: unknown[] }, cid: number) => {
     const weg = chainCaip(cid);
     if (!freigegebeneKetten().includes(weg)) {
@@ -380,18 +397,19 @@ export function walletConnectSigner(
       // Fail-closed.
       if (walletWechseln) await walletWechseln(cid);
       if (!freigegebeneKetten().includes(weg)) throw new NeuVerbinden();
-      return anfragen(args, weg);
+      return zuletzt(args, weg);
     }
     try {
-      return await anfragen(args, weg);
+      return await (umschalten ? anfragen : zuletzt)(args, weg);
     } catch (e) {
       // Vorfall 01.10.2026 (MetaMask Mobile): "Invalid chainId". Die Kette
       // ist fuer die Sitzung freigegeben, aber in MetaMask ist ein anderes
       // Netz ausgewaehlt; MetaMask lehnt dann jede Anfrage fuer Aequitas ab.
-      // Einmal wechseln, einmal wiederholen -- nicht mehr.
-      if (!umschalten || !istFalscheKette(e)) throw e;
+      // Ebenso, wenn die Wallet das Netz nicht (mehr) kennt, obwohl die Sitzung
+      // es nennt. Einmal wechseln, einmal wiederholen -- nicht mehr.
+      if (!umschalten || e instanceof NeuVerbinden || !(istFalscheKette(e) || istUnbekannteKette(e))) throw e;
       await umschalten(cid);
-      return anfragen(args, weg);
+      return zuletzt(args, weg);
     }
   };
   return {
@@ -415,7 +433,7 @@ export function walletConnectSigner(
     signMessage: (message: string) => {
       const isHex = /^0x[0-9a-fA-F]+$/.test(message);
       const hexMessage = isHex ? message : ethers.hexlify(ethers.toUtf8Bytes(message));
-      return anfragen({ method: 'personal_sign', params: [hexMessage, address] });
+      return zuletzt({ method: 'personal_sign', params: [hexMessage, address] });
     },
     // getPayload fuegt EIP712Domain hinzu und schreibt bigints als
     // Dezimaltext -- genau das JSON, das eth_signTypedData_v4 erwartet.
