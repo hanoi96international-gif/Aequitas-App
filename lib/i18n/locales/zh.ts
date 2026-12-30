@@ -194,6 +194,11 @@ const zh: Translations = {
     reconnectDesc: '你的钱包现在已认识 Aequitas 网络，但当前连接还不能使用它。请重新连接一次，并选择同一个钱包。',
     reconnectBtn: '重新连接',
     withoutWallet: '不用外部钱包也可以：点击“断开连接”，然后在开始界面用本应用创建新钱包。你现有钱包的余额和注册仍保留在该钱包中。',
+    missingTitle: '你的钱包中缺少该网络',
+    missingDesc: '连接中列出了 Aequitas 网络，但你的钱包不认识它。请用下面的信息在钱包中添加该网络，然后点按“重新连接”。',
+    manualHint: '手动添加网络：在钱包的网络设置中添加自定义网络。点按任一信息即可复制。',
+    manualName: '网络名称',
+    manualSymbol: '货币符号',
   },
   trade: {
     heroTitle: '🔄 兑换 AEQ ↔ tUSD',

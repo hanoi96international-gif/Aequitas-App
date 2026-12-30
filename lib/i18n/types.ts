@@ -211,6 +211,13 @@ export interface Translations {
     reconnectBtn: string;
     /** Ausweg ohne fremde Wallet; nennt den Knopf wallet.disconnect. */
     withoutWallet: string;
+    /** Die Verbindung nennt das Netz, die Wallet kennt es nicht; nennt den Knopf reconnectBtn. */
+    missingTitle: string;
+    missingDesc: string;
+    /** Angaben zum Eintragen von Hand; Tippen kopiert. */
+    manualHint: string;
+    manualName: string;
+    manualSymbol: string;
   };
   trade: {
     heroTitle: string;

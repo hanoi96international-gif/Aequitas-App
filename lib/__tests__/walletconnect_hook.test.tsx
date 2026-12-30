@@ -157,3 +157,13 @@ describe('useWalletConnect beim Chain-ID-Wechsel (1926 -> 19260930)', () => {
     unmount();
   });
 });
+
+it('kennt die Wallet das Netz nicht, ist die Verbindung bis zum neuen Verbinden nicht nutzbar', async () => {
+  mockSzenario = falscherSignClient(['eip155:1', 'eip155:1926']);
+  const { ref, unmount } = rendere();
+  expect(await ref.wc!.netzNutzbar()).toBe(true);
+  mockSzenario.client.request.mockRejectedValue(Object.assign(new Error('Unrecognized chain ID "0x786"'), { code: 4902 }));
+  await expect(ref.wc!.signer!.signMessage('Hallo')).rejects.toMatchObject({ netzFehlt: true });
+  expect(await ref.wc!.netzNutzbar()).toBe(false);
+  unmount();
+});

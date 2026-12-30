@@ -194,6 +194,11 @@ const es: Translations = {
     reconnectDesc: 'Tu wallet ya conoce la red Aequitas, pero esta conexión todavía no puede usarla. Vuelve a conectar una vez y elige la misma wallet.',
     reconnectBtn: 'VOLVER A CONECTAR',
     withoutWallet: 'También funciona sin una wallet externa: toca «DESCONECTAR» y crea una wallet nueva en esta aplicación desde la pantalla de inicio. El saldo y el registro de tu wallet actual se quedan en ella.',
+    missingTitle: 'A TU WALLET LE FALTA LA RED',
+    missingDesc: 'Tu wallet no conoce la red Aequitas, aunque la conexión la incluye. Añádela en la wallet con los datos de abajo y luego toca «VOLVER A CONECTAR».',
+    manualHint: 'Añadir la red a mano: agrega una red personalizada en los ajustes de red de tu wallet. Toca un dato para copiarlo.',
+    manualName: 'Nombre de la red',
+    manualSymbol: 'Símbolo de moneda',
   },
   trade: {
     heroTitle: '🔄 Cambiar AEQ ↔ tUSD',

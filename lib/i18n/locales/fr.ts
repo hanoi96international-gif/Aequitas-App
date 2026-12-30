@@ -194,6 +194,11 @@ const fr: Translations = {
     reconnectDesc: 'Votre wallet connaît maintenant le réseau Aequitas, mais cette connexion ne peut pas encore l’utiliser. Reconnectez-vous une fois et choisissez le même wallet.',
     reconnectBtn: 'SE RECONNECTER',
     withoutWallet: 'Un wallet externe n’est pas nécessaire : touchez « DÉCONNECTER » et créez un nouveau wallet dans cette application depuis l’écran d’accueil. Le solde et l’enregistrement de votre wallet actuel restent dans celui-ci.',
+    missingTitle: 'LE RÉSEAU MANQUE DANS VOTRE WALLET',
+    missingDesc: 'Votre wallet ne connaît pas le réseau Aequitas, alors que la connexion le mentionne. Ajoutez-le dans le wallet avec les données ci-dessous, puis touchez « SE RECONNECTER ».',
+    manualHint: 'Ajouter le réseau à la main : ajoutez un réseau personnalisé dans les réglages réseau de votre wallet. Touchez une donnée pour la copier.',
+    manualName: 'Nom du réseau',
+    manualSymbol: 'Symbole de la devise',
   },
   trade: {
     heroTitle: '🔄 Échanger AEQ ↔ tUSD',

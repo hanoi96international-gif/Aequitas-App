@@ -1,10 +1,13 @@
 import React, { useEffect, useState } from 'react';
-import { ActivityIndicator, Keyboard, Modal, Platform, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { ActivityIndicator, AppState, Keyboard, Modal, Platform, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import * as Clipboard from 'expo-clipboard';
 import { FullWindowOverlay } from 'react-native-screens';
 import { LinearGradient } from 'expo-linear-gradient';
 import { useWallet } from '@/contexts/WalletContext';
 import { useLanguage } from '@/contexts/LanguageContext';
 import { theme } from '@/constants/aequitas-theme';
+import { kettenAngabenFuer } from '@/lib/kette';
+import { signierChainId } from '@/lib/ketteLive';
 
 // FIX (2026-07-12, "feels frozen" pass): ensureNetwork can legitimately take
 // close to its full 60s timeout (WalletConnect round-trip to an external
@@ -32,6 +35,73 @@ function Huelle({ zurueck, children }: { zurueck: () => void; children: React.Re
   return <Modal visible transparent animationType="fade" statusBarTranslucent onRequestClose={zurueck}>{children}</Modal>;
 }
 
+const NETZ_PAUSE_MS = 10_000;
+const NETZ_VERSUCHE = 30;
+
+/**
+ * Die Angaben des Netzes zum Eintragen von Hand, fuer Wallets, die es auf
+ * Anfrage nicht anlegen: dieselben, die sonst wallet_addEthereumChain traegt,
+ * mit der Chain-ID, die der Knoten jetzt meldet. Bestaetigt er keine, stehen hier
+ * keine Angaben, nur dass die Verbindung fehlt; gefragt wird dann alle 10 s und
+ * bei der Rueckkehr in die App wieder, hoechstens 30-mal. Tippen kopiert.
+ */
+function NetzVonHand() {
+  const { t } = useLanguage();
+  const [netz, setNetz] = useState<ReturnType<typeof kettenAngabenFuer> | null>(null);
+  const [kopiert, setKopiert] = useState<string | null>(null);
+  const [offline, setOffline] = useState(false);
+  useEffect(() => {
+    let ende = false;
+    let laeuft = false;
+    let rest = NETZ_VERSUCHE;
+    let uhr: ReturnType<typeof setTimeout> | undefined;
+    const fragen = async () => {
+      if (ende || laeuft || rest <= 0) return;
+      rest--;
+      laeuft = true;
+      clearTimeout(uhr);
+      try {
+        const angaben = kettenAngabenFuer(await signierChainId());
+        if (!ende) setNetz(angaben);
+        ende = true;
+      } catch {
+        if (ende) return;
+        setOffline(true);
+        uhr = setTimeout(fragen, NETZ_PAUSE_MS);
+      } finally {
+        laeuft = false;
+      }
+    };
+    void fragen();
+    const sub = AppState.addEventListener('change', (st) => { if (st === 'active') void fragen(); });
+    return () => { ende = true; clearTimeout(uhr); sub.remove(); };
+  }, []);
+  if (!netz) return offline ? <Text testID="netz-offline" style={[S.datenHinweis, S.daten]}>{t('wallet.err_netz')}</Text> : null;
+  const zeilen: [string, string][] = [
+    [t('network.manualName'), netz.chainName],
+    ['RPC URL', netz.rpcUrls[0]],
+    ['Chain ID', String(parseInt(netz.chainId, 16))],
+    [t('network.manualSymbol'), netz.nativeCurrency.symbol],
+    ['Block Explorer URL', netz.blockExplorerUrls[0]],
+  ];
+  return (
+    <View testID="netz-daten" style={S.daten}>
+      <Text style={S.datenHinweis}>{t('network.manualHint')}</Text>
+      {zeilen.map(([name, wert]) => (
+        <TouchableOpacity
+          key={name}
+          accessibilityRole="button"
+          accessibilityLabel={`${name}: ${wert}`}
+          onPress={() => { void Clipboard.setStringAsync(wert).then(() => setKopiert(name), () => {}); }}
+          style={S.datenZeile}>
+          <Text style={S.datenName}>{kopiert === name ? `${name} · ${t('common.copied')}` : name}</Text>
+          <Text style={S.datenWert}>{wert}</Text>
+        </TouchableOpacity>
+      ))}
+    </View>
+  );
+}
+
 /**
  * Shown whenever a WalletConnect session is live but the connected wallet
  * hasn't confirmed the Aequitas chain yet. See aequitasNetzEinrichten
@@ -41,7 +111,7 @@ function Huelle({ zurueck, children }: { zurueck: () => void; children: React.Re
  * user's side that looks exactly like "got redirected to the wallet, then
  * nothing happened," looping forever. This overlay drives the real
  * switch/add-chain flow itself and always shows one clear state (working,
- * failed with a retry, or "reconnect" when only a new connection helps)
+ * failed with a retry, or "reconnect"/"missing" when only a new connection helps)
  * instead of AppKit's confusing repeated screen.
  */
 export default function NetworkSetupOverlay() {
@@ -67,7 +137,8 @@ export default function NetworkSetupOverlay() {
   if (!visible) return null;
 
   const isError = networkStatus === 'error';
-  const nurNeu = networkStatus === 'reconnect';
+  const fehlt = networkStatus === 'missing';
+  const nurNeu = fehlt || networkStatus === 'reconnect';
 
   // Waehrend des Trennens sind alle Knoepfe und die Zurueck-Taste gesperrt.
   const beimTrennen = async (was: () => Promise<void>) => {
@@ -95,9 +166,10 @@ export default function NetworkSetupOverlay() {
           <ScrollView style={S.rollen} contentContainerStyle={S.rollenInhalt} alwaysBounceVertical={false}>
             {isError || nurNeu ? (
               <>
-                <Text style={S.title}>{t(nurNeu ? 'network.reconnectTitle' : 'network.errorTitle')}</Text>
-                {nurNeu ? <Text style={S.desc}>{t('network.reconnectDesc')}</Text> : null}
+                <Text style={S.title}>{t(fehlt ? 'network.missingTitle' : nurNeu ? 'network.reconnectTitle' : 'network.errorTitle')}</Text>
+                {nurNeu ? <Text style={S.desc}>{t(fehlt ? 'network.missingDesc' : 'network.reconnectDesc')}</Text> : null}
                 {networkError ? <Text style={nurNeu ? S.slowDesc : S.desc}>{networkError}</Text> : null}
+                {isError || fehlt ? <NetzVonHand /> : null}
                 <TouchableOpacity
                   testID="netz-haupt"
                   accessibilityRole="button"
@@ -161,6 +233,11 @@ const S = StyleSheet.create({
   title: { color: theme.text, fontSize: 15, fontWeight: '700', letterSpacing: 1, textAlign: 'center', marginTop: 14 },
   desc: { color: theme.muted, fontSize: 13, lineHeight: 19, textAlign: 'center', marginTop: 8, marginBottom: 18 },
   slowDesc: { color: theme.muted, fontSize: 11.5, lineHeight: 17, textAlign: 'center', marginTop: -10, marginBottom: 18, opacity: 0.8 },
+  daten: { width: '100%', marginBottom: 18 },
+  datenHinweis: { color: theme.muted, fontSize: 11.5, lineHeight: 17, marginBottom: 6 },
+  datenZeile: { paddingVertical: 7, borderTopWidth: 1, borderColor: theme.border },
+  datenName: { color: theme.muted, fontSize: 10.5 },
+  datenWert: { color: theme.text, fontSize: 13, marginTop: 2 },
   btnPrimary: { borderRadius: theme.radiusPill, paddingVertical: 15, alignItems: 'center', width: '100%' },
   btnPrimaryText: { color: '#fff', fontWeight: '700', fontSize: 14, letterSpacing: 0.8 },
   btnSecond: { marginTop: 12, borderRadius: theme.radiusPill, borderWidth: 1, borderColor: theme.border, paddingVertical: 13, alignItems: 'center', width: '100%' },

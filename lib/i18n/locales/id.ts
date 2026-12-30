@@ -194,6 +194,11 @@ const id: Translations = {
     reconnectDesc: 'Wallet Anda sekarang mengenal jaringan Aequitas, tetapi koneksi ini belum dapat memakainya. Hubungkan ulang sekali dan pilih wallet yang sama.',
     reconnectBtn: 'HUBUNGKAN ULANG',
     withoutWallet: 'Bisa juga tanpa wallet eksternal: ketuk “PUTUSKAN” lalu buat wallet baru di aplikasi ini dari layar awal. Saldo dan pendaftaran wallet Anda yang sekarang tetap berada di wallet itu.',
+    missingTitle: 'JARINGAN BELUM ADA DI WALLET ANDA',
+    missingDesc: 'Wallet Anda tidak mengenal jaringan Aequitas, padahal koneksi ini mencantumkannya. Tambahkan di wallet dengan data di bawah, lalu ketuk “HUBUNGKAN ULANG”.',
+    manualHint: 'Tambahkan jaringan secara manual: tambahkan jaringan khusus di pengaturan jaringan wallet Anda. Ketuk data untuk menyalinnya.',
+    manualName: 'Nama jaringan',
+    manualSymbol: 'Simbol mata uang',
   },
   trade: {
     heroTitle: '🔄 Tukar AEQ ↔ tUSD',
