@@ -9,7 +9,7 @@ jest.mock('../ketteLive', () => ({
 }));
 
 import { SendenUnklar, sendeFehlerText } from '../ueberweisung';
-import { DOMAENE_FALSCHE_KETTE, NETZ_NICHT_FREIGEGEBEN, NETZ_UNBEKANNT, adresseEinheitlich, sitzungsKetten, withTimeout, walletConnectSigner } from '../signer';
+import { DOMAENE_FALSCHE_KETTE, NETZ_NICHT_FREIGEGEBEN, NETZ_UNBEKANNT, adresseEinheitlich, istUnbekannteKette, sitzungsKetten, withTimeout, walletConnectSigner } from '../signer';
 
 const AEQUITAS_CAIP = 'eip155:1926';
 beforeEach(() => { mockCid = 1926; });
@@ -636,6 +636,26 @@ describe('walletConnectSigner: Die Wallet kennt die freigegebene Kette nicht', (
     await expect(signer.signMessage('hallo')).rejects.toMatchObject({ name: 'NeuVerbinden', netzFehlt: false });
     expect(umschalten).not.toHaveBeenCalled();
     expect(request).toHaveBeenCalledTimes(2);
+  });
+
+  // Die Zahl 4902 steht auch in Hashes, Nonces und Blocknummern. Dort sagt sie
+  // nicht, dass die Kette fehlt: Die Ueberweisung kann draussen sein.
+  it.each([
+    'timeout waiting for receipt of 0x7c1b4902d5e0a93f7c1b88d5e0a93f7c1b88d5e0a93f7c1b88d5e0a93f7c1b88',
+    'nonce too low: next nonce 4902, tx nonce 4901',
+    'no receipt after block 4902',
+    'transaction has not been added to a block yet',
+  ])('keine Aussage ueber die Kette: unklar, nie ein zweites Mal gesendet (%s)', async (text) => {
+    const request = jest.fn().mockRejectedValue(new Error(text));
+    const umschalten = jest.fn(async () => {});
+    const signer = walletConnectSigner('0xABC', request, MIT_AEQUITAS, undefined, umschalten);
+    await expect(signer.sendTransaction({ to: '0xDEF', value: 1n })).rejects.toBeInstanceOf(SendenUnklar);
+    expect(request).toHaveBeenCalledTimes(1);
+    expect(umschalten).not.toHaveBeenCalled();
+  });
+
+  it.each(['{"code":4902,"message":"x"}', 'Error code 4902', 'RPC error (code: 4902)', 'Chain 0x786 has not been added to this wallet'])('nur im Text gesagt zaehlt weiter: %s', (text) => {
+    expect(istUnbekannteKette(new Error(text))).toBe(true);
   });
 
   it('ein unklarer Fehler beim Senden wird nie wiederholt, auch wenn er zuerst nach einer unbekannten Kette kommt', async () => {

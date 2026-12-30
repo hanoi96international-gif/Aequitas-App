@@ -139,11 +139,17 @@ export function istFalscheKette(e: unknown): boolean {
 export const NETZ_FEHLT_IN_WALLET =
   'Deine Wallet hat das Aequitas-Netz nicht angelegt. Bitte „Erneut versuchen“ tippen und in der Wallet „Netzwerk hinzufügen“ bestätigen.';
 
-/** Kennt die Wallet die Kette nicht? (EIP-3326: 4902) */
+/**
+ * Kennt die Wallet die Kette nicht? (EIP-3326: 4902) Daran haengt, ob eine
+ * Ueberweisung als nicht gesendet gilt und noch einmal zur Wallet geht. Die Zahl
+ * zaehlt im Text darum nur als Fehlercode, nicht in einem Hash oder einer Nonce,
+ * und „not been added“ nur fuer eine Kette, nicht fuer eine Transaktion.
+ */
 export function istUnbekannteKette(e: unknown): boolean {
   const code = (e as any)?.code ?? (e as any)?.data?.originalError?.code;
   const text = String((e as any)?.message ?? e ?? '');
-  return code === 4902 || /unrecognized chain|unknown chain|not been added|try adding the chain|4902/i.test(text);
+  return code === 4902
+    || /unrecognized chain|unknown chain|\b(chain|network)\b[^.]{0,80}not been added|try adding the chain|\bcode\W{0,4}4902\b/i.test(text);
 }
 
 type Senden = (method: string, params: unknown[], weg: string) => Promise<unknown>;
