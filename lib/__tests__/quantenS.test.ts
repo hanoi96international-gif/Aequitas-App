@@ -509,6 +509,7 @@ describe('N1 der Nachpruefung von #226: Meldung eines gefangenen Fehlers', () =>
       "lib/quantenSZahlung.ts|if (e instanceof Error && e.message === SCHLUESSEL_WEG) neu = e;",
       ...Array(6).fill("lib/signer.ts|const text = String((e as any)?.message ?? e ?? '');"),
       "lib/signer.ts|if (istAbgelehnt(e) || (e as any)?.message === WALLET_ANTWORTET_NICHT) throw e;",
+      "lib/signer.ts|return hatCode4902(e) || KETTE_FEHLT.test(String((e as any)?.message ?? e ?? ''));",
       "lib/ueberweisung.ts|const text = [roh?.shortMessage, roh?.message, JSON.stringify(roh?.info ?? '')]",
       "lib/walletconnect.ts|if (istAbgelehnt(e) || (e as any)?.message === WALLET_ANTWORTET_NICHT) throw e;",
       "lib/walletconnect.ts|if (istAbgelehnt(f) || (f as any)?.message === WALLET_ANTWORTET_NICHT || (f instanceof NetzNichtAngelegt && f.voruebergehend)) throw f;",

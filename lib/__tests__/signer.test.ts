@@ -651,6 +651,11 @@ describe('walletConnectSigner: Die Wallet kennt die freigegebene Kette nicht', (
     ['transaction 0xabc broadcast on chain 1926, not been added to a block after 60s', -32000],
     ['The network returned an error and the transaction has not been added', -32603],
     'transaction sent, unknown chain state',
+    ['transaction broadcast, unrecognized chain state', -32603],
+    ['Transaction sent: unknown chain state', -32603],
+    ['Unknown chain state after broadcast', -32603],
+    'Transaction pending. Chain 0x786 has not been added yet',
+    'transaction sent, receipt code 4902',
     // Getrennt: Ob vorher gesendet wurde, ist offen, was immer dabeisteht.
     ['disconnected from network, transaction has not been added to a block', 4900],
     ['Unrecognized chain ID "0x786"', 4900],
@@ -666,9 +671,26 @@ describe('walletConnectSigner: Die Wallet kennt die freigegebene Kette nicht', (
 
   it.each([
     '{"code":4902,"message":"x"}', 'Error code 4902', 'RPC error (code: 4902)', 'Chain 0x786 has not been added to this wallet',
-    'MetaMask - RPC Error: Chain ID "0x786" has not been added', 'Network has not been added', 'Unknown chain 0x786', '{"message":"unknown chain"}',
-  ])('nur im Text gesagt zaehlt weiter: %s', (text) => {
+    'MetaMask - RPC Error: Chain ID "0x786" has not been added', 'This network has not been added to the wallet', 'Unknown chain 0x786', '{"message":"unknown chain"}',
+    'Unrecognized chain ID "0x786". Try adding the chain using wallet_addEthereumChain first.', 'Internal JSON-RPC error: unrecognized chain.',
+  ])('nur im Text gesagt zaehlt weiter, auch beim Senden: %s', async (text) => {
     expect(istUnbekannteKette(new Error(text))).toBe(true);
+    const request = jest.fn().mockRejectedValueOnce(new Error(text)).mockResolvedValue('0xhash');
+    await expect(walletConnectSigner('0xABC', request, MIT_AEQUITAS, undefined, jest.fn(async () => {})).sendTransaction({ to: '0xDEF', value: 1n })).resolves.toBe('0xhash');
+    expect(request).toHaveBeenCalledTimes(2);
+  });
+
+  it('eine Unterschrift bekommt die Hilfe auch bei ungewohntem Wortlaut; der Code zaehlt auch verschachtelt', () => {
+    expect(istUnbekannteKette(new Error('Request failed because the selected network has not been added'))).toBe(true);
+    expect(istUnbekannteKette({ code: -32603, message: 'x', data: { originalError: { code: 4902 } } })).toBe(true);
+  });
+
+  it('ein langer Text haelt die Pruefung nicht auf', async () => {
+    const beginn = Date.now();
+    for (const text of ['error '.repeat(50_000) + 'x', '('.repeat(300_000), 'chain '.repeat(50_000)]) {
+      await expect(walletConnectSigner('0xABC', jest.fn().mockRejectedValue(new Error(text)), MIT_AEQUITAS).sendTransaction({ to: '0xDEF', value: 1n })).rejects.toBeInstanceOf(SendenUnklar);
+    }
+    expect(Date.now() - beginn).toBeLessThan(5_000);
   });
 
   // Die Seite wartet 120 s und meldet dann einen unklaren Ausgang.

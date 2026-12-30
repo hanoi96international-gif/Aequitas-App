@@ -140,19 +140,35 @@ export const NETZ_FEHLT_IN_WALLET =
   'Deine Wallet hat das Aequitas-Netz nicht angelegt. Bitte „Erneut versuchen“ tippen und in der Wallet „Netzwerk hinzufügen“ bestätigen.';
 
 /**
- * Kennt die Wallet die Kette nicht? (EIP-3326: 4902) Daran haengt, ob eine
- * Ueberweisung als nicht gesendet gilt und noch einmal zur Wallet geht. Die Zahl
- * zaehlt im Text darum nur als Fehlercode, nicht in einem Hash oder einer Nonce.
- * „unknown chain“ und „not been added“ zaehlen nur, wenn der Satz (am Anfang oder
- * nach einem Doppelpunkt) von der Kette selbst handelt: „Transaction sent to
- * network but has not been added to a block“ meint die Transaktion.
+ * Klingt der Fehler danach, dass die Wallet die Kette nicht kennt (EIP-3326:
+ * 4902)? Weit gefasst, damit auch Wallets ohne den Code Hilfe bekommen. Ob eine
+ * Ueberweisung gesendet wurde, entscheidet ketteFehltSicher.
  */
-const KETTE_FEHLT =
-  /unrecognized chain|try adding the chain|\bcode\W{0,4}4902\b|(^|: ?)["'\s]*(unknown chain\b|(chain|network)( id)?\W{0,3}(0x[0-9a-f]{1,12}|\d{1,12})?\W{0,3}(has|have) not been added\b)/i;
 export function istUnbekannteKette(e: unknown): boolean {
-  const code = (e as any)?.code ?? (e as any)?.data?.originalError?.code;
   const text = String((e as any)?.message ?? e ?? '');
-  return code === 4902 || KETTE_FEHLT.test(text);
+  return hatCode4902(e)
+    || /unrecognized chain|unknown chain|\b(chain|network)\b[^.]{0,80}not been added|try adding the chain|\bcode\W{0,4}4902\b/i.test(text);
+}
+
+// Auch verschachtelt: -32603 aussen, 4902 im urspruenglichen Fehler.
+const hatCode4902 = (e: unknown): boolean => (e as any)?.code === 4902 || (e as any)?.data?.originalError?.code === 4902;
+
+/**
+ * Sagt der Fehler beim Senden sicher, dass die Wallet die Kette nicht kennt, also
+ * nichts gesendet hat? Nur dann gilt die Ueberweisung als nicht gesendet und geht
+ * noch einmal zur Wallet. Sicher ist der Code 4902 oder ein Text, der genau damit
+ * beginnt; davor darf nur stehen, wer meldet ("MetaMask - RPC Error: "). Ein Satz
+ * ueber die Transaktion, in dem Kette oder Netz vorkommen, ist es nicht.
+ */
+const KETTE_FEHLT = new RegExp(
+  String.raw`^(?:\W|\b(?:error|metamask|json|rpc|internal|message|provider|wallet)\b)*(?:` +
+  String.raw`code\W{0,4}4902\b` +
+  String.raw`|(?:unrecognized|unknown) chain(?: ?id\b|\W*(?:0x|\d|$)|[.,;"'])` +
+  String.raw`|(?:the |this )?(?:chain|network)(?: ?id)?\W{0,3}(?:0x[0-9a-f]{1,12}|\d{1,12})?\W{0,3}(?:has|have) not been added\b)`,
+  'i',
+);
+function ketteFehltSicher(e: unknown): boolean {
+  return hatCode4902(e) || KETTE_FEHLT.test(String((e as any)?.message ?? e ?? ''));
 }
 
 type Senden = (method: string, params: unknown[], weg: string) => Promise<unknown>;
@@ -207,6 +223,7 @@ export async function walletAufAequitasSchalten(
   fertig?: () => boolean,
 ): Promise<void> {
   let letzterFehler: unknown = null;
+  let voruebergehend = false;
   for (const weg of wege.slice(0, 8)) {
     let zeitUm = false;
     try {
@@ -232,13 +249,14 @@ export async function walletAufAequitasSchalten(
       if (istRechtKaputt(e)) throw new NeuVerbinden(e);
       // Falscher Leitweg oder Fehler der Wallet: naechster Leitweg.
       letzterFehler = e;
+      voruebergehend = voruebergehend || istVoruebergehend(e);
     }
   }
   const grund = letzterFehler ? walletMeldung(letzterFehler) : '';
-  throw new NetzNichtAngelegt(grund ? `${NETZ_FEHLT_IN_WALLET} (Wallet: ${grund})` : NETZ_FEHLT_IN_WALLET, istVoruebergehend(letzterFehler));
+  throw new NetzNichtAngelegt(grund ? `${NETZ_FEHLT_IN_WALLET} (Wallet: ${grund})` : NETZ_FEHLT_IN_WALLET, voruebergehend);
 }
 
-/** Die Wallet hat das Netz nicht angelegt. voruebergehend: Es ging nur gerade nicht. */
+/** Die Wallet hat das Netz nicht angelegt. voruebergehend: Ueber mindestens einen Leitweg ging es nur gerade nicht. */
 export class NetzNichtAngelegt extends Error {
   constructor(message: string, readonly voruebergehend: boolean) {
     super(message);
@@ -412,7 +430,7 @@ export function walletConnectSigner(
       return await (weg === undefined ? request(args) : request(args, weg));
     } catch (e) {
       const klar = args.method !== 'eth_sendTransaction' || walletLehntAb(e)
-        || (!istGetrennt(e) && (istFalscheKette(e) || istUnbekannteKette(e)));
+        || (!istGetrennt(e) && (istFalscheKette(e) || ketteFehltSicher(e)));
       if (!klar) throw new SendenUnklar(e);
       throw istKontoNichtFreigegeben(e) || istRechtKaputt(e) ? new NeuVerbinden(e, true) : e;
     }

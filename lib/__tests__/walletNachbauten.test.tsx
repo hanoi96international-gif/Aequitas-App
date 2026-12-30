@@ -867,6 +867,18 @@ describe('Die Verbindung nennt das Netz, die Wallet kennt es nicht', () => {
     await act(async () => { await expect(registriere()).resolves.toBe('0xsig'); });
   });
 
+  it.each([[0], [1]])('ging es nur ueber Weg %d gerade nicht, gilt das fuer das Ganze', async (welcher) => {
+    await starte(nennt);
+    let n = 0;
+    mockW.client.request.mockImplementation(async ({ request }: any) => {
+      if (request.method !== 'wallet_addEthereumChain') throw UNBEKANNT;
+      throw n++ === welcher ? fehler(-32002, 'already pending') : fehler(-32601, 'Method not supported');
+    });
+    await act(async () => { await expect(registriere()).rejects.toMatchObject({ voruebergehend: true }); });
+    expect(n).toBe(2);
+    expect(w.networkStatus).toBe('ready');
+  });
+
   it('antwortet sie auf das Anlegen nicht, ebenso', async () => {
     await starte({ ...nennt, addHaengt: true });
     await act(async () => {
@@ -962,14 +974,22 @@ describe('Die Angaben zum Eintragen von Hand', () => {
     expect(signierChainId.mock.calls).toHaveLength(vorher);
   });
 
-  it('gefragt wird hoechstens 30-mal', async () => {
-    mockCid = null;
-    await starte(abgelehnt);
+  it('gefragt wird hoechstens 30-mal, nach der Rueckkehr in die App von vorn', async () => {
+    await starte({ name: 'Andere Wallet', nenntUnbekanntes: true, mitKonto: true, addFehler: fehler(-32601, 'Method not supported') });
+    await act(async () => {
+      const p = registriere();
+      mockCid = null;
+      await expect(p).rejects.toMatchObject({ netzFehlt: true });
+    });
+    await warte(100);
     const vorher = signierChainId.mock.calls.length;
     for (let i = 0; i < 40; i++) await act(async () => { await jest.advanceTimersByTimeAsync(10_000); });
     const danach = signierChainId.mock.calls.length;
     expect(danach - vorher).toBeGreaterThan(20);
     expect(danach - vorher).toBeLessThan(30); // der erste Versuch kam schon in starte()
+    mockCid = 1926;
+    await zurueckInDieApp(100);
+    expect(zeilen()).toContain('Chain ID: 1926');
   });
 
   it('fehlen, wenn die Wallet das Netz kennt und nur neu verbunden werden muss', async () => {
