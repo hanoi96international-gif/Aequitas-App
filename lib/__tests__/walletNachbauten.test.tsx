@@ -33,6 +33,8 @@ type Art = {
   kenntNetz?: boolean;
   /** Fehler statt wallet_addEthereumChain. */
   addFehler?: Error;
+  /** Antwortet auf wallet_addEthereumChain nie. */
+  addHaengt?: boolean;
   /** Nach der Freigabe meldet AppKit das Konto selbst, in der Schreibweise der Wallet. */
   appKitKonto?: boolean;
   /** Nennt die Aequitas-Kette beim Verbinden, auch ohne das Netz zu kennen, und weist Anfragen darueber ab. */
@@ -134,6 +136,7 @@ function mockWelt(anfang: Art) {
         if (!sitzung.namespaces.eip155.chains.includes(chainId)) throw new Error('Missing or invalid. request() chainId');
         if (request.method === 'wallet_addEthereumChain') {
           if (art.addFehler) throw art.addFehler;
+          if (art.addHaengt) return new Promise(() => {});
           const kette = `eip155:${parseInt(request.params[0].chainId, 16)}`;
           const kannte = netze.has(kette);
           netze.add(kette);
@@ -846,6 +849,50 @@ describe('Die Verbindung nennt das Netz, die Wallet kennt es nicht', () => {
     expect(methoden()).toEqual(['eth_signTypedData_v4', 'wallet_switchEthereumChain', 'wallet_addEthereumChain']);
   });
 
+  // Ob die Wallet das Netz anlegen kann, sagt das nicht: nichts merken, der naechste Versuch fragt wieder.
+  it.each<[string, Error]>([
+    ['eine Anfrage steht dort noch offen', fehler(-32002, 'Request of type wallet_addEthereumChain already pending')],
+    ['die Anfrage ist abgelaufen', fehler(8000, 'Request expired. Please try again.')],
+    ['nur der Code -32002', fehler(-32002, 'busy')],
+    ['nur der Code 8000', fehler(8000, 'late')],
+    ['getrennt', fehler(4900, 'gone')],
+    ['die Verbindung ist weg', new Error('WebSocket connection closed abnormally')],
+  ])('geht das Anlegen nur gerade nicht (%s), bleibt die Verbindung brauchbar', async (_n, addFehler) => {
+    await starte({ ...nennt, addFehler });
+    await act(async () => { await expect(registriere()).rejects.toThrow(addFehler.message); });
+    expect(w.networkStatus).toBe('ready');
+    await neustart();
+    expect(w.networkStatus).toBe('ready');
+    mockW.netze.add(AEQ);
+    await act(async () => { await expect(registriere()).resolves.toBe('0xsig'); });
+  });
+
+  it('antwortet sie auf das Anlegen nicht, ebenso', async () => {
+    await starte({ ...nennt, addHaengt: true });
+    await act(async () => {
+      const ende = expect(registriere()).rejects.toThrow('antwortet nicht');
+      await jest.advanceTimersByTimeAsync(91_000);
+      await ende;
+    });
+    expect(w.networkStatus).toBe('ready');
+    expect(methoden().filter((m: string) => m === 'wallet_addEthereumChain')).toHaveLength(1);
+  });
+
+  const TOPIC = () => mockTopicNr.toString(16).padStart(64, '0');
+  it.each<[string, () => string, string]>([
+    ['der eigene Eintrag', () => JSON.stringify({ topic: TOPIC(), stand: 'netzFehlt' }), 'missing'],
+    ['eine andere Verbindung', () => JSON.stringify({ topic: 'f'.repeat(64), stand: 'netzFehlt' }), 'ready'],
+    ['ohne Verbindung', () => '{"stand":"netzFehlt"}', 'ready'],
+    ['ein unbekannter Stand', () => JSON.stringify({ topic: TOPIC(), stand: 'boese' }), 'ready'],
+    ['zu lang', () => JSON.stringify({ topic: TOPIC(), stand: 'netzFehlt', x: 'x'.repeat(300) }), 'ready'],
+    ['kein JSON', () => 'netzFehlt', 'ready'],
+  ])('gemerkter Eintrag nach dem Neustart: %s', async (_n, inhalt, stand) => {
+    await starte(nennt);
+    mockAblage.set(VERBINDUNG_SCHLUESSEL, inhalt());
+    await neustart();
+    expect(w.networkStatus).toBe(stand);
+  });
+
   it('auch eine einfache Unterschrift (personal_sign) meldet es', async () => {
     await starte(nennt);
     await act(async () => { await expect(w.signer!.signMessage('Hallo')).rejects.toMatchObject({ netzFehlt: true }); });
@@ -878,6 +925,51 @@ describe('Die Angaben zum Eintragen von Hand', () => {
     await starte(abgelehnt);
     expect(w.networkStatus).toBe('error');
     expect(daten()).toBeUndefined();
+    expect(texte()).toContain('wallet.err_netz');
+  });
+
+  const { signierChainId } = jest.requireMock('../ketteLive');
+  it.each<[string, () => Promise<void>]>([
+    ['bei der Rueckkehr in die App', () => zurueckInDieApp(100)],
+    ['nach 10 s', () => warte(10_000)],
+  ])('kommen nach, sobald der Knoten sie bestaetigt: %s', async (_n, spaeter) => {
+    mockCid = null;
+    await starte(abgelehnt);
+    mockCid = 1926;
+    await spaeter();
+    expect(zeilen()).toContain('Chain ID: 1926');
+    expect(texte()).not.toContain('wallet.err_netz');
+    const vorher = signierChainId.mock.calls.length;
+    await warte(30_000);
+    expect(signierChainId.mock.calls).toHaveLength(vorher);
+  });
+
+  it('ebenso im Fenster, das um das Eintragen bittet; danach fragt es nicht weiter', async () => {
+    await starte({ name: 'Andere Wallet', nenntUnbekanntes: true, mitKonto: true, addFehler: fehler(-32601, 'Method not supported') });
+    await act(async () => {
+      const p = registriere();
+      mockCid = null; // Ab hier bestaetigt der Knoten nichts mehr.
+      await expect(p).rejects.toMatchObject({ netzFehlt: true });
+    });
+    await warte(100);
+    expect(w.networkStatus).toBe('missing');
+    expect(texte()).toContain('wallet.err_netz');
+    mockCid = 1926;
+    await zurueckInDieApp(100);
+    expect(zeilen()).toContain('Chain ID: 1926');
+    const vorher = signierChainId.mock.calls.length;
+    await zurueckInDieApp(100);
+    expect(signierChainId.mock.calls).toHaveLength(vorher);
+  });
+
+  it('gefragt wird hoechstens 30-mal', async () => {
+    mockCid = null;
+    await starte(abgelehnt);
+    const vorher = signierChainId.mock.calls.length;
+    for (let i = 0; i < 40; i++) await act(async () => { await jest.advanceTimersByTimeAsync(10_000); });
+    const danach = signierChainId.mock.calls.length;
+    expect(danach - vorher).toBeGreaterThan(20);
+    expect(danach - vorher).toBeLessThan(30); // der erste Versuch kam schon in starte()
   });
 
   it('fehlen, wenn die Wallet das Netz kennt und nur neu verbunden werden muss', async () => {

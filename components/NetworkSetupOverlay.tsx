@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { ActivityIndicator, Keyboard, Modal, Platform, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { ActivityIndicator, AppState, Keyboard, Modal, Platform, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import * as Clipboard from 'expo-clipboard';
 import { FullWindowOverlay } from 'react-native-screens';
 import { LinearGradient } from 'expo-linear-gradient';
@@ -35,22 +35,48 @@ function Huelle({ zurueck, children }: { zurueck: () => void; children: React.Re
   return <Modal visible transparent animationType="fade" statusBarTranslucent onRequestClose={zurueck}>{children}</Modal>;
 }
 
+const NETZ_PAUSE_MS = 10_000;
+const NETZ_VERSUCHE = 30;
+
 /**
  * Die Angaben des Netzes zum Eintragen von Hand, fuer Wallets, die es auf
  * Anfrage nicht anlegen: dieselben, die sonst wallet_addEthereumChain traegt,
- * mit der Chain-ID, die der Knoten jetzt meldet. Bestaetigt er keine, steht hier
- * nichts. Tippen kopiert.
+ * mit der Chain-ID, die der Knoten jetzt meldet. Bestaetigt er keine, stehen hier
+ * keine Angaben, nur dass die Verbindung fehlt; gefragt wird dann alle 10 s und
+ * bei der Rueckkehr in die App wieder, hoechstens 30-mal. Tippen kopiert.
  */
 function NetzVonHand() {
   const { t } = useLanguage();
   const [netz, setNetz] = useState<ReturnType<typeof kettenAngabenFuer> | null>(null);
   const [kopiert, setKopiert] = useState<string | null>(null);
+  const [offline, setOffline] = useState(false);
   useEffect(() => {
-    let da = true;
-    signierChainId().then((id) => { if (da) setNetz(kettenAngabenFuer(id)); }, () => {});
-    return () => { da = false; };
+    let ende = false;
+    let laeuft = false;
+    let rest = NETZ_VERSUCHE;
+    let uhr: ReturnType<typeof setTimeout> | undefined;
+    const fragen = async () => {
+      if (ende || laeuft || rest <= 0) return;
+      rest--;
+      laeuft = true;
+      clearTimeout(uhr);
+      try {
+        const angaben = kettenAngabenFuer(await signierChainId());
+        if (!ende) setNetz(angaben);
+        ende = true;
+      } catch {
+        if (ende) return;
+        setOffline(true);
+        uhr = setTimeout(fragen, NETZ_PAUSE_MS);
+      } finally {
+        laeuft = false;
+      }
+    };
+    void fragen();
+    const sub = AppState.addEventListener('change', (st) => { if (st === 'active') void fragen(); });
+    return () => { ende = true; clearTimeout(uhr); sub.remove(); };
   }, []);
-  if (!netz) return null;
+  if (!netz) return offline ? <Text testID="netz-offline" style={[S.datenHinweis, S.daten]}>{t('wallet.err_netz')}</Text> : null;
   const zeilen: [string, string][] = [
     [t('network.manualName'), netz.chainName],
     ['RPC URL', netz.rpcUrls[0]],

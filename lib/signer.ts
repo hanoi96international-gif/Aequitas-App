@@ -3,7 +3,7 @@ import { caipAusHex, chainCaip, chainIdHex, domaeneTraegt } from './kette';
 import { signierChainId } from './ketteLive';
 import { WALLET_MELDUNG_MAX, fehlerMeldung } from './quantenS';
 import * as wallet from './wallet';
-import { SendenUnklar, walletLehntAb } from './ueberweisung';
+import { SendenUnklar, istGetrennt, walletLehntAb } from './ueberweisung';
 
 // Die Aequitas-Kette hat zwei CAIP-Kennungen: eip155:1926 bis zum Stichtag
 // des Chain-ID-Wechsels, eip155:19260930 ab ihm (lib/kette.ts). Ueber welche
@@ -142,14 +142,17 @@ export const NETZ_FEHLT_IN_WALLET =
 /**
  * Kennt die Wallet die Kette nicht? (EIP-3326: 4902) Daran haengt, ob eine
  * Ueberweisung als nicht gesendet gilt und noch einmal zur Wallet geht. Die Zahl
- * zaehlt im Text darum nur als Fehlercode, nicht in einem Hash oder einer Nonce,
- * und „not been added“ nur fuer eine Kette, nicht fuer eine Transaktion.
+ * zaehlt im Text darum nur als Fehlercode, nicht in einem Hash oder einer Nonce.
+ * „unknown chain“ und „not been added“ zaehlen nur, wenn der Satz (am Anfang oder
+ * nach einem Doppelpunkt) von der Kette selbst handelt: „Transaction sent to
+ * network but has not been added to a block“ meint die Transaktion.
  */
+const KETTE_FEHLT =
+  /unrecognized chain|try adding the chain|\bcode\W{0,4}4902\b|(^|: ?)["'\s]*(unknown chain\b|(chain|network)( id)?\W{0,3}(0x[0-9a-f]{1,12}|\d{1,12})?\W{0,3}(has|have) not been added\b)/i;
 export function istUnbekannteKette(e: unknown): boolean {
   const code = (e as any)?.code ?? (e as any)?.data?.originalError?.code;
   const text = String((e as any)?.message ?? e ?? '');
-  return code === 4902
-    || /unrecognized chain|unknown chain|\b(chain|network)\b[^.]{0,80}not been added|try adding the chain|\bcode\W{0,4}4902\b/i.test(text);
+  return code === 4902 || KETTE_FEHLT.test(text);
 }
 
 type Senden = (method: string, params: unknown[], weg: string) => Promise<unknown>;
@@ -232,8 +235,37 @@ export async function walletAufAequitasSchalten(
     }
   }
   const grund = letzterFehler ? walletMeldung(letzterFehler) : '';
-  throw new Error(grund ? `${NETZ_FEHLT_IN_WALLET} (Wallet: ${grund})` : NETZ_FEHLT_IN_WALLET);
+  throw new NetzNichtAngelegt(grund ? `${NETZ_FEHLT_IN_WALLET} (Wallet: ${grund})` : NETZ_FEHLT_IN_WALLET, istVoruebergehend(letzterFehler));
 }
+
+/** Die Wallet hat das Netz nicht angelegt. voruebergehend: Es ging nur gerade nicht. */
+export class NetzNichtAngelegt extends Error {
+  constructor(message: string, readonly voruebergehend: boolean) {
+    super(message);
+  }
+}
+
+/**
+ * Sagt der Fehler nur, dass es gerade nicht ging? In der Wallet steht noch eine
+ * Anfrage offen (-32002), die Anfrage ist abgelaufen (WalletConnect 8000), oder
+ * die Verbindung ist weg. Ob die Wallet das Netz anlegen kann, sagt er nicht.
+ */
+function istVoruebergehend(e: unknown): boolean {
+  const code = (e as any)?.code;
+  const text = String((e as any)?.message ?? e ?? '');
+  return code === -32002 || code === 8000 || istGetrennt(e)
+    || /already pending|request expired|websocket|socket (hang|stalled|closed)|failed to fetch|no active walletconnect provider/i.test(text);
+}
+
+/**
+ * So lange nach dem Tippen darf eine Ueberweisung noch an die Wallet gehen. Die
+ * Seite wartet 120 s und sagt danach, der Ausgang sei unklar (app/tresor.tsx);
+ * spaeter ginge sie neben einer zweiten hinaus, die die Person inzwischen
+ * begonnen hat. Danach wird nichts gesendet.
+ */
+export const SENDEN_BIS_MS = 100_000;
+export const SENDEN_ZU_SPAET =
+  'Die Einrichtung des Netzes in der Wallet hat zu lange gedauert. Es wurde nichts gesendet. Bitte noch einmal versuchen.';
 
 /** Wartet hoechstens `ms`, bis `bedingung()` wahr ist. */
 export async function warteBis(bedingung: () => boolean, ms: number, schrittMs = 250): Promise<boolean> {
@@ -379,7 +411,8 @@ export function walletConnectSigner(
     try {
       return await (weg === undefined ? request(args) : request(args, weg));
     } catch (e) {
-      const klar = args.method !== 'eth_sendTransaction' || walletLehntAb(e) || istFalscheKette(e) || istUnbekannteKette(e);
+      const klar = args.method !== 'eth_sendTransaction' || walletLehntAb(e)
+        || (!istGetrennt(e) && (istFalscheKette(e) || istUnbekannteKette(e)));
       if (!klar) throw new SendenUnklar(e);
       throw istKontoNichtFreigegeben(e) || istRechtKaputt(e) ? new NeuVerbinden(e, true) : e;
     }
@@ -393,7 +426,9 @@ export function walletConnectSigner(
       throw !(e instanceof NeuVerbinden) && istUnbekannteKette(e) ? new NeuVerbinden(e, true, true) : e;
     }
   };
-  const aufAequitas = async (args: { method: string; params: unknown[] }, cid: number) => {
+  // `nochZeit` wirft, wenn die Anfrage nach dem Warten auf die Wallet nicht mehr
+  // hinausgehen darf.
+  const aufAequitas = async (args: { method: string; params: unknown[] }, cid: number, nochZeit: () => void = () => {}) => {
     const weg = chainCaip(cid);
     if (!freigegebeneKetten().includes(weg)) {
       // Noch nicht freigegeben (Vorfall 01.10.2026: neue Verbindung, Netz in
@@ -403,6 +438,7 @@ export function walletConnectSigner(
       // Fail-closed.
       if (walletWechseln) await walletWechseln(cid);
       if (!freigegebeneKetten().includes(weg)) throw new NeuVerbinden();
+      nochZeit();
       return zuletzt(args, weg);
     }
     try {
@@ -415,6 +451,7 @@ export function walletConnectSigner(
       // es nennt. Einmal wechseln, einmal wiederholen -- nicht mehr.
       if (!umschalten || e instanceof NeuVerbinden || !(istFalscheKette(e) || istUnbekannteKette(e))) throw e;
       await umschalten(cid);
+      nochZeit();
       return zuletzt(args, weg);
     }
   };
@@ -455,12 +492,17 @@ export function walletConnectSigner(
     // chainId im Auftrag: steht die Wallet trotzdem auf einem anderen Netz,
     // lehnt sie ab, statt dort zu senden.
     sendTransaction: async ({ to, value }) => {
+      const beginn = Date.now();
+      const nochZeit = () => {
+        const seit = Date.now() - beginn;
+        if (!(seit >= 0 && seit < SENDEN_BIS_MS)) throw new Error(SENDEN_ZU_SPAET);
+      };
       const cid = await chainIdLesen({ ueberweisung: true });
       const hexValue = '0x' + value.toString(16);
       return aufAequitas({
         method: 'eth_sendTransaction',
         params: [{ from: address, to, value: hexValue, chainId: chainIdHex(cid) }],
-      }, cid);
+      }, cid, nochZeit);
     },
   };
 }

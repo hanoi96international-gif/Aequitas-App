@@ -145,6 +145,15 @@ export function knotenLehntAb(e: unknown): boolean {
 }
 
 /**
+ * Meldet die Wallet, dass sie getrennt ist (EIP-1193: 4900, 4901)? Dann ist offen,
+ * ob sie vorher gesendet hat, gleich welcher Text dabeisteht.
+ */
+export function istGetrennt(e: unknown): boolean {
+  const code = (e as { code?: unknown } | null | undefined)?.code;
+  return code === 4900 || code === 4901;
+}
+
+/**
  * Hat eine fremde Wallet eth_sendTransaction klar abgelehnt? Klar ist: Die Person
  * hat abgelehnt; die Wallet erlaubt oder kennt die Anfrage oder die Kette nicht
  * (4100, 4200, 4902, -32700 bis -32600 ohne -32603); oder sie nennt einen Grund aus
@@ -153,7 +162,7 @@ export function knotenLehntAb(e: unknown): boolean {
  */
 export function walletLehntAb(e: unknown): boolean {
   const f = e as { code?: unknown; message?: unknown } | null | undefined;
-  if (f?.code === 4900 || f?.code === 4901) return false;
+  if (istGetrennt(e)) return false;
   if (fehlerArt(e) === 'abgebrochen') return true;
   if (typeof f?.code !== 'number') return false;
   return [4100, 4200, 4902, -32700, -32600, -32601, -32602].includes(f.code) || klarerGrund(f.message);

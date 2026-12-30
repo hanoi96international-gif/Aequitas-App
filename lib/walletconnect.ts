@@ -6,6 +6,7 @@ import { signierChainId } from './ketteLive';
 import { walletConnectAufbauBeginnt } from './globalErrorHandler';
 import { EIGENER_PRAEFIX, eigeneAblage, istEigenerSchluessel } from './eigeneAblage';
 import {
+  NetzNichtAngelegt,
   NeuVerbinden,
   WALLET_ANTWORTET_NICHT,
   adresseDerSitzung,
@@ -466,7 +467,8 @@ export function useWalletConnect() {
           try {
             return await walletAufAequitasSchalten(senden, wege, kettenAngabenFuer(chainId));
           } catch (f) {
-            if (istAbgelehnt(f) || (f as any)?.message === WALLET_ANTWORTET_NICHT) throw f;
+            // Ging es nur gerade nicht, wird nichts gemerkt: Der naechste Versuch fragt wieder.
+            if (istAbgelehnt(f) || (f as any)?.message === WALLET_ANTWORTET_NICHT || (f instanceof NetzNichtAngelegt && f.voruebergehend)) throw f;
             throw f instanceof NeuVerbinden ? new NeuVerbinden({ message: f.grund, code: f.code }, true) : new NeuVerbinden(e, true, true);
           }
         }
