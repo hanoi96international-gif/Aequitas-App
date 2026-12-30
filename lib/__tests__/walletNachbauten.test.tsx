@@ -974,7 +974,7 @@ describe('Die Angaben zum Eintragen von Hand', () => {
     expect(signierChainId.mock.calls).toHaveLength(vorher);
   });
 
-  it('gefragt wird hoechstens 30-mal, nach der Rueckkehr in die App von vorn', async () => {
+  it('gefragt wird hoechstens 30-mal, nach der Rueckkehr in die App von vorn, nie zweimal zugleich', async () => {
     await starte({ name: 'Andere Wallet', nenntUnbekanntes: true, mitKonto: true, addFehler: fehler(-32601, 'Method not supported') });
     await act(async () => {
       const p = registriere();
@@ -987,8 +987,12 @@ describe('Die Angaben zum Eintragen von Hand', () => {
     const danach = signierChainId.mock.calls.length;
     expect(danach - vorher).toBeGreaterThan(20);
     expect(danach - vorher).toBeLessThan(30); // der erste Versuch kam schon in starte()
-    mockCid = 1926;
-    await zurueckInDieApp(100);
+    // Haengt eine Antwort, kommt keine zweite Frage daneben.
+    let antworten: (cid: number) => void = () => {};
+    signierChainId.mockImplementationOnce(() => new Promise<number>((r) => { antworten = r; }));
+    for (let i = 0; i < 3; i++) await zurueckInDieApp(100);
+    expect(signierChainId.mock.calls).toHaveLength(danach + 1);
+    await act(async () => { antworten(1926); });
     expect(zeilen()).toContain('Chain ID: 1926');
   });
 

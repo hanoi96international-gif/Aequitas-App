@@ -656,6 +656,16 @@ describe('walletConnectSigner: Die Wallet kennt die freigegebene Kette nicht', (
     ['Unknown chain state after broadcast', -32603],
     'Transaction pending. Chain 0x786 has not been added yet',
     'transaction sent, receipt code 4902',
+    // Der Satz beginnt mit der Kette, sagt danach aber noch etwas.
+    ['Unknown chain; transaction already broadcast', -32603],
+    ['Invalid chainId in receipt of 0xabc', -32603],
+    ['Transaction sent, but receipt lookup failed: invalid chain id', -32603],
+    ['transaction broadcast; chain mismatch in receipt', -32603],
+    // Andere Schriften sind keine Satzzeichen ("Transaktion gesendet").
+    ['交易已发送，unknown chain id', -32603],
+    ['交易已发送。network has not been added', -32603],
+    ['Транзакция отправлена: unknown chain id', -32603],
+    ['unknown chain id，交易已发送', -32603],
     // Getrennt: Ob vorher gesendet wurde, ist offen, was immer dabeisteht.
     ['disconnected from network, transaction has not been added to a block', 4900],
     ['Unrecognized chain ID "0x786"', 4900],
@@ -680,14 +690,51 @@ describe('walletConnectSigner: Die Wallet kennt die freigegebene Kette nicht', (
     expect(request).toHaveBeenCalledTimes(2);
   });
 
-  it('eine Unterschrift bekommt die Hilfe auch bei ungewohntem Wortlaut; der Code zaehlt auch verschachtelt', () => {
-    expect(istUnbekannteKette(new Error('Request failed because the selected network has not been added'))).toBe(true);
-    expect(istUnbekannteKette({ code: -32603, message: 'x', data: { originalError: { code: 4902 } } })).toBe(true);
+  it.each([
+    'Invalid chainId', 'MetaMask - RPC Error: Invalid chain id 1926.', 'chain mismatch', 'chainId is different',
+    'Provided chainId "1926" must match the active chainId "1"',
+  ])('steht die Wallet auf einem anderen Netz, geht die Ueberweisung nach dem Umschalten noch einmal hinaus: %s', async (text) => {
+    const request = jest.fn().mockRejectedValueOnce(new Error(text)).mockResolvedValue('0xhash');
+    await expect(walletConnectSigner('0xABC', request, MIT_AEQUITAS, undefined, jest.fn(async () => {})).sendTransaction({ to: '0xDEF', value: 1n })).resolves.toBe('0xhash');
+    expect(request).toHaveBeenCalledTimes(2);
+  });
+
+  // Ein Grund aus KLARE_ABLEHNUNG heisst "nicht gesendet", aber nicht "das Netz
+  // stimmt nicht": Der Knoten kann trotzdem gebucht haben (Nr. 162).
+  it.each<[string, any]>([
+    ['server busy: network overloaded, transaction has not been added', { code: -32000 }],
+    ['rate limited, network: transaction has not been added to the mempool', { code: -32000 }],
+    // Die Person hat abgelehnt; was sonst dabeisteht, zaehlt nicht.
+    ['User rejected the request: unknown chain', { code: 4001 }],
+    ['User rejected the request.', { code: 4001, data: { originalError: { code: 4902 } } }],
+  ])('abgelehnt, aber nicht wegen des Netzes: nie eine zweite Anfrage, kein Umschalten (%s)', async (text, mehr) => {
+    const fehler = Object.assign(new Error(text), mehr);
+    const umschalten = jest.fn(async () => {});
+    const request = jest.fn().mockRejectedValue(fehler);
+    const signer = walletConnectSigner('0xABC', request, MIT_AEQUITAS, undefined, umschalten);
+    await expect(signer.sendTransaction({ to: '0xDEF', value: 1n })).rejects.toBe(fehler);
+    // Ohne walletUmschalten ist der erste Versuch auch der letzte.
+    await expect(walletConnectSigner('0xABC', request, MIT_AEQUITAS).sendTransaction({ to: '0xDEF', value: 1n })).rejects.toBe(fehler);
+    expect(request).toHaveBeenCalledTimes(2);
+    expect(umschalten).not.toHaveBeenCalled();
+  });
+
+  it('eine Unterschrift bekommt die Hilfe auch bei ungewohntem Wortlaut und beim Code im urspruenglichen Fehler', async () => {
+    for (const fehler of [
+      new Error('Request failed because the selected network has not been added'),
+      Object.assign(new Error('x'), { code: -32603, data: { originalError: { code: 4902 } } }),
+    ]) {
+      const umschalten = jest.fn(async () => {});
+      const request = jest.fn().mockRejectedValueOnce(fehler).mockResolvedValue('0xsig');
+      const signer = walletConnectSigner('0xABC', request, MIT_AEQUITAS, undefined, umschalten);
+      await expect(signer.signTypedData(V8_DOMAIN, { Register: [{ name: 'nonce', type: 'uint256' }] }, { nonce: 0n })).resolves.toBe('0xsig');
+      expect(umschalten).toHaveBeenCalledTimes(1);
+    }
   });
 
   it('ein langer Text haelt die Pruefung nicht auf', async () => {
     const beginn = Date.now();
-    for (const text of ['error '.repeat(50_000) + 'x', '('.repeat(300_000), 'chain '.repeat(50_000)]) {
+    for (const text of ['error '.repeat(50_000) + 'x', '('.repeat(300_000), 'chain '.repeat(50_000), 'unknown chain' + ' '.repeat(486) + 'x', 'unknown chain' + ' '.repeat(300_000) + 'x', 'unknown chain' + ' '.repeat(500)]) {
       await expect(walletConnectSigner('0xABC', jest.fn().mockRejectedValue(new Error(text)), MIT_AEQUITAS).sendTransaction({ to: '0xDEF', value: 1n })).rejects.toBeInstanceOf(SendenUnklar);
     }
     expect(Date.now() - beginn).toBeLessThan(5_000);
