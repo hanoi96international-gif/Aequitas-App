@@ -546,6 +546,15 @@ describe('walletConnectSigner: Fehler beim Senden', () => {
     await expect(senden(konto)).rejects.toMatchObject({ name: 'NeuVerbinden', code: -32602 });
     expect(await anzeige(konto)).toMatch(/^wallet\.errUnknown/);
     expect(await anzeige(mitCode(-32603, 'endowment:caip25 error: x'))).toMatch(/^wallet\.err_sendenUnklar/);
+    // Beim Senden meldet MetaMask Mobile es mit Code 5000.
+    for (const text of ['Invalid parameters: must provide an Ethereum address.', 'Invalid parameters: must provide a permitted Ethereum address.']) {
+      await expect(senden(mitCode(5000, text))).rejects.toMatchObject({ name: 'NeuVerbinden', traegtNicht: true, code: 5000 });
+      expect(await anzeige(mitCode(-32603, text))).toMatch(/^wallet\.err_sendenUnklar/);
+    }
+    // Missbrauch: Mit Code 5000 zaehlt nur genau dieser Satz.
+    for (const text of ['Transaction sent. Invalid parameters: must provide an Ethereum address.', 'Invalid parameters: must provide an Ethereum address; transaction sent', 'must provide an Ethereum address', 'x']) {
+      expect(await anzeige(mitCode(5000, text))).toMatch(/^wallet\.err_sendenUnklar/);
+    }
     // Missbrauch: Die Meldung allein, ohne klaren Code, sagt nicht "nichts gesendet".
     expect(await anzeige(mitCode(-32603, 'must provide an Ethereum address'))).toMatch(/^wallet\.err_sendenUnklar/);
   });

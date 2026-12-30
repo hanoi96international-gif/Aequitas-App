@@ -180,6 +180,9 @@ const KETTE_FALSCH = nurDieserSatz(
   'chain mismatch',
   `provided chain ?id${WERT} ?must match the active chain ?id${WERT}`,
 );
+// MetaMask Mobile prueft das Konto, bevor es die Transaktion anlegt, und meldet es
+// beim Senden mit Code 5000 (WalletConnect: abgelehnt).
+const KONTO_FEHLT = nurDieserSatz('invalid parameters: ?must provide an? (?:permitted )?ethereum address');
 function sagtNur(satz: RegExp, e: unknown): boolean {
   const text = String((e as any)?.message ?? e ?? '');
   return text.length <= 500 && satz.test(text);
@@ -457,7 +460,8 @@ export function walletConnectSigner(
     try {
       return await (weg === undefined ? request(args) : request(args, weg));
     } catch (e) {
-      const klar = args.method !== 'eth_sendTransaction' || walletLehntAb(e) || netzBefund(args.method, e) !== null;
+      const klar = args.method !== 'eth_sendTransaction' || walletLehntAb(e) || netzBefund(args.method, e) !== null
+        || ((e as any)?.code === 5000 && sagtNur(KONTO_FEHLT, e));
       if (!klar) throw new SendenUnklar(e);
       throw istKontoNichtFreigegeben(e) || istRechtKaputt(e) ? new NeuVerbinden(e, true) : e;
     }
