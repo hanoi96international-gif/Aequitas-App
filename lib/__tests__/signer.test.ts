@@ -661,6 +661,9 @@ describe('walletConnectSigner: Die Wallet kennt die freigegebene Kette nicht', (
     ['Invalid chainId in receipt of 0xabc', -32603],
     ['Transaction sent, but receipt lookup failed: invalid chain id', -32603],
     ['transaction broadcast; chain mismatch in receipt', -32603],
+    ['Transaction sent. Active chainId is different than the one provided.', -32603],
+    ['Active chainId is different than the one provided in receipt of 0xabc', -32603],
+    ['Invalid parameters: active address is different than the one provided.', 5000],
     // Andere Schriften sind keine Satzzeichen ("Transaktion gesendet").
     ['交易已发送，unknown chain id', -32603],
     ['交易已发送。network has not been added', -32603],
@@ -683,6 +686,7 @@ describe('walletConnectSigner: Die Wallet kennt die freigegebene Kette nicht', (
     '{"code":4902,"message":"x"}', 'Error code 4902', 'RPC error (code: 4902)', 'Chain 0x786 has not been added to this wallet',
     'MetaMask - RPC Error: Chain ID "0x786" has not been added', 'This network has not been added to the wallet', 'Unknown chain 0x786', '{"message":"unknown chain"}',
     'Unrecognized chain ID "0x786". Try adding the chain using wallet_addEthereumChain first.', 'Internal JSON-RPC error: unrecognized chain.',
+    'Unknown chain eip155:1926', 'Chain 1926 has not been added to MetaMask',
   ])('nur im Text gesagt zaehlt weiter, auch beim Senden: %s', async (text) => {
     expect(istUnbekannteKette(new Error(text))).toBe(true);
     const request = jest.fn().mockRejectedValueOnce(new Error(text)).mockResolvedValue('0xhash');
@@ -693,8 +697,12 @@ describe('walletConnectSigner: Die Wallet kennt die freigegebene Kette nicht', (
   it.each([
     'Invalid chainId', 'MetaMask - RPC Error: Invalid chain id 1926.', 'chain mismatch', 'chainId is different',
     'Provided chainId "1926" must match the active chainId "1"',
-  ])('steht die Wallet auf einem anderen Netz, geht die Ueberweisung nach dem Umschalten noch einmal hinaus: %s', async (text) => {
-    const request = jest.fn().mockRejectedValueOnce(new Error(text)).mockResolvedValue('0xhash');
+    // Der ganze Wortlaut von MetaMask Mobile, mit den Codes, die dort vorkommen.
+    'Invalid parameters: active chainId is different than the one provided.',
+    ['Invalid parameters: active chainId is different than the one provided.', 5000],
+    ['Invalid parameters: active chainId is different than the one provided.', -32602],
+  ].map((x) => (typeof x === 'string' ? [x, undefined] : x) as [string, number | undefined]))('steht die Wallet auf einem anderen Netz, geht die Ueberweisung nach dem Umschalten noch einmal hinaus: %s (Code %s)', async (text, code) => {
+    const request = jest.fn().mockRejectedValueOnce(Object.assign(new Error(text), code === undefined ? {} : { code })).mockResolvedValue('0xhash');
     await expect(walletConnectSigner('0xABC', request, MIT_AEQUITAS, undefined, jest.fn(async () => {})).sendTransaction({ to: '0xDEF', value: 1n })).resolves.toBe('0xhash');
     expect(request).toHaveBeenCalledTimes(2);
   });

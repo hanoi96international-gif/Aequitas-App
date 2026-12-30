@@ -159,22 +159,24 @@ const hatCode4902 = (e: unknown): boolean => (e as any)?.code === 4902 || (e as 
  * Ueberweisung nach dem Umschalten noch einmal zur Wallet. Ein Wort mehr kann
  * von einer gesendeten Transaktion handeln ("Transaction sent: unknown chain
  * state"); dann ist der Ausgang unklar. Erlaubt sind davor, wer meldet
- * ("MetaMask - RPC Error: "), dazwischen die Chain-ID und Satzzeichen (TRENN,
+ * ("MetaMask - RPC Error: "), hinter dem Code 4902 die Meldung der Wallet,
+ * dazwischen die Chain-ID und Satzzeichen (TRENN,
  * bewusst nur ASCII: \W uebersprange auch Woerter in anderen Schriften).
  */
 const TRENN = String.raw`[\s"'{}()\[\]:;,.\-]`;
-const WERT = String.raw`(?:${TRENN}{0,3}(?:0x[0-9a-f]{1,12}|\d{1,12})${TRENN}{0,3})?`;
+const WERT = String.raw`(?:${TRENN}{0,3}(?:eip155:)?(?:0x[0-9a-f]{1,12}|\d{1,12})${TRENN}{0,3})?`;
 const nurDieserSatz = (...saetze: string[]) => new RegExp(
   String.raw`^(?:${TRENN}|\b(?:error|metamask|json|rpc|internal|message|provider|wallet)\b)*(?:${saetze.join('|')})${TRENN}*$`, 'i');
 const KETTE_FEHLT = nurDieserSatz(
   // Der Code, von der Wallet nur als Text geschickt. Dahinter steht ihre Meldung.
   String.raw`code${TRENN}{0,4}4902\b[\s\S]*`,
   String.raw`(?:unrecognized|unknown) chain(?: ?id)?${WERT}(?:${TRENN}*try adding the chain using wallet_addethereumchain first)?`,
-  String.raw`(?:the |this )?(?:chain|network)(?: ?id)?${WERT} ?(?:has|have) not been added(?: to (?:the|this|your) wallet)?`,
+  String.raw`(?:the |this )?(?:chain|network)(?: ?id)?${WERT} ?(?:has|have) not been added(?: to (?:(?:the|this|your) wallet|metamask))?`,
 );
 const KETTE_FALSCH = nurDieserSatz(
   `invalid chain ?id${WERT}`,
-  'chain ?id is different',
+  // MetaMask Mobile prueft das, bevor es die Transaktion anlegt.
+  '(?:invalid parameters: ?)?(?:active )?chain ?id is different(?: than the one provided)?',
   'chain mismatch',
   `provided chain ?id${WERT} ?must match the active chain ?id${WERT}`,
 );
