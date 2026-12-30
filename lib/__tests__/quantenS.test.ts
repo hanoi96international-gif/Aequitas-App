@@ -507,7 +507,7 @@ describe('N1 der Nachpruefung von #226: Meldung eines gefangenen Fehlers', () =>
       "lib/quantenSInhaberin.ts|if (e instanceof Error && e.message === SCHLUESSEL_WEG) return true;",
       "lib/quantenSStelle.ts|if (optionen?.neuAnlegen !== true || !(e instanceof Error) || e.message !== SCHLUESSEL_WEG) throw e;",
       "lib/quantenSZahlung.ts|if (e instanceof Error && e.message === SCHLUESSEL_WEG) neu = e;",
-      ...Array(6).fill("lib/signer.ts|const text = String((e as any)?.message ?? e ?? '');"),
+      ...Array(7).fill("lib/signer.ts|const text = String((e as any)?.message ?? e ?? '');"),
       "lib/signer.ts|if (istAbgelehnt(e) || (e as any)?.message === WALLET_ANTWORTET_NICHT) throw e;",
       "lib/ueberweisung.ts|const text = [roh?.shortMessage, roh?.message, JSON.stringify(roh?.info ?? '')]",
       "lib/walletconnect.ts|if (istAbgelehnt(e) || (e as any)?.message === WALLET_ANTWORTET_NICHT) throw e;",

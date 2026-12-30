@@ -42,8 +42,8 @@ const NETZ_VERSUCHE = 30;
  * Die Angaben des Netzes zum Eintragen von Hand, fuer Wallets, die es auf
  * Anfrage nicht anlegen: dieselben, die sonst wallet_addEthereumChain traegt,
  * mit der Chain-ID, die der Knoten jetzt meldet. Bestaetigt er keine, stehen hier
- * keine Angaben, nur dass die Verbindung fehlt; gefragt wird dann alle 10 s und
- * bei der Rueckkehr in die App wieder, hoechstens 30-mal. Tippen kopiert.
+ * keine Angaben, nur dass die Verbindung fehlt; gefragt wird dann alle 10 s,
+ * hoechstens 30-mal, und von vorn bei der Rueckkehr in die App. Tippen kopiert.
  */
 function NetzVonHand() {
   const { t } = useLanguage();
@@ -73,7 +73,7 @@ function NetzVonHand() {
       }
     };
     void fragen();
-    const sub = AppState.addEventListener('change', (st) => { if (st === 'active') void fragen(); });
+    const sub = AppState.addEventListener('change', (st) => { if (st !== 'active') return; rest = NETZ_VERSUCHE; void fragen(); });
     return () => { ende = true; clearTimeout(uhr); sub.remove(); };
   }, []);
   if (!netz) return offline ? <Text testID="netz-offline" style={[S.datenHinweis, S.daten]}>{t('wallet.err_netz')}</Text> : null;

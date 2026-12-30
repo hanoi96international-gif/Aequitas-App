@@ -140,19 +140,66 @@ export const NETZ_FEHLT_IN_WALLET =
   'Deine Wallet hat das Aequitas-Netz nicht angelegt. Bitte „Erneut versuchen“ tippen und in der Wallet „Netzwerk hinzufügen“ bestätigen.';
 
 /**
- * Kennt die Wallet die Kette nicht? (EIP-3326: 4902) Daran haengt, ob eine
- * Ueberweisung als nicht gesendet gilt und noch einmal zur Wallet geht. Die Zahl
- * zaehlt im Text darum nur als Fehlercode, nicht in einem Hash oder einer Nonce.
- * „unknown chain“ und „not been added“ zaehlen nur, wenn der Satz (am Anfang oder
- * nach einem Doppelpunkt) von der Kette selbst handelt: „Transaction sent to
- * network but has not been added to a block“ meint die Transaktion.
+ * Klingt der Fehler danach, dass die Wallet die Kette nicht kennt (EIP-3326:
+ * 4902)? Weit gefasst, damit auch Wallets ohne den Code Hilfe bekommen. Fuer
+ * eine Ueberweisung gilt stattdessen sagtNur (KETTE_FEHLT).
  */
-const KETTE_FEHLT =
-  /unrecognized chain|try adding the chain|\bcode\W{0,4}4902\b|(^|: ?)["'\s]*(unknown chain\b|(chain|network)( id)?\W{0,3}(0x[0-9a-f]{1,12}|\d{1,12})?\W{0,3}(has|have) not been added\b)/i;
 export function istUnbekannteKette(e: unknown): boolean {
-  const code = (e as any)?.code ?? (e as any)?.data?.originalError?.code;
   const text = String((e as any)?.message ?? e ?? '');
-  return code === 4902 || KETTE_FEHLT.test(text);
+  return hatCode4902(e)
+    || /unrecognized chain|unknown chain|\b(chain|network)\b[^.]{0,80}not been added|try adding the chain|\bcode\W{0,4}4902\b/i.test(text);
+}
+
+// Auch verschachtelt: -32603 aussen, 4902 im urspruenglichen Fehler.
+const hatCode4902 = (e: unknown): boolean => (e as any)?.code === 4902 || (e as any)?.data?.originalError?.code === 4902;
+
+/**
+ * Beim Senden heisst eine Meldung nur dann "nicht gesendet, das Netz stimmt
+ * nicht", wenn sie von vorn bis hinten nichts anderes sagt. Nur dann geht die
+ * Ueberweisung nach dem Umschalten noch einmal zur Wallet. Ein Wort mehr kann
+ * von einer gesendeten Transaktion handeln ("Transaction sent: unknown chain
+ * state"); dann ist der Ausgang unklar. Erlaubt sind davor, wer meldet
+ * ("MetaMask - RPC Error: "), hinter dem Code 4902 die Meldung der Wallet,
+ * dazwischen die Chain-ID und Satzzeichen (TRENN,
+ * bewusst nur ASCII: \W uebersprange auch Woerter in anderen Schriften).
+ */
+const TRENN = String.raw`[\s"'{}()\[\]:;,.\-]`;
+const WERT = String.raw`(?:${TRENN}{0,3}(?:eip155:)?(?:0x[0-9a-f]{1,12}|\d{1,12})${TRENN}{0,3})?`;
+const nurDieserSatz = (...saetze: string[]) => new RegExp(
+  String.raw`^(?:${TRENN}|\b(?:error|metamask|json|rpc|internal|message|provider|wallet)\b)*(?:${saetze.join('|')})${TRENN}*$`, 'i');
+const KETTE_FEHLT = nurDieserSatz(
+  // Der Code, von der Wallet nur als Text geschickt. Dahinter steht ihre Meldung.
+  String.raw`code${TRENN}{0,4}4902\b[\s\S]*`,
+  String.raw`(?:unrecognized|unknown) chain(?: ?id)?${WERT}(?:${TRENN}*try adding the chain using wallet_addethereumchain first)?`,
+  String.raw`(?:the |this )?(?:chain|network)(?: ?id)?${WERT} ?(?:has|have) not been added(?: to (?:(?:the|this|your) wallet|metamask))?`,
+);
+const KETTE_FALSCH = nurDieserSatz(
+  `invalid chain ?id${WERT}`,
+  // MetaMask Mobile prueft das, bevor es die Transaktion anlegt.
+  '(?:invalid parameters: ?)?(?:active )?chain ?id is different(?: than the one provided)?',
+  'chain mismatch',
+  `provided chain ?id${WERT} ?must match the active chain ?id${WERT}`,
+);
+// MetaMask Mobile prueft das Konto, bevor es die Transaktion anlegt, und meldet es
+// beim Senden mit Code 5000 (WalletConnect: abgelehnt).
+const KONTO_FEHLT = nurDieserSatz('invalid parameters: ?must provide an? (?:permitted )?ethereum address');
+function sagtNur(satz: RegExp, e: unknown): boolean {
+  const text = String((e as any)?.message ?? e ?? '');
+  return text.length <= 500 && satz.test(text);
+}
+
+/**
+ * Hat die Wallet die Anfrage nicht bearbeitet, weil sie die Kette nicht kennt
+ * (`fehlt`) oder auf einer anderen steht (`falsch`)? Nur dann hilft Umschalten
+ * und Wiederholen. Hat die Person abgelehnt, nie. Bei einer Ueberweisung zaehlt nur
+ * der sichere Befund, und keiner, wenn die Wallet getrennt ist.
+ */
+function netzBefund(method: string, e: unknown): 'fehlt' | 'falsch' | null {
+  if (e instanceof NeuVerbinden || istAbgelehnt(e)) return null;
+  if (method !== 'eth_sendTransaction') return istUnbekannteKette(e) ? 'fehlt' : istFalscheKette(e) ? 'falsch' : null;
+  if (istGetrennt(e)) return null;
+  if (hatCode4902(e) || sagtNur(KETTE_FEHLT, e)) return 'fehlt';
+  return sagtNur(KETTE_FALSCH, e) ? 'falsch' : null;
 }
 
 type Senden = (method: string, params: unknown[], weg: string) => Promise<unknown>;
@@ -207,6 +254,7 @@ export async function walletAufAequitasSchalten(
   fertig?: () => boolean,
 ): Promise<void> {
   let letzterFehler: unknown = null;
+  let voruebergehend = false;
   for (const weg of wege.slice(0, 8)) {
     let zeitUm = false;
     try {
@@ -232,13 +280,14 @@ export async function walletAufAequitasSchalten(
       if (istRechtKaputt(e)) throw new NeuVerbinden(e);
       // Falscher Leitweg oder Fehler der Wallet: naechster Leitweg.
       letzterFehler = e;
+      voruebergehend = voruebergehend || istVoruebergehend(e);
     }
   }
   const grund = letzterFehler ? walletMeldung(letzterFehler) : '';
-  throw new NetzNichtAngelegt(grund ? `${NETZ_FEHLT_IN_WALLET} (Wallet: ${grund})` : NETZ_FEHLT_IN_WALLET, istVoruebergehend(letzterFehler));
+  throw new NetzNichtAngelegt(grund ? `${NETZ_FEHLT_IN_WALLET} (Wallet: ${grund})` : NETZ_FEHLT_IN_WALLET, voruebergehend);
 }
 
-/** Die Wallet hat das Netz nicht angelegt. voruebergehend: Es ging nur gerade nicht. */
+/** Die Wallet hat das Netz nicht angelegt. voruebergehend: Ueber mindestens einen Leitweg ging es nur gerade nicht. */
 export class NetzNichtAngelegt extends Error {
   constructor(message: string, readonly voruebergehend: boolean) {
     super(message);
@@ -411,8 +460,8 @@ export function walletConnectSigner(
     try {
       return await (weg === undefined ? request(args) : request(args, weg));
     } catch (e) {
-      const klar = args.method !== 'eth_sendTransaction' || walletLehntAb(e)
-        || (!istGetrennt(e) && (istFalscheKette(e) || istUnbekannteKette(e)));
+      const klar = args.method !== 'eth_sendTransaction' || walletLehntAb(e) || netzBefund(args.method, e) !== null
+        || ((e as any)?.code === 5000 && sagtNur(KONTO_FEHLT, e));
       if (!klar) throw new SendenUnklar(e);
       throw istKontoNichtFreigegeben(e) || istRechtKaputt(e) ? new NeuVerbinden(e, true) : e;
     }
@@ -423,7 +472,7 @@ export function walletConnectSigner(
     try {
       return await anfragen(args, weg);
     } catch (e) {
-      throw !(e instanceof NeuVerbinden) && istUnbekannteKette(e) ? new NeuVerbinden(e, true, true) : e;
+      throw netzBefund(args.method, e) === 'fehlt' ? new NeuVerbinden(e, true, true) : e;
     }
   };
   // `nochZeit` wirft, wenn die Anfrage nach dem Warten auf die Wallet nicht mehr
@@ -449,7 +498,7 @@ export function walletConnectSigner(
       // Netz ausgewaehlt; MetaMask lehnt dann jede Anfrage fuer Aequitas ab.
       // Ebenso, wenn die Wallet das Netz nicht (mehr) kennt, obwohl die Sitzung
       // es nennt. Einmal wechseln, einmal wiederholen -- nicht mehr.
-      if (!umschalten || e instanceof NeuVerbinden || !(istFalscheKette(e) || istUnbekannteKette(e))) throw e;
+      if (!umschalten || netzBefund(args.method, e) === null) throw e;
       await umschalten(cid);
       nochZeit();
       return zuletzt(args, weg);

@@ -546,6 +546,15 @@ describe('walletConnectSigner: Fehler beim Senden', () => {
     await expect(senden(konto)).rejects.toMatchObject({ name: 'NeuVerbinden', code: -32602 });
     expect(await anzeige(konto)).toMatch(/^wallet\.errUnknown/);
     expect(await anzeige(mitCode(-32603, 'endowment:caip25 error: x'))).toMatch(/^wallet\.err_sendenUnklar/);
+    // Beim Senden meldet MetaMask Mobile es mit Code 5000.
+    for (const text of ['Invalid parameters: must provide an Ethereum address.', 'Invalid parameters: must provide a permitted Ethereum address.']) {
+      await expect(senden(mitCode(5000, text))).rejects.toMatchObject({ name: 'NeuVerbinden', traegtNicht: true, code: 5000 });
+      expect(await anzeige(mitCode(-32603, text))).toMatch(/^wallet\.err_sendenUnklar/);
+    }
+    // Missbrauch: Mit Code 5000 zaehlt nur genau dieser Satz.
+    for (const text of ['Transaction sent. Invalid parameters: must provide an Ethereum address.', 'Invalid parameters: must provide an Ethereum address; transaction sent', 'must provide an Ethereum address', 'x']) {
+      expect(await anzeige(mitCode(5000, text))).toMatch(/^wallet\.err_sendenUnklar/);
+    }
     // Missbrauch: Die Meldung allein, ohne klaren Code, sagt nicht "nichts gesendet".
     expect(await anzeige(mitCode(-32603, 'must provide an Ethereum address'))).toMatch(/^wallet\.err_sendenUnklar/);
   });
@@ -651,6 +660,24 @@ describe('walletConnectSigner: Die Wallet kennt die freigegebene Kette nicht', (
     ['transaction 0xabc broadcast on chain 1926, not been added to a block after 60s', -32000],
     ['The network returned an error and the transaction has not been added', -32603],
     'transaction sent, unknown chain state',
+    ['transaction broadcast, unrecognized chain state', -32603],
+    ['Transaction sent: unknown chain state', -32603],
+    ['Unknown chain state after broadcast', -32603],
+    'Transaction pending. Chain 0x786 has not been added yet',
+    'transaction sent, receipt code 4902',
+    // Der Satz beginnt mit der Kette, sagt danach aber noch etwas.
+    ['Unknown chain; transaction already broadcast', -32603],
+    ['Invalid chainId in receipt of 0xabc', -32603],
+    ['Transaction sent, but receipt lookup failed: invalid chain id', -32603],
+    ['transaction broadcast; chain mismatch in receipt', -32603],
+    ['Transaction sent. Active chainId is different than the one provided.', -32603],
+    ['Active chainId is different than the one provided in receipt of 0xabc', -32603],
+    ['Invalid parameters: active address is different than the one provided.', 5000],
+    // Andere Schriften sind keine Satzzeichen ("Transaktion gesendet").
+    ['交易已发送，unknown chain id', -32603],
+    ['交易已发送。network has not been added', -32603],
+    ['Транзакция отправлена: unknown chain id', -32603],
+    ['unknown chain id，交易已发送', -32603],
     // Getrennt: Ob vorher gesendet wurde, ist offen, was immer dabeisteht.
     ['disconnected from network, transaction has not been added to a block', 4900],
     ['Unrecognized chain ID "0x786"', 4900],
@@ -666,9 +693,68 @@ describe('walletConnectSigner: Die Wallet kennt die freigegebene Kette nicht', (
 
   it.each([
     '{"code":4902,"message":"x"}', 'Error code 4902', 'RPC error (code: 4902)', 'Chain 0x786 has not been added to this wallet',
-    'MetaMask - RPC Error: Chain ID "0x786" has not been added', 'Network has not been added', 'Unknown chain 0x786', '{"message":"unknown chain"}',
-  ])('nur im Text gesagt zaehlt weiter: %s', (text) => {
+    'MetaMask - RPC Error: Chain ID "0x786" has not been added', 'This network has not been added to the wallet', 'Unknown chain 0x786', '{"message":"unknown chain"}',
+    'Unrecognized chain ID "0x786". Try adding the chain using wallet_addEthereumChain first.', 'Internal JSON-RPC error: unrecognized chain.',
+    'Unknown chain eip155:1926', 'Chain 1926 has not been added to MetaMask',
+  ])('nur im Text gesagt zaehlt weiter, auch beim Senden: %s', async (text) => {
     expect(istUnbekannteKette(new Error(text))).toBe(true);
+    const request = jest.fn().mockRejectedValueOnce(new Error(text)).mockResolvedValue('0xhash');
+    await expect(walletConnectSigner('0xABC', request, MIT_AEQUITAS, undefined, jest.fn(async () => {})).sendTransaction({ to: '0xDEF', value: 1n })).resolves.toBe('0xhash');
+    expect(request).toHaveBeenCalledTimes(2);
+  });
+
+  it.each([
+    'Invalid chainId', 'MetaMask - RPC Error: Invalid chain id 1926.', 'chain mismatch', 'chainId is different',
+    'Provided chainId "1926" must match the active chainId "1"',
+    // Der ganze Wortlaut von MetaMask Mobile, mit den Codes, die dort vorkommen.
+    'Invalid parameters: active chainId is different than the one provided.',
+    ['Invalid parameters: active chainId is different than the one provided.', 5000],
+    ['Invalid parameters: active chainId is different than the one provided.', -32602],
+  ].map((x) => (typeof x === 'string' ? [x, undefined] : x) as [string, number | undefined]))('steht die Wallet auf einem anderen Netz, geht die Ueberweisung nach dem Umschalten noch einmal hinaus: %s (Code %s)', async (text, code) => {
+    const request = jest.fn().mockRejectedValueOnce(Object.assign(new Error(text), code === undefined ? {} : { code })).mockResolvedValue('0xhash');
+    await expect(walletConnectSigner('0xABC', request, MIT_AEQUITAS, undefined, jest.fn(async () => {})).sendTransaction({ to: '0xDEF', value: 1n })).resolves.toBe('0xhash');
+    expect(request).toHaveBeenCalledTimes(2);
+  });
+
+  // Ein Grund aus KLARE_ABLEHNUNG heisst "nicht gesendet", aber nicht "das Netz
+  // stimmt nicht": Der Knoten kann trotzdem gebucht haben (Nr. 162).
+  it.each<[string, any]>([
+    ['server busy: network overloaded, transaction has not been added', { code: -32000 }],
+    ['rate limited, network: transaction has not been added to the mempool', { code: -32000 }],
+    // Die Person hat abgelehnt; was sonst dabeisteht, zaehlt nicht.
+    ['User rejected the request: unknown chain', { code: 4001 }],
+    ['User rejected the request.', { code: 4001, data: { originalError: { code: 4902 } } }],
+  ])('abgelehnt, aber nicht wegen des Netzes: nie eine zweite Anfrage, kein Umschalten (%s)', async (text, mehr) => {
+    const fehler = Object.assign(new Error(text), mehr);
+    const umschalten = jest.fn(async () => {});
+    const request = jest.fn().mockRejectedValue(fehler);
+    const signer = walletConnectSigner('0xABC', request, MIT_AEQUITAS, undefined, umschalten);
+    await expect(signer.sendTransaction({ to: '0xDEF', value: 1n })).rejects.toBe(fehler);
+    // Ohne walletUmschalten ist der erste Versuch auch der letzte.
+    await expect(walletConnectSigner('0xABC', request, MIT_AEQUITAS).sendTransaction({ to: '0xDEF', value: 1n })).rejects.toBe(fehler);
+    expect(request).toHaveBeenCalledTimes(2);
+    expect(umschalten).not.toHaveBeenCalled();
+  });
+
+  it('eine Unterschrift bekommt die Hilfe auch bei ungewohntem Wortlaut und beim Code im urspruenglichen Fehler', async () => {
+    for (const fehler of [
+      new Error('Request failed because the selected network has not been added'),
+      Object.assign(new Error('x'), { code: -32603, data: { originalError: { code: 4902 } } }),
+    ]) {
+      const umschalten = jest.fn(async () => {});
+      const request = jest.fn().mockRejectedValueOnce(fehler).mockResolvedValue('0xsig');
+      const signer = walletConnectSigner('0xABC', request, MIT_AEQUITAS, undefined, umschalten);
+      await expect(signer.signTypedData(V8_DOMAIN, { Register: [{ name: 'nonce', type: 'uint256' }] }, { nonce: 0n })).resolves.toBe('0xsig');
+      expect(umschalten).toHaveBeenCalledTimes(1);
+    }
+  });
+
+  it('ein langer Text haelt die Pruefung nicht auf', async () => {
+    const beginn = Date.now();
+    for (const text of ['error '.repeat(50_000) + 'x', '('.repeat(300_000), 'chain '.repeat(50_000), 'unknown chain' + ' '.repeat(486) + 'x', 'unknown chain' + ' '.repeat(300_000) + 'x', 'unknown chain' + ' '.repeat(500)]) {
+      await expect(walletConnectSigner('0xABC', jest.fn().mockRejectedValue(new Error(text)), MIT_AEQUITAS).sendTransaction({ to: '0xDEF', value: 1n })).rejects.toBeInstanceOf(SendenUnklar);
+    }
+    expect(Date.now() - beginn).toBeLessThan(5_000);
   });
 
   // Die Seite wartet 120 s und meldet dann einen unklaren Ausgang.
