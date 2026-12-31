@@ -31,9 +31,11 @@ jest.mock('@/lib/quantengeld', () => ({
 }));
 
 let mockUeberblick: any = null;
+let mockStand: any = null;
 jest.mock('@/lib/quantenW', () => ({
   ...jest.requireActual('@/lib/quantenW'),
   holeQuantenWUeberblick: async () => mockUeberblick,
+  holeQuantenWStand: async () => mockStand,
 }));
 
 // Weg B (lib/quantenSPraeparator.ts): Register als Attrappe, Einreichen gezaehlt.
@@ -157,7 +159,7 @@ describe('Quantengeld-Seite', () => {
     expect(texte(r)).not.toContain('node.qwuTitel');
     act(() => r.unmount());
     mockUeberblick = {
-      aktiv: true, notenW: 0, tokenS: 0, beendet: 1, eingeloest: 1, tot: 0, urteilOffen: 0, topfMikro: 0, stand: 1795370000,
+      aktiv: true, notenW: 0, tokenS: 0, beendet: 1, eingeloest: 1, tot: 0, abgelaufen: 0, urteilOffen: 0, topfMikro: 0, stand: 1795370000,
       zuletzt: [{ k: 'ff'.repeat(32), urteil: 'eingeloest', ende: 1795369000 }],
     };
     r = await rendern();
@@ -165,8 +167,39 @@ describe('Quantengeld-Seite', () => {
     expect(t).toContain('node.qwuTitel');
     expect(t).toContain('node.qwTotEingeloest');
     expect(t).not.toContain('node.qwuKeine');
+    expect(t).not.toContain('node.qwuAbgelaufen');
+    act(() => r.unmount());
+    mockUeberblick = { ...mockUeberblick, eingeloest: 0, abgelaufen: 1, zuletzt: [{ ...mockUeberblick.zuletzt[0], urteil: 'abgelaufen' }] };
+    r = await rendern();
+    expect(texte(r)).toContain('node.qwuAbgelaufen');
+    expect(texte(r)).toContain('node.qwTotAbgelaufen');
+    expect(texte(r)).not.toContain('node.qwTotEingeloest');
     act(() => r.unmount());
     mockUeberblick = null;
+  });
+
+  it.each(['w', 's'])('shows until when a living entry (%s) is valid, and nothing when it never ends', async (art) => {
+    mockPruefer = [];
+    mockUeberblick = {
+      aktiv: true, notenW: 0, tokenS: 1, beendet: 1, eingeloest: 1, tot: 0, abgelaufen: 0, urteilOffen: 0, topfMikro: 0, stand: 1795370000,
+      zuletzt: [{ k: 'ff'.repeat(32), urteil: 'eingeloest', ende: 1795369000 }],
+    };
+    const gemeinsam = { k: 'ff'.repeat(32), aktiv: true, n: 64, t: 1, v: 2, tol: 4, fehl: 0, wertMikro: 5_000_000 };
+    const mehr = art === 'w' ? { kNote: 32, frei: 64, gesperrt: false, anfrage: null } : { inhaber: mockIch, gebunden: false, gewaehlt: false, stellen: null, anmeldung: null, stichprobeNachBindung: false };
+    for (const laeuftAb of [1_800_000_000, null]) {
+      mockStand = { ok: true, stand: { art, ...gemeinsam, ...mehr, laeuftAb } };
+      const r = await rendern();
+      const eintrag = r.root.findAllByType(RN.TouchableOpacity).find((k: any) => texteIn(k).includes('node.qwTotEingeloest'));
+      await act(async () => { eintrag.props.onPress(); });
+      const t = texte(r);
+      expect(t).toContain('node.qwWert');
+      const i = t.indexOf('node.qwGiltBis');
+      if (laeuftAb === null) expect(i).toBe(-1);
+      else expect(t[i + 1]).toBe('15.01.2027');
+      act(() => r.unmount());
+    }
+    mockUeberblick = null;
+    mockStand = null;
   });
 
   it('Weg B: no card without a register, no button while asleep, register only after confirming', async () => {

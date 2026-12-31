@@ -364,17 +364,20 @@ async function alleBlaetterHolen(u: Umgebung, api: string, K: string, n: number)
 
 /**
  * quantenSUrteilLesen: das Urteil aus dem Stand nach der Vorlage. Mit dem
- * Urteil der Kette gilt nur dieses. Ohne: verschwunden nach 0 oder 1
- * Fehlversuchen kann nur eingeloest sein; beim letzten Versuch offen (fehler).
+ * Urteil der Kette gilt nur dieses. Ohne: beim letzten Versuch offen (fehler);
+ * verschwunden nach 0 oder 1 Fehlversuchen gilt als eingeloest. Tot geht dann
+ * nicht, und dass der Token abgelaufen ist, nennt die Kette noch etwa acht Tage
+ * als Urteil; so lange wartet hier niemand auf den Stand.
  */
 export function urteilLesen(nach: KettenStand | null, fehl: number, letzter: boolean): 'eingeloest' | 'abgewiesen' | 'tot' | 'frist' {
   if (nach != null && nach.tot === true && nach.urteil != null) {
     if (nach.urteil === 'eingeloest' || nach.urteil === 'tot') return nach.urteil;
+    if (nach.urteil === 'abgelaufen') fehler('der Token ist abgelaufen, bevor ein Urteil feststand; der Wert ging an die Person zurueck, die ihn ausgegeben hat', 'kette');
     fehler('Urteil der Kette unbekannt', 'antwort');
   }
   if (nach == null || nach.tot === true) {
-    if (letzter) fehler('der Token ist beendet, aber die Kette nennt kein Urteil (eingeloest oder tot ist offen)', 'kette');
-    return 'eingeloest'; // fehl+1 < FEHL_MAX: tot ist ausgeschlossen
+    if (letzter) fehler('der Token ist beendet, aber die Kette nennt kein Urteil (eingeloest, tot oder abgelaufen ist offen)', 'kette');
+    return 'eingeloest'; // fehl+1 < FEHL_MAX: tot ist ausgeschlossen; abgelaufen steht oben als Urteil
   }
   if (zahl(nach.fehl) === fehl + 1) return 'abgewiesen';
   if (zahl(nach.fehl) === fehl) return 'frist';

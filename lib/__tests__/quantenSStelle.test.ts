@@ -219,6 +219,7 @@ describe('Annahmestelle: der ganze Weg', () => {
     // So steht ein beendeter Token wirklich auf der Kette (quantenWNoteAnsicht): nur k, tot, urteil.
     ['Vorlage nach dem Einloesen erneut (Doppelausgabe)', (w) => void (w.kette = { k: V.k, tot: true, urteil: 'eingeloest' }), 'bereits eingeloest', 'kette'],
     ['Vorlage nach Urteil tot erneut', (w) => void (w.kette = { k: V.k, tot: true, urteil: 'tot' }), 'Urteil der Kette', 'kette'],
+    ['Vorlage nach dem Ende der Laufzeit', (w) => void (w.kette = { k: V.k, tot: true, urteil: 'abgelaufen' }), 'abgelaufen; der Wert ging', 'kette'],
     ['beendet ohne Urteil (vor dem Stichtag)', (w) => void (w.kette = { k: V.k, tot: true }), 'beendet', 'kette'],
     ['Token nicht auf der Kette', (w) => void (w.kette = null), 'nicht (mehr) auf der Kette', 'kette'],
     ['offene Anmeldung', (w) => void (w.kette!.anmeldung = { stelle: 0 }), 'offene Anmeldung', 'kette'],
@@ -400,6 +401,7 @@ describe('Urteil lesen (wie quantenSUrteilLesen im Knoten)', () => {
     [{ tot: true }, 2],
     [null, 2],
     [{ tot: true, urteil: 'echt' }, 2],
+    [{ tot: true, urteil: 'abgelaufen' }, 0],
     [{ fehl: 5 }, 0],
   ] as const)('%j fehl %d: kein Urteil behauptet', (nach, fehl) => {
     expect(() => urteilLesen(nach as any, fehl, fehl + 1 >= 3)).toThrow();
@@ -482,9 +484,10 @@ describe('Nr. 140 Teil 2e: die Fehler der Annahmestelle nennen ihre Art', () => 
 
   it('antwort und kette: das Urteil nach der Vorlage', () => {
     expect(artVon(() => urteilLesen({ tot: true, urteil: 'echt' } as any, 2, true))).toEqual(erwartet('antwort', 'Urteil der Kette unbekannt'));
+    expect(artVon(() => urteilLesen({ tot: true, urteil: 'abgelaufen' } as any, 0, false))).toEqual(erwartet('kette', 'der Token ist abgelaufen, bevor ein Urteil feststand; der Wert ging an die Person zurueck, die ihn ausgegeben hat'));
     expect(artVon(() => urteilLesen({ fehl: 5 } as any, 0, false))).toEqual(erwartet('antwort', 'Stand nach der Vorlage unlesbar (fehl)'));
-    expect(artVon(() => urteilLesen({ tot: true } as any, 2, true))).toEqual(erwartet('kette', 'der Token ist beendet, aber die Kette nennt kein Urteil (eingeloest oder tot ist offen)'));
-    expect(artVon(() => urteilLesen(null, 2, true))).toEqual(erwartet('kette', 'der Token ist beendet, aber die Kette nennt kein Urteil (eingeloest oder tot ist offen)'));
+    expect(artVon(() => urteilLesen({ tot: true } as any, 2, true))).toEqual(erwartet('kette', 'der Token ist beendet, aber die Kette nennt kein Urteil (eingeloest, tot oder abgelaufen ist offen)'));
+    expect(artVon(() => urteilLesen(null, 2, true))).toEqual(erwartet('kette', 'der Token ist beendet, aber die Kette nennt kein Urteil (eingeloest, tot oder abgelaufen ist offen)'));
   });
 
   it('antwort: der Stand auf der Kette in falscher Form', async () => {

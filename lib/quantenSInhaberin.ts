@@ -438,14 +438,15 @@ export async function holeJson(u: Pick<Umgebung, 'fetchFn'>, url: string, max: n
 /**
  * Ein beendeter Token steht nur noch als {k, tot, urteil} auf der Kette
  * (quantenWNoteAnsicht im Knoten). Vor allen anderen Feldpruefungen klar
- * melden, dass er schon eingeloest bzw. tot ist -- sonst schlaegt eine
+ * melden, dass er schon eingeloest, tot oder abgelaufen ist -- sonst schlaegt eine
  * spaetere Pruefung mit irrefuehrender Meldung an. Bricht in jedem Fall ab.
  */
 export function beendetAbweisen(st: KettenStand): void {
   if (st.tot !== true) return;
   if (st.urteil === 'eingeloest') fehler('der Token ist bereits eingeloest -- diese Vorlage gilt nicht mehr', 'kette');
   if (st.urteil === 'tot') fehler('der Token ist tot (Urteil der Kette) -- diese Vorlage gilt nicht mehr', 'kette');
-  fehler('der Token ist beendet (eingeloest oder tot) -- diese Vorlage gilt nicht mehr', 'kette');
+  if (st.urteil === 'abgelaufen') fehler('der Token ist abgelaufen; der Wert ging an die Person zurueck, die ihn ausgegeben hat', 'kette');
+  fehler('der Token ist beendet (eingeloest, tot oder abgelaufen) -- diese Vorlage gilt nicht mehr', 'kette');
 }
 
 export async function stand(u: Pick<Umgebung, 'fetchFn' | 'apiBasis'>, K: string): Promise<KettenStand | null> {
@@ -974,7 +975,7 @@ export async function pfandVorBindung(u: Umgebung): Promise<PfandVorBindung> {
   const z = await zustandLesen(u);
   if (!z?.k) fehler('noch kein Token abgeholt', 'reihenfolge');
   const st = await stand(u, z.k);
-  if (!st) fehler('der Token steht nicht (mehr) auf der Kette -- eingeloest oder tot', 'kette');
+  if (!st) fehler('der Token steht nicht (mehr) auf der Kette -- eingeloest, tot oder abgelaufen', 'kette');
   if (st.gebunden === true) return { noetig: false, betrag: 0 };
   const ab = await holePfaenderAb(u.fetchFn, u.apiBasis);
   if (ab === null || Math.floor(u.jetzt() / 1000) < ab) return { noetig: false, betrag: 0 };
@@ -1127,7 +1128,7 @@ export async function einloesen(
   const x = hexZuBits(z.x, z.n);
   let st = await stand(u, K);
   const stellen = st?.stellen as unknown;
-  if (!st) fehler('der Token steht nicht (mehr) auf der Kette -- eingeloest oder tot', 'kette');
+  if (!st) fehler('der Token steht nicht (mehr) auf der Kette -- eingeloest, tot oder abgelaufen', 'kette');
   beendetAbweisen(st);
   if (st.inhaber !== inhaberin || !Array.isArray(stellen) || stellen[b] !== z.stellen[b]) fehler('der Token auf der Kette passt nicht zum Geraet', 'pruefung');
   if (st.anmeldung != null) fehler('eine Annahmestelle hat schon angemeldet -- erst ihr Urteil abwarten', 'kette');
@@ -1221,7 +1222,7 @@ export interface VergessenOption {
 
 /**
  * vergessen: nur, wenn kein Token angenommen ist, er nicht mehr auf der Kette
- * steht oder dort beendet ist (tot: eingeloest oder tot; so steht er noch etwa
+ * steht oder dort beendet ist (tot: eingeloest, tot oder abgelaufen; so steht er noch etwa
  * acht Tage da). War er gebunden, merkt es sich vorher sein K fuer das Pfand
  * (pfaenderHolen). In zwei Faellen laesst sich das nicht pruefen:
  * - Der Anker fehlt, und in der Ablage liegt noch ein Rest des Zustands

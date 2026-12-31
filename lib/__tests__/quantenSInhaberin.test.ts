@@ -299,6 +299,8 @@ describe('App als Inhaberin: Missbrauch', () => {
     await expect(einloesen(w.u, V.stelle)).rejects.toThrow('bereits eingeloest');
     w.kette = { k: V.k, tot: true, urteil: 'tot' };
     await expect(einloesen(w.u, V.stelle)).rejects.toThrow('Urteil der Kette');
+    w.kette = { k: V.k, tot: true, urteil: 'abgelaufen' };
+    await expect(einloesen(w.u, V.stelle)).rejects.toThrow('abgelaufen; der Wert ging');
     w.kette = { k: V.k, tot: true };
     await expect(einloesen(w.u, V.stelle)).rejects.toThrow('beendet');
     w.kette = { ...gut, tot: true };

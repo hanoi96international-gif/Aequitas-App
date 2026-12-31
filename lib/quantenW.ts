@@ -26,6 +26,7 @@ export interface QuantenWAnfrageStand {
   einloesen: boolean;
 }
 
+/** laeuftAb: Sekunden; bis dahin gilt die Note oder der Token (quanten_w_laufzeit.go im Knoten); null = ohne Ende. */
 export type QuantenWStand =
   | {
       art: 'w';
@@ -40,6 +41,7 @@ export type QuantenWStand =
       fehl: number;
       gesperrt: boolean;
       wertMikro: number;
+      laeuftAb: number | null;
       anfrage: QuantenWAnfrageStand | null;
     }
   | {
@@ -57,6 +59,7 @@ export type QuantenWStand =
       gewaehlt: boolean;
       fehl: number;
       wertMikro: number;
+      laeuftAb: number | null;
       /** Die beiden Annahmestellen des Tokens (Adressen, klein geschrieben);
        *  null, wenn die Antwort sie nicht nennt. */
       stellen: [string, string] | null;
@@ -73,8 +76,13 @@ export type QuantenWStand =
       aktiv: boolean;
       /** Eindeutiges Urteil der Kette (ab dem Stichtag, R10); null = nicht
        *  genannt oder unbekannt -- dann nie als Erfolg anzeigen. */
-      urteil: 'eingeloest' | 'tot' | null;
+      urteil: Urteil | null;
     };
+
+/** Wie die Kette ein Ende nennt. abgelaufen: Die Laufzeit war vorbei, der Wert ging an die Person zurueck, die ihn ausgegeben hat. */
+export type Urteil = 'eingeloest' | 'tot' | 'abgelaufen';
+const URTEILE: unknown[] = ['eingeloest', 'tot', 'abgelaufen'];
+const urteilBekannt = (x: unknown): x is Urteil => URTEILE.includes(x);
 
 export type QuantenWErgebnis = { ok: true; stand: QuantenWStand } | { ok: false; grund: 'eingabe' | 'unbekannt' | 'netz' };
 
@@ -95,12 +103,13 @@ export function kennungGueltig(k: string): boolean {
 export function leseQuantenWStand(j: any, k: string): QuantenWStand | null {
   if (!j || typeof j !== 'object' || j.k !== k || !bool(j.aktiv)) return null;
   if (j.tot === true) {
-    const urteil = j.urteil === 'eingeloest' || j.urteil === 'tot' ? j.urteil : null;
-    return { art: 'tot', k, aktiv: j.aktiv, urteil };
+    return { art: 'tot', k, aktiv: j.aktiv, urteil: urteilBekannt(j.urteil) ? j.urteil : null };
   }
   if (!ganz(j.n, 2, N_MAX) || !ganz(j.t, 1, T_MAX) || !ganz(j.tol, 1, 99) || !ganz(j.fehl, 0, FEHL_MAX) || !ganz(j.wert_mikro, 0, Number.MAX_SAFE_INTEGER)) {
     return null;
   }
+  if (j.laeuft_ab !== undefined && !ganz(j.laeuft_ab, 0, Number.MAX_SAFE_INTEGER)) return null;
+  const laeuftAb: number | null = j.laeuft_ab ?? null;
   if (j.art === 's') {
     if (typeof j.inhaber !== 'string' || !ADRESSE.test(j.inhaber) || !bool(j.gebunden) || !bool(j.gewaehlt)) return null;
     // v fehlt bei aelteren Knoten (dann leer); ist es da, muss es passen.
@@ -119,7 +128,7 @@ export function leseQuantenWStand(j: any, k: string): QuantenWStand | null {
     // jede andere Angabe passt nicht -- dann nichts anzeigen statt halb.
     if (j.probe_art !== undefined && j.probe_art !== 2) return null;
     const stichprobeNachBindung = j.probe_art === 2;
-    return { art: 's', k, aktiv: j.aktiv, n: j.n, t: j.t, v, tol: j.tol, inhaber: j.inhaber, gebunden: j.gebunden, gewaehlt: j.gewaehlt, fehl: j.fehl, wertMikro: j.wert_mikro, stellen, anmeldung, stichprobeNachBindung };
+    return { art: 's', k, aktiv: j.aktiv, n: j.n, t: j.t, v, tol: j.tol, inhaber: j.inhaber, gebunden: j.gebunden, gewaehlt: j.gewaehlt, fehl: j.fehl, wertMikro: j.wert_mikro, laeuftAb, stellen, anmeldung, stichprobeNachBindung };
   }
   if (j.art !== undefined) return null;
   const v = Array.isArray(j.validatoren) ? j.validatoren.length : -1;
@@ -134,7 +143,7 @@ export function leseQuantenWStand(j: any, k: string): QuantenWStand | null {
   }
   return {
     art: 'w', k, aktiv: j.aktiv, n: j.n, t: j.t, v, tol: j.tol, kNote: j.k_note, frei: j.frei,
-    fehl: j.fehl, gesperrt: j.gesperrt, wertMikro: j.wert_mikro, anfrage,
+    fehl: j.fehl, gesperrt: j.gesperrt, wertMikro: j.wert_mikro, laeuftAb, anfrage,
   };
 }
 
@@ -175,9 +184,11 @@ export interface QuantenWUeberblick {
   beendet: number;
   eingeloest: number;
   tot: number;
+  /** 0 auch bei einem Knoten, der die Laufzeit noch nicht kennt */
+  abgelaufen: number;
   urteilOffen: number;
   topfMikro: number;
-  zuletzt: { k: string; urteil: 'eingeloest' | 'tot'; ende: number }[];
+  zuletzt: { k: string; urteil: Urteil; ende: number }[];
   stand: number;
 }
 
@@ -187,19 +198,20 @@ export function leseQuantenWUeberblick(j: any): QuantenWUeberblick | null {
   for (const f of ['noten_w', 'token_s', 'beendet', 'eingeloest', 'tot', 'urteil_offen']) {
     if (!ganz(j[f], 0, ZAHL_MAX)) return null;
   }
-  if (j.eingeloest + j.tot + j.urteil_offen !== j.beendet) return null;
+  const abgelaufen = j.abgelaufen ?? 0;
+  if (!ganz(abgelaufen, 0, ZAHL_MAX) || j.eingeloest + j.tot + abgelaufen + j.urteil_offen !== j.beendet) return null;
   if (!ganz(j.topf_mikro, 0, Number.MAX_SAFE_INTEGER) || !ganz(j.stand, 0, Number.MAX_SAFE_INTEGER)) return null;
   if (!Array.isArray(j.zuletzt) || j.zuletzt.length > ZULETZT_MAX) return null;
   const zuletzt: QuantenWUeberblick['zuletzt'] = [];
   for (const e of j.zuletzt) {
     if (!e || typeof e !== 'object' || typeof e.k !== 'string' || !K_FORM.test(e.k)) return null;
-    if (e.urteil !== 'eingeloest' && e.urteil !== 'tot') return null;
+    if (!urteilBekannt(e.urteil)) return null;
     if (!ganz(e.ende, 0, Number.MAX_SAFE_INTEGER)) return null;
     zuletzt.push({ k: e.k, urteil: e.urteil, ende: e.ende });
   }
   return {
     aktiv: j.aktiv, notenW: j.noten_w, tokenS: j.token_s, beendet: j.beendet, eingeloest: j.eingeloest,
-    tot: j.tot, urteilOffen: j.urteil_offen, topfMikro: j.topf_mikro, zuletzt, stand: j.stand,
+    tot: j.tot, abgelaufen, urteilOffen: j.urteil_offen, topfMikro: j.topf_mikro, zuletzt, stand: j.stand,
   };
 }
 

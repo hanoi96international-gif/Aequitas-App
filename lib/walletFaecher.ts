@@ -104,7 +104,7 @@ export type TokenFach =
 
 /**
  * Der Wert des Tokens k nach der Antwort der Kette: 0, wenn die Kette ihn tot
- * nennt (eingeloest oder erloschen; sein Wert liegt nicht mehr im Token). Bei
+ * nennt (eingeloest, erloschen oder abgelaufen; sein Wert liegt nicht mehr im Token). Bei
  * einem Token der Variante S sein Wert, aber nur, wenn die Kette dieselben
  * beiden Annahmestellen nennt wie der Zustand im Geraet (stellen): Zeigt ein
  * beschaedigter oder ausgetauschter Zustand auf einen fremden Token, zaehlt

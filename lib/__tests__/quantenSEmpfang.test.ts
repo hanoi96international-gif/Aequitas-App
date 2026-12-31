@@ -250,10 +250,10 @@ describe('Nichts anmelden, was nicht besteht', () => {
     expect([w.angemeldet.length, await liste(g)]).toEqual([1, ['laeuft']]);
   });
 
-  test('Tot nach der eigenen Anmeldung: abgewiesen, nicht erhalten; der Stoff fuer den Nachweis bleibt', async () => {
+  test.each(['tot', 'abgelaufen'])('%s nach der eigenen Anmeldung: abgewiesen, nicht erhalten; der Stoff fuer den Nachweis bleibt', async (urteil) => {
     const { w, g, k } = await bezahlt();
     await runde(g);
-    w.kette.set(k, { k, tot: true, urteil: 'tot', ende: w.zeit });
+    w.kette.set(k, { k, tot: true, urteil, ende: w.zeit });
     await gilt(g, 'abgewiesen');
     expect(await nachweiseGesichert(g.u)).toEqual([k]);
   });

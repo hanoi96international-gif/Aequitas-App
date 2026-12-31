@@ -35,7 +35,7 @@ describe('leseQuantenWStand', () => {
     const s = leseQuantenWStand(noteW(), K);
     expect(s).toEqual({
       art: 'w', k: K, aktiv: false, n: 400, t: 3, v: 4, tol: 4, kNote: 160, frei: 380, fehl: 1,
-      gesperrt: false, wertMikro: 10_000_000, anfrage: { k: 160, offen: 64, einloesen: true },
+      gesperrt: false, wertMikro: 10_000_000, laeuftAb: null, anfrage: { k: 160, offen: 64, einloesen: true },
     });
     const ohne = { ...noteW(), anfrage: null };
     expect(leseQuantenWStand(ohne, K)).toMatchObject({ art: 'w', anfrage: null });
@@ -44,10 +44,17 @@ describe('leseQuantenWStand', () => {
     expect(leseQuantenWStand(pruefen, K)).toMatchObject({ anfrage: { einloesen: false } });
   });
 
+  it('Das Ende der Laufzeit, wenn der Knoten es nennt; was keine Zeit ist, passt nicht', () => {
+    for (const lebend of [noteW, tokenS]) {
+      expect(leseQuantenWStand({ ...lebend(), laeuft_ab: 1_800_000_000 }, K)).toMatchObject({ laeuftAb: 1_800_000_000 });
+      for (const falsch of ['1800000000', -1, 1.5, null, 2 ** 60]) expect(leseQuantenWStand({ ...lebend(), laeuft_ab: falsch }, K)).toBeNull();
+    }
+  });
+
   it('Token S und tote Note', () => {
     expect(leseQuantenWStand(tokenS(), K)).toEqual({
       art: 's', k: K, aktiv: true, n: 64, t: 3, v: 4, tol: 4, inhaber: ADR('7'), gebunden: true, gewaehlt: false,
-      fehl: 0, wertMikro: 5_000_000, stellen: [ADR('8'), ADR('9')], anmeldung: { probe: 3, offen: 0 }, stichprobeNachBindung: false,
+      fehl: 0, wertMikro: 5_000_000, laeuftAb: null, stellen: [ADR('8'), ADR('9')], anmeldung: { probe: 3, offen: 0 }, stichprobeNachBindung: false,
     });
     // Nennt der Knoten die Annahmestellen nicht, sind sie leer, nicht geraten.
     const ohneStellen: any = tokenS();
@@ -62,9 +69,10 @@ describe('leseQuantenWStand', () => {
     // Ein einziger Validator (t = v = 1, wie beim ersten Token im Hauptnetz).
     expect(leseQuantenWStand({ ...tokenS(), t: 1, v: 1 }, K)).toMatchObject({ t: 1, v: 1 });
     expect(leseQuantenWStand({ k: K, tot: true, aktiv: true }, K)).toEqual({ art: 'tot', k: K, aktiv: true, urteil: null });
-    // Urteil der Kette (R10): nur eingeloest/tot; alles andere nie als Erfolg.
+    // Urteil der Kette (R10): nur eingeloest/tot/abgelaufen; alles andere nie als Erfolg.
     expect(leseQuantenWStand({ k: K, tot: true, aktiv: true, urteil: 'eingeloest' }, K)).toMatchObject({ urteil: 'eingeloest' });
     expect(leseQuantenWStand({ k: K, tot: true, aktiv: true, urteil: 'tot' }, K)).toMatchObject({ urteil: 'tot' });
+    expect(leseQuantenWStand({ k: K, tot: true, aktiv: true, urteil: 'abgelaufen' }, K)).toMatchObject({ urteil: 'abgelaufen' });
     expect(leseQuantenWStand({ k: K, tot: true, aktiv: true, urteil: 'echt' }, K)).toMatchObject({ urteil: null });
     expect(leseQuantenWStand({ k: K, tot: true, aktiv: true, urteil: 1 }, K)).toMatchObject({ urteil: null });
   });
@@ -163,9 +171,15 @@ describe('leseQuantenWUeberblick', () => {
   });
   test('Gutfall', () => {
     expect(leseQuantenWUeberblick(gut())).toEqual({
-      aktiv: true, notenW: 0, tokenS: 1, beendet: 2, eingeloest: 1, tot: 1, urteilOffen: 0, topfMikro: 1_000_000, stand: 1795370000,
+      aktiv: true, notenW: 0, tokenS: 1, beendet: 2, eingeloest: 1, tot: 1, abgelaufen: 0, urteilOffen: 0, topfMikro: 1_000_000, stand: 1795370000,
       zuletzt: [{ k: K, urteil: 'eingeloest', ende: 1795369000 }, { k: 'cd'.repeat(32), urteil: 'tot', ende: 1795368000 }],
     });
+  });
+  test('Mit abgelaufenen: Sie zaehlen zu den beendeten', () => {
+    const j = { ...gut(), beendet: 3, abgelaufen: 1, zuletzt: [{ k: K, urteil: 'abgelaufen', ende: 1795369000 }] };
+    expect(leseQuantenWUeberblick(j)).toMatchObject({ beendet: 3, abgelaufen: 1, zuletzt: [{ k: K, urteil: 'abgelaufen', ende: 1795369000 }] });
+    for (const falsch of [0, 2, -1, 0.5, '1']) expect(leseQuantenWUeberblick({ ...j, abgelaufen: falsch })).toBeNull();
+    expect(leseQuantenWUeberblick({ ...j, beendet: 1, abgelaufen: -1 })).toBeNull(); // Die Summe stimmt, die Zahl nicht.
   });
   test.each([
     ['fremdes Urteil in der Liste', (j: any) => { j.zuletzt[0].urteil = 'echt'; }],
