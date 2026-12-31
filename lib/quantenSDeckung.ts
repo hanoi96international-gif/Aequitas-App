@@ -56,10 +56,10 @@ export const AUSKUNFT_FRIST_MS = 15_000;
 const RESERVE_TEILER = 1_000;
 
 /**
- * Warum eine Zahlung gar nicht erst beginnt, mit einem festen Wort, zu dem die
+ * Warum eine Zahlung nicht beginnt oder sich nicht erneuern laesst, mit einem festen Wort, zu dem die
  * Seite einen Satz in der Sprache der Person hat (app/bezahlen.tsx).
  */
-export type HindernisWas = 'guthaben' | 'selbst' | 'empfaenger' | 'absender' | 'belegt' | 'pfaender';
+export type HindernisWas = 'guthaben' | 'selbst' | 'empfaenger' | 'absender' | 'belegt' | 'pfaender' | 'laeuftAb';
 export class Hindernis extends QuantenSFehler {
   constructor(readonly was: HindernisWas, text: string, art: QuantenSArt) {
     super(text, art);

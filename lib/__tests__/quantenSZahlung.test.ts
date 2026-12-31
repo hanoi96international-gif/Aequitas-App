@@ -755,7 +755,7 @@ describe('Zurueckholen', () => {
     const w = await bezahlbar();
     await zahlungZurueckholen(w.u);
     const z = (await zahlungLesen(w.u))!;
-    for (const falsch of [{ seit: undefined }, { zurueck: 1 }, { angekommen: true }, { angekommen: -1 }, { angemeldet: -1 }, { untauglich: 'ja' }, { k: undefined }]) {
+    for (const falsch of [{ seit: undefined }, { zurueck: 1 }, { angekommen: true }, { angekommen: -1 }, { angemeldet: -1 }, { untauglich: 'ja' }, { laeuftAb: -1 }, { laeuftAb: '1800000000' }, { laeuftAb: 253_402_300_800 }, { k: undefined }]) {
       await w.u.speicher.schreiben(ZAHLUNG, JSON.stringify({ ...z, ...falsch }), false);
       await expect(zahlungSchritt(w.u, w.z)).rejects.toThrow(ZahlungVerloren);
     }
@@ -1946,6 +1946,159 @@ describe('Pruefung von #250', () => {
       w.zeit += 10 * 86400;
       ablaufen(w);
       await zuEnde(w, 'zurueckgeholt');
+    });
+
+    /** Der Token laeuft `rest` Sekunden nach jetzt ab; jetzt ist mehr als LAUFZEIT_MIN nach der Freigabe. */
+    const mitRest = async (rest: number) => {
+      const w = zahlungsWelt();
+      await bis(w, 'bezahlen');
+      w.zeit += 80 * 86400;
+      Object.assign(token(w), { laeuft_ab: w.zeit + rest });
+      return w;
+    };
+
+    test('Neue Bestaetigung kurz vor dem Ende: Hindernis, nichts wird gebunden oder geaendert, und danach kommt der Wert zurueck', async () => {
+      const w = await mitRest(FREIGABE_GILT + BRIEF_LIEGT - 1);
+      const vorher = w.u.speicher.daten.get(ZAHLUNG);
+      await expect(zahlungErneuern(w.u, w.z)).rejects.toMatchObject({ was: 'laeuftAb' });
+      expect([w.u.speicher.daten.get(ZAHLUNG), w.gebunden.length]).toEqual([vorher, 0]);
+      w.zeit += FREIGABE_GILT + BRIEF_LIEGT;
+      ablaufen(w);
+      await zuEnde(w, 'zurueckgeholt');
+    });
+
+    test('Auch die zweite neue Bestaetigung misst das Ende an der ersten Freigabe', async () => {
+      const w = zahlungsWelt();
+      await bis(w, 'bezahlen');
+      Object.assign(token(w), { laeuft_ab: w.zeit + 90 * 86400 });
+      w.zeit += 70 * 86400;
+      await zahlungErneuern(w.u, w.z);
+      w.zeit += 11 * 86400;
+      await expect(zahlungErneuern(w.u, w.z)).rejects.toMatchObject({ was: 'laeuftAb' });
+    });
+
+    test('Neue Bestaetigung: Reicht die Zeit gerade, nennt die Kette keine oder eine unglaubhafte, geht es weiter', async () => {
+      for (const laeuft_ab of ['genau', undefined, 'zu jung', 'Text']) {
+        const w = await mitRest(FREIGABE_GILT + BRIEF_LIEGT);
+        const z = (await zahlungLesen(w.u))!;
+        if (laeuft_ab !== 'genau') Object.assign(token(w), { laeuft_ab: laeuft_ab === 'zu jung' ? z.zeit + LAUFZEIT_MIN - 1 : laeuft_ab });
+        await zahlungErneuern(w.u, w.z);
+        expect(await zahlungLesen(w.u)).toMatchObject({ erste: z.zeit, zeit: w.zeit });
+        await bisZugestellt(w, 0);
+        genauEineZahlung(w);
+      }
+    });
+
+    test('Neue Bestaetigung: Ist die andere Person schon gewaehlt, geht es auch kurz vor dem Ende weiter', async () => {
+      const w = await mitRest(60);
+      Object.assign(token(w), { gebunden: true, gewaehlt: true, c: 0 });
+      await zahlungErneuern(w.u, w.z);
+      expect((await zahlungLesen(w.u))!.zeit).toBe(w.zeit);
+    });
+
+    test('Neue Bestaetigung: Liegt das Pfand schon, ist die andere Person aber noch nicht gewaehlt, gilt dieselbe Grenze; Zurueckholen geht', async () => {
+      const w = await mitRest(90 * 86400);
+      w.stoeren = (_, url) => (url.endsWith('/s_waehlen') ? 'davor' : null);
+      await zahlungErneuern(w.u, w.z);
+      await zahlungSchritt(w.u, w.z).catch(() => undefined);
+      expect([w.gebunden.length, w.gewaehlt.length]).toEqual([1, 0]);
+      w.stoeren = () => null;
+      Object.assign(token(w), { laeuft_ab: w.zeit + FREIGABE_GILT + BRIEF_LIEGT - 1 });
+      await expect(zahlungErneuern(w.u, w.z)).rejects.toMatchObject({ was: 'laeuftAb' });
+      await zahlungZurueckholen(w.u);
+      for (let i = 0; i < 5 && !w.angemeldet.length; i++) await zahlungSchritt(w.u, w.z);
+      expect([w.gebunden.length, w.angemeldet.length]).toEqual([1, 1]);
+    });
+
+    test('Wie viel Zeit bleibt, misst die Uhr des Knotens, nicht die des Geraets', async () => {
+      for (const [rest, knotenUhr, geht] of [[-1, -1, true], [0, 1, false]] as const) {
+        const w = await mitRest(FREIGABE_GILT + BRIEF_LIEGT + rest);
+        w.knotenUhr = knotenUhr;
+        const r = zahlungErneuern(w.u, w.z);
+        await (geht ? expect(r).resolves.toMatchObject({ stand: 'bezahlen' }) : expect(r).rejects.toMatchObject({ was: 'laeuftAb' }));
+        const x = await mitRest(3600 + rest);
+        x.knotenUhr = knotenUhr;
+        await zahlungZurueckholen(x.u);
+        await zahlungSchritt(x.u, x.z);
+        expect(x.gebunden.length).toBe(geht ? 1 : 0);
+      }
+    });
+
+    test('M1 der Pruefung von #268: Besteht der Token die Stichprobe nicht, merkt sich die Zahlung, wann der Wert von allein kommt; Warten bringt ihn und das Pfand zurueck', async () => {
+      const w = zahlungsWelt();
+      Object.assign(w, { kaputt: true, verschwiegen: true });
+      await bis(w, 'bezahlen');
+      const ab = w.zeit + 90 * 86400;
+      await zahlungZurueckholen(w.u);
+      for (const [sagtKnoten, gemerkt] of [[ab, ab], [undefined, undefined], [w.zeit + LAUFZEIT_MIN - 1, undefined], [ab, ab]]) {
+        Object.assign(token(w), { laeuft_ab: sagtKnoten });
+        for (let i = 0; i < 2; i++) expect(await art(zahlungSchritt(w.u, w.z))).toBe('pruefung');
+        const z = (await zahlungLesen(w.u))!;
+        expect([z.untauglich, z.laeuftAb]).toEqual(['offen', gemerkt]);
+      }
+      w.zeit = ab + 1;
+      const k = ablaufen(w);
+      await zuEnde(w, 'zurueckgeholt');
+      expect([w.angemeldet.length, (await pfaenderLesen(w.u.ablage)).map((e) => e.k)]).toEqual([0, [k]]);
+    });
+
+    test('Besteht der Token beim naechsten Rechnen doch, ist auch die gemerkte Zeit weg', async () => {
+      const w = zahlungsWelt();
+      await bis(w, 'bezahlen');
+      Object.assign(token(w), { laeuft_ab: w.zeit + 90 * 86400 });
+      await zahlungZurueckholen(w.u);
+      await zahlungSchritt(w.u, w.z);
+      delete token(w).anmeldung;
+      token(w).fehl = 1;
+      expect(await art(zahlungSchritt(w.u, w.z))).toBe('pruefung');
+      expect((await zahlungLesen(w.u))!.laeuftAb).toBe(token(w).laeuft_ab);
+      token(w).fehl = 0;
+      await zahlungSchritt(w.u, w.z);
+      expect([(await zahlungLesen(w.u))!.untauglich, (await zahlungLesen(w.u))!.laeuftAb]).toEqual([undefined, undefined]);
+    });
+
+    test('Braucht es eine neue Bestaetigung, nennt der Schritt, wann der Wert ohne sie zurueckkommt', async () => {
+      const w = await mitRest(90 * 86400);
+      const { k, laeuft_ab } = token(w);
+      expect(await zahlungSchritt(w.u, w.z)).toEqual({ stand: 'bezahlen', weiter: 'bestaetigen', k, laeuftAb: laeuft_ab });
+      // Die Wahl der anderen Person kam an, bevor das Zurueckholen beginnt.
+      await vonHand(w, 0);
+      await zahlungZurueckholen(w.u);
+      for (let i = 0; i < 2; i++) expect(await zahlungSchritt(w.u, w.z)).toEqual({ stand: 'bezahlen', weiter: 'bestaetigen', k, laeuftAb: laeuft_ab });
+      Object.assign(token(w), { laeuft_ab: undefined });
+      expect((await zahlungSchritt(w.u, w.z)).laeuftAb).toBeUndefined();
+    });
+
+    test('Zurueckholen kurz vor dem Ende bindet kein Pfand mehr und wartet, bis der Wert von allein kommt', async () => {
+      const w = await mitRest(3600 - 1);
+      await zahlungZurueckholen(w.u);
+      const { guthaben } = w;
+      expect(await zahlungSchritt(w.u, w.z)).toEqual({ stand: 'zurueckholen', weiter: 'warten', k: token(w).k });
+      expect([w.gebunden.length, w.guthaben]).toEqual([0, guthaben]);
+      w.zeit += 3600;
+      ablaufen(w);
+      await zuEnde(w, 'zurueckgeholt');
+      expect(w.guthaben).toBe(guthaben);
+    });
+
+    test('Zurueckholen: Reicht die Zeit, oder ist das Pfand schon gebunden, geht es weiter', async () => {
+      const w = await mitRest(3600);
+      await zahlungZurueckholen(w.u);
+      await zahlungSchritt(w.u, w.z);
+      expect(w.gebunden.length).toBe(1);
+      for (let i = 0; i < 5 && !w.angemeldet.length; i++) await zahlungSchritt(w.u, w.z);
+      expect(w.angemeldet.length).toBe(1);
+
+      // Gebunden, aber noch nicht gewaehlt: Das Pfand liegt schon fest, also geht es auch kurz vor dem Ende weiter.
+      const x = await mitRest(3600);
+      await zahlungZurueckholen(x.u);
+      x.stoeren = (_, url) => (url.endsWith('/s_waehlen') ? 'davor' : null);
+      await zahlungSchritt(x.u, x.z).catch(() => undefined);
+      expect([x.gebunden.length, x.gewaehlt.length]).toEqual([1, 0]);
+      x.stoeren = () => null;
+      Object.assign(token(x), { laeuft_ab: x.zeit + 60 });
+      for (let i = 0; i < 5 && !x.angemeldet.length; i++) await zahlungSchritt(x.u, x.z);
+      expect([x.gebunden.length, x.angemeldet.length]).toEqual([1, 1]);
     });
   });
 

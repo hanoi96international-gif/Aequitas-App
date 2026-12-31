@@ -10,6 +10,7 @@ import { goldTint, goldTintBorder, theme } from '@/constants/aequitas-theme';
 import { useLanguage, type TranslationKey } from '@/contexts/LanguageContext';
 import { useQuantengeld } from '@/contexts/QuantengeldContext';
 import type { ZahlungEintrag } from '@/hooks/use-zahlung';
+import { datum } from '@/lib/datum';
 import { nachfuellen, pfandAngebot, zahlungAufgeben, type BezahlWege, type Rueckfrage } from '@/lib/quantenSBezahlAblauf';
 import { aeqGenau } from '@/lib/quantenSBezahlCode';
 import { Hindernis, pfandFuer } from '@/lib/quantenSDeckung';
@@ -96,9 +97,10 @@ function aufgebenText({ t, lang }: ReturnType<typeof useLanguage>, r: Rueckfrage
     if (r.verlust && r.deckung !== undefined) saetze.push(t('geld.aufgebenBetrag', { betrag: aeqGenau(r.deckung, lang) }));
     return saetze.join(' ');
   }
-  const saetze = [t('geld.aufgebenVerlust', { betrag: aeqGenau(r.deckung, lang) })];
+  const ab = r.laeuftAb;
+  const saetze = [ab === null ? t('geld.aufgebenVerlust', { betrag: aeqGenau(r.deckung, lang) }) : t('geld.aufgebenKommt', { betrag: aeqGenau(r.deckung, lang), datum: datum(ab, lang) })];
   if (r.gesendet) saetze.push(t('geld.aufgebenGesendet'));
-  if (r.pfand > 0) saetze.push(t('geld.aufgebenPfand', { betrag: aeqGenau(r.pfand, lang) }));
+  if (r.pfand > 0) saetze.push(t(ab === null ? 'geld.aufgebenPfand' : 'geld.aufgebenPfandKommt', { betrag: aeqGenau(r.pfand, lang) }));
   return `${saetze.join(' ')}\n\n${r.k}`;
 }
 
@@ -112,6 +114,8 @@ export function ZahlungKarte({ z, b, tun, laeuft }: { z: Zahlung | null; b: Beza
   const schritt = z && schrittZu(z, stand);
   const fehler = stand.fehler.zahlung;
   const betrag = z ? aeqGenau(z.deckung, lang) : '';
+  /** Der Satz, dazu, wann das Geld ohne Zutun kommt, wenn der Token eine Laufzeit hat (ab: ihr Ende). */
+  const oderWarten = (satz: string, ab: number | undefined) => (ab === undefined ? satz : `${satz} ${t('geld.wartenKommt', { datum: datum(ab, lang) })}`);
 
   const dann = (f: () => Promise<unknown>) => tun(async () => {
     await f();
@@ -127,7 +131,7 @@ export function ZahlungKarte({ z, b, tun, laeuft }: { z: Zahlung | null; b: Beza
     if (await fragen(t('geld.nichtBezahlen'), t('geld.nichtBezahlenFrage', { betrag, pfand: aeqGenau(pfandFuer(z!.deckung), lang) }), t('geld.nichtBezahlen'), t('geld.weiterBezahlen'))) await zahlungZurueckholen(u);
   });
   const wertAufgeben = () => dann(async () => {
-    if (await fragen(t('geld.untauglichKnopf'), t('geld.untauglichFrage', { betrag }), t('geld.untauglichKnopf'), t('geld.nichtAufgeben'))) await zahlungZurueckholen(u, { trotzdem: z!.k });
+    if (await fragen(t('geld.untauglichKnopf'), oderWarten(t('geld.untauglichFrage', { betrag }), z!.laeuftAb), t('geld.untauglichKnopf'), t('geld.nichtAufgeben'))) await zahlungZurueckholen(u, { trotzdem: z!.k });
   });
   const pfandHolen = () => dann(async () => {
     const plan = await pfandAngebot(b, z!.deckung);
@@ -195,13 +199,13 @@ export function ZahlungKarte({ z, b, tun, laeuft }: { z: Zahlung | null; b: Beza
       ) : null}
       {abgelaufen && !fremd ? (
         <View style={[S.kasten, S.hinweis]}>
-          <Text style={S.body}>{t(z.zurueck ? 'geld.zuSpaet' : 'geld.bestaetigenNeu')}</Text>
+          <Text style={S.body}>{oderWarten(t(z.zurueck ? 'geld.zuSpaet' : 'geld.bestaetigenNeu'), schritt.laeuftAb)}</Text>
           {knopf(t('geld.nochmalBezahlen'), nochmal, 'zahlung-nochmal')}
         </View>
       ) : null}
       {z.stand === 'zurueckholen' && z.untauglich === 'offen' ? (
         <View style={[S.kasten, S.hinweis]}>
-          <Text style={S.body}>{t('geld.untauglich')}</Text>
+          <Text style={S.body}>{oderWarten(t('geld.untauglich'), z.laeuftAb)}</Text>
           {knopf(t('geld.untauglichKnopf'), wertAufgeben, 'zahlung-untauglich')}
         </View>
       ) : null}

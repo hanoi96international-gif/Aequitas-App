@@ -1404,8 +1404,12 @@ export interface Translations {
     /** {betrag} aus dem Tresor auf die Wallet, {gebuehr} obendrauf. */
     ausTresorText: string;
     jetztBezahlen: string;
-    /** Vor der Freigabe; auch, dass Betrag und Pfand ohne Frist gebunden bleiben, wenn nie eingeloest wird. */
+    /** Vor der Freigabe, immer; danach folgt einer der beiden naechsten Saetze. */
     nichtZurueck: string;
+    /** Loest niemand ein: Ohne Laufzeit bleiben Betrag und Pfand ohne Frist gebunden. */
+    nieGeoeffnet: string;
+    /** Dasselbe mit Laufzeit. Die drei Monate sind die Laufzeit der Kette (quantenWLaufzeit im Knoten, 90 Tage). */
+    nieGeoeffnetKommt: string;
     /** Das Angebot gilt nicht mehr (AngebotVeraltet); aus dem Tresor ging nichts. */
     veraltet: string;
     laeuftWeiter: string;
@@ -1448,16 +1452,21 @@ export interface Translations {
     untauglich: string;
     untauglichKnopf: string;
     untauglichFrage: string;
+    wartenKommt: string;
     beschaedigt: string;
     aufgeben: string;
     /** Das Nein zu jeder Rueckfrage ueber das Aufgeben. */
     nichtAufgeben: string;
     aufgebenBeschaedigt: string;
     aufgebenVerlust: string;
+    /** Statt aufgebenVerlust, wenn der Token ablaeuft: {betrag} kommt ab {datum} zurueck. */
+    aufgebenKommt: string;
     aufgebenGesendet: string;
     /** Mit dem Token ist auch sein Pfand gebunden. */
     aufgebenPfand: string;
-    /** Beschaedigte Daten: Danach kann ein Token verloren sein, den die App nicht mehr nennen kann. */
+    /** Statt aufgebenPfand, wenn der Token ablaeuft. */
+    aufgebenPfandKommt: string;
+    /** Beschaedigte Daten: Danach kann ein Token lange gebunden oder verloren sein, den die App nicht mehr nennen kann. */
     aufgebenUnklar: string;
     aufgebenBetrag: string;
     token: string;
@@ -1468,6 +1477,8 @@ export interface Translations {
     hBelegt: string;
     zumToken: string;
     hPfaender: string;
+    /** Noch einmal bestaetigen geht nicht mehr: Der Token laeuft bald ab. */
+    hLaeuftAb: string;
     /** im Wallet-Tab: Die Zahlung kommt ohne die Person nicht weiter; Tippen oeffnet sie */
     wartetAufDich: string;
   };

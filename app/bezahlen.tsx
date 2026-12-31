@@ -35,6 +35,7 @@ const HINDERNIS_TEXT: Record<HindernisWas, TranslationKey> = {
   absender: 'geld.hAbsender',
   belegt: 'geld.hBelegt',
   pfaender: 'geld.hPfaender',
+  laeuftAb: 'geld.hLaeuftAb',
 };
 
 /** Ein Fehler, dessen Text schon in der Sprache der Person ist. */
@@ -187,7 +188,7 @@ export default function Bezahlen() {
             {zeile(t('geld.an'), gilt.an.adresse, 'bezahlen-an')}
             {zeile(t('geld.pfand'), t('geld.pfandText', { betrag: aeqGenau(gilt.pfand, lang) }), 'bezahlen-pfand')}
             {gilt.plan.ausTresor ? zeile(t('geld.ausTresor'), t('geld.ausTresorText', { betrag: aeqGenau(gilt.plan.ausTresor.mikro, lang), gebuehr: aeqGenau(gilt.plan.ausTresor.gebuehr, lang) }), 'bezahlen-tresor') : null}
-            <Text style={S.muted}>{t('geld.nichtZurueck')}</Text>
+            <Text style={S.muted} testID="bezahlen-warnung">{`${t('geld.nichtZurueck')} ${t(gilt.laeuftAb ? 'geld.nieGeoeffnetKommt' : 'geld.nieGeoeffnet')}`}</Text>
             {knopf(t('geld.jetztBezahlen', { betrag: aeqGenau(gilt.deckung, lang) }), () => bezahlen(gilt), 'bezahlen-bestaetigen')}
             {knopf(t('geld.aendern'), () => setAngebot(null), 'bezahlen-aendern', { zweit: true })}
           </View>

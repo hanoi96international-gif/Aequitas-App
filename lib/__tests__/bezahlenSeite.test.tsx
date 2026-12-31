@@ -51,7 +51,7 @@ const LADEN = stelle('22');
 const ANDERE = stelle('33');
 const K = 'ab'.repeat(32);
 const plan = (mehr: object = {}) => ({ ausgeber: ICH.adresse, deckung: 5_000_000, bedarf: 10_500_000, ziel: 10_500_000, ausTresor: null, ...mehr });
-const angebot = (mehr: object = {}) => ({ an: LADEN, deckung: 5_000_000, pfand: 5_500_000, plan: plan(), ...mehr });
+const angebot = (mehr: object = {}) => ({ an: LADEN, deckung: 5_000_000, pfand: 5_500_000, plan: plan(), laeuftAb: false, ...mehr });
 /** Sekunden */
 const HEUTE = Math.floor(Date.now() / 1000);
 const TRESOR = { von: '0x' + 'cc'.repeat(20), mikro: 7_000_000, wei: 7n * 10n ** 18n, gebuehr: 7_000 };
@@ -124,6 +124,12 @@ describe('Freigeben', () => {
     expect(mockAblauf.freigeben.mock.calls.map((c) => c[1])).toEqual([angebot({ plan: plan({ ausTresor: TRESOR }) })]);
     expect(mockAblauf.freigeben.mock.calls[0][0]).toMatchObject({ wallet: ICH.adresse, anstossen: mockGeld.anstossen }); // angestossen wird nach dem Eintragen, in freigeben
     expect([!!mitId('bezahlen-angebot'), mitId('bezahlen-code').props.value]).toEqual([false, '']);
+  });
+
+  test.each([[false, 'geld.nieGeoeffnet'], [true, 'geld.nieGeoeffnetKommt']])('Die Warnung sagt, was geschieht, wenn niemand einloest (Laufzeit: %s)', async (laeuftAb, satz) => {
+    mockAblauf.angebotHolen.mockResolvedValue(angebot({ laeuftAb }));
+    await bisAngebot();
+    expect(mitId('bezahlen-warnung').props.children).toBe(`geld.nichtZurueck ${satz}`);
   });
 
   test('Zweimal getippt, bevor die Seite neu gezeichnet ist: eine Freigabe', async () => {
@@ -302,7 +308,7 @@ describe('Freigeben', () => {
     ['eine Ausgabe', new AusgabeVerloren('x', 'geraet')],
     ['eine Zahlung', new ZahlungVerloren('x', 'geraet')],
   ])('Ist %s beschaedigt, laesst sie sich wegraeumen; jeder moegliche Verlust ist eine eigene Rueckfrage', async (_was, fehler) => {
-    aufgebenFragt([{ art: 'beschaedigt', verlust: false }, { art: 'verlust', k: K, deckung: 5_000_000, gesendet: false, pfand: 0 }], 'erledigt');
+    aufgebenFragt([{ art: 'beschaedigt', verlust: false }, { art: 'verlust', k: K, deckung: 5_000_000, gesendet: false, pfand: 0, laeuftAb: null }], 'erledigt');
     mockAblauf.angebotHolen.mockRejectedValueOnce(fehler);
     await bisAngebot();
     await druecken('bezahlen-aufraeumen');
@@ -437,6 +443,14 @@ describe('Die laufende Zahlung', () => {
     expect([mockZahlung.zahlungErneuern.mock.calls.length, text('bezahlen-fehler').includes('abgelehnt')]).toEqual([0, true]);
   });
 
+  test('Laeuft der Token bald ab, sagt die Seite, dass es dafuer zu spaet ist', async () => {
+    mockZahlung.zahlungErneuern.mockRejectedValue(new Hindernis('laeuftAb', 'x', 'reihenfolge'));
+    await mitZahlung({ stand: 'bezahlen' }, { zahlung: { stand: 'bezahlen', weiter: 'bestaetigen', k: K } });
+    await druecken('zahlung-nochmal');
+    await antworten('ja');
+    expect([text('bezahlen-fehler'), !!mitId('bezahlen-zum-token')]).toEqual(['geld.hLaeuftAb', false]);
+  });
+
   test('Ist der Token schon fuer die andere Person gewaehlt, gibt es kein Zurueck mehr', async () => {
     await mitZahlung({ stand: 'bezahlen', zurueck: true }, { zahlung: { stand: 'bezahlen', weiter: 'bestaetigen', k: K } });
     expect([!!mitId('zahlung-nochmal'), !!mitId('zahlung-nicht-bezahlen')]).toEqual([true, false]);
@@ -474,6 +488,24 @@ describe('Die laufende Zahlung', () => {
     expect(mockZahlung.zahlungZurueckholen.mock.calls).toEqual(wie === 'ja' ? [[mockGeld.u, { trotzdem: K }]] : []);
   });
 
+  test('M1 der Pruefung von #268: Kommt das Geld auch ohne Zutun zurueck, steht das mit Datum dabei, auf der Karte und in der Rueckfrage', async () => {
+    const laeuftAb = Date.UTC(2027, 2, 15, 12) / 1000;
+    const warten = ` geld.wartenKommt ${JSON.stringify({ datum: '15.03.2027' })}`;
+    for (const ab of [laeuftAb, undefined]) {
+      const dazu = ab === undefined ? '' : warten;
+      alert.mockClear();
+      await mitZahlung({ stand: 'zurueckholen', untauglich: 'offen', laeuftAb: ab });
+      expect(texte()).toContain(`geld.untauglich${dazu}`);
+      await druecken('zahlung-untauglich');
+      expect(alert.mock.calls[0][1]).toBe(`geld.untauglichFrage ${JSON.stringify({ betrag: '5 AEQ' })}${dazu}`);
+      await antworten('nein');
+      for (const [zurueck, satz] of [[true, 'geld.zuSpaet'], [undefined, 'geld.bestaetigenNeu']] as const) {
+        await mitZahlung({ stand: 'bezahlen', zurueck }, { zahlung: { stand: 'bezahlen', weiter: 'bestaetigen', k: K, laeuftAb: ab } });
+        expect(texte()).toContain(`${satz}${dazu}`);
+      }
+    }
+  });
+
   /** Was die Rueckfrage der Person zu r sagt. Weggetippt heisst Nein. */
   const gefragt = async (r1: object) => {
     mockAblauf.zahlungAufgeben.mockImplementation(async (_u: unknown, fragen: (f: unknown) => Promise<boolean>) => ((await fragen(r1)) ? 'erledigt' : 'nein'));
@@ -495,7 +527,14 @@ describe('Die laufende Zahlung', () => {
     ['Token, zugestellt, mit Pfand', { gesendet: true, pfand: 5_500_000 }, [' geld.aufgebenGesendet', ` geld.aufgebenPfand ${JSON.stringify({ betrag: '5,5 AEQ' })}`]],
     ['nur der Token', { gesendet: false, pfand: 0 }, []],
   ])('Der Verlust steht mit Betrag und K in der Rueckfrage (%s)', async (_was, mehr, dazu) => {
-    expect(await gefragt({ art: 'verlust', k: K, deckung: 5_000_000, ...mehr })).toBe(`geld.aufgebenVerlust ${JSON.stringify({ betrag: '5 AEQ' })}${dazu.join('')}\n\n${K}`);
+    expect(await gefragt({ art: 'verlust', k: K, deckung: 5_000_000, laeuftAb: null, ...mehr })).toBe(`geld.aufgebenVerlust ${JSON.stringify({ betrag: '5 AEQ' })}${dazu.join('')}\n\n${K}`);
+  });
+
+  test('Laeuft der Token ab, sagt die Rueckfrage, ab wann der Wert und das Pfand zurueckkommen', async () => {
+    const ab = Date.UTC(2027, 2, 15, 12) / 1000;
+    expect(await gefragt({ art: 'verlust', k: K, deckung: 5_000_000, gesendet: false, pfand: 5_500_000, laeuftAb: ab })).toBe(
+      `geld.aufgebenKommt ${JSON.stringify({ betrag: '5 AEQ', datum: '15.03.2027' })} geld.aufgebenPfandKommt ${JSON.stringify({ betrag: '5,5 AEQ' })}\n\n${K}`,
+    );
   });
 
   test.each([

@@ -6,6 +6,7 @@ import { useLanguage, type TranslationKey } from '@/contexts/LanguageContext';
 import { useWallet } from '@/contexts/WalletContext';
 import { COORDINATOR_BASE } from '@/lib/config';
 import { coordinatorAdresse } from '@/lib/coordinatorBindung';
+import { datum } from '@/lib/datum';
 import { holeRegisterStand } from '@/lib/prueferRegister';
 import {
   holeQuantenAbstimmungen,
@@ -47,10 +48,6 @@ const IBM_GRUND_TEXT: Record<IbmTestGrund, string> = {
   form: 'node.qrFForm',
 };
 const NACHLADEN_MS = 15_000;
-
-function datum(s: number, lang: string): string {
-  return new Date(s * 1000).toLocaleDateString(lang, { day: '2-digit', month: '2-digit', year: 'numeric' });
-}
 
 export default function Quantengeld() {
   const { t, lang } = useLanguage();

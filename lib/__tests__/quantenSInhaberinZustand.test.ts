@@ -882,6 +882,7 @@ describe('Nr. 140 Teil 1: feste Codes der Lesefehler', () => {
         "lib/quantenSZahlung.ts|if ((await w.istMensch(an.adresse)) !== true) throw new Hindernis('empfaenger', 'die empfangende Wallet ist kein registrierter Mensch', 'kette');",
         "lib/quantenSZahlung.ts|if ((await w.istMensch(f.ausgeber)) !== true) throw new Hindernis('absender', 'die Wallet ist kein registrierter Mensch', 'kette');",
         "lib/quantenSZahlung.ts|if (ausgeber === an.adresse) throw new Hindernis('selbst', 'eine Zahlung an die eigene Wallet', 'eingabe');",
+        "lib/quantenSZahlung.ts|throw new Hindernis('laeuftAb', 'die Laufzeit des Tokens endet bald, sein Wert kommt dann von allein zurueck', 'reihenfolge');",
         'lib/quantenSInhaberin.ts|throw new ZustandVerloren(text, code);',
         'lib/quantenSInhaberinPaket.ts|throw new QuantenSFehler(text, art);',
         'lib/quantenSNachweis.ts|throw new QuantenSFehler(text, art);',

@@ -187,7 +187,12 @@ export async function holeProbeV2Ab(fetchFn: typeof fetch = fetch, api: string =
   return statusAb('probe_v2_ab', fetchFn, api);
 }
 
-async function statusAb(feld: 'pfaender_ab' | 'praep_pfand_ab' | 'probe_v2_ab', fetchFn: typeof fetch, api: string): Promise<number | null> {
+/** Ab hier laeuft jeder neu ausgegebene Token ab, und sein Wert kommt dann zurueck (quanten_w.je_eintrag_ab, quanten_w_laufzeit.go im Knoten); null = nicht gesetzt oder nicht lesbar. */
+export async function holeLaufzeitAb(fetchFn: typeof fetch = fetch, api: string = API_BASE): Promise<number | null> {
+  return statusAb('je_eintrag_ab', fetchFn, api);
+}
+
+async function statusAb(feld: 'pfaender_ab' | 'praep_pfand_ab' | 'probe_v2_ab' | 'je_eintrag_ab', fetchFn: typeof fetch, api: string): Promise<number | null> {
   const ctrl = new AbortController();
   const t = setTimeout(() => ctrl.abort(), FRIST_MS);
   try {
