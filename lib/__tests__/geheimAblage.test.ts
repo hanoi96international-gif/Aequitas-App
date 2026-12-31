@@ -5,6 +5,7 @@ jest.mock('expo-crypto', () => ({ getRandomBytes: () => new Uint8Array(0) }));
 jest.mock('../config', () => ({ API_BASE: 'https://knoten.test/api' }));
 
 import { AblageVerloren, geheimAblage, zufallHex } from '../geheimAblage';
+import { QuantenSFehler } from '../quantenS';
 import { drbg } from '../quantenSPraepTresor';
 import type { Speicher } from '../quantenSInhaberin';
 
@@ -116,14 +117,73 @@ test('Abbruch beim Schreiben, davor und danach: der alte oder der neue Stand, ni
   }
 });
 
-test('Abbruch beim Loeschen: danach liegt nichts Lesbares mehr da', async () => {
+test('Abbruch beim Loeschen: nie leer, solange etwas davon da ist, und beim zweiten Mal ist alles weg', async () => {
+  for (const wo of ['ablage', 'speicher'] as const) {
+    for (const stelle of [0, 1]) {
+      const u = ort();
+      for (const text of ['eins', 'zwei', 'drei']) await A.schreiben(u, text); // gueltig ist jetzt der erste Platz
+      const echt = u[wo];
+      let n = 0;
+      u[wo] = { ...echt, loeschen: async (k) => {
+        if (n++ === (wo === 'speicher' ? 0 : stelle)) throw new Error('App beendet');
+        await echt.loeschen(k);
+      } };
+      await expect(A.loeschen(u)).rejects.toThrow('App beendet');
+      u[wo] = echt;
+      if (wo === 'ablage' && stelle === 0) expect(await A.lesen(u)).toBe('drei');
+      else await expect(A.lesen(u)).rejects.toThrow(AblageVerloren);
+      await A.loeschen(u);
+      expect([await A.lesen(u), u.offen.size, u.sicher.size]).toEqual([null, 0, 0]);
+    }
+  }
+});
+
+test('der Anker ist weg: nach zwei Schreiben verloren statt leer, ein abgebrochenes erstes bleibt leer', async () => {
   const u = ort();
   await A.schreiben(u, 'eins');
-  const echt = u.ablage;
-  u.ablage = { ...echt, loeschen: async () => { throw new Error('App beendet'); } };
-  await expect(A.loeschen(u)).rejects.toThrow('App beendet');
-  u.ablage = echt;
-  expect([await A.lesen(u), u.sicher.size]).toEqual([null, 0]);
+  await A.schreiben(u, 'zwei');
+  u.sicher.clear();
+  await expect(A.lesen(u)).rejects.toThrow(AblageVerloren);
+  await expect(A.schreiben(u, 'drei')).rejects.toThrow(AblageVerloren);
+  await A.loeschen(u);
+  await A.schreiben(u, 'neu');
+  u.sicher.clear();
+  expect(await A.lesen(u)).toBeNull();
+  await A.schreiben(u, 'neu');
+  expect(await A.lesen(u)).toBe('neu');
+});
+
+// Ohne Reihenfolge schrieben beide auf denselben Platz, und der Anker des einen passte
+// nicht zum Chiffrat des anderen.
+test('zwei Schreiber zugleich, auch ueber zwei Zugaenge: Es bleibt der letzte Stand', async () => {
+  const zwei = geheimAblage('aequitas.test.a', 100);
+  for (let lauf = 0; lauf < 6; lauf++) {
+    const u = ort();
+    let n = lauf;
+    const langsam = (sp: Speicher): Speicher => {
+      const warten = () => new Promise<void>((ok) => setTimeout(ok, (n++ * 7) % 5));
+      return { lesen: async (k) => { await warten(); return sp.lesen(k); }, schreiben: async (k, v, g) => { await warten(); await sp.schreiben(k, v, g); }, loeschen: async (k) => { await warten(); await sp.loeschen(k); } };
+    };
+    const v = { ...u, speicher: langsam(u.speicher), ablage: langsam(u.ablage) };
+    const gelesen = await Promise.all([A.schreiben(v, 'eins'), zwei.schreiben(v, 'zwei'), A.lesen(v), A.schreiben(v, 'drei'), zwei.loeschen(v), A.schreiben(v, 'vier'), zwei.lesen(v)]);
+    expect([gelesen[2], gelesen[6], await A.lesen(u)]).toEqual(['zwei', 'vier', 'vier']);
+    await Promise.all([A.schreiben(v, 'fuenf'), zwei.loeschen(v)]);
+    expect(await A.lesen(u)).toBeNull();
+  }
+});
+
+test('ein Fehler haelt das Naechste nicht auf', async () => {
+  const u = ort();
+  const [a, b] = await Promise.allSettled([A.schreiben(u, 'x'.repeat(101)), A.schreiben(u, 'gut')]);
+  expect([a.status, b.status, await A.lesen(u)]).toEqual(['rejected', 'fulfilled', 'gut']);
+});
+
+test('ein halbes Zeichen: Der Fehler nennt den Text nicht', async () => {
+  const u = ort();
+  const e = await A.schreiben(u, 'Geheimnis\ud800').catch((x: Error) => x);
+  expect(e).toBeInstanceOf(QuantenSFehler);
+  expect(String(e)).not.toContain('Geheimnis');
+  expect([u.offen.size, u.sicher.size]).toEqual([0, 0]);
 });
 
 test('Grenze: genau max Bytes gehen, eines mehr nicht, und es bleibt beim alten Stand', async () => {
@@ -152,5 +212,6 @@ test('ohne Ablage auf dem Geraet: Fehler statt still nichts', async () => {
   const u = ort();
   await A.schreiben(u, 'eins');
   const ohne = { speicher: u.speicher, zufall: u.zufall };
-  for (const f of [() => A.lesen(ohne), () => A.schreiben(ohne, 'zwei')]) await expect(f()).rejects.toThrow('keine Ablage');
+  for (const f of [() => A.lesen(ohne), () => A.schreiben(ohne, 'zwei'), () => A.loeschen(ohne)]) await expect(f()).rejects.toThrow('keine Ablage');
+  expect(await A.lesen(u)).toBe('eins');
 });

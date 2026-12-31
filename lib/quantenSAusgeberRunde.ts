@@ -359,7 +359,7 @@ export function antwortPruefen(ans: Antwort, von: string, z: AusgeberZustand, r:
 
 /**
  * Was jede Antwort erfüllen muss, gleich welcher Art: von der Gelosten x (los), zu
- * K und ihrem Abschnitt, mit den Basen ihres Auftrags, mögliche Zählungen, und
+ * K und ihrem Abschnitt, mit den Basen ihres Auftrags, mögliche Zählungen (ganze Zahlen), und
  * alles von ihr unterschrieben. Ob Teil-Hashes und Zählungen zur Art passen, prüft
  * der Aufrufer. Gibt x.
  */
@@ -379,7 +379,7 @@ export function antwortKernPruefen(ans: Antwort, von: string, los: string[], K: 
   }
   if (ans.fuer_inhaberin.length === 0 || ans.fuer_inhaberin.length > FUER_INHABERIN_MAX || !HEX.test(ans.fuer_inhaberin)) fehler(`Antwort ${x}: für die Inhaberin`);
   if (ans.basen_hash !== basenHash(basen[x - 1])) fehler(`Antwort ${x}: nicht mit den Basen ihres Auftrags`);
-  for (const [tr, fe] of ans.zaehlung ?? []) if (fe < 0 || tr < fe || tr > a.bis - a.von) fehler(`Antwort ${x}: Zählung ${fe}/${tr} unmöglich`);
+  for (const [tr, fe] of ans.zaehlung ?? []) if (!ganz(tr) || !ganz(fe) || fe < 0 || tr < fe || tr > a.bis - a.von) fehler(`Antwort ${x}: Zählung ${fe}/${tr} unmöglich`);
   const m = antwortNachricht(ans.k, x, ans.von, ans.bis, hashListe(ans.blaetter), ans.fuer_inhaberin, hashListe(ans.buendel), hashListe(ans.buendel_sig), ans.teile ?? null, ans.zaehlung ?? null, ans.basen_hash);
   if (!unterschriftVon(m, ans.sig, los[x - 1])) fehler(`Antwort ${x}: nicht von der Gelosten unterschrieben`);
   return x;

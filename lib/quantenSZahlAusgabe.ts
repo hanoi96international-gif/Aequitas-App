@@ -11,9 +11,10 @@
 //    Bestaetigung auch den Ausgeber.
 //  - Eine Ausgabe gilt nur eine Stunde ab r.zeit.
 //
-// zahlAuswerten entscheidet vor der Ausgabe, ob die Messung bestehen wird. Bis
-// dahin ist nichts gebunden; ein Token, der nicht besteht, gaebe seinen Wert erst
-// am Ende der Laufzeit zurueck.
+// zahlAuswerten sagt vor der Ausgabe, ob die Messung nach den Zaehlungen der
+// Validatoren bestuende. Bis dahin ist nichts gebunden. Zaehlt einer falsch, faellt
+// das hier nicht auf: Die Zahlung faellt spaeter durch, und der Wert kommt erst am Ende
+// der Laufzeit zurueck.
 import { adresseVon, BASEN_CHIFFRAT_MAX, bestuende, fuerInhaberinOeffnen, hashListe, kNote, merkleWurzel, mitArt, pubVon, QuantenSFehler, unterschreiben, unterschriftVon, V_MAX, type QuantenSArt } from './quantenS';
 import { DECKUNG_MIN } from './quantenSAusgeber';
 import { antwortKernPruefen, sAusgabeNachricht } from './quantenSAusgeberRunde';
@@ -25,8 +26,12 @@ import { ZAHLUNG_N_MAX, zahlungK } from './quantenSVorlage';
 export const PROBE_KEINE = 3;
 /** So steht "keine Stichproben" in der Bestaetigung: zweimal 32 Nullbytes. */
 const OHNE_PROBEN: [string, string] = ['0'.repeat(64), '0'.repeat(64)];
-const HEX = /^[0-9a-f]+$/;
+/** quantenWTMax */
+const T_MAX = 16;
+const HEX = /^(?:[0-9a-f]{2})+$/;
 const HEX64 = /^[0-9a-f]{64}$/;
+const ADRESSE = /^0x[0-9a-f]{40}$/;
+const PUB = /^04[0-9a-f]{128}$/;
 
 function fehler(text: string, art: QuantenSArt): never {
   throw new QuantenSFehler(text, art);
@@ -55,7 +60,7 @@ export interface ZahlRahmen {
 
 /** quantenSZahlungGroesse: das kleinste n fuer t von v Validatoren; 0 = geht nicht. */
 export function zahlGroesse(tol: number, t: number, v: number): number {
-  if (!Number.isInteger(t) || !Number.isInteger(v) || v > V_MAX) return 0;
+  if (!Number.isInteger(t) || !Number.isInteger(v) || t > T_MAX || v > V_MAX) return 0;
   const k = kNote(tol, t, v); // 0 auch bei t < 1 oder t > v
   return k > 0 && k <= ZAHLUNG_N_MAX ? Math.max(k, v) : 0;
 }
@@ -71,6 +76,8 @@ export function zahlRahmenPruefen(r: ZahlRahmen): void {
   if (new Set(r.validatoren).size !== v || r.validatoren.includes(r.ausgeber)) fehler('Ausgabe: Validatoren', 'pruefung');
   if (!Array.isArray(r.schluessel) || r.schluessel.length !== v || !Array.isArray(r.basen) || r.basen.length !== v) fehler('Ausgabe: Schluessel oder Basen', 'pruefung');
   r.validatoren.forEach((a, j) => {
+    // Genau so, wie der Knoten sie verlangt: schluesselPruefen naehme auch andere Schreibweisen.
+    if (typeof a !== 'string' || !ADRESSE.test(a) || typeof r.schluessel[j] !== 'string' || !PUB.test(r.schluessel[j])) fehler(`Ausgabe: Adresse oder Schluessel von Validator ${j + 1}`, 'pruefung');
     mitArt('pruefung', () => schluesselPruefen(r.schluessel[j], a));
     const c = r.basen[j];
     if (typeof c !== 'string' || c.length > BASEN_CHIFFRAT_MAX || !HEX.test(c)) fehler(`Ausgabe: Basen fuer Validator ${j + 1}`, 'pruefung');
@@ -158,7 +165,10 @@ export function zahlBestaetigungGueltig(r: ZahlRahmen, wurzel: string, x: number
   return typeof sig === 'string' && unterschriftVon(zahlBestaetigungNachricht(r, wurzel, x), sig, r.validatoren[x - 1]);
 }
 
-/** Die Angaben fuer quanten_w_s_ausgeben (zeit der Transaktion = r.zeit), nur mit allen gueltigen Bestaetigungen. */
+/**
+ * Die Angaben fuer quanten_w_s_ausgeben (zeit der Transaktion = r.zeit), nur mit allen
+ * gueltigen Bestaetigungen. Ob die Messung bestuende, prueft vorher der Aufrufer (zahlAuswerten).
+ */
 export function zahlAusgabeAngaben(schluessel: string, r: ZahlRahmen, wurzel: string, bestaetigungen: string[]): Record<string, unknown> {
   zahlRahmenPruefen(r);
   schluesselDes(r, schluessel);

@@ -9,8 +9,14 @@
 // Stand weiter.
 //
 // Fail-closed: Steht ein Anker, passt aber der Text nicht dazu, wirft es
-// AblageVerloren und gibt nie "leer" zurueck. Ein Fehler des Speichers selbst geht
-// unveraendert weiter.
+// AblageVerloren und gibt nie "leer" zurueck. Fehlt der Anker (der sichere Speicher
+// verliert ihn manchmal selbst), obwohl schon zweimal geschrieben wurde, ebenso; nach
+// nur einem Schreiben sieht das aus wie ein abgebrochenes erstes und heisst "leer".
+// Werden beide Speicher zusammen zurueckgesetzt, faellt das nicht auf. Ein Fehler des
+// Speichers selbst geht unveraendert weiter.
+//
+// Lesen, Schreiben und Loeschen eines Namens laufen nacheinander. Wer liest und danach
+// schreibt, was sich daraus ergibt, muss beides selbst zusammenhalten.
 import { gcm } from '@noble/ciphers/aes.js';
 import { ethers } from 'ethers';
 import { QuantenSFehler } from './quantenS';
@@ -23,6 +29,14 @@ const TAG = 16;
 /** Der Text ist nicht wiederherzustellen: Anker beschaedigt, Chiffrat fehlt oder passt nicht. */
 export class AblageVerloren extends QuantenSFehler {}
 
+/** Je Name, was gerade laeuft oder ansteht. */
+const reihen = new Map<string, Promise<unknown>>();
+function nacheinander<T>(name: string, f: () => Promise<T>): Promise<T> {
+  const lauf = (reihen.get(name) ?? Promise.resolve()).then(f);
+  reihen.set(name, lauf.catch(() => undefined));
+  return lauf;
+}
+
 type Ort = Pick<Umgebung, 'speicher' | 'ablage' | 'zufall'>;
 
 interface Anker {
@@ -32,7 +46,7 @@ interface Anker {
 }
 
 export interface GeheimAblage {
-  /** null = es liegt nichts da. */
+  /** null = es liegt nichts da (siehe oben, Fail-closed). */
   lesen(u: Ort): Promise<string | null>;
   schreiben(u: Ort, text: string): Promise<void>;
   loeschen(u: Ort): Promise<void>;
@@ -50,7 +64,7 @@ export function geheimAblage(name: string, max: number): GeheimAblage {
 
   async function anker(u: Ort): Promise<Anker | null> {
     const roh = await u.speicher.lesen(ANKER);
-    if (roh === null) return null;
+    if (roh === null) return (await ablage(u).lesen(PLATZ(1))) === null ? null : verloren();
     let a: Partial<Anker> | null = null;
     try {
       a = JSON.parse(roh) as Partial<Anker> | null;
@@ -61,7 +75,16 @@ export function geheimAblage(name: string, max: number): GeheimAblage {
     return { key: a.key, platz: a.platz, hash: a.hash };
   }
 
-  return {
+  function bytes(text: string): Uint8Array {
+    try {
+      return ethers.toUtf8Bytes(text);
+    } catch {
+      // Die Meldung von ethers nennte den Text.
+      throw new QuantenSFehler('Daten nicht als UTF-8 zu speichern', 'geraet');
+    }
+  }
+
+  const ohneReihe: GeheimAblage = {
     async lesen(u) {
       const a = await anker(u);
       if (!a) return null;
@@ -76,7 +99,7 @@ export function geheimAblage(name: string, max: number): GeheimAblage {
     },
 
     async schreiben(u, text) {
-      const klar = ethers.toUtf8Bytes(text);
+      const klar = bytes(text);
       if (klar.length > max) throw new QuantenSFehler('Daten zu gross fuer den Speicher des Geraets', 'geraet');
       const alt = await anker(u);
       const key = alt?.key ?? zufallHex(u, 32);
@@ -88,12 +111,17 @@ export function geheimAblage(name: string, max: number): GeheimAblage {
       await u.speicher.schreiben(ANKER, JSON.stringify({ key, platz, hash: ethers.sha256('0x' + ct).slice(2) }), false);
     },
 
-    /** Erst der Anker: Ab da liegt nichts mehr da, und ohne den Schluessel liest niemand die Reste. */
+    /** Der Anker zuletzt: Endet die App dazwischen, gilt es als verloren, nie als leer, und Loeschen geht noch einmal. */
     async loeschen(u) {
-      await u.speicher.loeschen(ANKER);
       await ablage(u).loeschen(PLATZ(0));
       await ablage(u).loeschen(PLATZ(1));
+      await u.speicher.loeschen(ANKER);
     },
+  };
+  return {
+    lesen: (u) => nacheinander(name, () => ohneReihe.lesen(u)),
+    schreiben: (u, text) => nacheinander(name, () => ohneReihe.schreiben(u, text)),
+    loeschen: (u) => nacheinander(name, () => ohneReihe.loeschen(u)),
   };
 }
 

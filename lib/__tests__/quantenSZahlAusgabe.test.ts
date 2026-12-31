@@ -97,10 +97,12 @@ describe('wie der Knoten', () => {
 test('Groesse: das kleinste erlaubte n, sonst 0', () => {
   expect([zahlGroesse(2, 3, 4), zahlGroesse(2, 2, 3), zahlGroesse(2, 1, 1)]).toEqual([1760, 1168, 552]);
   // Die Zahl der Stellen je Note waere groesser als erlaubt, unbekannt, oder t und v passen nicht.
-  for (const [tol, t, v] of [[4, 3, 4], [7, 2, 3], [2, 4, 3], [2, 0, 3], [2, 1, 0], [2, 3, 65], [2, 1.5, 3], [2, 1, 2.5]]) expect(zahlGroesse(tol, t, v)).toBe(0);
+  for (const [tol, t, v] of [[4, 3, 4], [7, 2, 3], [2, 4, 3], [2, 0, 3], [2, 1, 0], [2, 3, 65], [2, 1.5, 3], [2, 1, 2.5], [2, 17, 64]]) expect(zahlGroesse(tol, t, v)).toBe(0);
+  expect(zahlGroesse(2, 16, 64)).toBeGreaterThan(0);
 });
 
 describe('Rahmen: was die Kette abwiese, geht nicht hinaus', () => {
+  const gross = (a: string) => '0x' + a.slice(2).toUpperCase();
   const faelle: [string, Partial<ZahlRahmen>][] = [
     ['fremdes K', { k: 'c2'.repeat(32) }],
     ['K aus fremder Wallet', { k: zahlungK(adresseVon(FREMD), R.kZufall) }],
@@ -113,11 +115,17 @@ describe('Rahmen: was die Kette abwiese, geht nicht hinaus', () => {
     ['Zeit gebrochen', { zeit: R.zeit + 0.5 }],
     ['doppelter Validator', { validatoren: [R.validatoren[0], ...R.validatoren.slice(0, 3)], schluessel: [R.schluessel[0], ...R.schluessel.slice(0, 3)] }],
     ['Ausgeber als Validator', { validatoren: [R.ausgeber, ...R.validatoren.slice(1)], schluessel: [pubVon(SCHL), ...R.schluessel.slice(1)] }],
+    ['Validator doppelt, anders geschrieben', { validatoren: [R.validatoren[0], gross(R.validatoren[0]), ...R.validatoren.slice(2)], schluessel: [R.schluessel[0], R.schluessel[0], ...R.schluessel.slice(2)] }],
+    ['Ausgeber als Validator, anders geschrieben', { validatoren: [gross(R.ausgeber), ...R.validatoren.slice(1)], schluessel: [pubVon(SCHL), ...R.schluessel.slice(1)] }],
+    ['Adresse gross', { validatoren: [gross(R.validatoren[0]), ...R.validatoren.slice(1)] }],
+    ['Schluessel gross', { schluessel: [R.schluessel[0].toUpperCase(), ...R.schluessel.slice(1)] }],
+    ['Schluessel mit 0x', { schluessel: ['0x' + R.schluessel[0], ...R.schluessel.slice(1)] }],
     ['Schluessel fehlt', { schluessel: R.schluessel.slice(1) }],
     ['Basen fehlen', { basen: R.basen.slice(1) }],
     ['ein Schluessel zu viel', { schluessel: [...R.schluessel, R.schluessel[0]] }],
     ['eine Basis zu viel', { basen: [...R.basen, R.basen[0]] }],
     ['Basen leer', { basen: ['', ...R.basen.slice(1)] }],
+    ['Basen mit halbem Byte', { basen: [R.basen[0] + '0', ...R.basen.slice(1)] }],
     ['Basen kein Hex', { basen: ['04zz', ...R.basen.slice(1)] }],
     ['Basen zu gross', { basen: ['04'.repeat(70000), ...R.basen.slice(1)] }],
   ];
@@ -130,6 +138,8 @@ describe('Rahmen: was die Kette abwiese, geht nicht hinaus', () => {
   });
   test('Betrag zu klein', () => {
     expect(artVon(() => zahlRahmenPruefen({ ...R, deckung: 1 }))).toBe('eingabe');
+    expect(artVon(() => zahlRahmenPruefen({ ...R, deckung: 999_999 }))).toBe('eingabe');
+    expect(artVon(() => zahlRahmenPruefen({ ...R, deckung: 1_000_000 }))).toBe('kein Fehler');
     expect(artVon(() => zahlRahmenPruefen({ ...R, deckung: R.deckung + 0.5 }))).toBe('eingabe');
   });
   test('Rahmen selbst geht', () => expect(artVon(() => zahlRahmenPruefen(R))).toBe('kein Fehler'));
@@ -169,6 +179,12 @@ describe('Antworten', () => {
     ['mehr Fehler als Treffer', () => antwort(2, [3, 4])],
     ['mehr Treffer als Stellen', () => antwort(2, [441, 0])],
     ['weniger als null Fehler', () => antwort(2, [220, -1])],
+    ['Zaehlung als Text', () => antwort(2, ['220', 100] as unknown as [number, number])],
+    ['Zaehlung gebrochen', () => antwort(2, [220, 0.5])],
+    ['Fehler ohne Zahl', () => antwort(2, [220, undefined as unknown as number])],
+    ['anderer Name des Validators', () => ({ ...antwort(2), validator: R.validatoren[0] })],
+    ['Blatt gross geschrieben', () => antwort(2, [220, 0], { blaetter: antwort(2).blaetter.map((b, i) => (i ? b : b.toUpperCase())) })],
+    ['ein Blatt zu wenig', () => antwort(2, [220, 0], { blaetter: antwort(2).blaetter.slice(1) })],
     ['Zaehlung nach der Unterschrift geaendert', () => ({ ...antwort(2, [220, 9]), zaehlung: [[220, 0]] })],
     ['anderes K', () => antwort(2, [220, 0], { k: 'c2'.repeat(32) })],
     ['andere Basen', () => antwort(2, [220, 0], { basen_hash: basenHash('04ff') })],
