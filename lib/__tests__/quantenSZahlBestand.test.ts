@@ -132,7 +132,7 @@ describe('Abbrueche', () => {
   test('an jedem Schreiben und Loeschen: am Ende genau ein Token', async () => {
     const glatt = zahlWelt(1);
     await durch(glatt);
-    expect([glatt.schreibzahl > 8, glatt.loeschzahl]).toEqual([true, 1]);
+    expect([glatt.schreibzahl > 8, glatt.loeschzahl]).toEqual([true, 2]);
     for (const danach of [false, true]) {
       for (let nr = 1; nr <= glatt.schreibzahl; nr++) {
         const w = zahlWelt(1);
@@ -144,11 +144,13 @@ describe('Abbrueche', () => {
         expect(reste(w)).toEqual([]);
       }
     }
-    const w = zahlWelt(1);
-    w.loeschfehler = 1;
-    await durch(w, 1);
-    expect(w.ausgaben).toHaveLength(1);
-    expect(reste(w)).toEqual([]);
+    for (let nr = 1; nr <= glatt.loeschzahl; nr++) {
+      const w = zahlWelt(1);
+      w.loeschfehler = nr;
+      await durch(w, 1);
+      expect(w.ausgaben).toHaveLength(1);
+      expect(reste(w)).toEqual([]);
+    }
   });
 
   test('gesperrte Wallet: nichts verloren', async () => {
@@ -281,6 +283,42 @@ describe('Vor dem Beginn', () => {
     expect(await bestandLesen(w.u)).toHaveLength(OFFEN_MAX + 1);
   });
 
+  test('gescheiterte belegen ihren Platz, bis sie aufgegeben sind: Ihre Antworten liegen noch in der Ablage', async () => {
+    const w = zahlWelt(1);
+    const ks: string[] = [];
+    for (let i = 0; i < OFFEN_MAX; i++) {
+      const { k } = await tokenBeginnen(w.u, w.w, w.f);
+      for (let j = i === 0 ? 1 : 0; j < 2; j++) await tokenSchritt(w.u, w.w, k);
+      ks.push(k);
+    }
+    w.zeit = JETZT + 30 * 86400;
+    expect([await artVon(tokenBeginnen(w.u, w.w, w.f)), reste(w).length]).toEqual(['reihenfolge', OFFEN_MAX - 1]);
+    for (const k of ks) await tokenAufgeben(w.u, k);
+    expect(reste(w)).toEqual([]);
+    await tokenBeginnen(w.u, w.w, w.f);
+  });
+
+  test('was nicht mehr abgehen kann, zaehlt beim Guthaben nicht mit: gebucht mit fremder Vorlage oder zu alt fuer einen Block', async () => {
+    const w = zahlWelt(1);
+    const k = await ohneAntwort(w);
+    w.guthaben = DECKUNG;
+    expect(await artVon(tokenBeginnen(w.u, w.w, w.f))).toBe('kette'); // Die App weiss noch nicht, dass er gebucht ist.
+    w.kette.get(k)!.vorlage = { an: '0x' + 'cd'.repeat(20) };
+    await expect(tokenSchritt(w.u, w.w, k)).rejects.toBeInstanceOf(FremdeVorlage);
+    await tokenBeginnen(w.u, w.w, w.f);
+
+    const x = zahlWelt(1);
+    const alt = await ohneAntwort(x);
+    x.kette.delete(alt);
+    x.guthaben = DECKUNG;
+    x.zeit = JETZT + 7620;
+    expect(await artVon(tokenBeginnen(x.u, x.w, x.f))).toBe('kette');
+    x.zeit += 1;
+    const { k: neu } = await tokenBeginnen(x.u, x.w, x.f);
+    for (let i = 0; i < 3; i++) await tokenSchritt(x.u, x.w, neu);
+    expect((await bestandLesen(x.u)).map((z) => z.stand)).toEqual(['eingereicht', 'eingereicht']);
+  });
+
   test(`hoechstens ${BESTAND_MAX} Token im Geraet`, async () => {
     const w = zahlWelt(1);
     for (let i = 0; i < BESTAND_MAX; i++) {
@@ -352,7 +390,7 @@ describe('Schlechte oder falsche Antworten', () => {
     expect(await fall('/abschnitt', ANTWORT_MAX + 1, 'beauftragt')).toEqual(['antwort', 0]);
     expect(await fall('/abschnitt', ANTWORTEN_MAX / 4 + 1, 'beauftragt')).toEqual(['gescheitert', 3]);
     expect(await fall('/abschnitt', ANTWORTEN_MAX / 4, 'beauftragt')).toEqual(['kein Fehler', 4]);
-    expect(await fall('/note?', 65537, 'beantwortet')).toEqual(['antwort', 4]);
+    expect(await fall('/note?', 65537, 'beantwortet')).toEqual(['antwort', 0]); // schon eingereicht
     // Alle Token zusammen: gut die Haelfte dessen, was die Ablage unter Android fasst.
     expect(OFFEN_MAX * ANTWORTEN_MAX).toBeLessThan(3.5e6);
   });
@@ -610,6 +648,39 @@ describe('Zeit', () => {
     await genauEiner(w);
   });
 
+  test('der Block faellt zurueck, und die neue Ausgabe steht gleich da: Auch dann beginnt die Frist neu', async () => {
+    const w = zahlWelt(1);
+    const { k } = await bis(w, 'eingereicht');
+    w.zeit = JETZT + FEST + 1;
+    w.kette.delete(k);
+    expect(await tokenSchritt(w.u, w.w, k)).toMatchObject({ weiter: 'warten', token: { stand: 'eingereicht', sagt: 'lebt', seit: w.zeit } });
+    expect(w.ausgaben).toHaveLength(2);
+    w.ausgaben.pop();
+    await durch(w);
+    await genauEiner(w, [552, 1]);
+  });
+
+  test('Blockzeit nicht lesbar: Sie stoert nur, wo die App sie braucht', async () => {
+    const w = zahlWelt();
+    const k = await ohneAntwort(w);
+    const token = w.kette.get(k)!;
+    w.kette.delete(k);
+    await artVon(tokenAufgeben(w.u, k));
+    expect((await bestandLesen(w.u))[0]).toMatchObject({ sagt: 'fehlt' });
+    w.zeit = JETZT + 20_000;
+    w.stoeren = (_, url) => (url.endsWith('/health/combined') ? 'davor' : null);
+    expect(await artVon(tokenAufgeben(w.u, k))).toBe('netz');
+    expect(await artVon(tokenSchritt(w.u, w.w, k))).toBe('netz');
+    // Er ist da: Das merkt sie sich auch so. Fertig ist er erst, wenn sie wieder lesbar ist.
+    w.kette.set(k, token);
+    expect(await tokenSchritt(w.u, w.w, k)).toMatchObject({ weiter: 'warten', token: { sagt: 'lebt', seit: w.zeit } });
+    w.zeit += FEST + 1;
+    expect(await artVon(tokenSchritt(w.u, w.w, k))).toBe('netz');
+    w.stoeren = () => null;
+    await durch(w);
+    await genauEiner(w);
+  });
+
   test('die Antwort auf das Einreichen geht verloren, der Token lebt: nie aufgeben, sondern bereit', async () => {
     const w = zahlWelt();
     const k = await ohneAntwort(w);
@@ -636,7 +707,7 @@ describe('Zeit', () => {
     } : null);
     expect(await tokenSchritt(w.u, w.w, k)).toMatchObject({ weiter: 'warten', token: { stand: 'eingereicht' } });
     expect(await artVon(tokenAufgeben(w.u, k))).toBe('reihenfolge');
-    expect(reste(w)).toHaveLength(4);
+    expect(reste(w)).toEqual([]); // ab dem Einreichen braucht sie niemand mehr
     w.kette.set(k, token!);
     await durch(w);
     await genauEiner(w);

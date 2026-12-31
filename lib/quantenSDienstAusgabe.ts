@@ -683,11 +683,27 @@ async function blockZeit(u: Umgebung): Promise<number> {
 /**
  * Ist die Zeit `bis` (Sekunden) vorbei? Nur wenn die Uhr des Geraets es sagt und der Knoten
  * schon einen Block danach hat: Eine verstellte Uhr allein gibt nichts frei, und ein
- * Knoten, dem noch Bloecke fehlen, auch nicht. Haengt daran, ob ein Token fehlt, kommt
- * diese Frage VOR der nach dem Token: Holt der Knoten dazwischen Bloecke nach, kennt er ihn dann.
+ * Knoten, dem noch Bloecke fehlen, auch nicht.
  */
 export async function vorbei(u: Umgebung, bis: number): Promise<boolean> {
   return Math.floor(u.jetzt() / 1000) > bis && (await blockZeit(u)) > bis;
+}
+
+/**
+ * vorbei, gefragt VOR der Frage nach einem Token: Holt der Knoten dazwischen Bloecke nach,
+ * kennt er ihn dann; umgekehrt gaelte ein Token als weg, der in einem davon steht. Die
+ * Antwort holt erst ab, wer sie braucht, weil der Token fehlt. Bis dahin stoert es nicht,
+ * wenn die Blockzeit nicht lesbar ist; dann wirft das Abholen.
+ */
+export async function vorbeiVorab(u: Umgebung, bis: number): Promise<() => boolean> {
+  try {
+    const ja = await vorbei(u, bis);
+    return () => ja;
+  } catch (e) {
+    return () => {
+      throw e;
+    };
+  }
 }
 
 /** Kann die Ausgabe nicht mehr in einen Block kommen (NICHT_MEHR)? */
@@ -706,10 +722,10 @@ async function fertig(u: Umgebung, z: AusgabeZustand): Promise<SchrittErgebnis> 
 async function einreichen(u: Umgebung, w: AusgabeWege, z: AusgabeZustand, nichtSenden = false): Promise<SchrittErgebnis> {
   const { r, a } = rahmenAus(z);
   if (await schonAbgeholt(u, z)) return fertig(u, z);
-  const zuSpaet = await nichtMehr(u, z); // vor der Frage nach dem Token, siehe vorbei
+  const zuSpaet = await vorbeiVorab(u, z.zeit! + NICHT_MEHR);
   if (!(await aufKette(u, z))) {
     const alter = Math.floor(u.jetzt() / 1000) - z.zeit!;
-    if (zuSpaet) throw new AusgabeGescheitert('die Kette hat die Ausgabe nicht angenommen, es ist nichts gebunden', 'kette');
+    if (zuSpaet()) throw new AusgabeGescheitert('die Kette hat die Ausgabe nicht angenommen, es ist nichts gebunden', 'kette');
     if (nichtSenden || alter > AUFTRAG_ALT - SENDEN_RESERVE) return { stand: 'eingereicht', weiter: 'warten', k: z.k };
     // Vor jedem Senden: Liegen Bestellung und Basen noch da? Sonst wuerde ein
     // Token bezahlt, an den niemand kommt. Kein AusgabeGescheitert, denn ein

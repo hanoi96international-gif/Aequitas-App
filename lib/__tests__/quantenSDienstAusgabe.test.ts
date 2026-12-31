@@ -963,6 +963,22 @@ describe('Pruefung von #245', () => {
     await genauEiner(w);
   });
 
+  test('Blockzeit nicht lesbar: Ein Token, der auf der Kette steht, geht trotzdem weiter; fehlt er, wartet die Ausgabe', async () => {
+    const w = welt();
+    await bis(w, 'beantwortet');
+    w.stoeren = (_, url) => (url.endsWith('s_ausgeben') ? 'danach' : null);
+    expect(await art(ausgabeSchritt(w.u, w.w))).toBe('netz');
+    const { k, zeit } = (await ausgabeLesen(w.u))!;
+    const token = w.kette.get(k!)!;
+    w.kette.delete(k!);
+    w.zeit = zeit! + NICHT_MEHR + 1;
+    w.stoeren = (_, url) => (url.endsWith('/health/combined') ? 'davor' : null);
+    expect([await art(ausgabeSchritt(w.u, w.w)), (await ausgabeLesen(w.u))!.stand]).toEqual(['netz', 'eingereicht']);
+    w.kette.set(k!, token);
+    await durch(w);
+    await genauEiner(w);
+  });
+
   test('H3: Eine vorhandene Bestellung, die an andere Validatoren verschluesselt ist, wird nicht verwendet', async () => {
     const w = welt(2);
     w.f.validatoren = [w.f.validatoren[0]];

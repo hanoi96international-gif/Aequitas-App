@@ -1381,6 +1381,19 @@ describe('Ausweg, wenn der Token nicht mehr zu verwenden ist', () => {
     expect([fragen(), nachher.stand, nachher.ende]).toEqual([1, 'zugestellt', undefined]);
   });
 
+  test('Blockzeit nicht lesbar: Eine zugestellte Zahlung, deren Token lebt, geht weiter; fehlt er, wartet sie', async () => {
+    for (const kaputt of ['davor' as const, () => ({ chain: {} })]) {
+      const w = zahlungsWelt();
+      await bisZugestellt(w, 0);
+      w.zeit += 20 * 86400;
+      w.stoeren = (_, url) => (url.endsWith('/health/combined') ? kaputt : null);
+      expect(await zahlungSchritt(w.u, w.z)).toMatchObject({ stand: 'zugestellt' });
+      w.kette.clear();
+      expect(await art(zahlungSchritt(w.u, w.z))).toBe(kaputt === 'davor' ? 'netz' : 'antwort');
+      expect((await zahlungLesen(w.u))!.stand).toBe('zugestellt');
+    }
+  });
+
   test('Fehlen nur die Chiffrate der Bestellung, genuegt beim Abbrechen auch dann eine einzelne Antwort „kenne ich nicht“ nicht', async () => {
     const w = zahlungsWelt();
     await ausgegeben(w);

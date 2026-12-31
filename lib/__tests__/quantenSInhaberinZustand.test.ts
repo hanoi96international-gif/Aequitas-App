@@ -937,7 +937,7 @@ describe('Nr. 140 Teil 1: feste Codes der Lesefehler', () => {
         'lib/quantenSZahlBestand.ts|throw new QuantenSFehler(text, art);',
         "lib/geheimAblage.ts|throw new QuantenSFehler('Daten nicht als UTF-8 zu speichern', 'geraet');",
         "lib/quantenSZahlBestand.ts|super('zu diesem Token steht eine fremde Vorlage auf der Kette', 'kette');",
-        "lib/quantenSDienstAusgabe.ts|if (zuSpaet) throw new AusgabeGescheitert('die Kette hat die Ausgabe nicht angenommen, es ist nichts gebunden', 'kette');",
+        "lib/quantenSDienstAusgabe.ts|if (zuSpaet()) throw new AusgabeGescheitert('die Kette hat die Ausgabe nicht angenommen, es ist nichts gebunden', 'kette');",
       ].sort(),
     );
     // AbweisungFehler und WalletGesperrt rufen super nur mit einer Meldung, ohne

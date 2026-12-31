@@ -34,7 +34,7 @@ import {
 } from './quantenS';
 import { DECKUNG_MIN, schluesselAus } from './quantenSAusgeber';
 import { SENDEN_RESERVE, antwortLesen } from './quantenSAusgeberRunde';
-import { TOL_DIENST, V_DIENST_MAX, objektAus, registerStand, schluesselVon, senden, vorbei, vormerkNachricht, type AusgabeWege } from './quantenSDienstAusgabe';
+import { TOL_DIENST, V_DIENST_MAX, objektAus, registerStand, schluesselVon, senden, vorbei, vorbeiVorab, vormerkNachricht, type AusgabeWege } from './quantenSDienstAusgabe';
 import { apiPruefen, holeJson, validatorSchluessel, type Speicher, type Umgebung, type ValidatorAngabe } from './quantenSInhaberin';
 import { AUFTRAG_VORAUS } from './quantenSPraepAuftrag';
 import { holeZahlungAb } from './quantenSPraeparator';
@@ -226,15 +226,18 @@ async function gedeckt(w: AusgabeWege, ausgeber: string, bedarf: number): Promis
 export const offene = (liste: ZahlToken[]): ZahlToken[] => liste.filter((z) => UNTERWEGS.includes(z.stand));
 /** Eingereicht, und der Knoten nennt den Token schon: Sein Betrag steht nicht mehr im Guthaben. */
 export const gebucht = (z: ZahlToken): boolean => z.stand === 'eingereicht' && z.sagt === 'lebt';
+/** Steht der Betrag noch im Guthaben und kann noch abgehen? Kommt die Ausgabe in keinen Block mehr, ist das entschieden, so oder so. */
+export const ausstehend = (z: ZahlToken, jetzt: number): boolean => UNTERWEGS.includes(z.stand) && !gebucht(z) && (z.zeit === undefined || jetzt <= z.zeit + AUSGABE_NICHT_MEHR);
 
 /**
- * Nimmt ein Validator noch einen Auftrag von diesem Geraet an (OFFEN_MAX)? Belegt ist ein
- * Platz ab dem Auftrag, bis die Ausgabe in keinen Block mehr kommen kann. Ein Token, der
- * laenger `eingereicht` bleibt (ausgang), haelt keinen auf.
+ * Nimmt ein Validator noch einen Auftrag von diesem Geraet an (OFFEN_MAX)? Eingereicht oder
+ * aufgegeben belegt ein Token seinen Platz, bis die Ausgabe in keinen Block mehr kommen
+ * kann. Davor belegt er ihn, bis er aufgegeben ist, denn so lange koennen seine Antworten
+ * in der Ablage liegen (ANTWORTEN_MAX).
  */
 async function platzFrei(u: Umgebung): Promise<boolean> {
   const jetzt = jetztSek(u);
-  return (await alles(u)).filter((z) => (!istToken(z) || UNTERWEGS.includes(z.stand)) && (z.zeit === undefined || jetzt <= z.zeit + AUSGABE_NICHT_MEHR)).length < OFFEN_MAX;
+  return (await alles(u)).filter((z) => !istToken(z) || (z.stand === 'eingereicht' ? jetzt <= z.zeit! + AUSGABE_NICHT_MEHR : UNTERWEGS.includes(z.stand))).length < OFFEN_MAX;
 }
 
 /**
@@ -261,7 +264,7 @@ export function tokenBeginnen(u: Umgebung, w: AusgabeWege, f: TokenWunsch): Prom
     if (f.ausgeber !== undefined && f.ausgeber.toLowerCase() !== ausgeber) fehler('die Wallet der App ist inzwischen eine andere', 'reihenfolge');
     if (an.includes(ausgeber)) fehler('die eigene Wallet ist einer der Validatoren', 'eingabe');
     if ((await w.istMensch(ausgeber)) !== true) fehler('die Wallet ist kein registrierter Mensch', 'kette');
-    await gedeckt(w, ausgeber, offene(liste).reduce((s, z) => (z.ausgeber === ausgeber && !gebucht(z) ? s + z.deckung : s), f.deckung));
+    await gedeckt(w, ausgeber, liste.reduce((s, z) => (z.ausgeber === ausgeber && ausstehend(z, jetztSek(u)) ? s + z.deckung : s), f.deckung));
 
     const y = Array.from(zufallBits(u, n), String).join('');
     const kZufall = zufallHex(u, 32);
@@ -424,7 +427,7 @@ async function bestaetigen(u: Umgebung, w: AusgabeWege, z: ZahlToken): Promise<T
     }
   }
   // Was schon eingereicht ist und noch im Guthaben steht, zaehlt mit: Sonst reichte ein gesunkenes Guthaben fuer einen und die App reichte zwei ein.
-  await gedeckt(w, z.ausgeber, (await bestandLesen(u)).reduce((s, x) => (x.ausgeber === z.ausgeber && x.stand === 'eingereicht' && !gebucht(x) ? s + x.deckung : s), z.deckung));
+  await gedeckt(w, z.ausgeber, (await bestandLesen(u)).reduce((s, x) => (x.ausgeber === z.ausgeber && x.stand === 'eingereicht' && ausstehend(x, jetztSek(u)) ? s + x.deckung : s), z.deckung));
   if (!(await registerStand(u)).frei) fehler('im Netz ist gerade kein Platz fuer einen weiteren Token', 'kette');
   // Ab hier kann der Betrag gebunden sein: zuerst sichern, dann einreichen.
   return einreichen(u, w, await tokenSichern(u, { ...z, stand: 'eingereicht', bestaetigungen: best }));
@@ -459,22 +462,26 @@ export async function tokenAufKette(u: Umgebung, z: ZahlToken): Promise<KettenLa
  * hergab: Dann wirft es, und der Token bleibt.
  */
 async function ausgang(u: Umgebung, z: ZahlToken): Promise<{ token: ZahlToken; ist: 'offen' | 'nichts' } | { token: ZahlToken; ist: 'lebt'; ab: number }> {
-  // Beides vor der Frage nach dem Token, siehe vorbei.
-  const zuSpaet = await vorbei(u, z.zeit! + AUSGABE_NICHT_MEHR);
-  const wiederholt = z.seit !== undefined && (await vorbei(u, z.seit + FEST));
+  const zuSpaet = await vorbeiVorab(u, z.zeit! + AUSGABE_NICHT_MEHR);
+  const wiederholt = z.seit === undefined ? () => false : await vorbeiVorab(u, z.seit + FEST);
   const st = await tokenAufKette(u, z);
   if (st.lage === 'anders') fehler(`Token auf der Kette ist ein anderer (${st.feld})`, 'pruefung');
-  if (st.lage === 'lebt' && st.vorgelegt) throw new FremdeVorlage(z.k);
   if (st.lage === 'beendet' && (st.urteil !== 'abgelaufen' || !(await vorbei(u, z.zeit! + LAUFZEIT_MIN)))) fehler('der Knoten nennt den Token beendet, das kann noch nicht sein', 'antwort');
   const jetzt = jetztSek(u);
-  if (z.sagt !== st.lage || z.seit === undefined || z.seit > jetzt) return { token: await tokenSichern(u, { ...z, sagt: st.lage, seit: jetzt }), ist: 'offen' };
-  if (!wiederholt) return { token: z, ist: 'offen' };
+  const neu = z.sagt !== st.lage || z.seit === undefined || z.seit > jetzt;
+  if (neu) z = await tokenSichern(u, { ...z, sagt: st.lage, seit: jetzt });
+  // Erst nach dem Sichern: Gebucht ist der Token auch mit einer fremden Vorlage.
+  if (st.lage === 'lebt' && st.vorgelegt) throw new FremdeVorlage(z.k);
+  if (neu || !wiederholt()) return { token: z, ist: 'offen' };
   if (st.lage === 'lebt') return { token: z, ist: 'lebt', ab: st.ab };
-  return { token: z, ist: st.lage === 'beendet' || zuSpaet ? 'nichts' : 'offen' };
+  return { token: z, ist: st.lage === 'beendet' || zuSpaet() ? 'nichts' : 'offen' };
 }
 
 async function einreichen(u: Umgebung, w: AusgabeWege, z: ZahlToken): Promise<TokenErgebnis> {
+  await antwortenLoeschen(u, z); // Ab hier braucht sie niemand mehr.
   if (jetztSek(u) <= z.zeit! + AUSGABE_ALT - SENDEN_RESERVE && (await tokenAufKette(u, z)).lage === 'fehlt') {
+    // Nannte der Knoten ihn schon, ist der Block zurueckgefallen: Die Frist beginnt neu, auch wenn er ihn gleich wieder nennt.
+    if (z.sagt === 'lebt') z = await tokenSichern(u, { ...z, sagt: 'fehlt', seit: jetztSek(u) });
     // Dieselbe Ausgabe noch einmal ist harmlos: Zu einem K gibt es hoechstens einen Token.
     const q = zahlAusgabeAngaben(await schluesselVon(w, z.ausgeber), rahmenAus(z), z.wurzel!, z.bestaetigungen as string[]);
     await senden(u, `${u.apiBasis}/quanten-w/s_ausgeben`, { wallet: z.ausgeber, zeit: z.zeit, quanten_w: q }, 4096, 'Ausgabe');
@@ -482,8 +489,6 @@ async function einreichen(u: Umgebung, w: AusgabeWege, z: ZahlToken): Promise<To
   const a = await ausgang(u, z);
   if (a.ist === 'nichts') throw new TokenGescheitert('aus der Ausgabe ist nichts geworden, es ist nichts gebunden', 'kette');
   if (a.ist !== 'lebt') return { token: a.token, weiter: 'warten' };
-  // Erst die Antworten, dann der Stand: Endet die App dazwischen, geht es hier weiter.
-  await antwortenLoeschen(u, z);
   const { schluessel: _s, basen: _b, bestaetigungen: _g, sagt: _l, seit: _t, ...rest } = a.token;
   return { token: await tokenSichern(u, { ...rest, stand: 'bereit', laeuftAb: a.ab }), weiter: 'fertig' };
 }
