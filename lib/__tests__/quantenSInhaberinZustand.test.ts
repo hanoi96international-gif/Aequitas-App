@@ -937,6 +937,7 @@ describe('Nr. 140 Teil 1: feste Codes der Lesefehler', () => {
         'lib/quantenSZahlAusgabe.ts|throw new QuantenSFehler(text, art);',
         'lib/quantenSZahlBestand.ts|throw new QuantenSFehler(text, art);',
         "lib/geheimAblage.ts|throw new QuantenSFehler('Daten nicht als UTF-8 zu speichern', 'geraet');",
+        "lib/quantenSZahlBestand.ts|super('zu diesem Token steht eine fremde Vorlage auf der Kette', 'kette');",
       ].sort(),
     );
     // AbweisungFehler und WalletGesperrt rufen super nur mit einer Meldung, ohne
@@ -974,6 +975,7 @@ describe('Nr. 140 Teil 1: feste Codes der Lesefehler', () => {
         // QK3: Token fuer Zahlungen.
         'lib/geheimAblage.ts|export class AblageVerloren extends QuantenSFehler {}',
         'lib/quantenSZahlBestand.ts|export class TokenGescheitert extends QuantenSFehler {}',
+        'lib/quantenSZahlBestand.ts|export class FremdeVorlage extends QuantenSFehler {',
       ].sort(),
     );
 

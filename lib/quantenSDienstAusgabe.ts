@@ -138,6 +138,8 @@ export const NICHT_MEHR = AUFTRAG_ALT + AUFTRAG_VORAUS + BUCH_SPIEL + 3600;
 /** So viele lebende Token traegt das Netz (quantenWTokenHoechstens), solange der Knoten keine andere Zahl nennt (token_max). */
 const TOKEN_IM_NETZ = 16;
 const REGISTER_MAX = 64 * 1024;
+/** /api/health/combined: rund 35.000 Zeichen */
+const BERICHT_MAX = 1024 * 1024;
 
 const HEX64 = /^[0-9a-f]{64}$/;
 const ADRESSE = /^0x[0-9a-f]{40}$/;
@@ -671,9 +673,20 @@ async function aufKette(u: Umgebung, z: AusgabeZustand): Promise<boolean> {
 /** Die Uhr des Knotens in Sekunden. */
 export const knotenZeit = async (u: Umgebung): Promise<number> => (await registerStand(u)).zeit;
 
-/** Ist die Zeit `bis` (Sekunden) vorbei? Nur wenn die Uhr des Geraets und die des Knotens es sagen: Eine verstellte Uhr allein gibt nichts frei. */
+/** Zeit des neuesten Blocks, den der Knoten hat (Sekunden, 0 = keiner). Fehlen ihm noch Bloecke, etwa nach einem Neustart, ist sie alt, auch wenn seine Uhr stimmt. */
+async function blockZeit(u: Umgebung): Promise<number> {
+  const { json } = await holeJson(u, `${u.apiBasis}/health/combined`, BERICHT_MAX);
+  const zeit = (json as { chain?: { neuester_block_zeit?: unknown } } | null)?.chain?.neuester_block_zeit;
+  return Number.isSafeInteger(zeit) ? (zeit as number) : fehler('Zeit des neuesten Blocks nicht lesbar', 'antwort');
+}
+
+/**
+ * Ist die Zeit `bis` (Sekunden) vorbei? Nur wenn die Uhr des Geraets es sagt und der Knoten
+ * schon einen Block danach hat: Eine verstellte Uhr allein gibt nichts frei, und ein
+ * Knoten, dem noch Bloecke fehlen, auch nicht.
+ */
 export async function vorbei(u: Umgebung, bis: number): Promise<boolean> {
-  return Math.floor(u.jetzt() / 1000) > bis && (await knotenZeit(u)) > bis;
+  return Math.floor(u.jetzt() / 1000) > bis && (await blockZeit(u)) > bis;
 }
 
 /** Kann die Ausgabe nicht mehr in einen Block kommen (NICHT_MEHR)? */

@@ -1,5 +1,5 @@
 // Nachgebauter Dienst der Validatoren und nachgebaute Kette fuer Token fuer Zahlungen
-// (probe_art 3), fuer die Tests von quantenSZahlBestand und quantenSZahlen. Der Dienst prueft wie der
+// (probe_art 3), fuer die Tests des Vorrats (quantenSZahlBestand) und des Bezahlens. Der Dienst prueft wie der
 // Knoten: Unterschriften, K aus der Wallet, Basen oeffnen, derselbe Auftrag bringt
 // dieselben Werte, ein anderer zu demselben K wird abgewiesen.
 import { ethers } from 'ethers';
@@ -42,6 +42,8 @@ export interface ZahlWelt {
   gesperrt: boolean;
   schluessel: string;
   knotenUhr: number;
+  /** So viele Sekunden liegt der neueste Block des Knotens hinter seiner Uhr */
+  rueckstand: number;
   kette: Map<string, Record<string, any>>;
   ausgaben: Record<string, any>[];
   messungen: number;
@@ -71,7 +73,7 @@ export interface ZahlWelt {
 
 export function zahlWelt(v = 4): ZahlWelt {
   const w = {
-    zeit: JETZT, zahlungAb: JETZT - 10, gemessen: () => true, fehlerProzent: 0, guthaben: 50_000_000, mensch: true, frei: true, gesperrt: false, schluessel: WALLET, knotenUhr: 0,
+    zeit: JETZT, zahlungAb: JETZT - 10, gemessen: () => true, fehlerProzent: 0, guthaben: 50_000_000, mensch: true, frei: true, gesperrt: false, schluessel: WALLET, knotenUhr: 0, rueckstand: 0,
     kette: new Map(), ausgaben: [], messungen: 0, anfragen: [], stoeren: () => null, annahme: 200, schreibfehler: 0, schreibenDanach: false, schreibzahl: 0, loeschfehler: 0, loeschzahl: 0,
     endgueltigNach: 0, weg: () => false, abgabe: 0, gebucht: {}, offengelegt: [], vorlagen: [],
   } as unknown as ZahlWelt;
@@ -184,6 +186,7 @@ export function zahlWelt(v = 4): ZahlWelt {
 
   const kette = (url: string, koerper: any): { status: number; o: unknown } => {
     if (url === `${API}/status`) return { status: 200, o: { quanten_w: w.zahlungAb === null ? {} : { zahlung_ab: w.zahlungAb } } };
+    if (url === `${API}/health/combined`) return { status: 200, o: { chain: { neuester_block_zeit: w.zeit + w.knotenUhr - w.rueckstand } } };
     if (url === `${API}/quanten-w/stand`) return { status: 200, o: { token_s: w.frei ? w.kette.size : 2048, token_max: 2048, stand: w.zeit + w.knotenUhr } };
     const note = url.match(/\/note\?k=([0-9a-f]{64})$/);
     if (note) {

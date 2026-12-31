@@ -934,6 +934,11 @@ describe('Pruefung von #245', () => {
     expect(await art(abbrechen(w.u))).toBe('reihenfolge');
     w.zeit = zeit + NICHT_MEHR + 1;
     w.knotenUhr = 0;
+    // Beide Uhren stimmen, aber dem Knoten fehlen noch Bloecke: Vielleicht steht der Token in einem davon.
+    w.rueckstand = 1;
+    expect(await art(abbrechen(w.u))).toBe('reihenfolge');
+    expect((await ausgabeSchritt(w.u, w.w)).weiter).toBe('warten');
+    w.rueckstand = 0;
     await nichtsGebunden(w);
   });
 

@@ -145,7 +145,7 @@ export const LAUFZEIT_MIN = 30 * 86400;
 /** So viele Ausgaben beginnt eine Zahlung hoechstens; der Dienst misst je Mensch nur wenige am Tag. */
 export const VERSUCHE_MAX = 3;
 /** Groesste Zeit (Sekunden), die `laeuft_ab` nennen darf: Ende des Jahres 9999, damit sie als Datum darstellbar bleibt. */
-const LAEUFT_AB_MAX = 253_402_300_799;
+export const LAEUFT_AB_MAX = 253_402_300_799;
 /** Mit einem Token, dessen Laufzeit so bald (Sekunden) endet, bindet das Zurueckholen kein Pfand mehr: Der Wert kommt dann von allein. */
 const EIGEN_REST = 3600;
 /** So lange (Sekunden) liegt ein Brief im Briefkasten (briefkasten.go im Knoten). */

@@ -38,6 +38,8 @@ export interface Welt {
   mensch: boolean;
   /** Uhr des Knotens geht so viele Sekunden anders als die des Geraets */
   knotenUhr: number;
+  /** So viele Sekunden liegt der neueste Block des Knotens hinter seiner Uhr */
+  rueckstand: number;
   /** lebende Token im Netz, die nicht in `kette` stehen */
   andere: number;
   gesperrt: boolean;
@@ -62,7 +64,7 @@ export interface Welt {
 }
 
 export function welt(v = 1): Welt {
-  const w = { zeit: JETZT, gemessen: true, kaputt: false, verschwiegen: false, guthaben: 10_000_000, mensch: true, knotenUhr: 0, andere: 0, gesperrt: false, schluessel: AUSGEBER, kette: new Map(), ausgaben: [], messungen: 0,
+  const w = { zeit: JETZT, gemessen: true, kaputt: false, verschwiegen: false, guthaben: 10_000_000, mensch: true, knotenUhr: 0, rueckstand: 0, andere: 0, gesperrt: false, schluessel: AUSGEBER, kette: new Map(), ausgaben: [], messungen: 0,
     anfragen: [], stoeren: () => null, schreibfehler: 0, schreibenDanach: false, schreibzahl: 0, loeschfehler: 0, loeschzahl: 0, annahme: () => 200 } as unknown as Welt;
   const speicher = (): Merkspeicher => {
     const daten = new Map<string, string>();
@@ -127,6 +129,7 @@ export function welt(v = 1): Welt {
   };
   const kette = (url: string, koerper: any): { status: number; o: unknown } => {
     if (url === `${API}/status`) return { status: 200, o: { quanten_w: { probe_v2_ab: JETZT - 10 } } };
+    if (url === `${API}/health/combined`) return { status: 200, o: { chain: { neuester_block_zeit: w.zeit + w.knotenUhr - w.rueckstand } } };
     if (url === `${API}/quanten-w/stand`) return { status: 200, o: { aktiv: true, token_s: w.andere + w.kette.size, stand: w.zeit + w.knotenUhr } };
     const note = url.match(/\/note\?k=([0-9a-f]{64})$/);
     if (note) return w.kette.has(note[1]) ? { status: 200, o: w.kette.get(note[1]) } : { status: 404, o: {} };
