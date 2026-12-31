@@ -289,7 +289,7 @@ async function resteLoeschen(u: Umgebung): Promise<void> {
 // ------------------------------------------------------------ Netz
 
 /** POST mit Frist und Groessengrenze; jede Ablehnung mit dem Grund des Knotens (knotenText) und ihrer Art. */
-async function senden(u: Umgebung, url: string, koerper: unknown, max: number, was: string): Promise<string> {
+export async function senden(u: Pick<Umgebung, 'fetchFn'>, url: string, koerper: unknown, max: number, was: string): Promise<string> {
   const ctrl = new AbortController();
   const uhr = setTimeout(() => ctrl.abort(), FRIST_MS);
   try {
@@ -318,7 +318,7 @@ async function senden(u: Umgebung, url: string, koerper: unknown, max: number, w
   }
 }
 
-function objektAus(text: string, was: string): Record<string, unknown> {
+export function objektAus(text: string, was: string): Record<string, unknown> {
   let o: unknown = null;
   try {
     o = JSON.parse(text);
