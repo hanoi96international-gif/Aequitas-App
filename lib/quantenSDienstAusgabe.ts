@@ -337,7 +337,7 @@ interface RegisterStand {
 }
 
 /** Stand des Registers auf der Kette (/quanten-w/stand). */
-async function registerStand(u: Umgebung): Promise<RegisterStand> {
+export async function registerStand(u: Umgebung): Promise<RegisterStand> {
   const { json } = await holeJson(u, `${u.apiBasis}/quanten-w/stand`, REGISTER_MAX);
   const o = json as { token_s?: unknown; token_max?: unknown; stand?: unknown } | null;
   const max = o?.token_max ?? TOKEN_IM_NETZ;

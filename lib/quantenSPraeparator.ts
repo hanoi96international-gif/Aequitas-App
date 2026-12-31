@@ -192,7 +192,12 @@ export async function holeLaufzeitAb(fetchFn: typeof fetch = fetch, api: string 
   return statusAb('je_eintrag_ab', fetchFn, api);
 }
 
-async function statusAb(feld: 'pfaender_ab' | 'praep_pfand_ab' | 'probe_v2_ab' | 'je_eintrag_ab', fetchFn: typeof fetch, api: string): Promise<number | null> {
+/** Ab hier gibt die Kette Token fuer Zahlungen aus (quanten_w.zahlung_ab, quanten_s_zahlung.go im Knoten); null = nicht gesetzt oder nicht lesbar. */
+export async function holeZahlungAb(fetchFn: typeof fetch = fetch, api: string = API_BASE): Promise<number | null> {
+  return statusAb('zahlung_ab', fetchFn, api);
+}
+
+async function statusAb(feld: 'pfaender_ab' | 'praep_pfand_ab' | 'probe_v2_ab' | 'je_eintrag_ab' | 'zahlung_ab', fetchFn: typeof fetch, api: string): Promise<number | null> {
   const ctrl = new AbortController();
   const t = setTimeout(() => ctrl.abort(), FRIST_MS);
   try {
