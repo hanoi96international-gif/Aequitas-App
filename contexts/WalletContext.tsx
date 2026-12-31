@@ -62,8 +62,13 @@ interface WalletContextValue {
   verbindungSteht: boolean;
   createLocalWallet: (mnemonic: string) => Promise<{ address: string; mnemonic?: string }>;
   importLocalWallet: (secret: string) => Promise<void>;
-  /** Holt die verbundene Wallet in die App und trennt danach die Verbindung. Gibt die Nummer des Kontos der Phrase zurueck (0 = das erste). */
-  verbundeneHolen: (secret: string) => Promise<number>;
+  /**
+   * Holt die verbundene Wallet in die App und trennt danach die Verbindung.
+   * gezeigt ist die Adresse, die die Person dabei gesehen hat; ist inzwischen
+   * ein anderes Konto verbunden, wirft es vor jedem Schreiben. Gibt die Nummer
+   * des Kontos der Phrase zurueck (0 = das erste).
+   */
+  verbundeneHolen: (secret: string, gezeigt: string) => Promise<number>;
   openWalletConnect: () => Promise<void>;
   disconnectWallet: () => Promise<void>;
   /** Trennt nur die Verbindung zur anderen App; eine Wallet in der App bleibt immer. Wirft, wenn sie danach noch steht. */
@@ -218,14 +223,18 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
   //
   // Eine Verbindung, von der verbundeneHolen auf die Wallet der App umgestellt
   // hat, stellt nicht mehr zurueck: Scheitert ihr Trennen, steht sie noch und
-  // meldet etwa einen Wechsel des Kontos in der anderen App.
-  const verlassenRef = useRef<string | undefined>(undefined);
+  // meldet etwa einen Wechsel des Kontos in der anderen App. Sie bleibt an ihrem
+  // Topic erkannt. Ist auf einer Seite keines bekannt, gilt sie als dieselbe,
+  // solange dazwischen keine Verbindung geendet hat (steht).
+  const verlassenRef = useRef<{ topic?: string; steht: boolean } | null>(null);
   useEffect(() => {
     if (wcState?.isConnected && wcState.address) {
-      if (wcState.topic && wcState.topic === verlassenRef.current) return;
+      const alt = verlassenRef.current;
+      if (alt && (alt.topic && wcState.topic ? alt.topic === wcState.topic : alt.steht)) return;
       setMode('walletconnect');
       runNetworkSetup(wcState);
     } else {
+      if (verlassenRef.current) verlassenRef.current.steht = false;
       setNetworkStatus('idle');
       setNetworkError(null);
       if (mode === 'walletconnect') {
@@ -407,14 +416,14 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
   // Wallet der App. Scheitert nur das Trennen, gilt sie ebenso (verlassenRef), und
   // app/wallet-holen.tsx bietet es noch einmal an, auch nach einem Neustart, falls
   // sich die Verbindung dann wieder meldet.
-  const verbundeneHolen = useCallback(async (secret: string) => {
+  const verbundeneHolen = useCallback(async (secret: string, gezeigt: string) => {
     const wc = mode === 'walletconnect' ? wcStateRef.current : null;
-    if (!wc?.address) throw new Error(t('common.failedTryAgain'));
-    const { address: adresse, konto } = await localWallet.verbundeneImportieren(secret, wc.address);
+    if (wc?.address?.toLowerCase() !== gezeigt.toLowerCase()) throw new Error(t('common.failedTryAgain'));
+    const { address: adresse, konto } = await localWallet.verbundeneImportieren(secret, gezeigt);
     setLocalAddress(adresse);
     // Den Tresor gibt es nur zum ersten Konto: Zu einem weiteren fuehrt die Phrase hier nicht.
     if (konto === 0) await tresorGleichEinrichten(secret, adresse);
-    verlassenRef.current = wc.topic;
+    verlassenRef.current = { topic: wc?.topic, steht: true };
     // Eine Einrichtung des Netzes, die noch auf die andere App wartet, gilt nicht mehr.
     setupGenRef.current++;
     setupLaeuftRef.current = false;

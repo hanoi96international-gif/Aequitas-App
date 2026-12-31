@@ -38,7 +38,7 @@ import { theme, redTintBorder, goldTint, goldTintBorder, purpleTint, purpleTintB
 const SIGN_TIMEOUT_MS = 60_000;
 
 export default function Wallet() {
-  const { address, mode, balance, signer, refreshBalance, disconnectWallet } = useWallet();
+  const { address, mode, balance, signer, refreshBalance, disconnectWallet, verbindungSteht } = useWallet();
   const { t, lang } = useLanguage();
   const { stand: geld, entsperren } = useQuantengeld();
   const { zahlung: eintrag, fehler: leseFehler, neuLesen } = useZahlung();
@@ -441,6 +441,14 @@ export default function Wallet() {
             <Text style={[S.hinweisText, S.abstandUnten]}>{t('wallet.wcHinweis')}</Text>
             <TouchableOpacity style={S.fachKnopf} onPress={() => router.push('/wallet-holen')} activeOpacity={0.85} accessibilityRole="button" testID="wallet-holen-oeffnen">
               <Text style={S.einstiegText}>{t('wallet.holenKnopf')}</Text>
+            </TouchableOpacity>
+          </View>
+        ) : null}
+        {mode === 'local' && verbindungSteht ? (
+          <View style={[S.card, S.hinweisKarte]} testID="wallet-verbindung-offen">
+            <Text style={[S.hinweisText, S.abstandUnten]}>{t('wallet.holenOffen')}</Text>
+            <TouchableOpacity style={S.fachKnopf} onPress={() => router.push('/wallet-holen')} activeOpacity={0.85} accessibilityRole="button" testID="wallet-verbindung-trennen">
+              <Text style={S.einstiegText}>{t('wallet.disconnect')}</Text>
             </TouchableOpacity>
           </View>
         ) : null}

@@ -197,6 +197,7 @@ export interface Translations {
     holenKonto: string;
     holenSchonDa: string;
     holenAndere: string;
+    holenMoment: string;
     holenTrennt: string;
     holenOffen: string;
     holenKeine: string;

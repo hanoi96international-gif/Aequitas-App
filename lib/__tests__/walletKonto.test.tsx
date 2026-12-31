@@ -475,6 +475,20 @@ describe('Wallet-Tab ohne klassisches Senden', () => {
     expect(mockWallet.signer.sendTransaction).not.toHaveBeenCalled();
   });
 
+  it('steht nach dem Holen noch die alte Verbindung, sagt es der Tab und fuehrt zum Trennen; sonst nicht', async () => {
+    mockGelesen.mockImplementation(async () => null);
+    mockWallet = wallet('local', ALT);
+    expect(mitId(await tab(false), 'wallet-verbindung-offen')).toHaveLength(0);
+    mockWallet = { ...wallet('local', ALT), verbindungSteht: true };
+    const r = await tab(false);
+    expect(mitId(r, 'wallet-verbindung-offen')).toHaveLength(1);
+    expect(texte(r)).toContain('wallet.holenOffen');
+    await tippe(r, 'wallet-verbindung-trennen');
+    expect(router.push).toHaveBeenLastCalledWith('/wallet-holen');
+    mockWallet = { ...wallet('walletconnect', ALT), verbindungSteht: true };
+    expect(mitId(await tab(false), 'wallet-verbindung-offen')).toHaveLength(0);
+  });
+
   it('Missbrauch: ohne Tresor rechnet der Tab nicht mit der alten Adresse: kein ALLES, keine Gebuehr und Summe, dafuer der Hinweis', async () => {
     mockWallet = wallet('local', ALT);
     mockGelesen.mockImplementation(async () => null);

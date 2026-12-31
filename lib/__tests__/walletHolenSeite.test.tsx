@@ -38,7 +38,7 @@ jest.mock('expo-router', () => ({ router: { back: jest.fn(), push: jest.fn(), re
 
 let mockVerbunden: string | null = null;
 let mockTrennenGeht = true;
-let mockTopic = 't';
+let mockTopic: string | undefined = 't';
 const mockHoerer = new Set<() => void>();
 const mockNetz = jest.fn(async () => {});
 const mockOeffnen = jest.fn();
@@ -222,6 +222,37 @@ describe('Verbundene Wallet in die App holen', () => {
     expect([w.mode, w.address]).toEqual(['walletconnect', konto(5).address]);
   });
 
+  it('nach dem Trennen, das scheiterte, bietet die Seite es auch beim naechsten Oeffnen an und geht danach zurueck', async () => {
+    await oeffne(konto(0).address);
+    mockTrennenGeht = false;
+    await act(async () => { await w.verbundeneHolen(PHRASE, konto(0).address); });
+    expect([w.mode, da('holen-fertig'), da('holen-offen'), da('holen-eingabe'), da('holen-keine')]).toEqual(['local', false, true, false, false]);
+    mockTrennenGeht = true;
+    await druecke('holen-offen-trennen');
+    expect([da('holen-offen'), w.verbindungSteht, adresseImSpeicher()]).toEqual([false, false, konto(0).address]);
+    expect(router.back).toHaveBeenCalledTimes(1);
+  });
+
+  it.each<[string, string | undefined, string | undefined, string]>([
+    ['ohne Topic', undefined, undefined, 'local'],
+    ['das Topic wird erst spaeter bekannt', undefined, 'spaet', 'local'],
+    ['das Topic ist nicht mehr bekannt', 't', undefined, 'local'],
+    ['ein anderes Topic', 't', 'neu', 'walletconnect'],
+  ])('die verlassene Verbindung wechselt das Konto, %s: es gilt %3$s', async (_n, vorher, nachher, modus) => {
+    mockTopic = vorher;
+    await oeffne(konto(0).address);
+    mockTrennenGeht = false;
+    await gib(PHRASE);
+    mockTopic = nachher;
+    await verbinde(konto(5).address);
+    expect(w.mode).toBe(modus);
+    // Endet sie, gilt die naechste ohne Topic als neue.
+    await verbinde(null);
+    mockTopic = undefined;
+    await verbinde(konto(5).address);
+    expect([w.mode, w.address]).toEqual(['walletconnect', konto(5).address]);
+  });
+
   it('nach einem Neustart mit der alten Verbindung bietet die Seite nur das Trennen an', async () => {
     mockAblage.set('aequitas_wallet_address_v1.geraet', konto(0).address);
     await oeffne(klein(konto(0).address));
@@ -283,9 +314,11 @@ describe('Verbundene Wallet in die App holen', () => {
     await oeffne(konto(0).address);
     await tippe(PHRASE);
     await act(async () => { void mit('holen-los', 'onPress').props.onPress(); });
-    await warte(() => da('holen-trennt'));
+    await warte(() => da('holen-moment'));
+    // Noch ist nichts getrennt, also sagt die Seite es auch nicht.
+    expect([da('holen-trennt'), w.verbindungSteht]).toEqual([false, true]);
     await verbinde(null);
-    expect([w.mode, w.address, da('holen-trennt'), da('holen-keine')]).toEqual(['local', konto(0).address, true, false]);
+    expect([w.mode, w.address, da('holen-moment'), da('holen-keine')]).toEqual(['local', konto(0).address, true, false]);
     await act(async () => { fertig(true); });
     await warte(() => da('holen-fertig'));
     expect([w.mode, w.address, da('holen-offen')]).toEqual(['local', konto(0).address, false]);
@@ -332,6 +365,17 @@ describe('Verbundene Wallet in die App holen', () => {
     }
   });
 
+  it('Missbrauch: Wechselt die Verbindung das Konto direkt nach dem Tippen, legt die App nichts ab', async () => {
+    await oeffne(konto(0).address);
+    await tippe(PHRASE);
+    await act(async () => { void mit('holen-los', 'onPress').props.onPress(); });
+    // Auch dieses Konto gehoert zur Phrase; die Person hat aber das andere gesehen.
+    await verbinde(konto(5).address);
+    await warte(ruht);
+    expect([w.mode, w.address, w.adresseInApp, mockAblage.size, mockDisconnect.mock.calls.length]).toEqual(['walletconnect', konto(5).address, null, 0, 0]);
+    expect([da('holen-fertig'), texte().includes('common.failedTryAgain'), texte().includes(konto(5).address)]).toEqual([false, true, true]);
+  });
+
   it('Missbrauch: Eine andere Wallet in der App wird nicht ersetzt; die Seite nennt sie und bietet nur das Trennen an', async () => {
     mockAblage.set('aequitas_wallet_address_v1.geraet', konto(3).address);
     mockAblage.set('aequitas_wallet_secret_v1', konto(3).privateKey);
@@ -339,7 +383,7 @@ describe('Verbundene Wallet in die App holen', () => {
     expect([da('holen-eingabe'), da('holen-schon-da'), da('holen-andere')]).toEqual([false, true, true]);
     expect(texte()).toContain(konto(3).address);
     // Auch am Kontext vorbei: Das Ablegen weist es ab.
-    await expect(w.verbundeneHolen(PHRASE)).rejects.toThrow();
+    await expect(w.verbundeneHolen(PHRASE, konto(0).address)).rejects.toThrow();
     expect([adresseImSpeicher(), schluesselImSpeicher(), w.mode]).toEqual([konto(3).address, konto(3).privateKey, 'walletconnect']);
   });
 
@@ -356,7 +400,7 @@ describe('Verbundene Wallet in die App holen', () => {
     mockAblage.set('aequitas_wallet_address_v1.geraet', konto(3).address);
     await oeffne(null);
     expect([w.mode, da('holen-eingabe'), da('holen-schon-da')]).toEqual(['local', false, false]);
-    await expect(w.verbundeneHolen(PHRASE)).rejects.toThrow('common.failedTryAgain');
+    await expect(w.verbundeneHolen(PHRASE, konto(3).address)).rejects.toThrow('common.failedTryAgain');
     expect(adresseImSpeicher()).toBe(konto(3).address);
   });
 
@@ -367,7 +411,7 @@ describe('Verbundene Wallet in die App holen', () => {
     try {
       await act(async () => { mit('holen-eingabe', 'onChangeText').props.onChangeText(konto(0).privateKey); });
       await act(async () => { void mit('holen-los', 'onPress').props.onPress(); await jest.advanceTimersByTimeAsync(TRENNEN_FRIST_MS - 100); });
-      expect(da('holen-trennt')).toBe(true);
+      expect(da('holen-moment')).toBe(true);
       expect(da('holen-fertig')).toBe(false);
       await act(async () => { await jest.advanceTimersByTimeAsync(200); });
       expect([da('holen-fertig'), w.mode]).toEqual([true, 'local']);
