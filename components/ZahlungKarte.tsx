@@ -10,6 +10,7 @@ import { goldTint, goldTintBorder, theme } from '@/constants/aequitas-theme';
 import { useLanguage, type TranslationKey } from '@/contexts/LanguageContext';
 import { useQuantengeld } from '@/contexts/QuantengeldContext';
 import type { ZahlungEintrag } from '@/hooks/use-zahlung';
+import { datum } from '@/lib/datum';
 import { nachfuellen, pfandAngebot, zahlungAufgeben, type BezahlWege, type Rueckfrage } from '@/lib/quantenSBezahlAblauf';
 import { aeqGenau } from '@/lib/quantenSBezahlCode';
 import { Hindernis, pfandFuer } from '@/lib/quantenSDeckung';
@@ -96,9 +97,10 @@ function aufgebenText({ t, lang }: ReturnType<typeof useLanguage>, r: Rueckfrage
     if (r.verlust && r.deckung !== undefined) saetze.push(t('geld.aufgebenBetrag', { betrag: aeqGenau(r.deckung, lang) }));
     return saetze.join(' ');
   }
-  const saetze = [t('geld.aufgebenVerlust', { betrag: aeqGenau(r.deckung, lang) })];
+  const ab = r.laeuftAb;
+  const saetze = [ab === null ? t('geld.aufgebenVerlust', { betrag: aeqGenau(r.deckung, lang) }) : t('geld.aufgebenKommt', { betrag: aeqGenau(r.deckung, lang), datum: datum(ab, lang) })];
   if (r.gesendet) saetze.push(t('geld.aufgebenGesendet'));
-  if (r.pfand > 0) saetze.push(t('geld.aufgebenPfand', { betrag: aeqGenau(r.pfand, lang) }));
+  if (r.pfand > 0) saetze.push(t(ab === null ? 'geld.aufgebenPfand' : 'geld.aufgebenPfandKommt', { betrag: aeqGenau(r.pfand, lang) }));
   return `${saetze.join(' ')}\n\n${r.k}`;
 }
 

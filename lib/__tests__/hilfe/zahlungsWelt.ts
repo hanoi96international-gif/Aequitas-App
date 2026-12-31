@@ -24,17 +24,19 @@ export interface ZWelt extends Welt {
   menschen: Set<string>;
   /** Bindung und Wahl gelten erst so viele Anfragen spaeter (der Block fehlt noch) */
   traege: number;
+  /** Was der Knoten im Status unter quanten_w zusaetzlich nennt */
+  status: Record<string, unknown>;
 }
 
 export function zahlungsWelt(): ZWelt {
   const w = welt() as ZWelt;
-  Object.assign(w, { gebunden: [], gewaehlt: [], angemeldet: [], briefe: [], pfand: PFAND, menschen: new Set([adresseVon(AUSGEBER), AN.adresse]), traege: 0 });
+  Object.assign(w, { gebunden: [], gewaehlt: [], angemeldet: [], briefe: [], pfand: PFAND, menschen: new Set([adresseVon(AUSGEBER), AN.adresse]), traege: 0, status: {} });
   let bloecke: { ab: number; gilt: () => void }[] = [];
   const block = (gilt: () => void) => (w.traege > 0 ? void bloecke.push({ ab: w.anfragen.length + w.traege, gilt }) : gilt());
   const innen = w.u.fetchFn;
   const antwort = (status: number, o: unknown) => ({ ok: status === 200, status, text: async () => JSON.stringify(o) }) as unknown as Response;
   const eigene = (url: string, q: any): [number, unknown] | null => {
-    if (url === `${API}/status`) return [200, { quanten_w: { probe_v2_ab: JETZT - 10, pfaender_ab: JETZT - 10 } }];
+    if (url === `${API}/status`) return [200, { quanten_w: { probe_v2_ab: JETZT - 10, pfaender_ab: JETZT - 10, ...w.status } }];
     if (url === `${API}/briefkasten/ablegen`) {
       w.briefe.push(q);
       return [200, { ok: true, id: w.briefe.length }];

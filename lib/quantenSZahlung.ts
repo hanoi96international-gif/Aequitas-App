@@ -144,6 +144,10 @@ export const FREIGABE_GILT = 2 * 86400;
 export const LAUFZEIT_MIN = 30 * 86400;
 /** So viele Ausgaben beginnt eine Zahlung hoechstens; der Dienst misst je Mensch nur wenige am Tag. */
 export const VERSUCHE_MAX = 3;
+/** Groesste Zeit (Sekunden), die `laeuft_ab` nennen darf: Ende des Jahres 9999, damit sie als Datum darstellbar bleibt. */
+const LAEUFT_AB_MAX = 253_402_300_799;
+/** Mit einem Token, dessen Laufzeit so bald (Sekunden) endet, bindet das Zurueckholen kein Pfand mehr: Der Wert kommt dann von allein. */
+const EIGEN_REST = 3600;
 /** So lange (Sekunden) liegt ein Brief im Briefkasten (briefkasten.go im Knoten). */
 const BRIEF_LIEGT = 8 * 86400;
 /** Abstand (Sekunden) zwischen zwei Sendungen derselben Vorlage; je Paar liegen hoechstens 64 Briefe (briefkasten.go im Knoten). */
@@ -172,18 +176,20 @@ export class ZahlungVerloren extends QuantenSFehler {}
 
 /**
  * Der Token dieser Zahlung ist nur noch aufzugeben: Das Geraet kann ihn nicht mehr
- * verwenden. Die Seite nennt K und den Verlust und ruft dann zahlungAbbrechen mit
- * { tokenAufgeben: k }.
+ * verwenden. Die Seite nennt K, den Verlust und, wenn er ablaeuft, wann der Wert
+ * zurueckkommt, und ruft dann zahlungAbbrechen mit { tokenAufgeben: k }.
  */
 export class VerlustBestaetigen extends QuantenSFehler {
   constructor(
     readonly k: string,
-    /** Mikro-AEQ, die verloren gehen: der Wert des Tokens */
+    /** Mikro-AEQ, die verloren gehen oder erst mit dem Ende der Laufzeit (laeuftAb) zurueckkommen: der Wert des Tokens */
     readonly deckung: number,
-    /** Mikro-AEQ Pfand, das mit ihm gebunden ist und verloren geht, wenn ihn niemand mehr einloest; 0 = noch keines */
+    /** Mikro-AEQ Pfand, das mit ihm gebunden ist; ohne Laufzeit geht es verloren, wenn ihn niemand mehr einloest; 0 = noch keines */
     readonly pfand: number,
     /** Die Vorlage ging schon hinaus: Die empfangende Person kann den Token noch einloesen. */
     readonly gesendet: boolean,
+    /** Sekunden: Loest ihn bis dahin niemand ein, geht der Wert an die eigene Wallet zurueck; null = er laeuft nicht ab, oder der Knoten nennt keine glaubhafte Zeit */
+    readonly laeuftAb: number | null,
   ) {
     super('der Token dieser Zahlung laesst sich nur noch aufgeben', 'reihenfolge');
   }
@@ -435,12 +441,38 @@ export function zahlungFreigeben(u: Umgebung, w: ZahlungWege, f: Auftrag & { aus
   });
 }
 
-/** Die Person bestaetigt eine abgelaufene Freigabe noch einmal: derselbe Betrag, dieselbe Person. */
+/**
+ * Wann die Laufzeit des Tokens endet, wie die Kette es nennt (`laeuft_ab`); null =
+ * er hat keine. Frueher als LAUFZEIT_MIN nach der ersten Freigabe kann sie nicht
+ * enden (wie in ketteFragen): Dann gilt die Angabe nicht.
+ */
+function laeuftAbVon(z: Zahlung, st: KettenStand): number | null {
+  const ab = st.laeuft_ab;
+  return ganz(ab) && ab >= (z.erste ?? z.zeit) + LAUFZEIT_MIN && ab <= LAEUFT_AB_MAX ? ab : null;
+}
+
+/** Endet die Laufzeit des lebenden Tokens in weniger als `rest` Sekunden, oder ist sie schon vorbei? */
+async function endetBald(u: Umgebung, z: Zahlung, st: KettenStand, rest: number): Promise<boolean> {
+  const ab = laeuftAbVon(z, st);
+  return ab !== null && (await knotenZeit(u)) + rest > ab;
+}
+
+/**
+ * Die Person bestaetigt eine abgelaufene Freigabe noch einmal: derselbe Betrag,
+ * dieselbe Person. Endet die Laufzeit des Tokens, bevor die neue Freigabe
+ * (FREIGABE_GILT) und danach die Zeit im Briefkasten (BRIEF_LIEGT) vorbei sind,
+ * wirft es Hindernis `laeuftAb`: Die andere Person bekaeme vielleicht nichts, und
+ * das Pfand laege umsonst fest. Ist sie schon gewaehlt, geht nur noch das Bezahlen.
+ */
 export function zahlungErneuern(u: Umgebung, w: ZahlungWege): Promise<Zahlung> {
   return nacheinander(async () => {
     const z = await zahlungLesen(u);
     if (z?.stand !== 'bezahlen') fehler('keine Zahlung, die eine neue Freigabe braucht', 'reihenfolge');
     await schluesselVon(w, z.ausgeber);
+    const st = await standAufKette(u, z.k!);
+    if (st && st.tot !== true && st.gewaehlt !== true && (await endetBald(u, z, st, FREIGABE_GILT + BRIEF_LIEGT))) {
+      throw new Hindernis('laeuftAb', 'die Laufzeit des Tokens endet bald, sein Wert kommt dann von allein zurueck', 'reihenfolge');
+    }
     return schreiben(u, { ...z, erste: z.erste ?? z.zeit, zeit: jetztSek(u), knoten: await knotenZeit(u), zurueck: undefined });
   });
 }
@@ -703,6 +735,8 @@ async function zurueckholen(u: Umgebung, w: ZahlungWege, vorher: Zahlung): Promi
   let v: Vorlage | ZahlungSchritt | null = st.gewaehlt === true ? await vorlageDa(u, z, st.inhaber) : null;
   if (!v) {
     if (!eigen) fehler('der Token dieser Zahlung liegt nicht (lesbar) im Geraet', 'geraet');
+    // Bald kommt der Wert von allein: Dann waere ein Pfand dafuer umsonst gebunden.
+    if (st.gebunden !== true && (await endetBald(u, z, st, EIGEN_REST))) return warten;
     v = await vorlegen(u, w, z, 1);
   }
   if ('weiter' in v) return v;
@@ -1070,7 +1104,7 @@ async function abbruch(u: Umgebung, z: Zahlung, opt?: AbbruchOption): Promise<{ 
   if (opt?.tokenAufgeben === undefined) {
     // Nennt der Knoten zu einem gebundenen Token kein Pfand oder ein kleineres, gilt das volle: lieber zu viel gesagt als zu wenig.
     const pfand = st?.gebunden !== true ? 0 : Math.max(pfandFuer(z.deckung), ganz(st.pfand_inhaberin) ? st.pfand_inhaberin : 0);
-    throw new VerlustBestaetigen(k, z.deckung, pfand, !!z.gesendet);
+    throw new VerlustBestaetigen(k, z.deckung, pfand, !!z.gesendet, st ? laeuftAbVon(z, st) : null);
   }
   return { ergebnis: 'verloren', k };
 }

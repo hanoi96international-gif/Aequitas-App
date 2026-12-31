@@ -13,7 +13,7 @@ import { ABWARTEN_VERSUCHE, Hindernis, bedarfFuer, pfandFuer, zielFuer, type Hin
 import { AusgabeVerloren, ausgabeLesen, beginnen } from '../quantenSDienstAusgabe';
 import { AUSGABE_ANKER, SCHLUESSEL, neu, vergessen, zustandAnzeigen } from '../quantenSInhaberin';
 import { PFAENDER, PFAENDER_MAX } from '../quantenSPfandListe';
-import { VerlustBestaetigen, ZAHLUNG, ZahlungVerloren, handwegFrei, zahlungAbbrechen, zahlungLesen, zahlungSchritt, zahlungZurueckholen } from '../quantenSZahlung';
+import { LAUFZEIT_MIN, VerlustBestaetigen, ZAHLUNG, ZahlungVerloren, handwegFrei, zahlungAbbrechen, zahlungLesen, zahlungSchritt, zahlungZurueckholen } from '../quantenSZahlung';
 import { AUSGEBER, DECKUNG, STELLEN, stelle } from './hilfe/dienstWelt';
 import { AN, PFAND, freigeben as direktFreigeben, token, zahlungsWelt, type ZWelt } from './hilfe/zahlungsWelt';
 
@@ -65,6 +65,18 @@ describe('Bezahlen', () => {
     await freigeben(p.b, a);
     expect([p.folge, await freigegeben(p)]).toEqual([['entsperren'], 'ausgabe']);
     expect(p.angestossen).toEqual([true]); // sonst begaenne sie erst mit der naechsten Runde
+  });
+
+  test('Das Angebot sagt, ob der neue Token ablaeuft; ohne klare Auskunft: nein, dann steht die strengere Warnung da', async () => {
+    const p = probe();
+    const jetzt = Math.floor(p.b.u.jetzt() / 1000);
+    for (const [ab, laeuftAb] of [[undefined, false], [jetzt, true], [jetzt - 86400, true], [jetzt + 1, false], [String(jetzt - 1), false], [-1, false]]) {
+      p.w.status = { je_eintrag_ab: ab };
+      expect([ab, (await angebotHolen(p.b, f)).laeuftAb]).toEqual([ab, laeuftAb]);
+    }
+    p.w.status = { je_eintrag_ab: jetzt - 1 };
+    p.w.stoeren = (_, url) => (url.endsWith('/status') ? 'davor' : null) as never;
+    expect((await angebotHolen(p.b, f)).laeuftAb).toBe(false);
   });
 
   test('Fehlt Geld, kommt genau das Bestaetigte aus dem Tresor, vor dem Entsperren', async () => {
@@ -426,11 +438,28 @@ describe('Aufgeben', () => {
     await ausgegeben(w);
     w.u.speicher.daten.delete(SCHLUESSEL);
     const vorher = inhalt(w);
-    const frage = { art: 'verlust', k: token(w).k, deckung: DECKUNG, pfand: 0, gesendet: false };
+    const frage = { art: 'verlust', k: token(w).k, deckung: DECKUNG, pfand: 0, gesendet: false, laeuftAb: null };
     expect(await zahlungAufgeben(w.u, sagt(false))).toBe('nein');
     expect([fragen, inhalt(w)]).toEqual([[frage], vorher]);
     expect(await zahlungAufgeben(w.u, sagt(true))).toBe('erledigt');
     expect([fragen[1], (await zahlungLesen(w.u))?.ergebnis]).toEqual([frage, 'verloren']);
+  });
+
+  test('Laeuft der Token ab, sagt die Rueckfrage, wann der Wert zurueckkommt; eine unglaubhafte Zeit gilt nicht', async () => {
+    const w = zahlungsWelt();
+    await ausgegeben(w);
+    w.u.speicher.daten.delete(SCHLUESSEL);
+    const { zeit } = (await zahlungLesen(w.u))!;
+    const frueh = zeit + LAUFZEIT_MIN;
+    const nennen: [unknown, number | null][] = [
+      [zeit + 90 * 86400, zeit + 90 * 86400], [frueh, frueh], [frueh - 1, null], [253_402_300_799, 253_402_300_799], [253_402_300_800, null],
+      [undefined, null], [null, null], [String(frueh), null], [frueh + 0.5, null], [-1, null],
+    ];
+    for (const [sagtKnoten] of nennen) {
+      Object.assign(token(w), { laeuft_ab: sagtKnoten });
+      expect(await zahlungAufgeben(w.u, sagt(false))).toBe('nein');
+    }
+    expect(fragen.map((r) => r.art === 'verlust' && r.laeuftAb)).toEqual(nennen.map(([, laeuftAb]) => laeuftAb));
   });
 
   test('Ging die Vorlage schon hinaus, sagt die Rueckfrage es, und auch das Pfand', async () => {
@@ -440,7 +469,7 @@ describe('Aufgeben', () => {
     w.u.speicher.daten.delete(SCHLUESSEL);
     w.u.ablage.daten.delete('aequitas.quantenS.zahlung.vorlage');
     expect(await zahlungAufgeben(w.u, sagt(false))).toBe('nein');
-    const frage = { art: 'verlust', k: token(w).k, deckung: DECKUNG, pfand: PFAND, gesendet: true };
+    const frage = { art: 'verlust', k: token(w).k, deckung: DECKUNG, pfand: PFAND, gesendet: true, laeuftAb: null };
     // Verschweigt der Knoten das Pfand oder nennt er zu wenig, steht das volle da; nennt er mehr, gilt das.
     const nennen: [unknown, number][] = [[undefined, PFAND], [0, PFAND], [PFAND - 1, PFAND], [-PFAND, PFAND], ['viel', PFAND], [PFAND + 1, PFAND + 1]];
     for (const [sagtKnoten] of nennen) {
@@ -559,7 +588,7 @@ describe('Aufgeben', () => {
   test.each<[string, () => Error]>([
     ['Zahlung beschaedigt', () => new ZahlungVerloren('kaputt', 'zustand_unlesbar')],
     ['Ausgabe beschaedigt', () => new AusgabeVerloren('kaputt', 'zustand_unlesbar')],
-    ['Token nur noch aufzugeben', () => new VerlustBestaetigen('ab'.repeat(32), DECKUNG, 0, false)],
+    ['Token nur noch aufzugeben', () => new VerlustBestaetigen('ab'.repeat(32), DECKUNG, 0, false, null)],
   ])('Half das Ja nicht, fragt es nicht endlos weiter, sondern nennt den Fehler (%s)', async (_, machen) => {
     const spion = jest.spyOn(jest.requireActual('../quantenSZahlung'), 'zahlungAbbrechen');
     try {

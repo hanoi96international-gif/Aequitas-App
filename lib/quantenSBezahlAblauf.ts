@@ -20,6 +20,7 @@ import { QuantenSFehler } from './quantenS';
 import { AusgabeVerloren } from './quantenSDienstAusgabe';
 import { deckungAbwarten, deckungPlanen, pfandFuer, pfandPlanen, type DeckungPlan, type DeckungWege } from './quantenSDeckung';
 import type { Umgebung } from './quantenSInhaberin';
+import { holeLaufzeitAb } from './quantenSPraeparator';
 import { VerlustBestaetigen, ZahlungVerloren, nochBelegt, pfandFehlt, schadenAnsehen, zahlungAbbrechen, zahlungFreigeben, zahlungVorpruefen, type Auftrag, type ZahlungWege } from './quantenSZahlung';
 
 /** entsperren und ausTresor muessen von selbst in begrenzter Zeit enden: Freigeben und Nachfuellen warten in einer Reihe darauf. Eine Frist hier waere falsch, denn danach koennte ein spaetes Senden neben dem naechsten laufen. */
@@ -41,6 +42,8 @@ export interface Angebot extends Auftrag {
   /** Mikro-AEQ, die zusaetzlich gebunden und erst Tage spaeter wieder frei werden */
   pfand: number;
   plan: DeckungPlan;
+  /** Der neue Token hat eine Laufzeit: Loest ihn niemand ein, kommt sein Wert danach zurueck. false auch, wenn der Knoten es nicht sagt: lieber zu viel gewarnt als zu wenig. */
+  laeuftAb: boolean;
 }
 
 /** Das Angebot gilt nicht (mehr): Es braucht mehr oder etwas anderes aus dem Tresor, als die Person bestaetigt hat, die Zahlung braucht es nicht mehr, die Wallet ist eine andere, oder es ist schon verwendet. Gesendet ist nichts. */
@@ -77,7 +80,8 @@ function nacheinander<T>(f: () => Promise<T>): Promise<T> {
 export async function angebotHolen(b: BezahlWege, { an, deckung }: Auftrag): Promise<Angebot> {
   an = { ...an }; // Eingefroren wird die Kopie, nicht das Objekt des Aufrufers.
   await zahlungVorpruefen(b.u, b.w, { an, deckung, ausgeber: b.wallet });
-  return vorlegen({ an, deckung, pfand: pfandFuer(deckung), plan: await deckungPlanen(b.d, b.wallet, deckung) });
+  const ab = await holeLaufzeitAb(b.u.fetchFn, b.u.apiBasis);
+  return vorlegen({ an, deckung, pfand: pfandFuer(deckung), plan: await deckungPlanen(b.d, b.wallet, deckung), laeuftAb: ab !== null && b.u.jetzt() / 1000 >= ab });
 }
 
 /** Der Plan fuer das Pfand allein: Der Token der laufenden Zahlung ist schon ausgegeben. null: Ihr fehlt kein Pfand (mehr), oder es gibt sie nicht. */
@@ -135,8 +139,8 @@ export function nachfuellen(b: BezahlWege, bestaetigt: DeckungPlan): Promise<voi
 export type Rueckfrage =
   /** Gesicherte Daten sind beschaedigt; aufraeumen? verlust: Danach kann Geld verloren sein, ohne dass die App den Token nennen kann; deckung: sein Wert in Mikro-AEQ, wenn bekannt, dazu kommt sein Pfand (schadenAnsehen). */
   | { art: 'beschaedigt'; verlust: boolean; deckung?: number }
-  /** Der Token ist nicht mehr zu verwenden; seinen Wert aufgeben? pfand: Mikro-AEQ, die mit ihm gebunden sind (0 = keine). gesendet: Die empfangende Person kann ihn vielleicht noch einloesen, dann kommt das Pfand zurueck. */
-  | { art: 'verlust'; k: string; deckung: number; pfand: number; gesendet: boolean };
+  /** Der Token ist nicht mehr zu verwenden; seinen Wert aufgeben? pfand: Mikro-AEQ, die mit ihm gebunden sind (0 = keine). gesendet: Die empfangende Person kann ihn vielleicht noch einloesen, dann kommt das Pfand zurueck. laeuftAb: Sekunden; dann kommt der Wert von allein zurueck, wenn ihn bis dahin niemand einloest, das Pfand sieben Tage spaeter; null = beides nie. */
+  | { art: 'verlust'; k: string; deckung: number; pfand: number; gesendet: boolean; laeuftAb: number | null };
 
 /**
  * nein: Die Person will nicht, und es ist nichts geaendert. erledigt: Fuer die
@@ -161,7 +165,7 @@ export async function zahlungAufgeben(u: Umgebung, fragen: (r: Rueckfrage) => Pr
         if (!(await fragen({ art: 'beschaedigt', ...(await schadenAnsehen(u)) }))) return 'nein';
         opt.verlorenAufraeumen = true;
       } else if (opt.tokenAufgeben === undefined && e instanceof VerlustBestaetigen) {
-        if (!(await fragen({ art: 'verlust', k: e.k, deckung: e.deckung, pfand: e.pfand, gesendet: e.gesendet }))) return 'nein';
+        if (!(await fragen({ art: 'verlust', k: e.k, deckung: e.deckung, pfand: e.pfand, gesendet: e.gesendet, laeuftAb: e.laeuftAb }))) return 'nein';
         opt.tokenAufgeben = e.k;
       } else throw e;
     }

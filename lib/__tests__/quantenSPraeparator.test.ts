@@ -9,6 +9,7 @@ import {
   PRAEP_PFAND_MIKRO,
   REGISTER_MAX,
   holePfaenderAb,
+  holeLaufzeitAb,
   holePraepPfandAb,
   holeRegister,
   meinStand,
@@ -241,6 +242,9 @@ describe('Pfand (P2)', () => {
     expect(await holePfaenderAb(mitStatus('kein json'), API)).toBeNull();
     expect(await holePfaenderAb(mitStatus('{}', 500), API)).toBeNull();
     expect(await holePfaenderAb(mitStatus('x'.repeat(REGISTER_MAX + 1)), API)).toBeNull();
+    // Die Laufzeit neuer Token hat einen eigenen Stichtag, mit denselben Prüfungen.
+    expect(await holeLaufzeitAb(mitStatus(JSON.stringify({ quanten_w: { je_eintrag_ab: 1_800_000_000, pfaender_ab: 1 } })), API)).toBe(1_800_000_000);
+    for (const quanten_w of [{ pfaender_ab: 1_800_000_000 }, { je_eintrag_ab: '1800000000' }, { je_eintrag_ab: -1 }]) expect(await holeLaufzeitAb(mitStatus(JSON.stringify({ quanten_w })), API)).toBeNull();
     // Das Pfand je Präparatorin hat einen eigenen Stichtag: pfaender_ab allein schaltet es nicht ein.
     expect(await holePraepPfandAb(mitStatus(JSON.stringify({ quanten_w: { pfaender_ab: 1_800_000_000 } })), API)).toBeNull();
     expect(await holePraepPfandAb(mitStatus(JSON.stringify({ quanten_w: { pfaender_ab: 1, praep_pfand_ab: 1_900_000_000 } })), API)).toBe(1_900_000_000);

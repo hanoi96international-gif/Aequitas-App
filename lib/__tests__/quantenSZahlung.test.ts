@@ -1947,6 +1947,86 @@ describe('Pruefung von #250', () => {
       ablaufen(w);
       await zuEnde(w, 'zurueckgeholt');
     });
+
+    /** Der Token laeuft `rest` Sekunden nach jetzt ab; jetzt ist mehr als LAUFZEIT_MIN nach der Freigabe. */
+    const mitRest = async (rest: number) => {
+      const w = zahlungsWelt();
+      await bis(w, 'bezahlen');
+      w.zeit += 80 * 86400;
+      Object.assign(token(w), { laeuft_ab: w.zeit + rest });
+      return w;
+    };
+
+    test('Neue Bestaetigung kurz vor dem Ende: Hindernis, nichts wird gebunden oder geaendert, und danach kommt der Wert zurueck', async () => {
+      const w = await mitRest(FREIGABE_GILT + BRIEF_LIEGT - 1);
+      const vorher = w.u.speicher.daten.get(ZAHLUNG);
+      await expect(zahlungErneuern(w.u, w.z)).rejects.toMatchObject({ was: 'laeuftAb' });
+      expect([w.u.speicher.daten.get(ZAHLUNG), w.gebunden.length]).toEqual([vorher, 0]);
+      w.zeit += FREIGABE_GILT + BRIEF_LIEGT;
+      ablaufen(w);
+      await zuEnde(w, 'zurueckgeholt');
+    });
+
+    test('Auch die zweite neue Bestaetigung misst das Ende an der ersten Freigabe', async () => {
+      const w = zahlungsWelt();
+      await bis(w, 'bezahlen');
+      Object.assign(token(w), { laeuft_ab: w.zeit + 90 * 86400 });
+      w.zeit += 70 * 86400;
+      await zahlungErneuern(w.u, w.z);
+      w.zeit += 11 * 86400;
+      await expect(zahlungErneuern(w.u, w.z)).rejects.toMatchObject({ was: 'laeuftAb' });
+    });
+
+    test('Neue Bestaetigung: Reicht die Zeit gerade, nennt die Kette keine oder eine unglaubhafte, geht es weiter', async () => {
+      for (const laeuft_ab of ['genau', undefined, 'zu jung', 'Text']) {
+        const w = await mitRest(FREIGABE_GILT + BRIEF_LIEGT);
+        const z = (await zahlungLesen(w.u))!;
+        if (laeuft_ab !== 'genau') Object.assign(token(w), { laeuft_ab: laeuft_ab === 'zu jung' ? z.zeit + LAUFZEIT_MIN - 1 : laeuft_ab });
+        await zahlungErneuern(w.u, w.z);
+        expect(await zahlungLesen(w.u)).toMatchObject({ erste: z.zeit, zeit: w.zeit });
+        await bisZugestellt(w, 0);
+        genauEineZahlung(w);
+      }
+    });
+
+    test('Neue Bestaetigung: Ist die andere Person schon gewaehlt, geht es auch kurz vor dem Ende weiter', async () => {
+      const w = await mitRest(60);
+      Object.assign(token(w), { gebunden: true, gewaehlt: true, c: 0 });
+      await zahlungErneuern(w.u, w.z);
+      expect((await zahlungLesen(w.u))!.zeit).toBe(w.zeit);
+    });
+
+    test('Zurueckholen kurz vor dem Ende bindet kein Pfand mehr und wartet, bis der Wert von allein kommt', async () => {
+      const w = await mitRest(3600 - 1);
+      await zahlungZurueckholen(w.u);
+      const { guthaben } = w;
+      expect(await zahlungSchritt(w.u, w.z)).toEqual({ stand: 'zurueckholen', weiter: 'warten', k: token(w).k });
+      expect([w.gebunden.length, w.guthaben]).toEqual([0, guthaben]);
+      w.zeit += 3600;
+      ablaufen(w);
+      await zuEnde(w, 'zurueckgeholt');
+      expect(w.guthaben).toBe(guthaben);
+    });
+
+    test('Zurueckholen: Reicht die Zeit, oder ist das Pfand schon gebunden, geht es weiter', async () => {
+      const w = await mitRest(3600);
+      await zahlungZurueckholen(w.u);
+      await zahlungSchritt(w.u, w.z);
+      expect(w.gebunden.length).toBe(1);
+      for (let i = 0; i < 5 && !w.angemeldet.length; i++) await zahlungSchritt(w.u, w.z);
+      expect(w.angemeldet.length).toBe(1);
+
+      // Gebunden, aber noch nicht gewaehlt: Das Pfand liegt schon fest, also geht es auch kurz vor dem Ende weiter.
+      const x = await mitRest(3600);
+      await zahlungZurueckholen(x.u);
+      x.stoeren = (_, url) => (url.endsWith('/s_waehlen') ? 'davor' : null);
+      await zahlungSchritt(x.u, x.z).catch(() => undefined);
+      expect([x.gebunden.length, x.gewaehlt.length]).toEqual([1, 0]);
+      x.stoeren = () => null;
+      Object.assign(token(x), { laeuft_ab: x.zeit + 60 });
+      for (let i = 0; i < 5 && !x.angemeldet.length; i++) await zahlungSchritt(x.u, x.z);
+      expect([x.gebunden.length, x.angemeldet.length]).toEqual([1, 1]);
+    });
   });
 
   test('M1: Eine einzelne falsche Antwort loescht auch bei einem gebundenen Token nichts; die Frist beginnt danach neu', async () => {
