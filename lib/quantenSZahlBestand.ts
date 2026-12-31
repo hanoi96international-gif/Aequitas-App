@@ -223,7 +223,6 @@ async function gedeckt(w: AusgabeWege, ausgeber: string, bedarf: number): Promis
   if (!Number.isSafeInteger(da) || da < bedarf) fehler('Guthaben der Wallet reicht nicht', 'kette');
 }
 
-export const offene = (liste: ZahlToken[]): ZahlToken[] => liste.filter((z) => UNTERWEGS.includes(z.stand));
 /** Eingereicht, und der Knoten nennt den Token schon: Sein Betrag steht nicht mehr im Guthaben. */
 export const gebucht = (z: ZahlToken): boolean => z.stand === 'eingereicht' && z.sagt === 'lebt';
 /** Steht der Betrag noch im Guthaben und kann noch abgehen? Kommt die Ausgabe in keinen Block mehr, ist das entschieden, so oder so. */

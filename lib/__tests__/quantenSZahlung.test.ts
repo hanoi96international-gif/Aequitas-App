@@ -1394,6 +1394,20 @@ describe('Ausweg, wenn der Token nicht mehr zu verwenden ist', () => {
     }
   });
 
+  test('Blockzeit nicht lesbar: Abbrechen nennt bei lebendem Token trotzdem den richtigen Grund; fehlt er, endet die Zahlung nicht', async () => {
+    for (const kaputt of ['davor' as const, () => ({ chain: {} })]) {
+      const w = zahlungsWelt();
+      await ausgegeben(w);
+      w.zeit += NICHT_MEHR + 100;
+      w.stoeren = (_, url) => (url.endsWith('/health/combined') ? kaputt : null);
+      await expect(zahlungAbbrechen(w.u)).rejects.toThrow('laesst sich noch verwenden');
+      w.kette.clear();
+      expect(await art(zahlungAbbrechen(w.u))).toBe(kaputt === 'davor' ? 'netz' : 'antwort');
+      expect(await zahlungLesen(w.u)).toMatchObject({ stand: 'ausgabe' });
+      expect((await zahlungLesen(w.u))!.ergebnis).toBeUndefined();
+    }
+  });
+
   test('Fehlen nur die Chiffrate der Bestellung, genuegt beim Abbrechen auch dann eine einzelne Antwort „kenne ich nicht“ nicht', async () => {
     const w = zahlungsWelt();
     await ausgegeben(w);
