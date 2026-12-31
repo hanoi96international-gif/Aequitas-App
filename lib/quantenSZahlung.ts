@@ -118,6 +118,7 @@ import {
   ZustandVerloren,
   abholen,
   chiffrateLesen,
+  chiffrateSichern,
   einloesen,
   pfandVorBindung,
   schluesselFassung,
@@ -585,6 +586,9 @@ async function ausgeben(u: Umgebung, w: ZahlungWege, vorher: Zahlung): Promise<Z
         // Sie war eingereicht: Dass nichts gebunden ist, sagt nur der Knoten. Eine einzelne Antwort genuegt nicht.
         if (!(await langGenug(u, { ...z, ende: vorher.ende }))) return { stand: 'ausgabe', weiter: 'warten', k: z.k };
         // Der eigene Token ist beendet, bevor ihn das Geraet abgeholt hat (seine Laufzeit ist vorbei). Ob das stimmen kann und wie es ausging, entscheidet ketteFragen.
+        // Lebt er doch noch, braucht das Abholen die Chiffrate; vielleicht hat nur noch die Ausgabe sie.
+        const i = await inhaberinZustand(u);
+        if (i !== null && i.k === undefined && gehoertDazu(i, z) && a.bestellung?.basen_verschluesselt) await chiffrateSichern(u, a.bestellung.basen_verschluesselt);
         if (await beendeteVergessen(u, z.id)) return tokenDa(u, z);
       }
       // Mit diesem K geht es nicht weiter, und es ist nichts gebunden.
@@ -1056,8 +1060,8 @@ async function abbruch(u: Umgebung, z: Zahlung, opt?: AbbruchOption): Promise<{ 
     if (nichtMehr && brauchbar && !(await langGenug(u, z))) fehler(`der Knoten kennt den Token dieser Zahlung nicht; sagt er das in ${ENDE_PRUEFEN / 60} Minuten noch, ist sie abgebrochen`, 'reihenfolge');
     if (nichtMehr) return { ergebnis: 'abgebrochen' };
     if (!ausgabeWeg || brauchbar) fehler('der Token dieser Zahlung steht (noch) nicht auf der Kette', 'reihenfolge');
-  } else if (ausgabeWeg && z.ende !== undefined) {
-    await schreiben(u, { ...z, ende: undefined }); // Er steht doch dort: Die Frist beginnt danach neu.
+  } else if (st.tot !== true && z.ende !== undefined) {
+    await schreiben(u, { ...z, ende: undefined }); // Er steht doch dort und lebt: Die Frist beginnt danach neu.
   }
   if (st?.tot === true) fehler('der Token dieser Zahlung ist beendet; sie endet mit ihren naechsten Schritten von allein', 'reihenfolge');
   if (opt?.tokenAufgeben !== undefined && opt.tokenAufgeben !== k) fehler('das ist nicht der Token dieser Zahlung', 'eingabe');

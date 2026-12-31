@@ -1150,6 +1150,37 @@ describe('Ausweg, wenn der Token nicht mehr zu verwenden ist', () => {
     expect(await bisZurueck(w)).toBe('zurueckgeholt');
   });
 
+  test('Pruefung von #267 (N1): Nennt der Knoten den Token beim Abbrechen von Hand wieder lebend, beginnt die Frist neu, auch wenn die Ausgabe noch da ist', async () => {
+    const w = zahlungsWelt();
+    await ausgegeben(w);
+    const echt = token(w);
+    w.zeit += 9 * 86400;
+    w.kette.clear();
+    await nochNicht(w, undefined);
+    w.kette.set(echt.k, echt);
+    await expect(zahlungAbbrechen(w.u)).rejects.toThrow('laesst sich noch verwenden');
+    expect((await zahlungLesen(w.u))!.ende).toBeUndefined();
+    w.zeit += 86400;
+    w.kette.clear();
+    await nochNicht(w, undefined); // Eine einzelne Antwort: Die alte Frist gilt nicht mehr.
+    w.kette.set(echt.k, echt);
+    await zahlungZurueckholen(w.u);
+    expect(await bisZurueck(w)).toBe('zurueckgeholt');
+    expect([w.ausgaben.length, w.briefe.length]).toEqual([1, 0]);
+  });
+
+  test('Nennt der Knoten den Token beendet, verlaengert Abbrechen von Hand die Frist nicht', async () => {
+    const w = zahlungsWelt();
+    await bis(w, 'bezahlen');
+    w.zeit += 90 * 86400;
+    w.kette.set(token(w).k, { k: token(w).k, tot: true, urteil: 'abgelaufen' });
+    await zahlungSchritt(w.u, w.z);
+    expect((await zahlungLesen(w.u))!.ende).toBe(w.zeit);
+    w.zeit += ENDE_PRUEFEN;
+    await bleibtAlles(w, [undefined, { verlorenAufraeumen: true }]);
+    expect(await zahlungSchritt(w.u, w.z)).toMatchObject({ weiter: 'fertig', ergebnis: 'zurueckgeholt' });
+  });
+
   test('Kommt der Zustand der Ausgabe wieder, beginnt die Frist neu', async () => {
     const w = zahlungsWelt();
     await eingereicht(w);
@@ -1845,9 +1876,15 @@ describe('Pruefung von #250', () => {
       genauEineZahlung(w);
     });
 
-    test.each(['abgelaufen', 'tot', 'eingeloest'])('ausgabe: Bleibt der Knoten dabei (%s), geht nur der Zustand der Ausgabe weg; der Token laesst sich danach noch verwenden', async (urteil) => {
+    test.each([
+      ['abgelaufen', true],
+      ['tot', true],
+      ['eingeloest', true],
+      ['abgelaufen', false],
+    ])('ausgabe: Bleibt der Knoten dabei (%s), geht nur der Zustand der Ausgabe weg; der Token laesst sich danach noch verwenden (Chiffrate in der Ablage: %s)', async (urteil, chiffrate) => {
       const w = await nichtAbgeholt();
       const echt = token(w);
+      if (!chiffrate) expect(w.u.ablage.daten.delete('aequitas.quantenS.inhaberin.chiffrate')).toBe(true); // Nur die Ausgabe hat sie noch (Pruefung von #267, N2).
       w.zeit += 9 * 86400;
       w.kette.set(echt.k, { k: echt.k, tot: true, urteil });
       await zahlungSchritt(w.u, w.z);
