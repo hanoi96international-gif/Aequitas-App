@@ -682,6 +682,7 @@ export interface Translations {
     qwToken: string;
     qwTot: string;
     qwWert: string;
+    qwGiltBis: string;
     qwStellen: string;
     qwPruefung: string;
     qwFehl: string;
@@ -698,6 +699,7 @@ export interface Translations {
     qwuLebend: string;
     qwuEingeloest: string;
     qwuTot: string;
+    qwuAbgelaufen: string;
     qwuTopf: string;
     qwuZuletzt: string;
     qwuKeine: string;
@@ -833,6 +835,7 @@ export interface Translations {
     qbKeineWegB: string;
     qwTotEingeloest: string;
     qwTotErloschen: string;
+    qwTotAbgelaufen: string;
     qtOeffnen: string;
     qtTitel: string;
     qtText: string;

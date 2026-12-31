@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { ActivityIndicator, Alert, Linking, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { router, useFocusEffect } from 'expo-router';
-import { useLanguage } from '@/contexts/LanguageContext';
+import { useLanguage, type TranslationKey } from '@/contexts/LanguageContext';
 import { useWallet } from '@/contexts/WalletContext';
 import { COORDINATOR_BASE } from '@/lib/config';
 import { coordinatorAdresse } from '@/lib/coordinatorBindung';
@@ -20,7 +20,7 @@ import {
   type QuantenStand,
   type QuantenStimmErgebnis,
 } from '@/lib/quantengeld';
-import { aeqText, holeQuantenWStand, holeQuantenWUeberblick, kennungGueltig, type QuantenWErgebnis, type QuantenWUeberblick } from '@/lib/quantenW';
+import { aeqText, holeQuantenWStand, holeQuantenWUeberblick, kennungGueltig, type QuantenWErgebnis, type QuantenWUeberblick, type Urteil } from '@/lib/quantenW';
 import { PRAEP_PFAND_MIKRO, holePraepPfandAb, holeRegister, meinStand, pfandZurueckEinreichen, praepEinreichen, type Register } from '@/lib/quantenSPraeparator';
 import { WALLET_MELDUNG_MAX, fehlerMeldung } from '@/lib/quantenS';
 import type { RundenBericht } from '@/lib/quantenSPraepAblauf';
@@ -229,6 +229,7 @@ export default function Quantengeld() {
             <Zeile k={t('node.qwuLebend')} v={String(ueberblick.tokenS + ueberblick.notenW)} />
             <Zeile k={t('node.qwuEingeloest')} v={String(ueberblick.eingeloest)} />
             <Zeile k={t('node.qwuTot')} v={String(ueberblick.tot)} />
+            {ueberblick.abgelaufen > 0 ? <Zeile k={t('node.qwuAbgelaufen')} v={String(ueberblick.abgelaufen)} /> : null}
             <Zeile k={t('node.qwuTopf')} v={aeqText(ueberblick.topfMikro)} last />
             <Text style={S.sub}>{t('node.qwuZuletzt')}</Text>
             {ueberblick.zuletzt.length === 0 ? (
@@ -243,7 +244,7 @@ export default function Quantengeld() {
                 >
                   <Zeile
                     k={e.k.slice(0, 10) + '… · ' + datum(e.ende, lang)}
-                    v={e.urteil === 'eingeloest' ? t('node.qwTotEingeloest') : t('node.qwTotErloschen')}
+                    v={t(URTEIL_TEXT[e.urteil])}
                   />
                 </TouchableOpacity>
               ))
@@ -276,7 +277,7 @@ export default function Quantengeld() {
           >
             {wLaeuft ? <ActivityIndicator color="#fff" /> : <Text style={S.btnText}>{t('node.qwAnzeigen')}</Text>}
           </TouchableOpacity>
-          {wErgebnis ? <WAnsicht e={wErgebnis} t={t} /> : null}
+          {wErgebnis ? <WAnsicht e={wErgebnis} t={t} lang={lang} /> : null}
           <TouchableOpacity style={S.btn} onPress={() => router.push('/quanten-token')} activeOpacity={0.85} accessibilityRole="button">
             <Text style={S.btnText}>{t('node.qtOeffnen')}</Text>
           </TouchableOpacity>
@@ -550,8 +551,10 @@ function PraepRunde({ t }: { t: (k: any) => string }) {
   );
 }
 
+const URTEIL_TEXT: Record<Urteil, TranslationKey> = { eingeloest: 'node.qwTotEingeloest', tot: 'node.qwTotErloschen', abgelaufen: 'node.qwTotAbgelaufen' };
+
 // Der Stand einer Note (W) oder eines Tokens (S), wie der Knoten ihn meldet.
-function WAnsicht({ e, t }: { e: QuantenWErgebnis; t: (k: any) => string }) {
+function WAnsicht({ e, t, lang }: { e: QuantenWErgebnis; t: (k: any) => string; lang: string }) {
   if (!e.ok) {
     const text = e.grund === 'unbekannt' ? t('node.qwUnbekannt') : e.grund === 'eingabe' ? t('node.qwUngueltig') : t('node.qwFehler');
     return <Text style={[S.muted, { marginTop: 12 }]}>{text}</Text>;
@@ -562,12 +565,13 @@ function WAnsicht({ e, t }: { e: QuantenWErgebnis; t: (k: any) => string }) {
       {!s.aktiv ? <Text style={[S.muted, { marginBottom: 8 }]}>{t('node.qwSchlafend')}</Text> : null}
       {s.art === 'tot' ? (
         <Text style={s.urteil === 'eingeloest' ? S.ok : S.body}>
-          {s.urteil === 'eingeloest' ? t('node.qwTotEingeloest') : s.urteil === 'tot' ? t('node.qwTotErloschen') : t('node.qwTot')}
+          {t(s.urteil ? URTEIL_TEXT[s.urteil] : 'node.qwTot')}
         </Text>
       ) : s.art === 'w' ? (
         <>
           <Text style={S.vorschlagName}>{t('node.qwNote')}</Text>
           <Zeile k={t('node.qwWert')} v={aeqText(s.wertMikro)} />
+          {s.laeuftAb !== null ? <Zeile k={t('node.qwGiltBis')} v={datum(s.laeuftAb, lang)} /> : null}
           <Text style={S.muted}>{t('node.qwStellen').replace('{frei}', String(s.frei)).replace('{n}', String(s.n))}</Text>
           <Text style={S.muted}>
             {t('node.qwPruefung').replace('{k}', String(s.kNote)).replace('{tol}', String(s.tol)).replace('{t}', String(s.t)).replace('{v}', String(s.v))}
@@ -585,6 +589,7 @@ function WAnsicht({ e, t }: { e: QuantenWErgebnis; t: (k: any) => string }) {
         <>
           <Text style={S.vorschlagName}>{t('node.qwToken')}</Text>
           <Zeile k={t('node.qwWert')} v={aeqText(s.wertMikro)} />
+          {s.laeuftAb !== null ? <Zeile k={t('node.qwGiltBis')} v={datum(s.laeuftAb, lang)} /> : null}
           <Zeile k={t('node.qwInhaber')} v={s.inhaber.slice(0, 10) + '…' + s.inhaber.slice(-6)} />
           {s.v !== null ? (
             <Text style={S.muted}>

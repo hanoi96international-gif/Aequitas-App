@@ -438,13 +438,14 @@ export async function holeJson(u: Pick<Umgebung, 'fetchFn'>, url: string, max: n
 /**
  * Ein beendeter Token steht nur noch als {k, tot, urteil} auf der Kette
  * (quantenWNoteAnsicht im Knoten). Vor allen anderen Feldpruefungen klar
- * melden, dass er schon eingeloest bzw. tot ist -- sonst schlaegt eine
+ * melden, dass er schon eingeloest, tot oder abgelaufen ist -- sonst schlaegt eine
  * spaetere Pruefung mit irrefuehrender Meldung an. Bricht in jedem Fall ab.
  */
 export function beendetAbweisen(st: KettenStand): void {
   if (st.tot !== true) return;
   if (st.urteil === 'eingeloest') fehler('der Token ist bereits eingeloest -- diese Vorlage gilt nicht mehr', 'kette');
   if (st.urteil === 'tot') fehler('der Token ist tot (Urteil der Kette) -- diese Vorlage gilt nicht mehr', 'kette');
+  if (st.urteil === 'abgelaufen') fehler('der Token ist abgelaufen; der Wert ging an die Person zurueck, die ihn ausgegeben hat', 'kette');
   fehler('der Token ist beendet (eingeloest oder tot) -- diese Vorlage gilt nicht mehr', 'kette');
 }
 

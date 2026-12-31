@@ -370,6 +370,7 @@ async function alleBlaetterHolen(u: Umgebung, api: string, K: string, n: number)
 export function urteilLesen(nach: KettenStand | null, fehl: number, letzter: boolean): 'eingeloest' | 'abgewiesen' | 'tot' | 'frist' {
   if (nach != null && nach.tot === true && nach.urteil != null) {
     if (nach.urteil === 'eingeloest' || nach.urteil === 'tot') return nach.urteil;
+    if (nach.urteil === 'abgelaufen') fehler('der Token ist abgelaufen, bevor ein Urteil feststand; der Wert ging an die Person zurueck, die ihn ausgegeben hat', 'kette');
     fehler('Urteil der Kette unbekannt', 'antwort');
   }
   if (nach == null || nach.tot === true) {

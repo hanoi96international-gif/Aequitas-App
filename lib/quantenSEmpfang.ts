@@ -93,7 +93,7 @@ export interface Empfang {
   von: string;
   /** Mikro-AEQ: Deckung des Tokens, wie die Kette sie nannte */
   deckung: number;
-  /** abgewiesen: Die Vorlage besteht nicht. */
+  /** abgewiesen: Die Vorlage besteht nicht, oder der Token ist abgelaufen. */
   stand: EmpfangStand;
   /** nur bei `laeuft`: das Ergebnis, das seit `seit` (Sekunden) feststeht, aber noch nicht gilt */
   vorlaeufig?: { stand: EmpfangErgebnis; grund: Grund; seit: number };
@@ -310,7 +310,7 @@ async function eine(u: Umgebung, e: Posten, jetzt: number, pruefen: () => Promis
   }
   if (st.tot === true) {
     if (!m) return null;
-    if (st.urteil === 'tot') return ende(m, 'abgewiesen', 'ende');
+    if (st.urteil === 'tot' || st.urteil === 'abgelaufen') return ende(m, 'abgewiesen', 'ende');
     const { nachweis_stelle: andere } = st as { nachweis_stelle?: unknown };
     const r = await ende(m, st.urteil === 'eingeloest' && andere === 1 - b ? 'erhalten' : 'unklar', 'ende');
     if (r !== 'offen' && r.stand === 'erhalten') await nachweisVergessen(u, e.k).catch(() => {});

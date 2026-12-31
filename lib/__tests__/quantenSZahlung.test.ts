@@ -18,6 +18,7 @@ import { OeffnungFehltNoch, nachweiseGesichert } from '../quantenSStelle';
 import {
   ENDE_PRUEFEN,
   FREIGABE_GILT,
+  LAUFZEIT_MIN,
   OEFFNUNG_STILL,
   SENDEN_ALLE,
   SchluesselGesperrt,
@@ -1718,6 +1719,62 @@ describe('Pruefung von #250', () => {
       await bisZugestellt(w, 0);
       genauEineZahlung(w);
     }
+  });
+
+  describe('Laufzeit: Der Token ist abgelaufen, der Wert ist wieder auf der eigenen Wallet', () => {
+    const ablaufen = (w: ZWelt) => {
+      const { k } = token(w);
+      w.kette.set(k, { k, tot: true, urteil: 'abgelaufen', ende: w.zeit });
+      return k;
+    };
+
+    test.each(['bezahlen', 'zugestellt', 'zurueckholen'])('%s: Es endet mit `zurueckgeholt`, und das Geraet ist frei', async (stand) => {
+      const w = zahlungsWelt();
+      if (stand === 'zurueckholen') {
+        await bis(w, 'bezahlen');
+        await zahlungZurueckholen(w.u);
+      }
+      await bis(w, stand);
+      const k = token(w).k;
+      w.zeit += 90 * 86400;
+      ablaufen(w);
+      expect(await zahlungSchritt(w.u, w.z)).toEqual({ stand, weiter: 'warten', k, ergebnis: 'zurueckgeholt' });
+      expect(schluesselDa(w)).toBe(true);
+      await zuEnde(w, 'zurueckgeholt');
+      expect([schluesselDa(w), await zustandLesen(w.u)]).toEqual([false, null]);
+      await zahlungAbbrechen(w.u);
+      w.guthaben = 10_000_000; // Deckung und Pfand sind wieder da
+      await freigeben(w);
+    });
+
+    test.each(['bezahlen', 'zugestellt'])('%s: So kurz nach der Freigabe kann es nicht stimmen, und nichts wird geloescht', async (stand) => {
+      const w = zahlungsWelt();
+      await bis(w, stand);
+      const { zeit } = (await zahlungLesen(w.u))!;
+      const echt = token(w);
+      ablaufen(w);
+      for (const t of [w.zeit, w.zeit + ENDE_PRUEFEN, zeit + LAUFZEIT_MIN]) {
+        w.zeit = t;
+        expect(await art(zahlungSchritt(w.u, w.z))).toBe('antwort');
+      }
+      expect([schluesselDa(w), (await zustandLesen(w.u))?.k]).toEqual([true, echt.k]);
+      w.zeit++;
+      expect((await zahlungSchritt(w.u, w.z)).ergebnis).toBe('zurueckgeholt');
+    });
+
+    test('Eine neue Freigabe macht den Token nicht juenger, auch nicht die zweite', async () => {
+      const w = zahlungsWelt();
+      await bis(w, 'bezahlen');
+      const { zeit } = (await zahlungLesen(w.u))!;
+      for (const tage of [40, 40]) {
+        w.zeit += tage * 86400;
+        await zahlungErneuern(w.u, w.z);
+      }
+      expect(await zahlungLesen(w.u)).toMatchObject({ erste: zeit, zeit: w.zeit });
+      w.zeit += 10 * 86400;
+      ablaufen(w);
+      await zuEnde(w, 'zurueckgeholt');
+    });
   });
 
   test('M1: Eine einzelne falsche Antwort loescht auch bei einem gebundenen Token nichts; die Frist beginnt danach neu', async () => {
