@@ -1,0 +1,156 @@
+// Verschluesselte Ablage mit Anker im sicheren Speicher: Vertauschen, Zuruecksetzen,
+// Abbruch mittendrin, schlechter Zufall, Grenzen.
+jest.mock('expo-secure-store', () => ({}));
+jest.mock('expo-crypto', () => ({ getRandomBytes: () => new Uint8Array(0) }));
+jest.mock('../config', () => ({ API_BASE: 'https://knoten.test/api' }));
+
+import { AblageVerloren, geheimAblage, zufallHex } from '../geheimAblage';
+import { drbg } from '../quantenSPraepTresor';
+import type { Speicher } from '../quantenSInhaberin';
+
+type Ort = { speicher: Speicher; ablage: Speicher; sicher: Map<string, string>; offen: Map<string, string>; zufall: (n: number) => Uint8Array };
+
+function ort(): Ort {
+  const lager = (m: Map<string, string>): Speicher => ({ lesen: async (k) => m.get(k) ?? null, schreiben: async (k, v) => void m.set(k, v), loeschen: async (k) => void m.delete(k) });
+  const sicher = new Map<string, string>();
+  const offen = new Map<string, string>();
+  return { sicher, offen, speicher: lager(sicher), ablage: lager(offen), zufall: drbg('2c'.repeat(32)) };
+}
+const A = geheimAblage('aequitas.test.a', 100);
+const ANKER = 'aequitas.test.a.anker';
+const setzen = (m: Map<string, string>, alt: Map<string, string>) => {
+  m.clear();
+  alt.forEach((v, k) => m.set(k, v));
+};
+
+test('schreiben, lesen, ueberschreiben, loeschen; nichts liegt lesbar da', async () => {
+  const u = ort();
+  expect(await A.lesen(u)).toBeNull();
+  for (const text of ['Geheimnis äöü €', '', 'zweiter Stand', 'dritter Stand']) {
+    await A.schreiben(u, text);
+    expect(await A.lesen(u)).toBe(text);
+    if (text) expect([...u.offen.values(), ...u.sicher.values()].join()).not.toContain(text);
+  }
+  expect([u.offen.size, u.sicher.size]).toEqual([2, 1]);
+  await A.loeschen(u);
+  expect([await A.lesen(u), u.offen.size, u.sicher.size]).toEqual([null, 0, 0]);
+});
+
+test('jedes Schreiben nimmt eine neue Zufallszahl: derselbe Text sieht nie gleich aus', async () => {
+  const u = ort();
+  const gesehen = new Set<string>();
+  for (let i = 0; i < 6; i++) {
+    await A.schreiben(u, 'immer dasselbe');
+    const { platz } = JSON.parse(u.sicher.get(ANKER)!) as { platz: number };
+    gesehen.add(u.offen.get(`aequitas.test.a.${platz}`)!.slice(0, 24));
+  }
+  expect(gesehen.size).toBe(6);
+});
+
+test('fehlende, alte, veraenderte oder fremde Daten fallen auf und gelten nie als leer', async () => {
+  const u = ort();
+  await A.schreiben(u, 'eins');
+  const eins = new Map(u.offen);
+  await A.schreiben(u, 'zwei');
+  await A.schreiben(u, 'drei');
+  const drei = new Map(u.offen);
+  const { platz } = JSON.parse(u.sicher.get(ANKER)!) as { platz: 0 | 1 };
+  const [hier, dort] = [`aequitas.test.a.${platz}`, `aequitas.test.a.${1 - platz}`];
+  const gut = drei.get(hier)!;
+  const faelle: [string, () => void][] = [
+    ['Ablage leer', () => u.offen.clear()],
+    ['aelterer Stand', () => setzen(u.offen, eins)],
+    ['der andere Platz', () => u.offen.set(hier, drei.get(dort)!)],
+    ['ein Zeichen anders', () => u.offen.set(hier, (gut[0] === '0' ? '1' : '0') + gut.slice(1))],
+    ['kein Hex', () => u.offen.set(hier, 'zz' + gut.slice(2))],
+    ['leerer Eintrag', () => u.offen.set(hier, '')],
+    ['riesiger Eintrag', () => u.offen.set(hier, 'ab'.repeat(100_000))],
+  ];
+  for (const [name, aendern] of faelle) {
+    setzen(u.offen, drei);
+    aendern();
+    expect([name, await A.lesen(u).catch((e) => e instanceof AblageVerloren)]).toEqual([name, true]);
+  }
+  setzen(u.offen, drei);
+  expect(await A.lesen(u)).toBe('drei');
+});
+
+test('ein unlesbarer Anker: weder lesen noch ueberschreiben', async () => {
+  const u = ort();
+  await A.schreiben(u, 'eins');
+  const [gut, platz] = [JSON.parse(u.sicher.get(ANKER)!), new Map(u.offen)];
+  for (const kaputt of ['{', 'null', '1', '{}', JSON.stringify({ ...gut, platz: 2 }), JSON.stringify({ ...gut, key: 'ab' }), JSON.stringify({ ...gut, hash: 5 })]) {
+    u.sicher.set(ANKER, kaputt);
+    await expect(A.lesen(u)).rejects.toThrow(AblageVerloren);
+    await expect(A.schreiben(u, 'zwei')).rejects.toThrow(AblageVerloren);
+    expect([u.sicher.get(ANKER), new Map(u.offen)]).toEqual([kaputt, platz]);
+  }
+});
+
+test('ein fremder Name oder Schluessel oeffnet nichts, auch mit passendem Hash', async () => {
+  const [u, B] = [ort(), geheimAblage('aequitas.test.b', 100)];
+  await A.schreiben(u, 'eins');
+  u.sicher.set('aequitas.test.b.anker', u.sicher.get(ANKER)!);
+  u.offen.set('aequitas.test.b.0', u.offen.get('aequitas.test.a.0')!);
+  await expect(B.lesen(u)).rejects.toThrow(AblageVerloren);
+  u.sicher.set(ANKER, JSON.stringify({ ...JSON.parse(u.sicher.get(ANKER)!), key: '11'.repeat(32) }));
+  await expect(A.lesen(u)).rejects.toThrow(AblageVerloren);
+});
+
+test('Abbruch beim Schreiben, davor und danach: der alte oder der neue Stand, nie keiner', async () => {
+  for (const wo of ['ablage', 'speicher'] as const) {
+    for (const danach of [false, true]) {
+      const u = ort();
+      await A.schreiben(u, 'alt');
+      const echt = u[wo];
+      u[wo] = { ...echt, schreiben: async (k, v, g) => {
+        if (danach) await echt.schreiben(k, v, g);
+        throw new Error('App beendet');
+      } };
+      await expect(A.schreiben(u, 'neu')).rejects.toThrow('App beendet');
+      u[wo] = echt;
+      expect(await A.lesen(u)).toBe(wo === 'speicher' && danach ? 'neu' : 'alt');
+      await A.schreiben(u, 'weiter');
+      expect(await A.lesen(u)).toBe('weiter');
+    }
+  }
+});
+
+test('Abbruch beim Loeschen: danach liegt nichts Lesbares mehr da', async () => {
+  const u = ort();
+  await A.schreiben(u, 'eins');
+  const echt = u.ablage;
+  u.ablage = { ...echt, loeschen: async () => { throw new Error('App beendet'); } };
+  await expect(A.loeschen(u)).rejects.toThrow('App beendet');
+  u.ablage = echt;
+  expect([await A.lesen(u), u.sicher.size]).toEqual([null, 0]);
+});
+
+test('Grenze: genau max Bytes gehen, eines mehr nicht, und es bleibt beim alten Stand', async () => {
+  const u = ort();
+  await A.schreiben(u, 'x'.repeat(100));
+  expect(await A.lesen(u)).toHaveLength(100);
+  for (const zuviel of ['x'.repeat(101), 'ä'.repeat(51)]) await expect(A.schreiben(u, zuviel)).rejects.toThrow('zu gross');
+  expect(await A.lesen(u)).toBe('x'.repeat(100));
+  // Auch beim Lesen, bevor etwas gerechnet wird.
+  await geheimAblage('aequitas.test.a', 1000).schreiben(u, 'x'.repeat(101));
+  await expect(A.lesen(u)).rejects.toThrow(AblageVerloren);
+});
+
+test('schlechter Zufall: kein Schluessel, keine Zufallszahl, nichts geschrieben', async () => {
+  expect(zufallHex({ zufall: () => new Uint8Array([0, 0, 1]) }, 3)).toBe('000001');
+  const schlecht: [(n: number) => unknown, string][] = [[() => new Uint8Array(0), 'leer'], [(n) => new Uint8Array(n), 'Nullen'], [(n) => new Uint8Array(n - 1).fill(7), 'zu kurz'], [(n) => new Uint8Array(n + 1).fill(7), 'zu lang'], [(n) => new Array(n).fill(7), 'kein Uint8Array'], [() => undefined, 'nichts']];
+  for (const [zufall, name] of schlecht) {
+    const u = { ...ort(), zufall: zufall as (n: number) => Uint8Array };
+    expect(() => zufallHex(u, 12)).toThrow('Zufall');
+    expect([name, await A.schreiben(u, 'eins').catch((e: Error) => e.message)]).toEqual([name, 'Zufall']);
+    expect([u.offen.size, u.sicher.size]).toEqual([0, 0]);
+  }
+});
+
+test('ohne Ablage auf dem Geraet: Fehler statt still nichts', async () => {
+  const u = ort();
+  await A.schreiben(u, 'eins');
+  const ohne = { speicher: u.speicher, zufall: u.zufall };
+  for (const f of [() => A.lesen(ohne), () => A.schreiben(ohne, 'zwei')]) await expect(f()).rejects.toThrow('keine Ablage');
+});

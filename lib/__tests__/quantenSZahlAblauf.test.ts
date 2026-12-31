@@ -208,7 +208,9 @@ describe('Offenlegen', () => {
       expect(await artVon(zahlRunde(n.u, { ...Z, validatoren: [VAL[0], { ...VAL[1], api }, VAL[2], VAL[3]] }))).toBe('geraet');
     }
     // Ein Rechner, zwei Schnittstellen: zwei Validatoren.
-    expect(await zahlRunde(netz({ status: 404 }, vier(reif)).u, { ...Z, validatoren: [VAL[0], { ...VAL[1], api: VAL[0].api + '2' }, VAL[2], VAL[3]] })).toBe('unbekannt');
+    for (const api of [VAL[0].api + '2', `https://${host}:8443${pathname}`]) {
+      expect(await zahlRunde(netz({ status: 404 }, vier(reif)).u, { ...Z, validatoren: [VAL[0], { ...VAL[1], api }, VAL[2], VAL[3]] })).toBe('unbekannt');
+    }
     expect(n.gefragt).toEqual([]);
   });
   test('ein Dienst ohne https: keine einzige Anfrage', async () => {

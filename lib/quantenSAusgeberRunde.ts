@@ -352,13 +352,24 @@ export function antwortLesen(nutzlast: Uint8Array | string, max = ANTWORT_SPEICH
  * verschlüsselte Basen und Stichprobe v2). von = Absender der Hülle.
  */
 export function antwortPruefen(ans: Antwort, von: string, z: AusgeberZustand, r: Rahmen): void {
-  const los = z.los!;
+  const x = antwortKernPruefen(ans, von, z.los!, z.k, r.n, r.basen_verschluesselt);
+  // Stichprobe v2 (quantenSAntwortV2Pruefen).
+  if (!ans.teile || ans.teile.length !== 2 || !ans.teile.every((h) => HEX64.test(h)) || ans.zaehlung?.length !== 2) fehler(`Antwort ${x}: Stichprobe v2 fehlt`);
+}
+
+/**
+ * Was jede Antwort erfüllen muss, gleich welcher Art: von der Gelosten x (los), zu
+ * K und ihrem Abschnitt, mit den Basen ihres Auftrags, mögliche Zählungen, und
+ * alles von ihr unterschrieben. Ob Teil-Hashes und Zählungen zur Art passen, prüft
+ * der Aufrufer. Gibt x.
+ */
+export function antwortKernPruefen(ans: Antwort, von: string, los: string[], K: string, n: number, basen: string[]): number {
   const v = los.length;
   const x = ans.x;
   if (!Number.isInteger(x) || x < 1 || x > v) fehler('Antwort: Nummer');
   if (von !== los[x - 1] || ans.validator !== los[x - 1]) fehler(`Antwort ${x}: nicht von der Gelosten ${x}`);
-  const a = abschnitt(r.n, v, x)!;
-  if (ans.k !== z.k || ans.von !== a.von || ans.bis !== a.bis || ans.blaetter.length !== a.bis - a.von) fehler(`Antwort ${x}: K oder Abschnitt passt nicht`);
+  const a = abschnitt(n, v, x)!;
+  if (ans.k !== K || ans.von !== a.von || ans.bis !== a.bis || ans.blaetter.length !== a.bis - a.von) fehler(`Antwort ${x}: K oder Abschnitt passt nicht`);
   if (!ans.blaetter.every((h) => HEX64.test(h))) fehler(`Antwort ${x}: Blatt`);
   if (ans.buendel.length !== v || ans.buendel_sig.length !== v || ans.buendel[x - 1] !== '' || ans.buendel_sig[x - 1] !== '') fehler(`Antwort ${x}: Bündel`);
   for (let e = 0; e < v; e++) {
@@ -367,17 +378,11 @@ export function antwortPruefen(ans: Antwort, von: string, z: AusgeberZustand, r:
     if (c.length === 0 || c.length > BUENDEL_MAX || !HEX.test(c) || !kanonisch(ans.buendel_sig[e])) fehler(`Antwort ${x}: Bündel an ${e + 1}`);
   }
   if (ans.fuer_inhaberin.length === 0 || ans.fuer_inhaberin.length > FUER_INHABERIN_MAX || !HEX.test(ans.fuer_inhaberin)) fehler(`Antwort ${x}: für die Inhaberin`);
-  if (ans.basen_hash !== basenHash(r.basen_verschluesselt[x - 1])) fehler(`Antwort ${x}: nicht mit den Basen ihres Auftrags`);
-  // Stichprobe v2 (quantenSAntwortV2Pruefen).
-  const t = ans.teile;
-  const zl = ans.zaehlung;
-  if (!t || !zl || t.length !== 2 || zl.length !== 2) fehler(`Antwort ${x}: Stichprobe v2 fehlt`);
-  for (let s = 0; s < 2; s++) {
-    const [tr, fe] = zl[s];
-    if (!HEX64.test(t[s]) || fe < 0 || tr < fe || tr > a.bis - a.von) fehler(`Antwort ${x}: Zählung ${fe}/${tr} unmöglich`);
-  }
-  const m = antwortNachricht(ans.k, x, ans.von, ans.bis, hashListe(ans.blaetter), ans.fuer_inhaberin, hashListe(ans.buendel), hashListe(ans.buendel_sig), t, zl, ans.basen_hash);
+  if (ans.basen_hash !== basenHash(basen[x - 1])) fehler(`Antwort ${x}: nicht mit den Basen ihres Auftrags`);
+  for (const [tr, fe] of ans.zaehlung ?? []) if (fe < 0 || tr < fe || tr > a.bis - a.von) fehler(`Antwort ${x}: Zählung ${fe}/${tr} unmöglich`);
+  const m = antwortNachricht(ans.k, x, ans.von, ans.bis, hashListe(ans.blaetter), ans.fuer_inhaberin, hashListe(ans.buendel), hashListe(ans.buendel_sig), ans.teile ?? null, ans.zaehlung ?? null, ans.basen_hash);
   if (!unterschriftVon(m, ans.sig, los[x - 1])) fehler(`Antwort ${x}: nicht von der Gelosten unterschrieben`);
+  return x;
 }
 
 /** Wurzel, Bindungen der Stichproben v2 und Zählungen aus allen Antworten. */

@@ -845,6 +845,8 @@ describe('Nr. 140 Teil 1: feste Codes der Lesefehler', () => {
         // QK3: Token fuer Zahlungen.
         "lib/quantenSVorlage.ts|import { bestuende, CHAIN_ID, merkleWurzel, QuantenSFehler, toleranzBekannt, unterschreiben, unterschriftVon, type QuantenSArt } from './quantenS';",
         'lib/quantenSVorlage.ts|function fehler(text: string, art: QuantenSArt): never {',
+        'lib/quantenSZahlAusgabe.ts|function fehler(text: string, art: QuantenSArt): never {',
+        "lib/quantenSZahlAusgabe.ts|import { adresseVon, BASEN_CHIFFRAT_MAX, bestuende, fuerInhaberinOeffnen, hashListe, kNote, merkleWurzel, mitArt, pubVon, QuantenSFehler, unterschreiben, unterschriftVon, V_MAX, type QuantenSArt } from './quantenS';",
       ].sort(),
     );
     // Nur der Konstruktor von QuantenSFehler setzt art und code. Die zwei
@@ -927,6 +929,10 @@ describe('Nr. 140 Teil 1: feste Codes der Lesefehler', () => {
         "lib/quantenSZahlAblauf.ts|if (!Number.isInteger(z.t) || z.t < 1 || z.t > v || v > V_MAX) throw new QuantenSFehler('Zahlung: Schwelle oder Validatoren', 'geraet');",
         "lib/quantenSZahlAblauf.ts|if (n.n !== z.o.y.length || n.t !== z.t || n.v !== z.validatoren.length) throw new QuantenSFehler('Token auf der Kette hat andere Stellen, Schwelle oder Validatoren', 'pruefung');",
         "lib/quantenSZahlAblauf.ts|if (new Set(z.validatoren.map((x) => x.adresse)).size !== v || new Set(apis.map(einheitlich)).size !== v) throw new QuantenSFehler('Zahlung: ein Validator doppelt', 'geraet');",
+        "lib/geheimAblage.ts|if (!(b instanceof Uint8Array) || b.length !== n || b.every((x) => x === 0)) throw new QuantenSFehler('Zufall', 'geraet');",
+        "lib/geheimAblage.ts|if (klar.length > max) throw new QuantenSFehler('Daten zu gross fuer den Speicher des Geraets', 'geraet');",
+        "lib/geheimAblage.ts|throw new QuantenSFehler('keine Ablage auf diesem Geraet', 'geraet');",
+        'lib/quantenSZahlAusgabe.ts|throw new QuantenSFehler(text, art);',
       ].sort(),
     );
     // AbweisungFehler und WalletGesperrt rufen super nur mit einer Meldung, ohne
@@ -961,6 +967,8 @@ describe('Nr. 140 Teil 1: feste Codes der Lesefehler', () => {
         'lib/quantenSStelle.ts|export function sammelArt(gruende: readonly QuantenSFehler[]): QuantenSArt {',
         'lib/quantenSStelle.ts|async function oeffnungEinmal(u: Umgebung, api: string, K: string, b: number): Promise<string | QuantenSFehler> {',
         'lib/quantenSStelle.ts|fehler: QuantenSFehler;',
+        // QK3: Token fuer Zahlungen.
+        'lib/geheimAblage.ts|export class AblageVerloren extends QuantenSFehler {}',
       ].sort(),
     );
 
