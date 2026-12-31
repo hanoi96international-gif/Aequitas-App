@@ -11,8 +11,9 @@
 //   beantwortet  Die Messung bestuende (zahlAuswerten), x ist gesichert. Jeder
 //                Validator bestaetigt genau diese Ausgabe.
 //   eingereicht  ZUERST gesichert, dann an die Kette. Ab hier kann der Betrag gebunden
-//                sein. Weiter geht es erst, wenn der Knoten FEST lang dasselbe sagt: Der
-//                neueste Block kann zurueckfallen, dann reicht das Geraet noch einmal ein.
+//                sein. Weiter geht es erst, wenn der Knoten bei zwei Fragen, zwischen denen
+//                mehr als FEST liegt, dasselbe sagt: Der neueste Block kann zurueckfallen,
+//                dann reicht das Geraet noch einmal ein.
 //   bereit       Der Token steht genau so auf der Kette und kann bezahlen.
 //   vorgelegt    Er bezahlt gerade. Diesen und den naechsten Stand setzt der Baustein fuers
 //                Bezahlen (quantenSZahlen.ts), der noch folgt.
@@ -57,7 +58,7 @@ const EINTRAEGE_MAX = BESTAND_MAX + OFFEN_MAX;
 const AUSGABE_ALT = 3600;
 /** quantenSZahlungBehalten: Danach kann die Ausgabe in keinen Block mehr kommen (Fenster, Vorlauf, Buchzeit, eine Stunde fuer die Uhren). So lange merkt sich die Kette auch, dass ein Token beendet ist. */
 export const AUSGABE_NICHT_MEHR = AUSGABE_ALT + AUFTRAG_VORAUS + 120 + 3600;
-/** So lange (Sekunden) muss der Knoten dasselbe sagen, bis es gilt. Endgueltig ist ein Block nach etwa fuenf Minuten. */
+/** Eine Auskunft des Knotens gilt, wenn er sie nach mehr als FEST Sekunden wiederholt; was er dazwischen sagt, zaehlt nur, wenn die App gefragt hat. Endgueltig ist ein Block nach etwa fuenf Minuten. */
 export const FEST = 600;
 const NOTE_MAX = 65536;
 /**
@@ -226,9 +227,14 @@ export const offene = (liste: ZahlToken[]): ZahlToken[] => liste.filter((z) => U
 /** Eingereicht, und der Knoten nennt den Token schon: Sein Betrag steht nicht mehr im Guthaben. */
 export const gebucht = (z: ZahlToken): boolean => z.stand === 'eingereicht' && z.sagt === 'lebt';
 
-/** Nimmt ein Validator noch einen Auftrag von diesem Geraet an (OFFEN_MAX)? */
+/**
+ * Nimmt ein Validator noch einen Auftrag von diesem Geraet an (OFFEN_MAX)? Belegt ist ein
+ * Platz ab dem Auftrag, bis die Ausgabe in keinen Block mehr kommen kann. Ein Token, der
+ * laenger `eingereicht` bleibt (ausgang), haelt keinen auf.
+ */
 async function platzFrei(u: Umgebung): Promise<boolean> {
-  return (await alles(u)).filter((z) => !istToken(z) || UNTERWEGS.includes(z.stand)).length < OFFEN_MAX;
+  const jetzt = jetztSek(u);
+  return (await alles(u)).filter((z) => (!istToken(z) || UNTERWEGS.includes(z.stand)) && (z.zeit === undefined || jetzt <= z.zeit + AUSGABE_NICHT_MEHR)).length < OFFEN_MAX;
 }
 
 /**
@@ -417,7 +423,8 @@ async function bestaetigen(u: Umgebung, w: AusgabeWege, z: ZahlToken): Promise<T
       await tokenSichern(u, { ...z, bestaetigungen: best });
     }
   }
-  await gedeckt(w, z.ausgeber, z.deckung);
+  // Was schon eingereicht ist und noch im Guthaben steht, zaehlt mit: Sonst reichte ein gesunkenes Guthaben fuer einen und die App reichte zwei ein.
+  await gedeckt(w, z.ausgeber, (await bestandLesen(u)).reduce((s, x) => (x.ausgeber === z.ausgeber && x.stand === 'eingereicht' && !gebucht(x) ? s + x.deckung : s), z.deckung));
   if (!(await registerStand(u)).frei) fehler('im Netz ist gerade kein Platz fuer einen weiteren Token', 'kette');
   // Ab hier kann der Betrag gebunden sein: zuerst sichern, dann einreichen.
   return einreichen(u, w, await tokenSichern(u, { ...z, stand: 'eingereicht', bestaetigungen: best }));
@@ -444,32 +451,35 @@ export async function tokenAufKette(u: Umgebung, z: ZahlToken): Promise<KettenLa
 }
 
 /**
- * Was wurde aus der eingereichten Ausgabe? `offen`, bis der Knoten FEST lang dasselbe sagt.
- * `nichts` heisst: Es ist nichts gebunden, und das aendert sich nicht mehr. Das gilt nur,
- * wenn der Token fehlt und der Knoten schon Bloecke hat, in die die Ausgabe nicht mehr kam,
- * oder wenn seine Laufzeit vorbei ist. Alles andere passt nicht zu diesem Geraet, das y und
- * x noch nie hergab: Dann wirft es, und der Token bleibt.
+ * Was wurde aus der eingereichten Ausgabe? `offen`, bis der Knoten seine Auskunft nach mehr
+ * als FEST wiederholt; sagt er etwas anderes, beginnt die Frist neu. `nichts` heisst: Es ist
+ * nichts gebunden, und das aendert sich nicht mehr. Das gilt nur, wenn der Token fehlt und
+ * der Knoten davor schon Bloecke hatte, in die die Ausgabe nicht mehr kam, oder wenn seine
+ * Laufzeit vorbei ist. Alles andere passt nicht zu diesem Geraet, das y und x noch nie
+ * hergab: Dann wirft es, und der Token bleibt.
  */
-async function ausgang(u: Umgebung, z: ZahlToken, st: KettenLage): Promise<{ token: ZahlToken; ist: 'offen' | 'nichts' } | { token: ZahlToken; ist: 'lebt'; ab: number }> {
+async function ausgang(u: Umgebung, z: ZahlToken): Promise<{ token: ZahlToken; ist: 'offen' | 'nichts' } | { token: ZahlToken; ist: 'lebt'; ab: number }> {
+  // Beides vor der Frage nach dem Token, siehe vorbei.
+  const zuSpaet = await vorbei(u, z.zeit! + AUSGABE_NICHT_MEHR);
+  const wiederholt = z.seit !== undefined && (await vorbei(u, z.seit + FEST));
+  const st = await tokenAufKette(u, z);
   if (st.lage === 'anders') fehler(`Token auf der Kette ist ein anderer (${st.feld})`, 'pruefung');
   if (st.lage === 'lebt' && st.vorgelegt) throw new FremdeVorlage(z.k);
   if (st.lage === 'beendet' && (st.urteil !== 'abgelaufen' || !(await vorbei(u, z.zeit! + LAUFZEIT_MIN)))) fehler('der Knoten nennt den Token beendet, das kann noch nicht sein', 'antwort');
   const jetzt = jetztSek(u);
   if (z.sagt !== st.lage || z.seit === undefined || z.seit > jetzt) return { token: await tokenSichern(u, { ...z, sagt: st.lage, seit: jetzt }), ist: 'offen' };
-  if (!(await vorbei(u, z.seit + FEST))) return { token: z, ist: 'offen' };
+  if (!wiederholt) return { token: z, ist: 'offen' };
   if (st.lage === 'lebt') return { token: z, ist: 'lebt', ab: st.ab };
-  return { token: z, ist: st.lage === 'beendet' || (await vorbei(u, z.zeit! + AUSGABE_NICHT_MEHR)) ? 'nichts' : 'offen' };
+  return { token: z, ist: st.lage === 'beendet' || zuSpaet ? 'nichts' : 'offen' };
 }
 
 async function einreichen(u: Umgebung, w: AusgabeWege, z: ZahlToken): Promise<TokenErgebnis> {
-  let st = await tokenAufKette(u, z);
-  if (st.lage === 'fehlt' && jetztSek(u) <= z.zeit! + AUSGABE_ALT - SENDEN_RESERVE) {
+  if (jetztSek(u) <= z.zeit! + AUSGABE_ALT - SENDEN_RESERVE && (await tokenAufKette(u, z)).lage === 'fehlt') {
     // Dieselbe Ausgabe noch einmal ist harmlos: Zu einem K gibt es hoechstens einen Token.
     const q = zahlAusgabeAngaben(await schluesselVon(w, z.ausgeber), rahmenAus(z), z.wurzel!, z.bestaetigungen as string[]);
     await senden(u, `${u.apiBasis}/quanten-w/s_ausgeben`, { wallet: z.ausgeber, zeit: z.zeit, quanten_w: q }, 4096, 'Ausgabe');
-    st = await tokenAufKette(u, z);
   }
-  const a = await ausgang(u, z, st);
+  const a = await ausgang(u, z);
   if (a.ist === 'nichts') throw new TokenGescheitert('aus der Ausgabe ist nichts geworden, es ist nichts gebunden', 'kette');
   if (a.ist !== 'lebt') return { token: a.token, weiter: 'warten' };
   // Erst die Antworten, dann der Stand: Endet die App dazwischen, geht es hier weiter.
@@ -493,7 +503,7 @@ export function tokenAufgeben(u: Umgebung, k: string): Promise<void> {
   return bestandNacheinander(async () => {
     const z = await tokenHolen(u, k);
     if (!UNTERWEGS.includes(z.stand)) fehler('der Token steht schon auf der Kette', 'reihenfolge');
-    if (z.stand === 'eingereicht' && (await ausgang(u, z, await tokenAufKette(u, z))).ist !== 'nichts') fehler('die Ausgabe ist eingereicht und kann noch gelten', 'reihenfolge');
+    if (z.stand === 'eingereicht' && (await ausgang(u, z)).ist !== 'nichts') fehler('die Ausgabe ist eingereicht und kann noch gelten', 'reihenfolge');
     await antwortenLoeschen(u, z);
     const rest = (await alles(u)).filter((x) => x.k !== k);
     await allesSichern(u, z.zeit === undefined ? rest : [...rest, { stand: 'aufgegeben', k, zeit: z.zeit }]);

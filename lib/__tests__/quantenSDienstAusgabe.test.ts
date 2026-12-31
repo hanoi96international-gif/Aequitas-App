@@ -942,6 +942,27 @@ describe('Pruefung von #245', () => {
     await nichtsGebunden(w);
   });
 
+  test('Missbrauch: Der Knoten holt genau bei der Frage nach der Blockzeit auf: Der Token geht nicht verloren', async () => {
+    const w = welt();
+    await bis(w, 'beantwortet');
+    w.stoeren = (_, url) => (url.endsWith('s_ausgeben') ? 'danach' : null);
+    expect(await art(ausgabeSchritt(w.u, w.w))).toBe('netz');
+    const { k, zeit } = (await ausgabeLesen(w.u))!;
+    const token = w.kette.get(k!)!;
+    w.kette.delete(k!);
+    w.zeit = zeit! + NICHT_MEHR + 1;
+    let nr = 0;
+    w.stoeren = (_, url) => {
+      if (url.endsWith('/health/combined') && ++nr === 1) w.kette.set(k!, token);
+      return null;
+    };
+    expect(await ausgabeSchritt(w.u, w.w)).toMatchObject({ stand: 'ausgegeben', weiter: 'sofort' });
+    expect(nr).toBe(1);
+    w.stoeren = () => null;
+    await durch(w);
+    await genauEiner(w);
+  });
+
   test('H3: Eine vorhandene Bestellung, die an andere Validatoren verschluesselt ist, wird nicht verwendet', async () => {
     const w = welt(2);
     w.f.validatoren = [w.f.validatoren[0]];

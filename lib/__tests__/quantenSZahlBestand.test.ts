@@ -9,7 +9,7 @@ import { AblageVerloren, geheimAblage } from '../geheimAblage';
 import { QuantenSFehler, adresseVon, bestuende } from '../quantenS';
 import {
   ANTWORTEN_MAX, ANTWORT_MAX, AUSGABE_NICHT_MEHR, BESTAND_MAX, FEST, FremdeVorlage, OFFEN_MAX, TokenGescheitert, bestandLesen, bestandVerwerfen, tokenAufKette, tokenAufgeben, tokenBeginnen, tokenMessung,
-  tokenSchritt, type TokenStand, type ZahlToken,
+  tokenSchritt, tokenSichern, type TokenStand, type ZahlToken,
 } from '../quantenSZahlBestand';
 import { drbg } from '../quantenSPraepTresor';
 import { zahlungK } from '../quantenSVorlage';
@@ -239,6 +239,15 @@ describe('Vor dem Beginn', () => {
     x.guthaben = DECKUNG;
     await tokenBeginnen(x.u, x.w, x.f);
     expect(await artVon(tokenBeginnen(x.u, x.w, x.f))).toBe('kette');
+    // Nennt er ihn noch nicht, steht sein Betrag noch im Guthaben.
+    const y = zahlWelt(1);
+    await bis(y, 'beantwortet');
+    y.annahme = 503;
+    await tokenSchritt(y.u, y.w, (await bestandLesen(y.u))[0].k).catch(() => undefined);
+    y.guthaben = 2 * DECKUNG - 1;
+    expect([(await bestandLesen(y.u))[0].stand, await artVon(tokenBeginnen(y.u, y.w, y.f))]).toEqual(['eingereicht', 'kette']);
+    y.guthaben += 1;
+    await tokenBeginnen(y.u, y.w, y.f);
     // Ein bereiter Token macht seinen Platz frei.
     await durch(w);
     await tokenBeginnen(w.u, w.w, w.f);
@@ -257,6 +266,19 @@ describe('Vor dem Beginn', () => {
     w.zeit += 1;
     for (let i = 0; i < OFFEN_MAX; i++) await tokenBeginnen(w.u, w.w, w.f);
     expect(await artVon(tokenBeginnen(w.u, w.w, w.f))).toBe('reihenfolge');
+  });
+
+  test('ein Token, der eingereicht bleibt, belegt seinen Platz nicht laenger als bei den Validatoren', async () => {
+    const w = zahlWelt(1);
+    const k = await ohneAntwort(w);
+    w.kette.get(k)!.vorlage = { an: '0x' + 'cd'.repeat(20) };
+    for (let i = 1; i < OFFEN_MAX; i++) await tokenBeginnen(w.u, w.w, w.f);
+    w.zeit = JETZT + 7620;
+    expect(await artVon(tokenBeginnen(w.u, w.w, w.f))).toBe('reihenfolge');
+    w.zeit += 1;
+    await expect(tokenSchritt(w.u, w.w, k)).rejects.toBeInstanceOf(FremdeVorlage);
+    await tokenBeginnen(w.u, w.w, w.f);
+    expect(await bestandLesen(w.u)).toHaveLength(OFFEN_MAX + 1);
   });
 
   test(`hoechstens ${BESTAND_MAX} Token im Geraet`, async () => {
@@ -390,6 +412,25 @@ describe('Schlechte oder falsche Antworten', () => {
     }
   });
 
+  test('zwei fertige Token, das Guthaben reicht nur noch fuer einen: Der zweite wird nicht eingereicht', async () => {
+    const w = zahlWelt(1);
+    const ks = [(await tokenBeginnen(w.u, w.w, w.f)).k, (await tokenBeginnen(w.u, w.w, w.f)).k];
+    for (const k of ks) for (let i = 0; i < 2; i++) await tokenSchritt(w.u, w.w, k);
+    w.guthaben = 2 * DECKUNG - 1;
+    w.annahme = 503; // eingereicht, aber der Knoten nennt ihn noch nicht: Der Betrag steht noch im Guthaben
+    expect(await artVon(tokenSchritt(w.u, w.w, ks[0]))).toBe('netz');
+    expect(await artVon(tokenSchritt(w.u, w.w, ks[1]))).toBe('kette');
+    expect((await bestandLesen(w.u)).map((z) => z.stand)).toEqual(['eingereicht', 'beantwortet']);
+    // Steht der erste auf der Kette, ist sein Betrag vom Guthaben schon weg; der einer anderen Wallet stand nie darin.
+    w.annahme = 200;
+    await tokenSchritt(w.u, w.w, ks[0]);
+    const [z] = await bestandLesen(w.u);
+    await tokenSichern(w.u, { ...z, k: 'ef'.repeat(32), ausgeber: adresseVon('98'.repeat(32)), sagt: 'fehlt' });
+    w.guthaben = DECKUNG;
+    await tokenSchritt(w.u, w.w, ks[1]);
+    expect(w.ausgaben).toHaveLength(2);
+  });
+
   test('eine andere Wallet unterschreibt nie weiter', async () => {
     for (const stand of ['vormerken', 'beauftragt', 'beantwortet'] as const) {
       const w = zahlWelt();
@@ -469,7 +510,57 @@ describe('Zeit', () => {
         expect([urteil, await artVon(tokenSchritt(w.u, w.w, k)), await artVon(tokenAufgeben(w.u, k))]).toEqual([urteil, 'antwort', 'antwort']);
       }
     }
+    // Nach der kuerzesten Laufzeit kann er abgelaufen sein, aber nichts anderes: Bezahlt hat dieses Geraet mit ihm nie.
+    w.zeit += 40 * 86400;
+    for (const dauer of [0, FEST + 1]) {
+      w.zeit += dauer;
+      for (const urteil of [undefined, 'eingeloest', 'zurueck', 'tot']) {
+        w.stoeren = note(() => ({ k, tot: true, urteil }));
+        expect([urteil, await artVon(tokenSchritt(w.u, w.w, k)), await artVon(tokenAufgeben(w.u, k))]).toEqual([urteil, 'antwort', 'antwort']);
+      }
+    }
     expect(await bestandLesen(w.u)).toEqual([vorher]);
+    w.stoeren = () => null;
+    await durch(w);
+    await genauEiner(w);
+  });
+
+  test('Missbrauch: Erst „lebt“, dann nach allen Fristen ein einzelnes „fehlt“: Die Frist beginnt neu', async () => {
+    const w = zahlWelt();
+    const k = await ohneAntwort(w);
+    expect(await tokenSchritt(w.u, w.w, k)).toMatchObject({ token: { sagt: 'lebt', seit: JETZT } });
+    const token = w.kette.get(k)!;
+    w.kette.delete(k);
+    w.zeit = JETZT + 20_000;
+    expect(await artVon(tokenAufgeben(w.u, k))).toBe('reihenfolge');
+    expect(await tokenSchritt(w.u, w.w, k)).toMatchObject({ weiter: 'warten', token: { sagt: 'fehlt', seit: JETZT + 20_000 } });
+    // Und umgekehrt: Wieder da, gilt auch das erst nach der Frist.
+    w.kette.set(k, token);
+    w.zeit += FEST + 1;
+    expect(await tokenSchritt(w.u, w.w, k)).toMatchObject({ weiter: 'warten', token: { stand: 'eingereicht', sagt: 'lebt', seit: w.zeit } });
+    await durch(w);
+    await genauEiner(w);
+  });
+
+  test.each([[1, true], [1, false], [2, true], [2, false]])('Missbrauch: Der Knoten holt genau vor der Blockzeit Nr. %i auf (aufgeben: %s): Der Token bleibt im Geraet', async (frage, aufgeben) => {
+    const w = zahlWelt();
+    const k = await ohneAntwort(w);
+    const token = w.kette.get(k)!;
+    w.kette.delete(k);
+    w.zeit = JETZT + 1000;
+    expect(await artVon(tokenAufgeben(w.u, k))).toBe('reihenfolge'); // „fehlt“ zum ersten Mal, ab hier laeuft die Frist
+    w.zeit = JETZT + 20_000;
+    w.rueckstand = 15_000; // Seine Bloecke reichen fuer FEST, aber nicht so weit, dass die Ausgabe in keinen mehr kommt.
+    let nr = 0;
+    w.stoeren = (_, url) => {
+      if (url.endsWith('/health/combined') && ++nr === frage) {
+        w.rueckstand = 0;
+        w.kette.set(k, token);
+      }
+      return null;
+    };
+    expect(await artVon(aufgeben ? tokenAufgeben(w.u, k) : tokenSchritt(w.u, w.w, k))).toBe(aufgeben ? 'reihenfolge' : 'kein Fehler');
+    expect([nr, (await bestandLesen(w.u))[0].stand]).toEqual([2, 'eingereicht']);
     w.stoeren = () => null;
     await durch(w);
     await genauEiner(w);
@@ -524,7 +615,12 @@ describe('Zeit', () => {
     const k = await ohneAntwort(w);
     w.zeit += 30 * 86400;
     expect(await artVon(tokenAufgeben(w.u, k))).toBe('reihenfolge');
+    // Geht die Uhr des Knotens vor, sagt er es fuer das Geraet nicht frueher.
+    w.knotenUhr = 40 * 86400;
+    expect(await tokenSchritt(w.u, w.w, k)).toMatchObject({ weiter: 'warten' });
+    w.knotenUhr = 0;
     w.zeit += FEST + 1;
+    expect(await artVon(tokenAufgeben(w.u, k))).toBe('reihenfolge');
     expect(await tokenSchritt(w.u, w.w, k)).toMatchObject({ weiter: 'fertig', token: { stand: 'bereit' } });
     await genauEiner(w);
   });
@@ -638,6 +734,13 @@ describe('Im Geraet', () => {
       expect([falsch, await artVon(tokenSchritt(w.u, w.w, z.k))]).toEqual([falsch, art]);
     }
     expect(w.anfragen.filter((x) => x.endsWith('/abschnitt'))).toEqual([]);
+    const x = zahlWelt();
+    const y = await bis(x, 'beantwortet');
+    for (const [falsch, art] of [[{ deckung: 1 }, 'eingabe'], [{ tol: 7 }, 'pruefung']] as const) {
+      await geheimAblage('aequitas.quantenS.zahl.bestand', 1024 * 1024).schreiben(x.u, JSON.stringify([{ ...y, ...falsch }]));
+      expect([falsch, await artVon(tokenSchritt(x.u, x.w, y.k))]).toEqual([falsch, art]);
+    }
+    expect(x.anfragen.filter((a) => a.endsWith('/bestaetigen'))).toEqual([]);
   });
 
   const viele = JSON.stringify(Array.from({ length: BESTAND_MAX + OFFEN_MAX + 1 }, (_, i) => ({ stand: 'bereit', k: String(i).padStart(64, '0') })));

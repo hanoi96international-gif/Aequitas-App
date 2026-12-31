@@ -1344,6 +1344,43 @@ describe('Ausweg, wenn der Token nicht mehr zu verwenden ist', () => {
     genauEineZahlung(w);
   });
 
+  test('Missbrauch: Der Knoten holt genau bei der Frage nach der Blockzeit auf: Die Zahlung endet nicht, weder von Hand noch von allein', async () => {
+    const holtAuf = (w: ZWelt, k: string, st: Record<string, any>): (() => number) => {
+      let nr = 0;
+      w.kette.clear();
+      w.stoeren = (_, url) => {
+        if (url.endsWith('/health/combined') && ++nr === 1) w.kette.set(k, st);
+        return null;
+      };
+      return () => nr;
+    };
+    const w = zahlungsWelt();
+    await ausgegeben(w);
+    ausgabeWeg(w);
+    const st = token(w);
+    const auf = { verlorenAufraeumen: true };
+    w.zeit = (await zahlungLesen(w.u))!.zeit + FREIGABE_GILT + NICHT_MEHR + 100;
+    w.kette.clear();
+    await nochNicht(w, auf);
+    w.zeit += ENDE_PRUEFEN;
+    let fragen = holtAuf(w, st.k, st);
+    expect([await art(zahlungAbbrechen(w.u, auf)), fragen(), (await zahlungLesen(w.u))!.stand]).toEqual(['reihenfolge', 1, 'ausgabe']);
+    w.stoeren = () => null;
+    expect(await art(zahlungAbbrechen(w.u, auf))).toBe('reihenfolge'); // Er steht dort und lebt.
+
+    const x = zahlungsWelt();
+    await bisZugestellt(x, 0);
+    const da = token(x);
+    x.kette.clear();
+    x.zeit = (await zahlungLesen(x.u))!.zeit + 200 * 86400;
+    expect(await zahlungSchritt(x.u, x.z)).toMatchObject({ stand: 'zugestellt', weiter: 'warten' }); // die Frist laeuft
+    x.zeit += ENDE_PRUEFEN;
+    fragen = holtAuf(x, da.k, da);
+    expect(await zahlungSchritt(x.u, x.z)).toMatchObject({ stand: 'zugestellt' });
+    const nachher = (await zahlungLesen(x.u))!;
+    expect([fragen(), nachher.stand, nachher.ende]).toEqual([1, 'zugestellt', undefined]);
+  });
+
   test('Fehlen nur die Chiffrate der Bestellung, genuegt beim Abbrechen auch dann eine einzelne Antwort „kenne ich nicht“ nicht', async () => {
     const w = zahlungsWelt();
     await ausgegeben(w);

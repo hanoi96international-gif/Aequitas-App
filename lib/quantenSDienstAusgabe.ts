@@ -683,7 +683,8 @@ async function blockZeit(u: Umgebung): Promise<number> {
 /**
  * Ist die Zeit `bis` (Sekunden) vorbei? Nur wenn die Uhr des Geraets es sagt und der Knoten
  * schon einen Block danach hat: Eine verstellte Uhr allein gibt nichts frei, und ein
- * Knoten, dem noch Bloecke fehlen, auch nicht.
+ * Knoten, dem noch Bloecke fehlen, auch nicht. Haengt daran, ob ein Token fehlt, kommt
+ * diese Frage VOR der nach dem Token: Holt der Knoten dazwischen Bloecke nach, kennt er ihn dann.
  */
 export async function vorbei(u: Umgebung, bis: number): Promise<boolean> {
   return Math.floor(u.jetzt() / 1000) > bis && (await blockZeit(u)) > bis;
@@ -705,9 +706,10 @@ async function fertig(u: Umgebung, z: AusgabeZustand): Promise<SchrittErgebnis> 
 async function einreichen(u: Umgebung, w: AusgabeWege, z: AusgabeZustand, nichtSenden = false): Promise<SchrittErgebnis> {
   const { r, a } = rahmenAus(z);
   if (await schonAbgeholt(u, z)) return fertig(u, z);
+  const zuSpaet = await nichtMehr(u, z); // vor der Frage nach dem Token, siehe vorbei
   if (!(await aufKette(u, z))) {
     const alter = Math.floor(u.jetzt() / 1000) - z.zeit!;
-    if (await nichtMehr(u, z)) throw new AusgabeGescheitert('die Kette hat die Ausgabe nicht angenommen, es ist nichts gebunden', 'kette');
+    if (zuSpaet) throw new AusgabeGescheitert('die Kette hat die Ausgabe nicht angenommen, es ist nichts gebunden', 'kette');
     if (nichtSenden || alter > AUFTRAG_ALT - SENDEN_RESERVE) return { stand: 'eingereicht', weiter: 'warten', k: z.k };
     // Vor jedem Senden: Liegen Bestellung und Basen noch da? Sonst wuerde ein
     // Token bezahlt, an den niemand kommt. Kein AusgabeGescheitert, denn ein

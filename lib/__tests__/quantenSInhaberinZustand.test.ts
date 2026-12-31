@@ -918,7 +918,6 @@ describe('Nr. 140 Teil 1: feste Codes der Lesefehler', () => {
         "lib/quantenSDienstAusgabe.ts|if (!s || adresseVon(s) !== z.bestellung!.inhaberin) throw new AusgabeGescheitert('der Schluessel der Inhaberin liegt nicht mehr im Geraet', 'reihenfolge');",
         "lib/quantenSDienstAusgabe.ts|if (summe + da.laenge > ANTWORTEN_MAX) throw new AusgabeGescheitert('Antworten zu gross fuer die Ablage', 'geraet');",
         "lib/quantenSDienstAusgabe.ts|if (await nichtMehr(u, z)) throw new AusgabeGescheitert(fehlerMeldung(e) || 'K ist fremd belegt', 'pruefung');",
-        "lib/quantenSDienstAusgabe.ts|if (await nichtMehr(u, z)) throw new AusgabeGescheitert('die Kette hat die Ausgabe nicht angenommen, es ist nichts gebunden', 'kette');",
         "lib/quantenSStelle.ts|else gruende.push({ j, fehler: new QuantenSFehler('Blaetter ergeben nicht die Wurzel', 'pruefung') });",
         'lib/quantenS.ts|throw new QuantenSFehler(text, art);',
         'lib/quantenS.ts|throw new QuantenSFehler(e.message, art);',
@@ -938,6 +937,7 @@ describe('Nr. 140 Teil 1: feste Codes der Lesefehler', () => {
         'lib/quantenSZahlBestand.ts|throw new QuantenSFehler(text, art);',
         "lib/geheimAblage.ts|throw new QuantenSFehler('Daten nicht als UTF-8 zu speichern', 'geraet');",
         "lib/quantenSZahlBestand.ts|super('zu diesem Token steht eine fremde Vorlage auf der Kette', 'kette');",
+        "lib/quantenSDienstAusgabe.ts|if (zuSpaet) throw new AusgabeGescheitert('die Kette hat die Ausgabe nicht angenommen, es ist nichts gebunden', 'kette');",
       ].sort(),
     );
     // AbweisungFehler und WalletGesperrt rufen super nur mit einer Meldung, ohne
