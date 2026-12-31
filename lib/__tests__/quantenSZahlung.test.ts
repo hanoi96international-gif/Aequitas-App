@@ -881,6 +881,13 @@ describe('Ausweg, wenn der Token nicht mehr zu verwenden ist', () => {
       const { k, zeit } = (await ausgabeLesen(w.u))!;
       for (const opt of [undefined, { tokenAufgeben: k }]) expect(await art(zahlungAbbrechen(w.u, opt))).toBe('reihenfolge');
       w.zeit = zeit! + NICHT_MEHR + 1;
+      // Hat das Geraet noch alles, um den Token abzuholen, genuegt eine einzelne Antwort des Knotens nicht.
+      if (kaputt !== schluesselWeg && kaputt !== zustandWeg) {
+        await nochNicht(w, undefined);
+        w.zeit += ENDE_PRUEFEN - 1;
+        await bleibtAlles(w, [undefined]);
+        w.zeit += 1;
+      }
       await zahlungAbbrechen(w.u);
       expect([(await zahlungLesen(w.u))?.ergebnis, await zustandAnzeigen(w.u), await ausgabeLesen(w.u), w.ausgaben.length]).toEqual(['abgebrochen', null, null, 0]);
     }
@@ -1306,6 +1313,20 @@ describe('Ausweg, wenn der Token nicht mehr zu verwenden ist', () => {
     genauEineZahlung(w);
   });
 
+  test('Fehlen nur die Chiffrate der Bestellung, genuegt beim Abbrechen auch dann eine einzelne Antwort „kenne ich nicht“ nicht', async () => {
+    const w = zahlungsWelt();
+    await ausgegeben(w);
+    const echt = token(w);
+    w.u.ablage.daten.delete('aequitas.quantenS.inhaberin.chiffrate');
+    w.zeit += NICHT_MEHR + 100;
+    w.kette.clear();
+    await nochNicht(w, undefined);
+    w.kette.set(echt.k, echt);
+    await zahlungZurueckholen(w.u);
+    expect(await bisZurueck(w)).toBe('zurueckgeholt');
+    expect([w.ausgaben.length, w.briefe.length]).toEqual([1, 0]);
+  });
+
   test('N4: Passt die Zahlung mit K und den Validatoren nicht mit Reserve in den sicheren Speicher, wird nichts eingereicht, und sie laesst sich abbrechen; passt sie gerade, geht sie bis zum Ende', async () => {
     const mitApi = (laenge: number): ZWelt => {
       const w = zahlungsWelt();
@@ -1358,6 +1379,9 @@ describe('Ausweg, wenn der Token nicht mehr zu verwenden ist', () => {
     await ausgegeben(w);
     const st = token(w);
     w.zeit = (await ausgabeLesen(w.u))!.zeit! + NICHT_MEHR + 1;
+    w.kette.clear();
+    await nochNicht(w, undefined);
+    w.zeit += ENDE_PRUEFEN;
     let gefragt = 0;
     w.stoeren = (_nr, url) => {
       if (!url.includes('/note?k=')) return null;
@@ -1368,7 +1392,7 @@ describe('Ausweg, wenn der Token nicht mehr zu verwenden ist', () => {
     expect(await art(zahlungAbbrechen(w.u))).toBe('reihenfolge');
     w.stoeren = () => null;
     expect(await zahlungLesen(w.u)).toMatchObject({ stand: 'ausgabe', k: st.k, zurueck: true });
-    expect((await zahlungLesen(w.u))!.ergebnis).toBeUndefined();
+    expect([(await zahlungLesen(w.u))!.ergebnis, (await zahlungLesen(w.u))!.ende]).toEqual([undefined, undefined]);
     expect(await bisZurueck(w)).toBe('zurueckgeholt');
     expect([w.ausgaben.length, w.gebunden.length, w.angemeldet.map((f) => f.b), w.briefe]).toEqual([1, 1, ['1'], []]);
   });
@@ -1441,7 +1465,7 @@ describe('Angriffe', () => {
     const falsch = [ohne(undefined), ohne([]), ohne('x'), ohne([null]), ohne([{ adresse: '0x1', api: API }]), ohne([{ adresse: w.f.validatoren[0].adresse }]), ohne(Array(6).fill(w.f.validatoren[0])), JSON.stringify({ ...gut, validatoren: [] }), '', 'x', 'null', '[]', '{}', JSON.stringify({ ...gut, stand: 'neu' }), JSON.stringify({ ...mitToken, k: undefined }), JSON.stringify({ ...gut, an: { adresse: '0x1', schluessel: '' } }),
       JSON.stringify({ ...gut, deckung: '3000000' }), JSON.stringify({ ...gut, zeit: -1 }), JSON.stringify({ ...mitToken, stand: 'zugestellt' }), JSON.stringify({ ...gut, stand: 'beendet' }),
       JSON.stringify({ ...gut, x: 'y'.repeat(2048) }), JSON.stringify({ ...gut, id: undefined }), JSON.stringify({ ...gut, id: 'x' }), JSON.stringify({ ...gut, knoten: undefined }), JSON.stringify({ ...gut, bestellung: 'x' }),
-      JSON.stringify({ ...gut, ende: -1 }), JSON.stringify({ ...mitToken, stand: 'zugestellt', seit: 1, gesendet: 1 })];
+      JSON.stringify({ ...gut, ende: -1 }), JSON.stringify({ ...gut, erste: '1' }), JSON.stringify({ ...gut, ende: 1, urteil: 'x' }), JSON.stringify({ ...mitToken, stand: 'zugestellt', seit: 1, gesendet: 1 })];
     for (const f of falsch) {
       w.u.speicher.daten.set(ZAHLUNG, f);
       await expect(zahlungSchritt(w.u, w.z)).rejects.toBeInstanceOf(ZahlungVerloren);
@@ -1758,8 +1782,119 @@ describe('Pruefung von #250', () => {
         expect(await art(zahlungSchritt(w.u, w.z))).toBe('antwort');
       }
       expect([schluesselDa(w), (await zustandLesen(w.u))?.k]).toEqual([true, echt.k]);
+      // Eine falsche Uhr allein gibt nichts frei: weder die vorgestellte des Geraets ...
+      w.zeit += 40 * 86400;
+      w.knotenUhr = -40 * 86400;
+      expect(await art(zahlungSchritt(w.u, w.z))).toBe('antwort');
+      // ... noch die des Knotens.
+      w.zeit -= 40 * 86400;
+      w.knotenUhr = 40 * 86400;
+      expect(await art(zahlungSchritt(w.u, w.z))).toBe('antwort');
+      expect((await zahlungLesen(w.u))!.ende).toBeUndefined();
+      w.knotenUhr = 0;
       w.zeit++;
       expect((await zahlungSchritt(w.u, w.z)).ergebnis).toBe('zurueckgeholt');
+    });
+
+    /** Der Token steht auf der Kette, das Geraet hat ihn noch nicht abgeholt, und der Zustand der Ausgabe ist noch da. */
+    const nichtAbgeholt = async () => {
+      const w = zahlungsWelt();
+      await freigeben(w);
+      for (let i = 0; i < 20 && !w.ausgaben.length; i++) await zahlungSchritt(w.u, w.z);
+      expect([(await zahlungLesen(w.u))!.stand, (await zustandLesen(w.u))?.k]).toEqual(['ausgabe', undefined]);
+      return w;
+    };
+
+    test('ausgabe: Das Ende kommt, bevor das Geraet den Token abgeholt hat: `zurueckgeholt`, das Geraet ist frei, und kein Pfand steht auf der Liste', async () => {
+      const w = await nichtAbgeholt();
+      w.zeit += 97 * 86400;
+      ablaufen(w);
+      expect(await zahlungSchritt(w.u, w.z)).toMatchObject({ stand: 'ausgabe', weiter: 'warten' });
+      w.zeit += ENDE_PRUEFEN;
+      expect(await zahlungSchritt(w.u, w.z)).toMatchObject({ stand: 'bezahlen', weiter: 'sofort' });
+      await zuEnde(w, 'zurueckgeholt');
+      expect([schluesselDa(w), await zustandLesen(w.u), await ausgabeLesen(w.u), await pfaenderLesen(w.u.ablage)]).toEqual([false, null, null, []]);
+      await zahlungAbbrechen(w.u);
+      w.guthaben = 10_000_000;
+      await freigeben(w);
+    });
+
+    test.each(['abgelaufen', 'tot', 'eingeloest', 'unbekannt', 'fremd'])('ausgabe: Eine einzelne falsche Antwort (%s) nach dem Fenster der Kette loescht nichts, und es geht weiter', async (luege) => {
+      const w = await nichtAbgeholt();
+      const echt = token(w);
+      // Kennt der Knoten den Token nicht, geht die Ausgabe auf `eingereicht` zurueck; alles andere bleibt, wie es ist.
+      const geraet = () => [...w.u.speicher.daten, ...w.u.ablage.daten].filter(([k]) => k !== ZAHLUNG && (luege !== 'unbekannt' || !k.startsWith('aequitas.quantenS.ausgabe.')));
+      const vorher = geraet();
+      w.zeit += 9 * 86400;
+      if (luege === 'unbekannt') w.kette.clear();
+      else w.kette.set(echt.k, luege === 'fremd' ? { ...echt, inhaber: adresseVon('97'.repeat(32)) } : { k: echt.k, tot: true, urteil: luege });
+      for (const pause of [0, ENDE_PRUEFEN - 1]) {
+        w.zeit += pause;
+        expect(await zahlungSchritt(w.u, w.z)).toEqual({ stand: 'ausgabe', weiter: 'warten', k: echt.k });
+        expect(geraet()).toEqual(vorher);
+        expect((await ausgabeLesen(w.u))?.k).toBe(echt.k);
+      }
+      w.kette.set(echt.k, echt);
+      w.zeit += 1;
+      expect((await zahlungSchritt(w.u, w.z)).k).toBe(echt.k);
+      expect((await zahlungLesen(w.u))!.ende).toBeUndefined();
+      await bis(w, 'bezahlen');
+      expect(await zahlungSchritt(w.u, w.z)).toMatchObject({ weiter: 'bestaetigen' });
+      await zahlungErneuern(w.u, w.z);
+      await bisZugestellt(w, 0);
+      genauEineZahlung(w);
+    });
+
+    test.each(['abgelaufen', 'tot', 'eingeloest'])('ausgabe: Bleibt der Knoten dabei (%s), geht nur der Zustand der Ausgabe weg; der Token laesst sich danach noch verwenden', async (urteil) => {
+      const w = await nichtAbgeholt();
+      const echt = token(w);
+      w.zeit += 9 * 86400;
+      w.kette.set(echt.k, { k: echt.k, tot: true, urteil });
+      await zahlungSchritt(w.u, w.z);
+      w.zeit += ENDE_PRUEFEN;
+      expect(await zahlungSchritt(w.u, w.z)).toMatchObject({ stand: 'bezahlen', weiter: 'sofort' });
+      for (const pause of [0, ENDE_PRUEFEN, ENDE_PRUEFEN]) {
+        w.zeit += pause;
+        expect(await art(zahlungSchritt(w.u, w.z))).toBe('antwort');
+      }
+      expect(schluesselDa(w)).toBe(true);
+      w.kette.set(echt.k, echt);
+      await zahlungErneuern(w.u, w.z);
+      await bisZugestellt(w, 0);
+      genauEineZahlung(w);
+    });
+
+    test('Vergisst die Kette den Token, bevor die Frist um ist, gilt das Urteil, das die Zahlung gesehen hat; ohne eines bleibt er liegen', async () => {
+      for (const gesehen of [true, false]) {
+        const w = zahlungsWelt();
+        await bis(w, 'bezahlen');
+        const { k } = token(w);
+        w.zeit += 90 * 86400;
+        ablaufen(w);
+        if (gesehen) expect((await zahlungSchritt(w.u, w.z)).ergebnis).toBe('zurueckgeholt');
+        w.kette.clear();
+        w.zeit += 20 * 86400;
+        if (gesehen) expect(await zahlungSchritt(w.u, w.z)).toMatchObject({ stand: 'beendet', ergebnis: 'zurueckgeholt' });
+        else await zuEnde(w, 'unbekannt');
+        expect([schluesselDa(w), (await zustandLesen(w.u))?.k]).toEqual(gesehen ? [false, undefined] : [true, k]);
+      }
+    });
+
+    test('Wechselt das Urteil, beginnt die Frist neu; lebt der Token wieder, ist das alte vergessen', async () => {
+      const w = zahlungsWelt();
+      await bisZugestellt(w);
+      const echt = token(w);
+      w.zeit += 90 * 86400;
+      w.kette.set(echt.k, { k: echt.k, tot: true, urteil: 'eingeloest' });
+      expect((await zahlungSchritt(w.u, w.z)).ergebnis).toBe('eingeloest');
+      w.zeit += ENDE_PRUEFEN;
+      ablaufen(w);
+      expect(await zahlungSchritt(w.u, w.z)).toMatchObject({ weiter: 'warten', ergebnis: 'zurueckgeholt' });
+      w.kette.set(echt.k, echt);
+      await zahlungSchritt(w.u, w.z);
+      expect([(await zahlungLesen(w.u))!.ende, (await zahlungLesen(w.u))!.urteil]).toEqual([undefined, undefined]);
+      w.kette.clear();
+      await zuEnde(w, 'unbekannt');
     });
 
     test('Eine neue Freigabe macht den Token nicht juenger, auch nicht die zweite', async () => {
@@ -1965,7 +2100,12 @@ describe('Pruefung von #250', () => {
     await w.u.speicher.schreiben(ZAHLUNG, JSON.stringify({ ...z, zeit: z.zeit - FREIGABE_GILT - 1 }), false);
     expect(await zahlungRunde(w.u, w.z)()).toBe('weiter');
     expect([w.ausgaben.length, (await ausgabeLesen(w.u))?.stand]).toEqual([0, 'eingereicht']);
-    w.zeit += NICHT_MEHR + 1;
+    for (const pause of [NICHT_MEHR + 1, ENDE_PRUEFEN - 1]) {
+      w.zeit += pause;
+      expect(await zahlungRunde(w.u, w.z)()).toBe('weiter');
+      expect([(await ausgabeLesen(w.u))?.stand, w.u.speicher.daten.has(SCHLUESSEL)]).toEqual(['eingereicht', true]);
+    }
+    w.zeit += 1;
     expect(await zahlungRunde(w.u, w.z)()).toBe('weiter');
     expect(await zahlungRunde(w.u, w.z)()).toBe('fertig');
     expect([w.ausgaben.length, (await zahlungLesen(w.u))?.ergebnis, (await zahlungLesen(w.u))?.k, await zustandAnzeigen(w.u)]).toEqual([0, 'abgelaufen', undefined, null]);

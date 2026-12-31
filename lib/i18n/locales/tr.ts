@@ -646,7 +646,7 @@ const tr: Translations = {
     qwSchlafend: "W ve S henüz etkin değil – yalnızca görüntüleme.",
     qwNote: "Banknot (varyant W)",
     qwToken: "Token (varyant S)",
-    qwTot: "Bozduruldu veya geçersiz.",
+    qwTot: "Bozduruldu, geçersiz veya süresi doldu.",
     qwWert: "Değer",
     qwGiltBis: "Son geçerlilik",
     qwStellen: "{n} konumdan {frei} tanesi boş",

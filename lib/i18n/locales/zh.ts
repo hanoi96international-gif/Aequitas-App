@@ -646,7 +646,7 @@ const zh: Translations = {
     qwSchlafend: "W 和 S 尚未启用——仅供查看。",
     qwNote: "钞票（变体 W）",
     qwToken: "代币（变体 S）",
-    qwTot: "已兑付或已失效。",
+    qwTot: "已兑付、已失效或有效期已过。",
     qwWert: "价值",
     qwGiltBis: "有效期至",
     qwStellen: "{n} 个位置中有 {frei} 个空闲",

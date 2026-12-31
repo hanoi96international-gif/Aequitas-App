@@ -646,7 +646,7 @@ const id: Translations = {
     qwSchlafend: "W dan S belum diaktifkan – hanya untuk dilihat.",
     qwNote: "Uang kertas (varian W)",
     qwToken: "Token (varian S)",
-    qwTot: "Sudah ditukar atau kedaluwarsa.",
+    qwTot: "Sudah ditukar, hangus, atau masa berlakunya habis.",
     qwWert: "Nilai",
     qwGiltBis: "Berlaku hingga",
     qwStellen: "{frei} dari {n} posisi bebas",

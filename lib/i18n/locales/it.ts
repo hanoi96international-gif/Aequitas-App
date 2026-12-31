@@ -646,7 +646,7 @@ const it: Translations = {
     qwSchlafend: "W e S non sono ancora attivati – solo consultazione.",
     qwNote: "Banconota (variante W)",
     qwToken: "Token (variante S)",
-    qwTot: "Riscattato o estinto.",
+    qwTot: "Riscattato, estinto o scaduto.",
     qwWert: "Valore",
     qwGiltBis: "Valido fino al",
     qwStellen: "{frei} posizioni libere su {n}",

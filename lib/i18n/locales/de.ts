@@ -646,7 +646,7 @@ const de: Translations = {
     qwSchlafend: "W und S sind noch nicht freigeschaltet – nur zur Ansicht.",
     qwNote: "Note (Variante W)",
     qwToken: "Token (Variante S)",
-    qwTot: "Eingelöst oder erloschen.",
+    qwTot: "Eingelöst, erloschen oder abgelaufen.",
     qwWert: "Wert",
     qwGiltBis: "Gilt bis",
     qwStellen: "{frei} von {n} Stellen frei",

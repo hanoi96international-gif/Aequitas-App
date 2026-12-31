@@ -646,7 +646,7 @@ const es: Translations = {
     qwSchlafend: "W y S aún no están habilitados – solo consulta.",
     qwNote: "Billete (variante W)",
     qwToken: "Token (variante S)",
-    qwTot: "Canjeado o extinguido.",
+    qwTot: "Canjeado, extinguido o con el plazo vencido.",
     qwWert: "Valor",
     qwGiltBis: "Válido hasta",
     qwStellen: "{frei} de {n} posiciones libres",

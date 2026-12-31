@@ -486,8 +486,8 @@ describe('Nr. 140 Teil 2e: die Fehler der Annahmestelle nennen ihre Art', () => 
     expect(artVon(() => urteilLesen({ tot: true, urteil: 'echt' } as any, 2, true))).toEqual(erwartet('antwort', 'Urteil der Kette unbekannt'));
     expect(artVon(() => urteilLesen({ tot: true, urteil: 'abgelaufen' } as any, 0, false))).toEqual(erwartet('kette', 'der Token ist abgelaufen, bevor ein Urteil feststand; der Wert ging an die Person zurueck, die ihn ausgegeben hat'));
     expect(artVon(() => urteilLesen({ fehl: 5 } as any, 0, false))).toEqual(erwartet('antwort', 'Stand nach der Vorlage unlesbar (fehl)'));
-    expect(artVon(() => urteilLesen({ tot: true } as any, 2, true))).toEqual(erwartet('kette', 'der Token ist beendet, aber die Kette nennt kein Urteil (eingeloest oder tot ist offen)'));
-    expect(artVon(() => urteilLesen(null, 2, true))).toEqual(erwartet('kette', 'der Token ist beendet, aber die Kette nennt kein Urteil (eingeloest oder tot ist offen)'));
+    expect(artVon(() => urteilLesen({ tot: true } as any, 2, true))).toEqual(erwartet('kette', 'der Token ist beendet, aber die Kette nennt kein Urteil (eingeloest, tot oder abgelaufen ist offen)'));
+    expect(artVon(() => urteilLesen(null, 2, true))).toEqual(erwartet('kette', 'der Token ist beendet, aber die Kette nennt kein Urteil (eingeloest, tot oder abgelaufen ist offen)'));
   });
 
   it('antwort: der Stand auf der Kette in falscher Form', async () => {

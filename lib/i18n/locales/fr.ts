@@ -646,7 +646,7 @@ const fr: Translations = {
     qwSchlafend: "W et S ne sont pas encore activés – consultation seulement.",
     qwNote: "Billet (variante W)",
     qwToken: "Jeton (variante S)",
-    qwTot: "Encaissé ou éteint.",
+    qwTot: "Encaissé, éteint ou périmé.",
     qwWert: "Valeur",
     qwGiltBis: "Valable jusqu'au",
     qwStellen: "{frei} positions libres sur {n}",
