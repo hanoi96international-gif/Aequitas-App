@@ -381,14 +381,15 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
     if (wcStateRef.current?.isConnected) throw new Error(t('common.failedTryAgain'));
   }, [wcTrennen, t]);
 
+  // Zaehlt, wie oft die Wallet der App entfernt wurde; verbundeneHolen erkennt
+  // daran, dass es waehrend des Tresors geschah.
+  const entferntRef = useRef(0);
+
   // Steht die Verbindung nach dem Trennen noch, bleibt die Ansicht: Der
   // Startbildschirm waere falsch, denn "Verbinden" zeigte dort das alte Konto
   // statt der Auswahl. Die Ansicht wechselt immer der Effekt, der das Ende der
   // Verbindung sieht, auch wenn es spaeter kommt; hier noch einmal zu wechseln,
   // traefe womoeglich eine inzwischen angelegte Wallet.
-  // Zaehlt, wie oft die Wallet der App entfernt wurde; verbundeneHolen erkennt
-  // daran, dass es waehrend des Tresors geschah.
-  const entferntRef = useRef(0);
   const disconnectWallet = useCallback(async () => {
     if (mode === 'walletconnect') {
       try {
