@@ -15,8 +15,13 @@
 // WEM DIE APP GLAUBT: ob bezahlt ist, nur der Kette, so wie sie der eigene Knoten zeigt.
 // Was die Dienste melden, entscheidet nur, wann offengelegt wird und was die Seite als
 // Zwischenstand zeigt, und zaehlt erst, wenn t es melden: Bis zu t - 1 luegende
-// Validatoren bewirken nichts. Ab t kennen sie zusammen ohnehin die Werte des Tokens;
-// bei einem einzigen Validator ist das er allein.
+// Validatoren bringen die App weder dazu, etwas herauszugeben, noch zu einem falschen
+// Zwischenstand. Ab t kennen sie zusammen ohnehin die Werte des Tokens; bei einem
+// einzigen Validator ist das er allein.
+// Aufhalten koennen die Zahlung schon v - t + 1, wenn sie schweigen oder "noch nicht
+// endgueltig" melden (bei t = v einer): Dann bleiben y und x hier, die Lage bleibt
+// wartet, und der Wert kommt mit dem Ende der Laufzeit zurueck. Ohne t Validatoren
+// koennte auch die Kette nicht buchen.
 //
 // GRENZEN: eine Anfrage an den Knoten und hoechstens zwei je Validator, jede mit Frist.
 // Die Groesse einer Antwort prueft die App erst, wenn sie geladen ist (fetch gibt sie
@@ -63,6 +68,12 @@ export type ZahlLage = 'bezahlt' | 'zurueck' | 'abgelaufen' | 'unbekannt' | 'ohn
 
 const URTEILE: Record<string, ZahlLage> = { eingeloest: 'bezahlt', zurueck: 'zurueck', abgelaufen: 'abgelaufen' };
 
+/** Eine Schnittstelle in einer Schreibweise. Die URL-Klasse der App laesst Grossbuchstaben im Namen stehen. */
+function einheitlich(api: string): string {
+  const u = new URL(api);
+  return `${u.protocol}//${u.host.toLowerCase()}${u.pathname}`;
+}
+
 /** Was die Kette zum Token sagt: ein Urteil, oder die Bindung der Vorlage ('' = keine). */
 async function aufKette(u: Pick<Umgebung, 'fetchFn' | 'apiBasis'>, z: LaufendeZahlung): Promise<{ lage: ZahlLage } | { bindung: string }> {
   const K = z.v.k;
@@ -90,9 +101,10 @@ async function aufKette(u: Pick<Umgebung, 'fetchFn' | 'apiBasis'>, z: LaufendeZa
 export async function zahlRunde(u: Pick<Umgebung, 'fetchFn' | 'apiBasis'>, z: LaufendeZahlung, vorOffenlegen?: () => Promise<void>): Promise<ZahlLage> {
   const v = z.validatoren.length;
   if (!Number.isInteger(z.t) || z.t < 1 || z.t > v || v > V_MAX) throw new QuantenSFehler('Zahlung: Schwelle oder Validatoren', 'geraet');
-  // Ihre Antworten sind nicht unterschrieben: nur https, und jede Schnittstelle zaehlt nur einmal.
+  // Ihre Antworten sind nicht unterschrieben: nur https, und dieselbe Schnittstelle zaehlt
+  // nur einmal, auch anders geschrieben. Zwei Namen fuer einen Dienst erkennt die App nicht.
   const apis = z.validatoren.map((x) => apiPruefen(x.api));
-  if (new Set(z.validatoren.map((x) => x.adresse)).size !== v || new Set(apis).size !== v) throw new QuantenSFehler('Zahlung: ein Validator doppelt', 'geraet');
+  if (new Set(z.validatoren.map((x) => x.adresse)).size !== v || new Set(apis.map(einheitlich)).size !== v) throw new QuantenSFehler('Zahlung: ein Validator doppelt', 'geraet');
   const K = z.v.k;
   const eigene = vorlageBinden(z.v, z.o);
   const kette = await aufKette(u, z);

@@ -117,8 +117,9 @@ test('der Token auf der Kette hat andere Stellen, Schwelle oder Validatoren: nic
 });
 
 describe('Offenlegen', () => {
-  // t - 1 Luegner melden die Vorlage zu frueh endgueltig, durchgefallen oder offengelegt.
-  test.each([[1, 1], [2, 3], [3, 3], [3, 4], [4, 4]])('t = %d von v = %d: t - 1 Luegner bewirken nichts, t Meldungen schon', async (t, v) => {
+  // t - 1 Luegner melden die Vorlage zu frueh endgueltig, durchgefallen oder offengelegt;
+  // v - t + 1, die schweigen oder verneinen, halten die Zahlung auf, einer weniger nicht.
+  test.each([[1, 1], [2, 3], [3, 3], [3, 4], [4, 4]])('t = %d von v = %d: t - 1 Luegner erreichen nichts, t Meldungen genuegen', async (t, v) => {
     const z = { ...Z, t, validatoren: VAL.slice(0, v) };
     const kette = lebt(undefined, { t, v });
     const luegner = netz(kette, vier((i) => (i < t - 1 ? { endgueltig: true, offengelegt: true, durchgefallen: true } : {})));
@@ -127,6 +128,12 @@ describe('Offenlegen', () => {
     expect(await zahlRunde(netz(kette, vier((i) => ({ endgueltig: i < t }))).u, z)).toBe('offengelegt');
     expect(await zahlRunde(netz(kette, vier((i) => ({ endgueltig: true, durchgefallen: i < t - 1 }))).u, z)).toBe('offengelegt');
     expect(await zahlRunde(netz(kette, vier((i) => ({ endgueltig: true, durchgefallen: i < t }))).u, z)).toBe('durchgefallen');
+    for (const bremser of [{}, { weg: true }]) {
+      const zu = netz(kette, vier((i) => (i <= v - t ? { ...bremser } : reif())));
+      expect(await zahlRunde(zu.u, z)).toBe('wartet');
+      expect(zu.gesendet).toEqual([]);
+      expect(await zahlRunde(netz(kette, vier((i) => (i < v - t ? { ...bremser } : reif()))).u, z)).toBe('offengelegt');
+    }
   });
   test('erst, wenn t die eigene Vorlage endgueltig nennen, dann an alle', async () => {
     const nur = (k: number) => vier((i) => ({ endgueltig: i < k }));
@@ -195,8 +202,13 @@ describe('Offenlegen', () => {
   test('ein Validator doppelt in der eigenen Liste zaehlt nicht zweimal', async () => {
     const n = netz(lebt(), vier(reif));
     expect(await artVon(zahlRunde(n.u, { ...Z, validatoren: [VAL[0], { ...VAL[1], adresse: VAL[0].adresse }, VAL[2], VAL[3]] }))).toBe('geraet');
-    // Zwei Adressen, eine Schnittstelle: Sie koennte fuer beide antworten.
-    expect(await artVon(zahlRunde(n.u, { ...Z, validatoren: [VAL[0], { ...VAL[1], api: VAL[0].api + '/' }, VAL[2], VAL[3]] }))).toBe('geraet');
+    // Zwei Adressen, eine Schnittstelle: Sie koennte fuer beide antworten, auch anders geschrieben.
+    const { host, pathname } = new URL(VAL[0].api);
+    for (const api of [VAL[0].api + '/', `https://${host.toUpperCase()}${pathname}`, `https://${host}:443${pathname}`, `https://${host}/x/..${pathname}`]) {
+      expect(await artVon(zahlRunde(n.u, { ...Z, validatoren: [VAL[0], { ...VAL[1], api }, VAL[2], VAL[3]] }))).toBe('geraet');
+    }
+    // Ein Rechner, zwei Schnittstellen: zwei Validatoren.
+    expect(await zahlRunde(netz({ status: 404 }, vier(reif)).u, { ...Z, validatoren: [VAL[0], { ...VAL[1], api: VAL[0].api + '2' }, VAL[2], VAL[3]] })).toBe('unbekannt');
     expect(n.gefragt).toEqual([]);
   });
   test('ein Dienst ohne https: keine einzige Anfrage', async () => {

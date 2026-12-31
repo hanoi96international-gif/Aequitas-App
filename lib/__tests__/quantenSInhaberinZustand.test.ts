@@ -926,7 +926,7 @@ describe('Nr. 140 Teil 1: feste Codes der Lesefehler', () => {
         "lib/quantenSZahlAblauf.ts|if (typeof n.vorlage?.bindung !== 'string') throw new QuantenSFehler('Vorlage auf der Kette nicht lesbar', 'antwort');",
         "lib/quantenSZahlAblauf.ts|if (!Number.isInteger(z.t) || z.t < 1 || z.t > v || v > V_MAX) throw new QuantenSFehler('Zahlung: Schwelle oder Validatoren', 'geraet');",
         "lib/quantenSZahlAblauf.ts|if (n.n !== z.o.y.length || n.t !== z.t || n.v !== z.validatoren.length) throw new QuantenSFehler('Token auf der Kette hat andere Stellen, Schwelle oder Validatoren', 'pruefung');",
-        "lib/quantenSZahlAblauf.ts|if (new Set(z.validatoren.map((x) => x.adresse)).size !== v || new Set(apis).size !== v) throw new QuantenSFehler('Zahlung: ein Validator doppelt', 'geraet');",
+        "lib/quantenSZahlAblauf.ts|if (new Set(z.validatoren.map((x) => x.adresse)).size !== v || new Set(apis.map(einheitlich)).size !== v) throw new QuantenSFehler('Zahlung: ein Validator doppelt', 'geraet');",
       ].sort(),
     );
     // AbweisungFehler und WalletGesperrt rufen super nur mit einer Meldung, ohne
