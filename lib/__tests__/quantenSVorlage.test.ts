@@ -4,6 +4,7 @@ jest.mock('expo-secure-store', () => ({}));
 jest.mock('expo-crypto', () => ({ getRandomBytes: () => new Uint8Array(0) }));
 jest.mock('../config', () => ({ API_BASE: 'https://knoten.test/api' }));
 
+import systemAdressen from './vektoren/quanten_s_system_adressen.json';
 import vektor from './vektoren/quanten_s_zahlung_vektor.json';
 import { adresseVon, merkleWurzel, QuantenSFehler, unterschriftVon } from '../quantenS';
 import { pruefsumme } from '../quantenSStelle';
@@ -12,6 +13,7 @@ import {
   offenlegungKoerper,
   vorlageBinden,
   vorlageNachricht,
+  vorlagePruefen,
   vorlegenAngaben,
   ZAHLUNG_N_MAX,
   zahlungK,
@@ -81,7 +83,7 @@ describe('Vorlage', () => {
   });
 
   test('Angaben fuer die Kette: unterschrieben von der Inhaberin, ohne y, x und Salz', () => {
-    const a = vorlegenAngaben(SCHLUESSEL, adresseVon(SCHLUESSEL), V, O);
+    const a = vorlegenAngaben(SCHLUESSEL, adresseVon(SCHLUESSEL), O.y.length, V, O);
     expect(Object.keys(a).sort()).toEqual(['an', 'betrag', 'bindung', 'k', 'wallet_sig', 'wechsel']);
     expect(a.bindung).toBe(F.bindung);
     expect(unterschriftVon(F.nachricht, a.wallet_sig, adresseVon(SCHLUESSEL))).toBe(true);
@@ -89,7 +91,7 @@ describe('Vorlage', () => {
   });
 
   test('fremder Schluessel wird nicht benutzt', () => {
-    expect(artVon(() => vorlegenAngaben(SCHLUESSEL, F.wallet, V, O))).toBe('geraet');
+    expect(artVon(() => vorlegenAngaben(SCHLUESSEL, F.wallet, O.y.length, V, O))).toBe('geraet');
   });
 
   const system = '0x' + '0'.repeat(38) + '01';
@@ -108,14 +110,24 @@ describe('Vorlage', () => {
     ['Beginn 0', { beginn: 0 }, 'eingabe'],
     ['Beginn in Bruchteilen', { beginn: 1.5 }, 'eingabe'],
   ])('%s: wird nicht unterschrieben', (_n, v, art) => {
-    expect(artVon(() => vorlegenAngaben(SCHLUESSEL, adresseVon(SCHLUESSEL), { ...V, ...v }, O))).toBe(art);
+    expect(artVon(() => vorlegenAngaben(SCHLUESSEL, adresseVon(SCHLUESSEL), O.y.length, { ...V, ...v }, O))).toBe(art);
+  });
+
+  // Aus istSystemAdresse des Knotens erzeugt: Toepfe des Protokolls und V7-Vertrag.
+  test.each(systemAdressen)('an die Systemadresse %s zahlt niemand, auch kein Wechselgeld', (a) => {
+    expect(artVon(() => vorlagePruefen({ ...V, an: a }))).toBe('eingabe');
+    expect(artVon(() => vorlagePruefen({ ...V, wechsel: a }))).toBe('eingabe');
+  });
+
+  test('y und x mit anderer Laenge als der Token: nichts wird unterschrieben', () => {
+    for (const n of [O.y.length - 1, O.y.length + 1]) expect(artVon(() => vorlegenAngaben(SCHLUESSEL, adresseVon(SCHLUESSEL), n, V, O))).toBe('geraet');
   });
 
   test.each<[string, Partial<Offenlegung>]>([
     ['y leer', { y: '', x: '' }],
     ['x kuerzer als y', { x: O.x.slice(1) }],
     ['andere Zeichen', { y: '2' + O.y.slice(1) }],
-    ['zu viele Stellen', { y: '0'.repeat(ZAHLUNG_N_MAX + 1), x: '0'.repeat(ZAHLUNG_N_MAX + 1) }],
+    ['zu viele Stellen', { y: '0'.repeat(1761), x: '0'.repeat(1761) }],
     ['Salz fehlt', { salz: '' }],
     ['Salz mit Trenner', { salz: O.salz.slice(0, 63) + '|' }],
   ])('Offenlegung, %s: keine Bindung', (_n, o) => {
@@ -123,7 +135,8 @@ describe('Vorlage', () => {
   });
 
   test('der groesste Token geht', () => {
-    const lang = '01'.repeat(ZAHLUNG_N_MAX / 2);
+    expect(ZAHLUNG_N_MAX).toBe(1760);
+    const lang = '01'.repeat(880);
     expect(vorlageBinden(V, { ...O, y: lang, x: lang })).toMatch(/^[0-9a-f]{64}$/);
   });
 

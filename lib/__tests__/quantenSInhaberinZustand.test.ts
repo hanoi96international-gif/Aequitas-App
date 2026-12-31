@@ -920,12 +920,13 @@ describe('Nr. 140 Teil 1: feste Codes der Lesefehler', () => {
         'lib/quantenS.ts|throw new QuantenSFehler(e.message, art);',
         // QK3: Token fuer Zahlungen.
         'lib/quantenSVorlage.ts|throw new QuantenSFehler(text, art);',
-        "lib/quantenSZahlAblauf.ts|if (!Number.isInteger(t) || !Number.isInteger(v) || t < 1 || t > v || v > V_MAX) throw new QuantenSFehler('Zahlung: Schwelle oder Validatoren', 'geraet');",
         "lib/quantenSZahlAblauf.ts|if (!lage) throw new QuantenSFehler('Token beendet, das Urteil ist nicht lesbar', 'antwort');",
         "lib/quantenSZahlAblauf.ts|if (!n || typeof n !== 'object' || n.k !== K) throw new QuantenSFehler('Token auf der Kette nicht lesbar', 'antwort');",
         "lib/quantenSZahlAblauf.ts|if (n.probe_art !== 3) throw new QuantenSFehler('Token auf der Kette ist keiner fuer Zahlungen', 'pruefung');",
-        "lib/quantenSZahlAblauf.ts|if (new Set(z.validatoren.map((x) => x.adresse)).size !== z.validatoren.length) throw new QuantenSFehler('Zahlung: ein Validator doppelt', 'geraet');",
         "lib/quantenSZahlAblauf.ts|if (typeof n.vorlage?.bindung !== 'string') throw new QuantenSFehler('Vorlage auf der Kette nicht lesbar', 'antwort');",
+        "lib/quantenSZahlAblauf.ts|if (!Number.isInteger(z.t) || z.t < 1 || z.t > v || v > V_MAX) throw new QuantenSFehler('Zahlung: Schwelle oder Validatoren', 'geraet');",
+        "lib/quantenSZahlAblauf.ts|if (n.n !== z.o.y.length || n.t !== z.t || n.v !== z.validatoren.length) throw new QuantenSFehler('Token auf der Kette hat andere Stellen, Schwelle oder Validatoren', 'pruefung');",
+        "lib/quantenSZahlAblauf.ts|if (new Set(z.validatoren.map((x) => x.adresse)).size !== v || new Set(apis).size !== v) throw new QuantenSFehler('Zahlung: ein Validator doppelt', 'geraet');",
       ].sort(),
     );
     // AbweisungFehler und WalletGesperrt rufen super nur mit einer Meldung, ohne

@@ -6,7 +6,7 @@ jest.mock('../config', () => ({ API_BASE: 'https://knoten.test/api' }));
 
 import vektor from './vektoren/quanten_s_zahlung_vektor.json';
 import { QuantenSFehler } from '../quantenS';
-import { zahlGenug, zahlRunde, type LaufendeZahlung } from '../quantenSZahlAblauf';
+import { zahlRunde, type LaufendeZahlung } from '../quantenSZahlAblauf';
 
 const API = 'https://knoten.test/api';
 const F = vektor.faelle[0];
@@ -25,6 +25,10 @@ interface Dienst {
   /** ueberschreibt Felder der Antwort */
   anders?: Record<string, unknown>;
   roh?: string;
+  /** antwortet auf Fragen, die Offenlegung kommt aber nicht an */
+  nimmtNicht?: boolean;
+  /** haengt nur an die Antwort auf die Offenlegung etwas an */
+  zugabe?: string;
 }
 /** Netz aus dem eigenen Knoten (note) und vier Diensten; merkt sich, was hinausging. */
 function netz(note: { status?: number; json?: unknown }, dienste: Dienst[]) {
@@ -42,16 +46,18 @@ function netz(note: { status?: number; json?: unknown }, dienste: Dienst[]) {
     if (init?.method === 'POST') {
       gesendet.push({ an: i + 1, koerper: JSON.parse(init.body as string) });
       if (!d.endgueltig) return text(409, '{"error":"die Vorlage ist noch nicht endgueltig"}');
+      if (d.nimmtNicht) throw new TypeError('Network request failed');
       d.offengelegt = true;
     } else {
       expect(url).toBe(`${VAL[i].api}/quanten-w/validator/zahlung?k=${F.K}`);
       gefragt.push(VAL[i].api);
     }
-    return text(200, JSON.stringify({ k: F.K, validator: VAL[i].adresse, vorlage: d.vorlage ?? F.bindung, endgueltig: d.endgueltig ?? false, offengelegt: d.offengelegt ?? false, durchgefallen: d.durchgefallen ?? false, ...d.anders }));
+    return text(200, JSON.stringify({ k: F.K, validator: VAL[i].adresse, vorlage: d.vorlage ?? F.bindung, endgueltig: d.endgueltig ?? false, offengelegt: d.offengelegt ?? false, durchgefallen: d.durchgefallen ?? false, ...d.anders, ...(init?.method === 'POST' && d.zugabe ? { zugabe: d.zugabe } : {}) }));
   }) as unknown as typeof fetch;
   return { u: { fetchFn, apiBasis: API }, gesendet, gefragt };
 }
-const lebt = (vorlage: unknown = { bindung: F.bindung }) => ({ json: { k: F.K, probe_art: 3, ...(vorlage === null ? {} : { vorlage }) } });
+const TOKEN = { k: F.K, probe_art: 3, n: F.y.length, t: 3, v: 4 };
+const lebt = (vorlage: unknown = { bindung: F.bindung }, anders: Record<string, unknown> = {}) => ({ json: { ...TOKEN, ...anders, ...(vorlage === null ? {} : { vorlage }) } });
 const tot = (urteil?: unknown) => ({ json: { k: F.K, tot: true, ...(urteil === undefined ? {} : { urteil }) } });
 const reif = (): Dienst => ({ endgueltig: true });
 const vier = (f: (i: number) => Dienst): Dienst[] => [0, 1, 2, 3].map(f);
@@ -65,9 +71,14 @@ const artVon = async (p: Promise<unknown>): Promise<string | undefined> => {
   return 'kein Fehler';
 };
 
-test('genug: v - t + 1, hoechstens t', () => {
-  expect([zahlGenug(1, 1), zahlGenug(2, 3), zahlGenug(3, 4), zahlGenug(3, 5), zahlGenug(2, 5), zahlGenug(4, 4)]).toEqual([1, 2, 2, 3, 2, 1]);
-  for (const [t, v] of [[0, 1], [2, 1], [1, 65], [1.5, 3], [1, 2.5]]) expect(() => zahlGenug(t, v)).toThrow(QuantenSFehler);
+test('Schwelle und Zahl der Validatoren', async () => {
+  for (const t of [0, 5, 1.5, NaN]) {
+    const n = netz(lebt(), vier(reif));
+    expect(await artVon(zahlRunde(n.u, { ...Z, t }))).toBe('geraet');
+    expect(n.gefragt).toEqual([]);
+  }
+  const viele = Array.from({ length: 65 }, (_, i) => ({ adresse: '0x' + String(i + 100).padStart(40, '0'), api: `https://w${i}.test` }));
+  expect(await artVon(zahlRunde(netz(lebt(), vier(reif)).u, { ...Z, t: 40, validatoren: viele }))).toBe('geraet');
 });
 
 describe('Die Kette hat das letzte Wort', () => {
@@ -89,24 +100,43 @@ describe('Die Kette hat das letzte Wort', () => {
     expect(n.gesendet).toEqual([]);
   });
   test('unlesbare Antwort des Knotens', async () => {
-    for (const j of [null, 'x', { k: FREMD, probe_art: 3 }, { k: F.K, probe_art: 3, vorlage: null }, { k: F.K, probe_art: 3, vorlage: {} }, { k: F.K, probe_art: 3, vorlage: { bindung: 7 } }]) {
+    for (const j of [null, 'x', { k: FREMD, probe_art: 3 }, { ...TOKEN, vorlage: null }, { ...TOKEN, vorlage: {} }, { ...TOKEN, vorlage: { bindung: 7 } }, { ...TOKEN, zugabe: 'z'.repeat(65536) }]) {
       expect(await artVon(zahlRunde(netz({ json: j }, vier(reif)).u, Z))).toBe('antwort');
     }
-    expect(await artVon(zahlRunde(netz({ json: { k: F.K, probe_art: 2, vorlage: { bindung: F.bindung } } }, vier(reif)).u, Z))).toBe('pruefung');
+    expect(await artVon(zahlRunde(netz(lebt(undefined, { probe_art: 2 }), vier(reif)).u, Z))).toBe('pruefung');
     expect(await artVon(zahlRunde(netz({ status: 503 }, vier(reif)).u, Z))).toBe('netz');
   });
 });
 
+test('der Token auf der Kette hat andere Stellen, Schwelle oder Validatoren: nichts geht hinaus', async () => {
+  for (const x of [{ n: F.y.length + 1 }, { t: 2 }, { v: 5 }, { n: undefined }]) {
+    const n = netz(lebt(undefined, x), vier(reif));
+    expect(await artVon(zahlRunde(n.u, Z))).toBe('pruefung');
+    expect([n.gefragt, n.gesendet]).toEqual([[], []]);
+  }
+});
+
 describe('Offenlegen', () => {
-  test('erst, wenn genug die eigene Vorlage endgueltig nennen, dann an alle', async () => {
+  // t - 1 Luegner melden die Vorlage zu frueh endgueltig, durchgefallen oder offengelegt.
+  test.each([[1, 1], [2, 3], [3, 3], [3, 4], [4, 4]])('t = %d von v = %d: t - 1 Luegner bewirken nichts, t Meldungen schon', async (t, v) => {
+    const z = { ...Z, t, validatoren: VAL.slice(0, v) };
+    const kette = lebt(undefined, { t, v });
+    const luegner = netz(kette, vier((i) => (i < t - 1 ? { endgueltig: true, offengelegt: true, durchgefallen: true } : {})));
+    expect(await zahlRunde(luegner.u, z)).toBe('wartet');
+    expect(luegner.gesendet).toEqual([]);
+    expect(await zahlRunde(netz(kette, vier((i) => ({ endgueltig: i < t }))).u, z)).toBe('offengelegt');
+    expect(await zahlRunde(netz(kette, vier((i) => ({ endgueltig: true, durchgefallen: i < t - 1 }))).u, z)).toBe('offengelegt');
+    expect(await zahlRunde(netz(kette, vier((i) => ({ endgueltig: true, durchgefallen: i < t }))).u, z)).toBe('durchgefallen');
+  });
+  test('erst, wenn t die eigene Vorlage endgueltig nennen, dann an alle', async () => {
     const nur = (k: number) => vier((i) => ({ endgueltig: i < k }));
-    const einer = netz(lebt(), nur(1));
-    expect(await zahlRunde(einer.u, Z)).toBe('wartet');
-    expect(einer.gesendet).toEqual([]); // ein einzelner Luegner bekommt y und x nicht
     const zwei = netz(lebt(), nur(2));
-    expect(await zahlRunde(zwei.u, Z)).toBe('offengelegt');
-    expect(zwei.gesendet.map((g) => g.an).sort()).toEqual([1, 2, 3, 4]);
-    for (const g of zwei.gesendet) expect(g.koerper).toEqual({ k: F.K, y: F.y, x: F.x, salz: F.salz });
+    expect(await zahlRunde(zwei.u, Z)).toBe('wartet');
+    expect(zwei.gesendet).toEqual([]); // zwei Luegner bekommen y und x nicht
+    const drei = netz(lebt(), nur(3));
+    expect(await zahlRunde(drei.u, Z)).toBe('offengelegt');
+    expect(drei.gesendet.map((g) => g.an).sort()).toEqual([1, 2, 3, 4]);
+    for (const g of drei.gesendet) expect(g.koerper).toEqual({ k: F.K, y: F.y, x: F.x, salz: F.salz });
   });
   test('Luegner, Ausfaelle und unbrauchbare Antworten zaehlen nicht mit', async () => {
     const schlecht: Dienst[] = [
@@ -114,15 +144,15 @@ describe('Offenlegen', () => {
       { endgueltig: true, anders: { endgueltig: 1 } }, { roh: '<html>' }, { roh: 'null' }, { endgueltig: true, anders: { zugabe: 'y'.repeat(5000) } },
     ];
     for (const s of schlecht) {
-      const n = netz(lebt(), [reif(), { ...s }, { weg: true }, { weg: true }]);
+      const n = netz(lebt(), [reif(), reif(), { ...s }, { weg: true }]);
       expect(await zahlRunde(n.u, Z)).toBe('wartet');
       expect(n.gesendet).toEqual([]);
     }
   });
-  test('zwei Ausfaelle: weiter mit den uebrigen', async () => {
-    const n = netz(lebt(), [reif(), { weg: true }, reif(), { weg: true }]);
+  test('ein Ausfall: weiter mit den uebrigen', async () => {
+    const n = netz(lebt(), [reif(), { weg: true }, reif(), reif()]);
     expect(await zahlRunde(n.u, Z)).toBe('offengelegt');
-    expect(n.gesendet.map((g) => g.an).sort()).toEqual([1, 3]);
+    expect(n.gesendet.map((g) => g.an).sort()).toEqual([1, 3, 4]);
   });
   test('wer sie schon hat, bekommt sie nicht noch einmal; nach einem Neustart schon', async () => {
     const n = netz(lebt(), vier((i) => ({ endgueltig: true, offengelegt: i !== 2 })));
@@ -131,29 +161,55 @@ describe('Offenlegen', () => {
     expect(await zahlRunde(n.u, Z)).toBe('offengelegt');
     expect(n.gesendet).toHaveLength(1);
   });
-  test('niemand nimmt sie an', async () => {
-    // Zwei nennen sie endgueltig, danach faellt das Netz aus.
-    const n = netz(lebt(), vier((i) => ({ endgueltig: i < 2 })));
-    const f = n.u.fetchFn;
-    const ohnePost = (async (url: string, init?: RequestInit) => {
-      if (init?.method === 'POST') throw new TypeError('Network request failed');
-      return f(url, init);
-    }) as unknown as typeof fetch;
-    expect(await zahlRunde({ ...n.u, fetchFn: ohnePost }, Z)).toBe('wartet');
+  test('offengelegt heisst es erst, wenn t sie haben; bis dahin schickt der naechste Durchgang wieder', async () => {
+    const d = vier((i) => ({ endgueltig: true, offengelegt: i === 0, nimmtNicht: i > 1 })); // der erste luegt vielleicht
+    const n = netz(lebt(), d);
+    expect(await zahlRunde(n.u, Z)).toBe('wartet');
+    expect(n.gesendet.map((g) => g.an).sort()).toEqual([2, 3, 4]);
+    d[2].nimmtNicht = false;
+    expect(await zahlRunde(n.u, Z)).toBe('offengelegt');
+    expect(n.gesendet.map((g) => g.an).slice(3).sort()).toEqual([3, 4]);
   });
-  test('durchgefallen erst, wenn genug es melden', async () => {
-    const mit = (k: number) => vier((i) => ({ endgueltig: true, offengelegt: true, durchgefallen: i < k }));
-    expect(await zahlRunde(netz(lebt(), mit(1)).u, Z)).toBe('offengelegt');
-    expect(await zahlRunde(netz(lebt(), mit(2)).u, Z)).toBe('durchgefallen');
+  test('eine zu grosse Antwort auf die Offenlegung zaehlt nicht', async () => {
+    const mit = (k: number) => netz(lebt(), vier((i) => ({ endgueltig: true, zugabe: i < 2 ? 'z'.repeat(k) : undefined })));
+    expect(await zahlRunde(mit(5000).u, Z)).toBe('wartet');
+    expect(await zahlRunde(mit(100).u, Z)).toBe('offengelegt');
+  });
+  test('vorOffenlegen laeuft vor dem ersten Hinausgeben und haelt es auf, wenn es wirft', async () => {
+    const n = netz(lebt(), vier(reif));
+    await expect(zahlRunde(n.u, Z, async () => { throw new RangeError('nicht gesichert'); })).rejects.toThrow(RangeError);
+    expect(n.gesendet).toEqual([]);
+    let vorher = -1;
+    expect(await zahlRunde(n.u, Z, async () => { await Promise.resolve(); vorher = n.gesendet.length; })).toBe('offengelegt');
+    expect([vorher, n.gesendet.length]).toEqual([0, 4]);
+    // Auch wenn es nur noch einem fehlt.
+    const einer = netz(lebt(), vier((i) => ({ endgueltig: true, offengelegt: i > 0 })));
+    await expect(zahlRunde(einer.u, Z, async () => { throw new RangeError('nicht gesichert'); })).rejects.toThrow(RangeError);
+    expect(einer.gesendet).toEqual([]);
+  });
+  test('vorOffenlegen laeuft nur, wenn etwas hinausgehen soll', async () => {
+    const nie = async (): Promise<void> => { throw new RangeError('nicht noetig'); };
+    expect(await zahlRunde(netz(lebt(), vier((i) => ({ endgueltig: i < 2 }))).u, Z, nie)).toBe('wartet');
+    expect(await zahlRunde(netz(lebt(), vier(() => ({ endgueltig: true, offengelegt: true }))).u, Z, nie)).toBe('offengelegt');
   });
   test('ein Validator doppelt in der eigenen Liste zaehlt nicht zweimal', async () => {
     const n = netz(lebt(), vier(reif));
-    expect(await artVon(zahlRunde(n.u, { ...Z, validatoren: [VAL[0], VAL[0], VAL[1], VAL[2]] }))).toBe('geraet');
+    expect(await artVon(zahlRunde(n.u, { ...Z, validatoren: [VAL[0], { ...VAL[1], adresse: VAL[0].adresse }, VAL[2], VAL[3]] }))).toBe('geraet');
+    // Zwei Adressen, eine Schnittstelle: Sie koennte fuer beide antworten.
+    expect(await artVon(zahlRunde(n.u, { ...Z, validatoren: [VAL[0], { ...VAL[1], api: VAL[0].api + '/' }, VAL[2], VAL[3]] }))).toBe('geraet');
     expect(n.gefragt).toEqual([]);
+  });
+  test('ein Dienst ohne https: keine einzige Anfrage', async () => {
+    const n = netz(lebt(), vier(reif));
+    let anfragen = 0;
+    const fetchFn = ((...a: Parameters<typeof fetch>) => { anfragen++; return n.u.fetchFn(...a); }) as typeof fetch;
+    expect(await artVon(zahlRunde({ ...n.u, fetchFn }, { ...Z, validatoren: [...VAL.slice(0, 3), { ...VAL[3], api: 'http://v4.test/api' }] }))).toBe('eingabe');
+    expect(anfragen).toBe(0);
   });
   test('ein Fehler im Programm geht nicht unter', async () => {
     const n = netz(lebt(), vier(reif));
-    const boese = { fetchFn: n.u.fetchFn, apiBasis: API };
-    await expect(zahlRunde(boese, { ...Z, validatoren: [{ adresse: VAL[0].adresse, get api(): string { throw new RangeError('Programm'); } }, ...VAL.slice(1)] })).rejects.toThrow(RangeError);
+    let gelesen = 0;
+    const boese = { api: VAL[0].api, get adresse(): string { if (++gelesen > 1) throw new RangeError('Programm'); return VAL[0].adresse; } };
+    await expect(zahlRunde(n.u, { ...Z, validatoren: [boese, ...VAL.slice(1)] })).rejects.toThrow(RangeError);
   });
 });

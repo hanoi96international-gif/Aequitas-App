@@ -7,16 +7,23 @@
 // Durchgang und sagt, wie es steht; der Aufrufer wiederholt ihn mit Pausen, bis
 // die Kette geurteilt hat, und merkt sich y, x und Salz so lange im Geraet.
 //
-// WANN y UND x HERAUSGEHEN: erst, wenn die Vorlage auf der Kette die eigene ist und
-// genug Validatoren sie endgueltig nennen. Vorher koennte sie noch aus der Kette
-// fallen, und wer dann y, x und den Schluessel hat, unterschreibt eine neue. Danach
-// legt die Bindung alles fest, und sie duerfen an alle.
+// WANN y UND x HERAUSGEHEN: erst, wenn die Vorlage auf der Kette die eigene ist und t
+// Validatoren (die Schwelle des Tokens) sie endgueltig nennen. Vorher koennte sie noch
+// aus der Kette fallen, und wer dann y, x und den Schluessel hat, unterschreibt eine
+// neue. Danach legt die Bindung alles fest, und sie duerfen an alle.
 //
-// WEM DIE APP GLAUBT: ob bezahlt ist, nur der Kette. Was die Dienste melden,
-// entscheidet nur, wann offengelegt wird und was die Seite als Zwischenstand zeigt.
+// WEM DIE APP GLAUBT: ob bezahlt ist, nur der Kette, so wie sie der eigene Knoten zeigt.
+// Was die Dienste melden, entscheidet nur, wann offengelegt wird und was die Seite als
+// Zwischenstand zeigt, und zaehlt erst, wenn t es melden: Bis zu t - 1 luegende
+// Validatoren bewirken nichts. Ab t kennen sie zusammen ohnehin die Werte des Tokens;
+// bei einem einzigen Validator ist das er allein.
+//
+// GRENZEN: eine Anfrage an den Knoten und hoechstens zwei je Validator, jede mit Frist.
+// Die Groesse einer Antwort prueft die App erst, wenn sie geladen ist (fetch gibt sie
+// hier nur ganz heraus): Bis zur Frist kann ein boeser Validator Speicher fuellen.
 import { QuantenSFehler, V_MAX } from './quantenS';
 import { objektAus, senden } from './quantenSDienstAusgabe';
-import { holeJson, type Umgebung } from './quantenSInhaberin';
+import { apiPruefen, holeJson, type Umgebung } from './quantenSInhaberin';
 import { offenlegungKoerper, vorlageBinden, zahlungStandLesen, type Offenlegung, type ZahlungStand, type ZahlVorlage } from './quantenSVorlage';
 
 const NOTE_MAX = 65536;
@@ -39,34 +46,29 @@ export interface LaufendeZahlung {
 
 /**
  * Wie es um die Zahlung steht.
- * Von der Kette, endgueltig nach dem Urteil: `bezahlt`, `zurueck` (zu spaet, der ganze
- * Wert ist zurueck), `abgelaufen` (Ende der Laufzeit, Wert zurueck).
+ * Von der Kette, das Urteil zu K: `bezahlt`, `zurueck` (zu spaet, der ganze Wert ist
+ * zurueck), `abgelaufen` (Ende der Laufzeit, Wert zurueck). So sieht es der eigene Knoten
+ * in seinem neuesten Block. Der kann noch zurueckfallen, dann ist die Lage wieder offen:
+ * y, x und Salz behaelt der Aufrufer, bis das Urteil einige Zeit steht. Welche Vorlage
+ * bezahlt wurde, sagt der Knoten nach dem Urteil nicht mehr.
  * Von der Kette, sonst: `unbekannt` (K steht nicht dort: noch nicht oder schon
  * vergessen), `ohne_vorlage` (die Vorlage fehlt noch), `fremd` (eine andere Vorlage:
  * Jemand hat den Schluessel).
- * Von den Diensten: `wartet` (noch nicht endgueltig, oder zu wenige antworten),
- * `offengelegt` (mindestens einer hat die Messung), `durchgefallen` (genug melden,
- * dass die Messung nicht besteht; der Wert kommt am Ende der Laufzeit zurueck).
+ * Von den Diensten: `wartet` (zu wenige nennen die Vorlage endgueltig oder haben die
+ * Messung), `offengelegt` (t haben die Messung, mindestens ein ehrlicher also auch),
+ * `durchgefallen` (t melden, dass die Messung nicht besteht; der Wert kommt am Ende der
+ * Laufzeit zurueck).
  */
 export type ZahlLage = 'bezahlt' | 'zurueck' | 'abgelaufen' | 'unbekannt' | 'ohne_vorlage' | 'fremd' | 'wartet' | 'offengelegt' | 'durchgefallen';
 
 const URTEILE: Record<string, ZahlLage> = { eingeloest: 'bezahlt', zurueck: 'zurueck', abgelaufen: 'abgelaufen' };
 
-/**
- * So viele Validatoren muessen dasselbe melden: v - t + 1, hoechstens t. Weniger
- * koennten es auch dann melden, wenn alle ehrlichen etwas anderes sagen; mehr als t
- * braucht es nicht, damit es weitergeht, solange die Schwelle antwortet.
- */
-export function zahlGenug(t: number, v: number): number {
-  if (!Number.isInteger(t) || !Number.isInteger(v) || t < 1 || t > v || v > V_MAX) throw new QuantenSFehler('Zahlung: Schwelle oder Validatoren', 'geraet');
-  return Math.min(t, v - t + 1);
-}
-
-/** Was die Kette zu K sagt: ein Urteil, oder die Bindung der Vorlage ('' = keine). */
-async function aufKette(u: Pick<Umgebung, 'fetchFn' | 'apiBasis'>, K: string): Promise<{ lage: ZahlLage } | { bindung: string }> {
+/** Was die Kette zum Token sagt: ein Urteil, oder die Bindung der Vorlage ('' = keine). */
+async function aufKette(u: Pick<Umgebung, 'fetchFn' | 'apiBasis'>, z: LaufendeZahlung): Promise<{ lage: ZahlLage } | { bindung: string }> {
+  const K = z.v.k;
   const { status, json } = await holeJson(u, `${u.apiBasis}/quanten-w/note?k=${K}`, NOTE_MAX);
   if (status === 404) return { lage: 'unbekannt' };
-  const n = json as { k?: unknown; tot?: unknown; urteil?: unknown; probe_art?: unknown; vorlage?: { bindung?: unknown } | null } | null;
+  const n = json as { k?: unknown; tot?: unknown; urteil?: unknown; probe_art?: unknown; n?: unknown; t?: unknown; v?: unknown; vorlage?: { bindung?: unknown } | null } | null;
   if (!n || typeof n !== 'object' || n.k !== K) throw new QuantenSFehler('Token auf der Kette nicht lesbar', 'antwort');
   if (n.tot === true) {
     const lage = typeof n.urteil === 'string' && Object.prototype.hasOwnProperty.call(URTEILE, n.urteil) ? URTEILE[n.urteil] : undefined;
@@ -74,6 +76,7 @@ async function aufKette(u: Pick<Umgebung, 'fetchFn' | 'apiBasis'>, K: string): P
     return { lage };
   }
   if (n.probe_art !== 3) throw new QuantenSFehler('Token auf der Kette ist keiner fuer Zahlungen', 'pruefung');
+  if (n.n !== z.o.y.length || n.t !== z.t || n.v !== z.validatoren.length) throw new QuantenSFehler('Token auf der Kette hat andere Stellen, Schwelle oder Validatoren', 'pruefung');
   if (n.vorlage === undefined) return { bindung: '' };
   if (typeof n.vorlage?.bindung !== 'string') throw new QuantenSFehler('Vorlage auf der Kette nicht lesbar', 'antwort');
   return { bindung: n.vorlage.bindung };
@@ -81,14 +84,18 @@ async function aufKette(u: Pick<Umgebung, 'fetchFn' | 'apiBasis'>, K: string): P
 
 /**
  * Ein Durchgang: nachsehen, offenlegen, wo es noch fehlt, und sagen, wie es steht.
- * vorOffenlegen laeuft, bevor y und x zum ersten Mal hinausgehen; wirft es, bleiben sie hier.
+ * vorOffenlegen laeuft in jedem Durchgang, in dem y und x an jemanden hinausgehen sollen,
+ * und zwar davor; wirft es, bleiben sie in diesem Durchgang hier.
  */
 export async function zahlRunde(u: Pick<Umgebung, 'fetchFn' | 'apiBasis'>, z: LaufendeZahlung, vorOffenlegen?: () => Promise<void>): Promise<ZahlLage> {
-  const genug = zahlGenug(z.t, z.validatoren.length);
-  if (new Set(z.validatoren.map((x) => x.adresse)).size !== z.validatoren.length) throw new QuantenSFehler('Zahlung: ein Validator doppelt', 'geraet');
+  const v = z.validatoren.length;
+  if (!Number.isInteger(z.t) || z.t < 1 || z.t > v || v > V_MAX) throw new QuantenSFehler('Zahlung: Schwelle oder Validatoren', 'geraet');
+  // Ihre Antworten sind nicht unterschrieben: nur https, und jede Schnittstelle zaehlt nur einmal.
+  const apis = z.validatoren.map((x) => apiPruefen(x.api));
+  if (new Set(z.validatoren.map((x) => x.adresse)).size !== v || new Set(apis).size !== v) throw new QuantenSFehler('Zahlung: ein Validator doppelt', 'geraet');
   const K = z.v.k;
   const eigene = vorlageBinden(z.v, z.o);
-  const kette = await aufKette(u, K);
+  const kette = await aufKette(u, z);
   if ('lage' in kette) return kette.lage;
   if (kette.bindung === '') return 'ohne_vorlage';
   if (kette.bindung !== eigene) return 'fremd';
@@ -103,16 +110,16 @@ export async function zahlRunde(u: Pick<Umgebung, 'fetchFn' | 'apiBasis'>, z: La
       throw e;
     }
   };
-  const url = (x: ZahlValidator): string => `${x.api}/quanten-w/validator/zahlung`;
-  const vorher = await Promise.all(z.validatoren.map((x) => stand(x, async () => (await holeJson(u, `${url(x)}?k=${K}`, STAND_MAX)).json)));
-  if (vorher.filter((s) => s !== null).length < genug) return 'wartet';
+  const url = (i: number): string => `${apis[i]}/quanten-w/validator/zahlung`;
+  const vorher = await Promise.all(z.validatoren.map((x, i) => stand(x, async () => (await holeJson(u, `${url(i)}?k=${K}`, STAND_MAX)).json)));
+  if (vorher.filter((s) => s !== null).length < z.t) return 'wartet';
 
   const koerper: unknown = JSON.parse(offenlegungKoerper(z.v, z.o, kette.bindung));
-  await vorOffenlegen?.();
+  if (vorher.some((s) => !s?.offengelegt)) await vorOffenlegen?.();
   const nachher = await Promise.all(z.validatoren.map((x, i) => {
     if (vorher[i]?.offengelegt) return vorher[i];
-    return stand(x, async () => objektAus(await senden(u, url(x), koerper, STAND_MAX, 'Offenlegung'), 'Offenlegung'));
+    return stand(x, async () => objektAus(await senden(u, url(i), koerper, STAND_MAX, 'Offenlegung'), 'Offenlegung'));
   }));
-  if (nachher.filter((s) => s?.durchgefallen).length >= genug) return 'durchgefallen';
-  return nachher.some((s) => s?.offengelegt) ? 'offengelegt' : 'wartet';
+  if (nachher.filter((s) => s?.durchgefallen).length >= z.t) return 'durchgefallen';
+  return nachher.filter((s) => s?.offengelegt).length >= z.t ? 'offengelegt' : 'wartet';
 }

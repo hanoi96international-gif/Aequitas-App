@@ -33,8 +33,21 @@ const WERT_GRENZE = 1n << 126n;
 
 const HEX64 = /^[0-9a-f]{64}$/;
 const ADRESSE = /^0x[0-9a-f]{40}$/;
-// Adressen 0x00..00 bis 0x00..ff gehoeren dem System; die Kette zahlt an keine davon.
-const SYSTEM = /^0x0{38}/;
+// istSystemAdresse: An diese Adressen zahlt die Kette nicht. 0x00..00 bis 0x00..ff, die
+// Toepfe des Protokolls und der V7-Vertrag. Fehlt hier eine neue, lehnt erst die Kette
+// die Vorlage ab; Geld geht dabei keines verloren.
+const SYSTEM_VORN = /^0x0{38}/;
+const SYSTEM: ReadonlySet<string> = new Set([
+  '0x78c1c143e395b181f13bcb6868ff53aa86c3d2ba',
+  '0xc181c3a4d09444b99089ae0f56c1e7f4c20d01eb',
+  '0x4a9b8f99f0d8cff0e510fef502100571203b054a',
+  '0x2273894fb781978d54e767f9fba2dcb33d93eb15',
+  '0x339d4a87e569d95be1848f31a630fc514bae2205',
+  '0x5b83eeed08570c5d3552d649481a60aa6fb60097',
+  '0x2582a1eaec4a5c7ada70dcd9bc99032b599febf7',
+  '0x052123b62991002ab41a1be8957267e74f29dd8a',
+  '0x20d271028f32577fcd07b4583a8e0e4ebbdb4f78',
+]);
 const BITS = /^[01]+$/;
 
 function fehler(text: string, art: QuantenSArt): never {
@@ -73,7 +86,7 @@ export interface Offenlegung {
 export function vorlagePruefen(v: ZahlVorlage): void {
   if (!HEX64.test(v.k) || !v.k.startsWith(ZAHLUNG_K_VORN)) fehler('Vorlage: K ist kein Token fuer Zahlungen', 'pruefung');
   for (const a of [v.an, v.wechsel]) {
-    if (typeof a !== 'string' || !ADRESSE.test(a) || SYSTEM.test(a)) fehler('Vorlage: Adresse', 'eingabe');
+    if (typeof a !== 'string' || !ADRESSE.test(a) || SYSTEM_VORN.test(a) || SYSTEM.has(a)) fehler('Vorlage: Adresse', 'eingabe');
   }
   if (!Number.isSafeInteger(v.betrag) || v.betrag <= 0) fehler('Vorlage: Betrag', 'eingabe');
   if (!Number.isSafeInteger(v.beginn) || v.beginn <= 0) fehler('Vorlage: Beginn', 'eingabe');
@@ -103,10 +116,13 @@ export function vorlageNachricht(v: ZahlVorlage, bindung: string): string {
 /**
  * Die Angaben fuer quanten_w_s_vorlegen (zeit der Transaktion = v.beginn). Der
  * Schluessel muss der der Inhaberin sein; das sieht die App hier, nicht erst an
- * der Ablehnung der Kette. y, x und Salz kommen nicht darin vor.
+ * der Ablehnung der Kette. `n` ist die Zahl der Stellen des Tokens: Mit y und x anderer
+ * Laenge oeffnete die Bindung nie, und der Wert laege bis zum Ende der Laufzeit fest.
+ * y, x und Salz kommen nicht darin vor.
  */
-export function vorlegenAngaben(schluessel: string, inhaberin: string, v: ZahlVorlage, o: Offenlegung): { k: string; an: string; betrag: number; wechsel: string; bindung: string; wallet_sig: string } {
+export function vorlegenAngaben(schluessel: string, inhaberin: string, n: number, v: ZahlVorlage, o: Offenlegung): { k: string; an: string; betrag: number; wechsel: string; bindung: string; wallet_sig: string } {
   const bindung = vorlageBinden(v, o);
+  if (o.y.length !== n) fehler('Vorlage: y und x passen nicht zu den Stellen des Tokens', 'geraet');
   const nachricht = vorlageNachricht(v, bindung);
   const sig = unterschreiben(schluessel, nachricht);
   if (!unterschriftVon(nachricht, sig, inhaberin)) fehler('Vorlage: der Schluessel gehoert nicht zur Inhaberin', 'geraet');
