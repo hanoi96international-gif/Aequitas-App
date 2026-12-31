@@ -119,6 +119,7 @@ it('Missbrauch: jede Seite, die eine Phrase oder einen Code zeigt oder annimmt, 
     'app/tresor.tsx 2 1',
     'app/umzug.tsx 2 1',
     'app/unternehmen.tsx 2 1',
+    'app/wallet-holen.tsx 2 1',
     'app/wiederherstellungscode.tsx 3 1',
     'components/PhraseSichern.tsx 1 1',
   ]);

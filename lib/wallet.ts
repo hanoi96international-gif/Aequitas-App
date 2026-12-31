@@ -330,8 +330,42 @@ export async function importWallet(secret: string): Promise<WalletInfo> {
   return { address: wallet.address };
 }
 
-/** Meldung von schluesselWiederherstellen, wenn die Eingabe zu einer anderen Wallet gehoert. */
-export const EINGABE_FREMD = 'Eingabe gehoert nicht zur Wallet auf diesem Geraet';
+/** Meldung von schluesselWiederherstellen und verbundeneImportieren, wenn die Eingabe zu einer anderen Wallet gehoert. */
+export const EINGABE_FREMD = 'Eingabe gehoert nicht zu dieser Wallet';
+
+/** So viele Konten einer Phrase sieht verbundeneImportieren durch (m/44'/60'/0'/0/0 bis 9, wie MetaMask zaehlt). */
+export const KONTEN_JE_PHRASE = 10;
+
+/**
+ * Holt die per WalletConnect verbundene Wallet in die App: Gehoert die Eingabe
+ * (Phrase oder privater Schluessel) zu adresse, legt es sie ab wie
+ * importWallet; sonst wirft es EINGABE_FREMD, vor jedem Schreiben. So liegt
+ * danach nie eine andere Wallet in der App als die, die die Person sieht.
+ *
+ * Bei einer Phrase kommen auch ihre weiteren Konten in Frage. konto ist die
+ * Nummer (0 = das erste). Ein weiteres Konto liegt hier wie ein privater
+ * Schluessel: Die Phrase allein fuehrt in dieser App immer zum ersten Konto,
+ * also merkt sich die App zu ihm nichts aus der Phrase.
+ */
+export async function verbundeneImportieren(secret: string, adresse: string): Promise<{ address: string; konto: number }> {
+  const ist = (w: { address: string }) => w.address.toLowerCase() === adresse.toLowerCase();
+  const { wallet, phrase } = ausEingabe(secret);
+  if (ist(wallet)) {
+    await ablegen(wallet);
+    if (phrase !== null) pqSpaeterMerken(phrase, wallet.address);
+    return { address: wallet.address, konto: 0 };
+  }
+  if (phrase !== null) {
+    const konten = ethers.HDNodeWallet.fromPhrase(phrase.toLowerCase(), '', "m/44'/60'/0'/0");
+    for (let konto = 1; konto < KONTEN_JE_PHRASE; konto++) {
+      const w = konten.deriveChild(konto);
+      if (!ist(w)) continue;
+      await ablegen(new ethers.Wallet(w.privateKey));
+      return { address: w.address, konto };
+    }
+  }
+  throw new Error(EINGABE_FREMD);
+}
 
 /**
  * Legt den Schluessel der Wallet auf diesem Geraet neu ab, aus der Phrase

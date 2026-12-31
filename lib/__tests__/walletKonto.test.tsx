@@ -459,6 +459,9 @@ describe('Wallet-Tab ohne klassisches Senden', () => {
     const zu = await tab(false);
     expect(mitId(zu, 'wallet-fremd')).toHaveLength(1);
     expect(texte(zu)).toContain('wallet.wcHinweis');
+    // Der Weg zum Bezahlen steht gleich darunter (app/wallet-holen.tsx).
+    await tippe(zu, 'wallet-holen-oeffnen');
+    expect(router.push).toHaveBeenLastCalledWith('/wallet-holen');
     const r = await tab();
     expect(mockGelesen).not.toHaveBeenCalled();
     expect(mitId(r, 'konto-keiner')).toHaveLength(0);

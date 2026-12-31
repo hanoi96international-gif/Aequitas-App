@@ -12,7 +12,7 @@ let mockGeld: any;
 jest.mock('expo-secure-store', () => ({}));
 jest.mock('expo-crypto', () => ({ getRandomBytes: () => new Uint8Array(0) }));
 jest.mock('../config', () => ({ API_BASE: 'https://knoten.test/api' }));
-jest.mock('expo-router', () => ({ router: { canGoBack: () => true, back: jest.fn(), replace: jest.fn() } }));
+jest.mock('expo-router', () => ({ router: { canGoBack: () => true, back: jest.fn(), replace: jest.fn(), push: jest.fn() } }));
 jest.mock('expo-clipboard', () => ({ setStringAsync: jest.fn(async () => true) }));
 jest.mock('react-native-safe-area-context', () => ({ SafeAreaView: ({ children }: any) => children }));
 jest.mock('react-native-qrcode-svg', () => ({ __esModule: true, default: () => null }));
@@ -22,6 +22,7 @@ jest.mock('@/contexts/QuantengeldContext', () => ({ useQuantengeld: () => mockGe
 
 import QRCode from 'react-native-qrcode-svg';
 import { setStringAsync } from 'expo-clipboard';
+import { router } from 'expo-router';
 import Empfangen from '../../app/empfangen';
 import { HINTERGRUND_LEER } from '../quantenSHintergrund';
 import { QuantenSFehler } from '../quantenS';
@@ -174,6 +175,8 @@ test('Eine fremde Wallet (WalletConnect) und eine ohne Registrierung zeigen kein
   mockWallet = { ...mockWallet, mode: 'walletconnect' };
   await zeigen();
   expect([code(), !!mitId('empfangen-nur-lokal')]).toEqual([undefined, true]);
+  await druecken('empfangen-holen');
+  expect((router.push as jest.Mock).mock.calls).toEqual([['/wallet-holen']]);
   mockWallet = { ...mockWallet, mode: 'local', balance: { is_human: false } };
   await zeigen();
   expect([code(), !!mitId('empfangen-kein-mensch')]).toEqual([undefined, true]);

@@ -56,8 +56,12 @@ interface WalletContextValue {
   networkError: string | null;
   /** Liegt eine Wallet in der App (auch neben einer verbundenen)? */
   walletInApp: boolean;
+  /** Ihre Adresse, auch solange eine andere verbunden ist. */
+  adresseInApp: string | null;
   createLocalWallet: (mnemonic: string) => Promise<{ address: string; mnemonic?: string }>;
   importLocalWallet: (secret: string) => Promise<void>;
+  /** Holt die verbundene Wallet in die App und trennt danach die Verbindung. Gibt die Nummer des Kontos der Phrase zurueck (0 = das erste). */
+  verbundeneHolen: (secret: string) => Promise<number>;
   openWalletConnect: () => Promise<void>;
   disconnectWallet: () => Promise<void>;
   refreshBalance: () => Promise<void>;
@@ -381,6 +385,22 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
     }
   }, [mode, wcTrennen, localAddress, t]);
 
+  // Erst ablegen, dann trennen: Scheitert das Ablegen (fremde Eingabe, abgebrochene
+  // Biometrie), bleibt alles, wie es war. Scheitert danach nur das Trennen, liegt
+  // die Wallet schon in der App und gilt; nach einem Neustart meldet sich die alte
+  // Verbindung noch einmal, und app/wallet-holen.tsx bietet dann nur das Trennen an.
+  const verbundeneHolen = useCallback(async (secret: string) => {
+    const ziel = mode === 'walletconnect' ? wcStateRef.current?.address : undefined;
+    if (!ziel) throw new Error(t('common.failedTryAgain'));
+    const { address: adresse, konto } = await localWallet.verbundeneImportieren(secret, ziel);
+    // Den Tresor gibt es nur zum ersten Konto: Zu einem weiteren fuehrt die Phrase hier nicht.
+    if (konto === 0) await tresorGleichEinrichten(secret, adresse);
+    setLocalAddress(adresse);
+    setMode('local');
+    await withTimeout(wcTrennen(), TRENNEN_FRIST_MS, t('common.failedTryAgain')).catch(() => {});
+    return konto;
+  }, [mode, wcTrennen, t]);
+
   const openWalletConnect = useCallback(async () => {
     // Real-device report: repeated connection attempts fail with
     // MetaMask's own "Connection declined... can be declined if a
@@ -435,8 +455,10 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
     networkStatus,
     networkError,
     walletInApp: localAddress !== null,
+    adresseInApp: localAddress,
     createLocalWallet,
     importLocalWallet,
+    verbundeneHolen,
     openWalletConnect,
     disconnectWallet,
     refreshBalance,

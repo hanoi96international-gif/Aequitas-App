@@ -438,7 +438,10 @@ export default function Wallet() {
         </View>
         {mode === 'walletconnect' ? (
           <View style={[S.card, S.hinweisKarte]} testID="wallet-fremd">
-            <Text style={S.hinweisText}>{t('wallet.wcHinweis')}</Text>
+            <Text style={[S.hinweisText, S.abstandUnten]}>{t('wallet.wcHinweis')}</Text>
+            <TouchableOpacity style={S.fachKnopf} onPress={() => router.push('/wallet-holen')} activeOpacity={0.85} accessibilityRole="button" testID="wallet-holen-oeffnen">
+              <Text style={S.einstiegText}>{t('wallet.holenKnopf')}</Text>
+            </TouchableOpacity>
           </View>
         ) : null}
         {zahlung ? (

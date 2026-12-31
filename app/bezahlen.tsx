@@ -179,6 +179,7 @@ export default function Bezahlen() {
         {!b ? (
           <View style={[S.card, S.hinweis]} testID="bezahlen-nur-lokal">
             <Text style={S.body}>{t('geld.nurLokal')}</Text>
+            {mode === 'walletconnect' ? knopf(t('wallet.holenKnopf'), () => router.push('/wallet-holen'), 'bezahlen-holen') : null}
           </View>
         ) : zahlung === undefined ? null : zahlung !== null ? (
           <ZahlungKarte z={zahlung === 'unlesbar' ? null : zahlung} b={b} tun={tun} laeuft={laeuft} />
