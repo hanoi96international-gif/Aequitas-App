@@ -33,6 +33,7 @@ const NENNT_PHRASE = [
   'wallet.holenText',
   'wallet.holenFremd',
   'wallet.holenKonto',
+  'wallet.holenAndere',
   'node.dienstPQDesc',
   'pq.nichtsNeues',
   'pq.phraseHinweis',

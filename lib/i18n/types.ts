@@ -191,15 +191,15 @@ export interface Translations {
     wcHinweis: string;
     /** Seite app/wallet-holen.tsx: die per WalletConnect verbundene Wallet in die App holen. Titel und Knopf. */
     holenKnopf: string;
-    /** {adresse}: die verbundene Wallet. */
     holenText: string;
-    /** {adresse}: die verbundene Wallet; die Eingabe gehoert nicht zu ihr. */
     holenFremd: string;
     holenFertig: string;
-    /** Die Adresse ist ein weiteres Konto der Phrase (verbundeneImportieren). */
     holenKonto: string;
-    /** {adresse}: Neben der Verbindung liegt schon eine Wallet in der App. */
     holenSchonDa: string;
+    holenAndere: string;
+    holenTrennt: string;
+    holenOffen: string;
+    holenKeine: string;
     /** Knopf im Wallet-Tab, der Adresse, Senden aus dem Tresor und die Seiten fuer Fachleute aufklappt */
     erweitert: string;
     /** Ob es einen Tresor gibt, ist nicht lesbar: keine Adresse, kein Senden. */

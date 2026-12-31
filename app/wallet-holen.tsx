@@ -6,9 +6,10 @@
 // privaten Schluessel genau dieser Wallet ein. Gehoert die Eingabe zu einer
 // anderen Adresse, aendert die App nichts. Liegt neben der Verbindung schon
 // eine Wallet in der App, ersetzt die Seite sie nicht, sondern bietet nur das
-// Trennen an. Die Eingabe leert sie beim Absenden sofort, und gespeichert wird
-// sie nicht.
-import React, { useState } from 'react';
+// Trennen an. Scheitert das Trennen nach dem Holen, sagt sie es und bietet es
+// noch einmal an. Die Eingabe leert sie beim Absenden sofort und wenn sich die
+// verbundene Wallet aendert.
+import React, { useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { router } from 'expo-router';
@@ -18,20 +19,32 @@ import { theme } from '@/constants/aequitas-theme';
 import { EINGABE_FREMD, EINGABE_UNGUELTIG, WALLET_VORHANDEN } from '@/lib/wallet';
 import PhraseVerborgen from '@/components/PhraseVerborgen';
 
+/** So lange wartet ein Schritt, bis der Ladekreis zu sehen ist. */
+const ZEICHNEN_MS = 50;
+
 export default function WalletHolen() {
   const { t } = useLanguage();
-  const { address, mode, adresseInApp, verbundeneHolen, disconnectWallet } = useWallet();
+  const { address, mode, adresseInApp, verbindungSteht, verbundeneHolen, verbindungTrennen } = useWallet();
   const [eingabe, setEingabe] = useState('');
   const [laeuft, setLaeuft] = useState(false);
+  const laeuftRef = useRef(false);
   const [fehler, setFehler] = useState('');
   /** Nummer des Kontos der Phrase, sobald die Wallet in der App liegt. */
   const [konto, setKonto] = useState<number | null>(null);
   const zurueck = () => (router.canGoBack() ? router.back() : router.replace('/(tabs)/wallet'));
 
+  // Was fuer eine Wallet getippt war, steht nie im Feld fuer eine andere.
+  useEffect(() => setEingabe(''), [address, mode]);
+
   async function tun(schritt: () => Promise<void>, adresse: string) {
+    // Sofort gesperrt, nicht erst mit dem naechsten Zeichnen: Ein zweites Tippen tut nichts.
+    if (laeuftRef.current) return;
+    laeuftRef.current = true;
     setLaeuft(true);
     setFehler('');
     try {
+      // Erst zeichnen: Das Rechnen der Phrase haelt die Seite einen Moment an.
+      await new Promise((r) => setTimeout(r, ZEICHNEN_MS));
       await schritt();
     } catch (err: any) {
       // Nie der Text des Fehlers: Er kann auf Android den Namen eines
@@ -47,6 +60,7 @@ export default function WalletHolen() {
               : t('common.failedTryAgain'),
       );
     } finally {
+      laeuftRef.current = false;
       setLaeuft(false);
     }
   }
@@ -55,17 +69,69 @@ export default function WalletHolen() {
     setEingabe('');
     return tun(async () => setKonto(await verbundeneHolen(e)), adresse);
   };
-  const trennen = (adresse: string) =>
+  const trennen = (danach: () => void) =>
     tun(async () => {
-      await disconnectWallet();
-      zurueck();
-    }, adresse);
+      await verbindungTrennen();
+      danach();
+    }, '');
 
   const knopf = (text: string, onPress: () => void, id: string, aus = false) => (
     <TouchableOpacity style={[S.knopf, (laeuft || aus) && S.aus]} disabled={laeuft || aus} onPress={onPress} accessibilityRole="button" testID={id}>
       <Text style={S.knopfText}>{text}</Text>
     </TouchableOpacity>
   );
+
+  function inhalt() {
+    if (konto !== null) {
+      return (
+        <View testID="holen-fertig">
+          <Text style={S.gut}>{t('wallet.holenFertig')}</Text>
+          {konto > 0 ? <Text style={S.text} testID="holen-konto">{t('wallet.holenKonto')}</Text> : null}
+          {verbindungSteht ? (
+            <View testID="holen-offen">
+              <Text style={S.text}>{t('wallet.holenOffen')}</Text>
+              {knopf(t('wallet.disconnect'), () => trennen(() => {}), 'holen-offen-trennen')}
+            </View>
+          ) : null}
+          {knopf(t('wallet.title'), () => router.replace('/(tabs)/wallet'), 'holen-weiter')}
+        </View>
+      );
+    }
+    // Der Schluessel liegt in der App; es fehlen noch der Tresor oder das Trennen.
+    if (laeuft && adresseInApp !== null) return <Text style={S.text} testID="holen-trennt">{t('wallet.holenTrennt')}</Text>;
+    if (mode !== 'walletconnect' || !address) return <Text style={S.text} testID="holen-keine">{t('wallet.holenKeine')}</Text>;
+    if (adresseInApp !== null) {
+      return (
+        <View testID="holen-schon-da">
+          <Text style={S.text}>{t('wallet.holenSchonDa', { adresse: adresseInApp })}</Text>
+          {adresseInApp.toLowerCase() !== address.toLowerCase() ? <Text style={S.text} testID="holen-andere">{t('wallet.holenAndere')}</Text> : null}
+          {knopf(t('wallet.disconnect'), () => trennen(zurueck), 'holen-trennen')}
+        </View>
+      );
+    }
+    return (
+      <View>
+        <Text style={S.text}>{t('wallet.holenText', { adresse: address })}</Text>
+        <PhraseVerborgen />
+        <TextInput
+          style={S.eingabe}
+          value={eingabe}
+          onChangeText={setEingabe}
+          editable={!laeuft}
+          placeholder={t('onboarding.importPlaceholder')}
+          placeholderTextColor={theme.muted}
+          autoCapitalize="none"
+          autoCorrect={false}
+          autoComplete="off"
+          spellCheck={false}
+          importantForAutofill="no"
+          multiline
+          testID="holen-eingabe"
+        />
+        {knopf(t('wallet.holenKnopf'), () => holen(address), 'holen-los', !eingabe.trim())}
+      </View>
+    );
+  }
 
   return (
     <SafeAreaView style={S.flex}>
@@ -74,38 +140,7 @@ export default function WalletHolen() {
           <Text style={S.zurueck}>‹ {t('geld.zurueck')}</Text>
         </TouchableOpacity>
         <Text style={S.titel}>{t('wallet.holenKnopf')}</Text>
-        {konto !== null ? (
-          <View testID="holen-fertig">
-            <Text style={S.gut}>{t('wallet.holenFertig')}</Text>
-            {konto > 0 ? <Text style={S.text} testID="holen-konto">{t('wallet.holenKonto')}</Text> : null}
-            {knopf(t('wallet.title'), () => router.replace('/(tabs)/wallet'), 'holen-weiter')}
-          </View>
-        ) : mode !== 'walletconnect' || !address ? null : adresseInApp !== null && !laeuft ? (
-          <View testID="holen-schon-da">
-            <Text style={S.text}>{t('wallet.holenSchonDa', { adresse: adresseInApp })}</Text>
-            {knopf(t('wallet.disconnect'), () => trennen(address), 'holen-trennen')}
-          </View>
-        ) : (
-          <View>
-            <Text style={S.text}>{t('wallet.holenText', { adresse: address })}</Text>
-            <PhraseVerborgen />
-            <TextInput
-              style={S.eingabe}
-              value={eingabe}
-              onChangeText={setEingabe}
-              placeholder={t('onboarding.importPlaceholder')}
-              placeholderTextColor={theme.muted}
-              autoCapitalize="none"
-              autoCorrect={false}
-              autoComplete="off"
-              spellCheck={false}
-              importantForAutofill="no"
-              multiline
-              testID="holen-eingabe"
-            />
-            {knopf(t('wallet.holenKnopf'), () => holen(address), 'holen-los', !eingabe.trim())}
-          </View>
-        )}
+        {inhalt()}
         {laeuft ? <ActivityIndicator color={theme.accent} style={S.abstand} /> : null}
         {fehler ? <Text style={S.fehler} testID="holen-fehler">{fehler}</Text> : null}
       </ScrollView>
