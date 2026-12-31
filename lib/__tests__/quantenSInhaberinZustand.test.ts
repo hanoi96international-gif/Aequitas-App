@@ -933,6 +933,7 @@ describe('Nr. 140 Teil 1: feste Codes der Lesefehler', () => {
         "lib/geheimAblage.ts|if (klar.length > max) throw new QuantenSFehler('Daten zu gross fuer den Speicher des Geraets', 'geraet');",
         "lib/geheimAblage.ts|throw new QuantenSFehler('keine Ablage auf diesem Geraet', 'geraet');",
         'lib/quantenSZahlAusgabe.ts|throw new QuantenSFehler(text, art);',
+        "lib/geheimAblage.ts|throw new QuantenSFehler('Daten nicht als UTF-8 zu speichern', 'geraet');",
       ].sort(),
     );
     // AbweisungFehler und WalletGesperrt rufen super nur mit einer Meldung, ohne
