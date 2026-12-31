@@ -15,8 +15,7 @@
 //                mehr als FEST liegt, dasselbe sagt: Der neueste Block kann zurueckfallen,
 //                dann reicht das Geraet noch einmal ein.
 //   bereit       Der Token steht genau so auf der Kette und kann bezahlen.
-//   vorgelegt    Er bezahlt gerade. Diesen und den naechsten Stand setzt der Baustein fuers
-//                Bezahlen (quantenSZahlen.ts), der noch folgt.
+//   vorgelegt    Er bezahlt gerade. Diesen und den naechsten Stand setzt quantenSZahlen.ts.
 //   beendet      Die Kette hat geurteilt. y, x und Salz bleiben, bis das Urteil eine Weile
 //                steht: Der neueste Block kann zurueckfallen.
 //
@@ -223,6 +222,7 @@ async function gedeckt(w: AusgabeWege, ausgeber: string, bedarf: number): Promis
   if (!Number.isSafeInteger(da) || da < bedarf) fehler('Guthaben der Wallet reicht nicht', 'kette');
 }
 
+export const offene = (liste: ZahlToken[]): ZahlToken[] => liste.filter((z) => UNTERWEGS.includes(z.stand));
 /** Eingereicht, und der Knoten nennt den Token schon: Sein Betrag steht nicht mehr im Guthaben. */
 export const gebucht = (z: ZahlToken): boolean => z.stand === 'eingereicht' && z.sagt === 'lebt';
 /** Steht der Betrag noch im Guthaben und kann noch abgehen? Kommt die Ausgabe in keinen Block mehr, ist das entschieden, so oder so. */
@@ -234,7 +234,7 @@ export const ausstehend = (z: ZahlToken, jetzt: number): boolean => UNTERWEGS.in
  * kann. Davor belegt er ihn, bis er aufgegeben ist, denn so lange koennen seine Antworten
  * in der Ablage liegen (ANTWORTEN_MAX).
  */
-async function platzFrei(u: Umgebung): Promise<boolean> {
+export async function platzFrei(u: Umgebung): Promise<boolean> {
   const jetzt = jetztSek(u);
   return (await alles(u)).filter((z) => !istToken(z) || (z.stand === 'eingereicht' ? jetzt <= z.zeit! + AUSGABE_NICHT_MEHR : UNTERWEGS.includes(z.stand))).length < OFFEN_MAX;
 }
@@ -511,6 +511,31 @@ export function tokenAufgeben(u: Umgebung, k: string): Promise<void> {
     await antwortenLoeschen(u, z);
     const rest = (await alles(u)).filter((x) => x.k !== k);
     await allesSichern(u, z.zeit === undefined ? rest : [...rest, { stand: 'aufgegeben', k, zeit: z.zeit }]);
+  });
+}
+
+/** So viele beendete Token bleiben als Verlauf im Geraet stehen, die neuesten. */
+export const BEENDETE_MAX = 10;
+
+/**
+ * Den Bestand in Ordnung halten: Ein bereiter Token, dessen Laufzeit vorbei ist und den
+ * die Kette beendet nennt oder schon vergessen hat, wird `beendet` (sein Wert ist
+ * zurueck). Von den beendeten, die nichts Geheimes mehr halten, bleiben die neuesten
+ * BEENDETE_MAX. Fehlt ein Token auf der Kette nur gerade, bleibt er.
+ */
+export function bestandAufraeumen(u: Umgebung): Promise<void> {
+  return bestandNacheinander(async () => {
+    for (const z of await bestandLesen(u)) {
+      if (z.stand !== 'bereit' || !(await vorbei(u, z.laeuftAb!))) continue;
+      const vergessen = await vorbei(u, z.laeuftAb! + AUSGABE_NICHT_MEHR); // vor der Frage nach dem Token, siehe vorbeiVorab
+      const { lage } = await tokenAufKette(u, z);
+      if (lage !== 'beendet' && !(lage === 'fehlt' && vergessen)) continue;
+      const { x: _x, ...rest } = z;
+      await tokenSichern(u, { ...rest, stand: 'beendet', y: '', urteil: 'abgelaufen' });
+    }
+    const liste = await alles(u);
+    const zuviel = liste.filter((z) => z.stand === 'beendet' && !zahlungOffen(z)).slice(0, -BEENDETE_MAX);
+    if (zuviel.length > 0) await allesSichern(u, liste.filter((z) => !zuviel.includes(z)));
   });
 }
 
