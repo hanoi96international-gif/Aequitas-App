@@ -111,6 +111,7 @@ export default function Empfangen() {
         {!wallet ? (
           <View style={[S.card, S.hinweis]} testID="empfangen-nur-lokal">
             <Text style={S.body}>{t('geld.nurLokal')}</Text>
+            {mode === 'walletconnect' ? knopf(t('wallet.holenKnopf'), () => router.push('/wallet-holen'), 'empfangen-holen') : null}
           </View>
         ) : balance?.is_human === false ? (
           // Fehlt der Stand noch (oder stammt er von der vorigen Wallet), zeigt die Seite den Code

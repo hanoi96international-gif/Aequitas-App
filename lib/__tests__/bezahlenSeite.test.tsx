@@ -341,10 +341,15 @@ describe('Freigeben', () => {
     expect((router.push as jest.Mock).mock.calls).toEqual([['/quanten-token']]);
   });
 
-  test('Eine Wallet aus einer anderen App kann hier nicht bezahlen', async () => {
+  test('Eine Wallet aus einer anderen App kann hier nicht bezahlen; der Knopf fuehrt dazu, sie in die App zu holen', async () => {
     mockWallet = { ...mockWallet, mode: 'walletconnect' };
     await zeigen();
     expect([!!mitId('bezahlen-nur-lokal'), !!mitId('bezahlen-code')]).toEqual([true, false]);
+    await druecken('bezahlen-holen');
+    expect((router.push as jest.Mock).mock.calls).toEqual([['/wallet-holen']]);
+    mockWallet = { ...mockWallet, mode: 'none', address: null };
+    await zeigen();
+    expect([!!mitId('bezahlen-nur-lokal'), !!mitId('bezahlen-holen')]).toEqual([true, false]);
   });
 });
 

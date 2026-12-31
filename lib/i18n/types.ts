@@ -189,6 +189,18 @@ export interface Translations {
     /** {betrag}: Guthaben der alten Adresse. */
     altInTresor: string;
     wcHinweis: string;
+    /** Seite app/wallet-holen.tsx: die per WalletConnect verbundene Wallet in die App holen. Titel und Knopf. */
+    holenKnopf: string;
+    holenText: string;
+    holenFremd: string;
+    holenFertig: string;
+    holenKonto: string;
+    holenSchonDa: string;
+    holenAndere: string;
+    holenMoment: string;
+    holenTrennt: string;
+    holenOffen: string;
+    holenKeine: string;
     /** Knopf im Wallet-Tab, der Adresse, Senden aus dem Tresor und die Seiten fuer Fachleute aufklappt */
     erweitert: string;
     /** Ob es einen Tresor gibt, ist nicht lesbar: keine Adresse, kein Senden. */

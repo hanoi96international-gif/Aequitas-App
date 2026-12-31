@@ -78,12 +78,14 @@ afterEach(() => new Promise<void>((fertig) => setTimeout(fertig, 0)));
 import * as LocalAuthentication from 'expo-local-authentication';
 import * as SecureStore from 'expo-secure-store';
 import { ethers } from 'ethers';
+import { pqHashMerken } from '../pq';
 import {
   deleteWallet,
   EINGABE_FREMD,
   EINGABE_UNGUELTIG,
   entsperrterSchluessel,
   KEINE_WALLET,
+  KONTEN_JE_PHRASE,
   lockWallet,
   persistMnemonic,
   SCHLUESSEL_FREMD,
@@ -479,6 +481,21 @@ describe('Nach einer Aenderung der Biometrie: SCHLUESSEL_WEG und Wiederherstelle
     await ungueltig();
     await schluesselWiederherstellen(W.privateKey.slice(2));
     expect(mockMit.get(BIO)).toBe(W.privateKey);
+  });
+
+  it('ein weiteres Konto der Phrase (app/wallet-holen.tsx legt es ab): mit der Phrase wiederhergestellt; jenseits der Grenze nicht', async () => {
+    const konto = (i: number) => ethers.HDNodeWallet.fromPhrase(PHRASE, '', `m/44'/60'/0'/0/${i}`);
+    const letztes = konto(KONTEN_JE_PHRASE - 1);
+    mockZustand.kannBio = true;
+    mockOhne.set(ADRESSE, letztes.address);
+    expect((await schluesselWiederherstellen(PHRASE)).address).toBe(letztes.address);
+    expect(mockMit.get(BIO)).toBe(letztes.privateKey);
+    // Der Quantenschutz gehoert zum ersten Konto; fuer dieses merkt sich die App nichts.
+    await new Promise<void>((fertig) => setTimeout(fertig, 0));
+    expect(pqHashMerken).not.toHaveBeenCalled();
+    mockOhne.set(ADRESSE, konto(KONTEN_JE_PHRASE).address);
+    await expect(schluesselWiederherstellen(PHRASE)).rejects.toThrow(new Error(EINGABE_FREMD));
+    expect(mockMit.get(BIO)).toBe(letztes.privateKey);
   });
 
   it('ohne Biometrie: erst die Geraetesperre, dann unter dem alten Namen ohne Pflicht', async () => {

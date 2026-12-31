@@ -306,17 +306,41 @@ export async function createWallet(): Promise<WalletInfo> {
 /** Meldung von importWallet, wenn die Eingabe weder Phrase noch privater Schluessel ist. */
 export const EINGABE_UNGUELTIG = 'Eingabe ist weder Phrase noch privater Schluessel';
 
-/** Die Wallet zur Eingabe (Phrase oder privater Schluessel) und die Phrase, falls es eine ist. */
-function ausEingabe(secret: string): { wallet: LocalSigner; phrase: string | null } {
+/** Eine gelesene Eingabe: die Phrase, falls es eine ist, und ihre Konten (ein privater Schluessel hat nur eines). */
+type Eingabe = { phrase: string | null; konten: number; konto: (i: number) => LocalSigner };
+
+/** So viele Konten einer Phrase sieht kontoZu durch (m/44'/60'/0'/0/0 bis 9, wie MetaMask zaehlt). */
+export const KONTEN_JE_PHRASE = 10;
+
+/** Liest die Eingabe (Phrase oder privater Schluessel). konto(0) ist die Wallet, die importWallet ablegt. */
+function ausEingabe(secret: string): Eingabe {
   const trimmed = secret.trim();
   const looksLikeMnemonic = trimmed.split(/\s+/).length >= 12;
   try {
-    return looksLikeMnemonic
-      ? { wallet: ethers.Wallet.fromPhrase(trimmed.toLowerCase()), phrase: trimmed }
-      : { wallet: new ethers.Wallet(trimmed.startsWith('0x') ? trimmed : '0x' + trimmed), phrase: null };
+    if (looksLikeMnemonic) {
+      const konten = ethers.HDNodeWallet.fromPhrase(trimmed.toLowerCase(), '', "m/44'/60'/0'/0");
+      return { phrase: trimmed, konten: KONTEN_JE_PHRASE, konto: (i) => konten.deriveChild(i) };
+    }
+    const wallet = new ethers.Wallet(trimmed.startsWith('0x') ? trimmed : '0x' + trimmed);
+    return { phrase: null, konten: 1, konto: () => wallet };
   } catch {
     throw new Error(EINGABE_UNGUELTIG);
   }
+}
+
+/**
+ * Das Konto der Eingabe mit dieser Adresse und seine Nummer (0 = das erste);
+ * wirft EINGABE_FREMD, wenn keines passt. Ein weiteres Konto einer Phrase
+ * kommt ohne sie zurueck, wie aus einem privaten Schluessel: Tresor und
+ * Quantenschutz dieser App gehoeren immer zum ersten Konto einer Phrase.
+ */
+function kontoZu(e: Eingabe, adresse: string): { wallet: LocalSigner; nummer: number } {
+  for (let nummer = 0; nummer < e.konten; nummer++) {
+    const wallet = e.konto(nummer);
+    if (wallet.address.toLowerCase() !== adresse.toLowerCase()) continue;
+    return { wallet: nummer === 0 ? wallet : new ethers.Wallet(wallet.privateKey), nummer };
+  }
+  throw new Error(EINGABE_FREMD);
 }
 
 // Ist die Eingabe weder Phrase noch privater Schluessel, wirft importWallet
@@ -324,19 +348,36 @@ function ausEingabe(secret: string): { wallet: LocalSigner; phrase: string | nul
 // ethers geht nicht weiter. Jeder andere Fehler (etwa beim Speichern auf dem
 // Geraet) kommt unveraendert beim Aufrufer an.
 export async function importWallet(secret: string): Promise<WalletInfo> {
-  const { wallet, phrase } = ausEingabe(secret);
+  const { konto, phrase } = ausEingabe(secret);
+  const wallet = konto(0);
   await ablegen(wallet);
   if (phrase !== null) pqSpaeterMerken(phrase, wallet.address);
   return { address: wallet.address };
 }
 
-/** Meldung von schluesselWiederherstellen, wenn die Eingabe zu einer anderen Wallet gehoert. */
-export const EINGABE_FREMD = 'Eingabe gehoert nicht zur Wallet auf diesem Geraet';
+/** Meldung von schluesselWiederherstellen und verbundeneImportieren, wenn die Eingabe zu einer anderen Wallet gehoert. */
+export const EINGABE_FREMD = 'Eingabe gehoert nicht zu dieser Wallet';
+
+/**
+ * Holt die per WalletConnect verbundene Wallet in die App: Gehoert die Eingabe
+ * (Phrase oder privater Schluessel) zu adresse, legt es sie ab wie
+ * importWallet; sonst wirft es EINGABE_FREMD, vor jedem Schreiben. So liegt
+ * danach nie eine andere Wallet in der App als die, die die Person sieht.
+ * konto ist die Nummer des Kontos der Phrase (kontoZu).
+ */
+export async function verbundeneImportieren(secret: string, adresse: string): Promise<{ address: string; konto: number }> {
+  const eingabe = ausEingabe(secret);
+  const { wallet, nummer } = kontoZu(eingabe, adresse);
+  await ablegen(wallet);
+  if (eingabe.phrase !== null && nummer === 0) pqSpaeterMerken(eingabe.phrase, wallet.address);
+  return { address: wallet.address, konto: nummer };
+}
 
 /**
  * Legt den Schluessel der Wallet auf diesem Geraet neu ab, aus der Phrase
  * oder dem privaten Schluessel; die gespeicherte Adresse bleibt. Das ist der
- * Weg nach SCHLUESSEL_WEG (etwa nach einer Aenderung der Biometrie).
+ * Weg nach SCHLUESSEL_WEG (etwa nach einer Aenderung der Biometrie). Bei einer
+ * Phrase darf die Wallet auch eines ihrer weiteren Konten sein (kontoZu).
  *
  * Es laeuft in der Reihe (nacheinander). Steht keine Adresse auf dem Geraet,
  * wirft es KEINE_WALLET, gehoert die Eingabe zu einer anderen Adresse,
@@ -349,18 +390,19 @@ export const EINGABE_FREMD = 'Eingabe gehoert nicht zur Wallet auf diesem Geraet
  * im Speicher wie ablegen.
  */
 export async function schluesselWiederherstellen(secret: string): Promise<WalletInfo> {
-  const { wallet, phrase } = ausEingabe(secret);
+  const eingabe = ausEingabe(secret);
   const entferntVorher = entfernt;
-  await nacheinander(async () => {
+  const { wallet, nummer } = await nacheinander(async () => {
     const gesperrtVorher = gesperrt;
     const adresse = await getStoredAddress();
     if (adresse === null) throw new Error(KEINE_WALLET);
-    if (adresse.toLowerCase() !== wallet.address.toLowerCase()) throw new Error(EINGABE_FREMD);
+    const gefunden = kontoZu(eingabe, adresse);
     if (entfernt !== entferntVorher) throw new Error(WALLET_ENTFERNT);
-    await schluesselAblegen(wallet.privateKey);
-    if (entfernt === entferntVorher && gesperrt === gesperrtVorher) cachedSigner = wallet;
+    await schluesselAblegen(gefunden.wallet.privateKey);
+    if (entfernt === entferntVorher && gesperrt === gesperrtVorher) cachedSigner = gefunden.wallet;
+    return gefunden;
   });
-  if (phrase !== null) pqSpaeterMerken(phrase, wallet.address);
+  if (eingabe.phrase !== null && nummer === 0) pqSpaeterMerken(eingabe.phrase, wallet.address);
   return { address: wallet.address };
 }
 
