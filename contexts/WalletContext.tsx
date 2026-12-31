@@ -386,6 +386,9 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
   // statt der Auswahl. Die Ansicht wechselt immer der Effekt, der das Ende der
   // Verbindung sieht, auch wenn es spaeter kommt; hier noch einmal zu wechseln,
   // traefe womoeglich eine inzwischen angelegte Wallet.
+  // Zaehlt, wie oft die Wallet der App entfernt wurde; verbundeneHolen erkennt
+  // daran, dass es waehrend des Tresors geschah.
+  const entferntRef = useRef(0);
   const disconnectWallet = useCallback(async () => {
     if (mode === 'walletconnect') {
       try {
@@ -404,6 +407,7 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
       // Noch einmal: Was ein Einrichten geschrieben hat, das waehrend des
       // Loeschens begann, bleibt so nicht liegen.
       await tresorVergessen(localAddress);
+      entferntRef.current++;
       setLocalAddress(null);
       setMode('none');
       setBalance(null);
@@ -424,8 +428,14 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
     // Effekt oben "steht" zurueck.
     verlassenRef.current = { topic: wc?.topic, steht: !!wcStateRef.current?.isConnected };
     setLocalAddress(adresse);
+    const entfernt = entferntRef.current;
     // Den Tresor gibt es nur zum ersten Konto: Zu einem weiteren fuehrt die Phrase hier nicht.
     if (konto === 0) await tresorGleichEinrichten(secret, adresse);
+    // Inzwischen entfernt: Es gibt nichts mehr, worauf umzustellen waere, und eine
+    // neue Verbindung bleibt stehen.
+    if (entferntRef.current !== entfernt) throw new Error(t('common.failedTryAgain'));
+    // Entstand inzwischen eine neue Verbindung, verlaesst die App auch sie.
+    if (wcStateRef.current?.isConnected) verlassenRef.current = { topic: wcStateRef.current.topic, steht: true };
     // Eine Einrichtung des Netzes, die noch auf die andere App wartet, gilt nicht mehr.
     setupGenRef.current++;
     setupLaeuftRef.current = false;

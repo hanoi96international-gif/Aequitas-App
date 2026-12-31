@@ -356,6 +356,57 @@ describe('Verbundene Wallet in die App holen', () => {
     expect([w.mode, w.address]).toEqual(['walletconnect', konto(5).address]);
   });
 
+  /** Bis der Tresor entsteht; die Rueckgabe laesst ihn fertig werden. */
+  async function bisZumTresor() {
+    let fertig: (da: boolean) => void = () => {};
+    (tresorGleichEinrichten as jest.Mock).mockImplementationOnce(() => new Promise((ja) => { fertig = ja; }));
+    await oeffne(konto(0).address);
+    await tippe(PHRASE);
+    await act(async () => { void mit('holen-los', 'onPress').props.onPress(); });
+    await warte(() => da('holen-moment'));
+    return async () => {
+      await act(async () => { fertig(true); });
+      await warte(ruht);
+    };
+  }
+
+  it('wechselt die Verbindung das Konto, waehrend der Tresor entsteht, beginnt nichts Neues, und danach gilt die geholte Wallet', async () => {
+    const tresorFertig = await bisZumTresor();
+    const vorher = mockNetz.mock.calls.length;
+    mockTrennenGeht = false;
+    await verbinde(konto(5).address);
+    expect(mockNetz.mock.calls.length - vorher).toBe(0);
+    await tresorFertig();
+    expect([w.mode, w.address, w.networkStatus, mockNetz.mock.calls.length - vorher]).toEqual(['local', konto(0).address, 'idle', 0]);
+  });
+
+  it.each<[string, boolean]>([['ohne neue Verbindung', false], ['mit einer neuen Verbindung', true]])(
+    'wird die Wallet entfernt, waehrend der Tresor entsteht, stellt das Holen nichts mehr um: %s', async (_n, neu) => {
+      const tresorFertig = await bisZumTresor();
+      await verbinde(null);
+      await act(async () => { await w.disconnectWallet(); });
+      expect([w.mode, adresseImSpeicher()]).toEqual(['none', null]);
+      mockTopic = 'neu';
+      if (neu) await verbinde(konto(5).address);
+      await tresorFertig();
+      expect([w.mode, w.address, w.adresseInApp, w.verbindungSteht, mockDisconnect.mock.calls.length])
+        .toEqual(neu ? ['walletconnect', konto(5).address, null, true, 0] : ['none', null, null, false, 0]);
+      expect([da('holen-fertig'), da('holen-fehler')]).toEqual([false, true]);
+    });
+
+  it.each<[string, string | undefined]>([['mit Topic', 'neu'], ['ohne Topic', undefined]])(
+    'auch eine neue Verbindung, die waehrend des Tresors entstand, stellt nach einem gescheiterten Trennen nicht zurueck: %s', async (_n, topic) => {
+      const tresorFertig = await bisZumTresor();
+      await verbinde(null);
+      mockTopic = topic;
+      mockTrennenGeht = false;
+      await verbinde(konto(5).address);
+      await tresorFertig();
+      expect([w.mode, w.address, da('holen-offen')]).toEqual(['local', konto(0).address, true]);
+      await verbinde(konto(6).address);
+      expect([w.mode, w.address]).toEqual(['local', konto(0).address]);
+    });
+
   it('endet die Verbindung, waehrend der Schluessel abgelegt wird, gilt eine spaetere ohne Topic als neue', async () => {
     await oeffne(konto(0).address);
     const { setItemAsync } = jest.requireMock('expo-secure-store');
