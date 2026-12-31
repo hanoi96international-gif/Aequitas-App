@@ -7,8 +7,9 @@
 // anderen Adresse, aendert die App nichts. Liegt neben der Verbindung schon
 // eine Wallet in der App, ersetzt die Seite sie nicht, sondern bietet nur das
 // Trennen an. Scheitert das Trennen nach dem Holen, sagt sie es und bietet es
-// noch einmal an, auch spaeter ueber den Wallet-Tab. Die Eingabe leert sie beim Absenden sofort und wenn sich die
-// verbundene Wallet aendert.
+// noch einmal an, auch spaeter ueber den Wallet-Tab; dann heisst sie auch so.
+// Die Eingabe leert sie beim Absenden sofort und wenn sich die verbundene Wallet
+// aendert.
 import React, { useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -76,6 +77,8 @@ export default function WalletHolen() {
     });
 
   const gesperrt = laeuft !== '';
+  // Die Wallet liegt schon in der App, nur ihre alte Verbindung steht noch.
+  const nurTrennen = mode === 'local' && verbindungSteht && konto === null && laeuft !== 'holen';
   const knopf = (text: string, onPress: () => void, id: string, aus = false) => (
     <TouchableOpacity style={[S.knopf, (gesperrt || aus) && S.aus]} disabled={gesperrt || aus} onPress={onPress} accessibilityRole="button" testID={id}>
       <Text style={S.knopfText}>{text}</Text>
@@ -104,7 +107,7 @@ export default function WalletHolen() {
     if (laeuft === 'holen' && adresseInApp !== null) return <Text style={S.text} testID="holen-moment">{t('wallet.holenMoment')}</Text>;
     if (laeuft === 'trennen') return <Text style={S.text} testID="holen-trennt">{t('wallet.holenTrennt')}</Text>;
     // Nach einem gescheiterten Trennen: Der Wallet-Tab fuehrt wieder hierher.
-    if (mode === 'local' && verbindungSteht) return offen(zurueck);
+    if (nurTrennen) return offen(zurueck);
     if (mode !== 'walletconnect' || !address) return <Text style={S.text} testID="holen-keine">{t('wallet.holenKeine')}</Text>;
     if (adresseInApp !== null) {
       return (
@@ -145,7 +148,7 @@ export default function WalletHolen() {
         <TouchableOpacity onPress={zurueck} accessibilityRole="button" testID="holen-zurueck">
           <Text style={S.zurueck}>‹ {t('geld.zurueck')}</Text>
         </TouchableOpacity>
-        <Text style={S.titel}>{t('wallet.holenKnopf')}</Text>
+        <Text style={S.titel} testID="holen-titel">{t(nurTrennen ? 'wallet.disconnect' : 'wallet.holenKnopf')}</Text>
         {inhalt()}
         {gesperrt ? <ActivityIndicator color={theme.accent} style={S.abstand} /> : null}
         {fehler ? <Text style={S.fehler} testID="holen-fehler">{fehler}</Text> : null}

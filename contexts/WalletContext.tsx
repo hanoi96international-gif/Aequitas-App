@@ -420,10 +420,12 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
     const wc = mode === 'walletconnect' ? wcStateRef.current : null;
     if (wc?.address?.toLowerCase() !== gezeigt.toLowerCase()) throw new Error(t('common.failedTryAgain'));
     const { address: adresse, konto } = await localWallet.verbundeneImportieren(secret, gezeigt);
+    // Schon vor dem Tresor: Endet die Verbindung, waehrend er entsteht, nimmt der
+    // Effekt oben "steht" zurueck.
+    verlassenRef.current = { topic: wc?.topic, steht: !!wcStateRef.current?.isConnected };
     setLocalAddress(adresse);
     // Den Tresor gibt es nur zum ersten Konto: Zu einem weiteren fuehrt die Phrase hier nicht.
     if (konto === 0) await tresorGleichEinrichten(secret, adresse);
-    verlassenRef.current = { topic: wc?.topic, steht: true };
     // Eine Einrichtung des Netzes, die noch auf die andere App wartet, gilt nicht mehr.
     setupGenRef.current++;
     setupLaeuftRef.current = false;

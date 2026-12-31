@@ -93,6 +93,7 @@ function Sonde() { w = useWallet(); return null; }
 const da = (id: string) => r.root.findAll((n: any) => n.props?.testID === id).length > 0;
 const mit = (id: string, prop: string) => r.root.find((n: any) => n.props?.testID === id && n.props[prop]);
 const texte = () => JSON.stringify(r.toJSON());
+const titel = () => mit('holen-titel', 'children').props.children;
 /** Startet die App; die Verbindung meldet sich wie am Geraet erst, wenn die Wallet der App gelesen ist. */
 async function oeffne(verbunden: string | null) {
   mockVerbunden = null;
@@ -209,6 +210,8 @@ describe('Verbundene Wallet in die App holen', () => {
     await verbinde(konto(5).address);
     expect([w.mode, w.address, w.networkStatus]).toEqual(['local', konto(0).address, 'idle']);
     // Scheitert es noch einmal, bleibt es bei der Meldung; die Wallet der App ruehrt das nie an.
+    // Auf dieser Seite wurde sie gerade geholt: Der Titel bleibt dabei.
+    expect(titel()).toBe('wallet.holenKnopf');
     await act(async () => { void mit('holen-offen-trennen', 'onPress').props.onPress(); });
     expect(['holen-offen-trennen', 'holen-weiter'].map((id) => mit(id, 'onPress').props.disabled)).toEqual([true, true]);
     await warte(ruht);
@@ -227,6 +230,12 @@ describe('Verbundene Wallet in die App holen', () => {
     mockTrennenGeht = false;
     await act(async () => { await w.verbundeneHolen(PHRASE, konto(0).address); });
     expect([w.mode, da('holen-fertig'), da('holen-offen'), da('holen-eingabe'), da('holen-keine')]).toEqual(['local', false, true, false, false]);
+    // Geholt ist sie schon: Die Seite heisst nach dem, was sie noch tut, auch waehrenddessen.
+    expect(titel()).toBe('wallet.disconnect');
+    await act(async () => { void mit('holen-offen-trennen', 'onPress').props.onPress(); });
+    expect([da('holen-trennt'), titel()]).toEqual([true, 'wallet.disconnect']);
+    await warte(ruht);
+    expect([da('holen-fehler'), da('holen-offen')]).toEqual([true, true]);
     mockTrennenGeht = true;
     await druecke('holen-offen-trennen');
     expect([da('holen-offen'), w.verbindungSteht, adresseImSpeicher()]).toEqual([false, false, konto(0).address]);
@@ -324,6 +333,49 @@ describe('Verbundene Wallet in die App holen', () => {
     expect([w.mode, w.address, da('holen-offen')]).toEqual(['local', konto(0).address, false]);
   });
 
+  it.each<[string, string | undefined, string | undefined]>([
+    ['die neue', 't', undefined],
+    ['die alte', undefined, 'neu'],
+    ['beide', undefined, undefined],
+  ])('endete die Verbindung, waehrend der Tresor entstand, gilt eine spaetere als neue; ohne Topic ist %s', async (_n, alt, neu) => {
+    let fertig: (da: boolean) => void = () => {};
+    (tresorGleichEinrichten as jest.Mock).mockImplementationOnce(() => new Promise((ja) => { fertig = ja; }));
+    mockTopic = alt;
+    await oeffne(konto(0).address);
+    await tippe(PHRASE);
+    await act(async () => { void mit('holen-los', 'onPress').props.onPress(); });
+    await warte(() => da('holen-moment'));
+    await verbinde(null);
+    await act(async () => { fertig(true); });
+    await warte(() => da('holen-fertig'));
+    expect(titel()).toBe('wallet.holenKnopf');
+    await act(async () => { await w.disconnectWallet(); });
+    expect([w.mode, adresseImSpeicher()]).toEqual(['none', null]);
+    mockTopic = neu;
+    await verbinde(konto(5).address);
+    expect([w.mode, w.address]).toEqual(['walletconnect', konto(5).address]);
+  });
+
+  it('endet die Verbindung, waehrend der Schluessel abgelegt wird, gilt eine spaetere ohne Topic als neue', async () => {
+    await oeffne(konto(0).address);
+    const { setItemAsync } = jest.requireMock('expo-secure-store');
+    let weiter: () => void = () => {};
+    setItemAsync.mockImplementationOnce(async (k: string, v: string) => {
+      await new Promise<void>((ja) => { weiter = ja; });
+      mockAblage.set(k, v);
+    });
+    await tippe(PHRASE);
+    await act(async () => { void mit('holen-los', 'onPress').props.onPress(); });
+    await warte(() => setItemAsync.mock.calls.length > 0);
+    await verbinde(null);
+    await act(async () => { weiter(); });
+    await warte(ruht);
+    expect([w.mode, w.address]).toEqual(['local', konto(0).address]);
+    mockTopic = undefined;
+    await verbinde(konto(5).address);
+    expect([w.mode, w.address]).toEqual(['walletconnect', konto(5).address]);
+  });
+
   it('zweimal getippt, bevor die Seite neu zeichnet: Es holt einmal, und keine Meldung bleibt stehen', async () => {
     await oeffne(konto(0).address);
     await tippe(PHRASE);
@@ -411,7 +463,7 @@ describe('Verbundene Wallet in die App holen', () => {
     try {
       await act(async () => { mit('holen-eingabe', 'onChangeText').props.onChangeText(konto(0).privateKey); });
       await act(async () => { void mit('holen-los', 'onPress').props.onPress(); await jest.advanceTimersByTimeAsync(TRENNEN_FRIST_MS - 100); });
-      expect(da('holen-moment')).toBe(true);
+      expect([da('holen-moment'), titel()]).toEqual([true, 'wallet.holenKnopf']);
       expect(da('holen-fertig')).toBe(false);
       await act(async () => { await jest.advanceTimersByTimeAsync(200); });
       expect([da('holen-fertig'), w.mode]).toEqual([true, 'local']);
