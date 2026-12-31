@@ -4,7 +4,7 @@ jest.mock('expo-secure-store', () => ({}));
 jest.mock('expo-crypto', () => ({ getRandomBytes: () => new Uint8Array(0) }));
 jest.mock('../config', () => ({ API_BASE: 'https://knoten.test/api' }));
 
-import { AblageVerloren, geheimAblage, zufallHex } from '../geheimAblage';
+import { AblageVerloren, geheimAblage, zufallHex, reihenInhalt } from '../geheimAblage';
 import { QuantenSFehler } from '../quantenS';
 import { drbg } from '../quantenSPraepTresor';
 import type { Speicher } from '../quantenSInhaberin';
@@ -170,6 +170,32 @@ test('zwei Schreiber zugleich, auch ueber zwei Zugaenge: Es bleibt der letzte St
     await Promise.all([A.schreiben(v, 'fuenf'), zwei.loeschen(v)]);
     expect(await A.lesen(u)).toBeNull();
   }
+});
+
+test('die Reihe haelt keinen gelesenen Text fest und ist danach leer', async () => {
+  const u = ort();
+  await A.schreiben(u, 'Geheimnis');
+  const lauf = A.lesen(u);
+  const [ende] = reihenInhalt();
+  expect(await lauf).toBe('Geheimnis');
+  expect(await ende).toBeUndefined();
+  await Promise.allSettled([A.lesen(u), A.schreiben(u, 'x'.repeat(101))]);
+  await new Promise((ok) => setTimeout(ok, 0));
+  expect(reihenInhalt()).toEqual([]);
+});
+
+test('ist der Erste fertig, wartet ein Dritter noch auf den Zweiten', async () => {
+  const u = ort();
+  let weiter = () => {};
+  const tor = new Promise<void>((ok) => (weiter = ok));
+  const erster = A.schreiben(u, 'eins');
+  const zweiter = A.schreiben({ ...u, ablage: { ...u.ablage, schreiben: async (k, v, g) => { await tor; await u.ablage.schreiben(k, v, g); } } }, 'zwei');
+  await erster;
+  await new Promise((ok) => setTimeout(ok, 0));
+  const dritter = A.lesen(u);
+  setTimeout(weiter, 5);
+  expect(await dritter).toBe('zwei');
+  await zweiter;
 });
 
 test('ein Fehler haelt das Naechste nicht auf', async () => {

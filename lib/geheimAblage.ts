@@ -29,13 +29,22 @@ const TAG = 16;
 /** Der Text ist nicht wiederherzustellen: Anker beschaedigt, Chiffrat fehlt oder passt nicht. */
 export class AblageVerloren extends QuantenSFehler {}
 
-/** Je Name, was gerade laeuft oder ansteht. */
-const reihen = new Map<string, Promise<unknown>>();
+/** Je Name, was gerade laeuft oder ansteht: nur, wann es zu Ende ist, nie der gelesene Text. */
+const reihen = new Map<string, Promise<void>>();
 function nacheinander<T>(name: string, f: () => Promise<T>): Promise<T> {
   const lauf = (reihen.get(name) ?? Promise.resolve()).then(f);
-  reihen.set(name, lauf.catch(() => undefined));
+  const ende = lauf.then(
+    () => undefined,
+    () => undefined,
+  );
+  reihen.set(name, ende);
+  void ende.then(() => {
+    if (reihen.get(name) === ende) reihen.delete(name);
+  });
   return lauf;
 }
+/** Nur fuer Tests: was in den Reihen steht. */
+export const reihenInhalt = (): Promise<void>[] => [...reihen.values()];
 
 type Ort = Pick<Umgebung, 'speicher' | 'ablage' | 'zufall'>;
 
@@ -111,7 +120,7 @@ export function geheimAblage(name: string, max: number): GeheimAblage {
       await u.speicher.schreiben(ANKER, JSON.stringify({ key, platz, hash: ethers.sha256('0x' + ct).slice(2) }), false);
     },
 
-    /** Der Anker zuletzt: Endet die App dazwischen, gilt es als verloren, nie als leer, und Loeschen geht noch einmal. */
+    /** Der Anker zuletzt: Endet die App dazwischen, gilt der bisherige Stand weiter oder als verloren, nie als leer, und Loeschen geht noch einmal. */
     async loeschen(u) {
       await ablage(u).loeschen(PLATZ(0));
       await ablage(u).loeschen(PLATZ(1));
