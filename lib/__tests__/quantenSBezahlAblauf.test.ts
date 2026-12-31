@@ -13,7 +13,7 @@ import { ABWARTEN_VERSUCHE, Hindernis, bedarfFuer, pfandFuer, zielFuer, type Hin
 import { AusgabeVerloren, ausgabeLesen, beginnen } from '../quantenSDienstAusgabe';
 import { AUSGABE_ANKER, SCHLUESSEL, neu, vergessen, zustandAnzeigen } from '../quantenSInhaberin';
 import { PFAENDER, PFAENDER_MAX } from '../quantenSPfandListe';
-import { LAUFZEIT_MIN, VerlustBestaetigen, ZAHLUNG, ZahlungVerloren, handwegFrei, zahlungAbbrechen, zahlungLesen, zahlungSchritt, zahlungZurueckholen } from '../quantenSZahlung';
+import { LAUFZEIT_MIN, VerlustBestaetigen, ZAHLUNG, ZahlungVerloren, handwegFrei, zahlungAbbrechen, zahlungErneuern, zahlungLesen, zahlungSchritt, zahlungZurueckholen } from '../quantenSZahlung';
 import { AUSGEBER, DECKUNG, STELLEN, stelle } from './hilfe/dienstWelt';
 import { AN, PFAND, freigeben as direktFreigeben, token, zahlungsWelt, type ZWelt } from './hilfe/zahlungsWelt';
 
@@ -70,11 +70,19 @@ describe('Bezahlen', () => {
   test('Das Angebot sagt, ob der neue Token ablaeuft; ohne klare Auskunft: nein, dann steht die strengere Warnung da', async () => {
     const p = probe();
     const jetzt = Math.floor(p.b.u.jetzt() / 1000);
-    for (const [ab, laeuftAb] of [[undefined, false], [jetzt, true], [jetzt - 86400, true], [jetzt + 1, false], [String(jetzt - 1), false], [-1, false]]) {
+    for (const [ab, laeuftAb] of [[undefined, false], [jetzt - 1, true], [jetzt - 86400, true], [jetzt, false], [jetzt + 1, false], [String(jetzt - 1), false], [-1, false], [0, false]]) {
       p.w.status = { je_eintrag_ab: ab };
       expect([ab, (await angebotHolen(p.b, f)).laeuftAb]).toEqual([ab, laeuftAb]);
     }
-    p.w.status = { je_eintrag_ab: jetzt - 1 };
+    // N2 der Pruefung von #268: Geht nur eine der beiden Uhren vor, ist der Stichtag noch nicht vorbei.
+    p.w.status = { je_eintrag_ab: jetzt + 3600 };
+    p.w.knotenUhr = 7200;
+    expect((await angebotHolen(p.b, f)).laeuftAb).toBe(false);
+    p.w.zeit += 7200;
+    p.w.knotenUhr = -7200;
+    expect((await angebotHolen(p.b, f)).laeuftAb).toBe(false);
+    p.w.knotenUhr = 0;
+    expect((await angebotHolen(p.b, f)).laeuftAb).toBe(true);
     p.w.stoeren = (_, url) => (url.endsWith('/status') ? 'davor' : null) as never;
     expect((await angebotHolen(p.b, f)).laeuftAb).toBe(false);
   });
@@ -375,6 +383,50 @@ describe('Nachfuellen fuers Pfand', () => {
     const frisch = probe();
     await direktFreigeben(frisch.w);
     expect(await pfandAngebot(frisch.b, DECKUNG)).toBeNull();
+  });
+
+  test('N1 der Pruefung von #268: Bindet das Zurueckholen kurz vor dem Ende der Laufzeit nichts mehr, geht dafuer auch kein Geld aus dem Tresor', async () => {
+    const p = await ohnePfand();
+    p.w.zeit += 40 * 86400;
+    const ab = p.w.zeit + 3600;
+    Object.assign(token(p.w), { laeuft_ab: ab });
+    await zahlungZurueckholen(p.w.u);
+    const [plan, zweiter] = [await holen(p), await holen(p)];
+    p.w.zeit += 1;
+    expect(await pfandAngebot(p.b, DECKUNG)).toBeNull();
+    await expect(nachfuellen(p.b, plan)).rejects.toBeInstanceOf(AngebotVeraltet);
+    expect([p.folge, (await binden(p)).weiter]).toEqual([[], 'warten']);
+    // Reicht die Zeit noch, geht es wie bisher.
+    p.w.zeit -= 1;
+    await nachfuellen(p.b, zweiter);
+    expect(p.folge).toHaveLength(1);
+    await binden(p);
+    expect(p.w.gebunden).toHaveLength(1);
+  });
+
+  test('Beim Bezahlen bindet der Schritt auch kurz vor dem Ende; dann gibt es auch das Nachfuellen', async () => {
+    const p = await ohnePfand();
+    p.w.zeit += 40 * 86400;
+    Object.assign(token(p.w), { laeuft_ab: p.w.zeit + 90 * 86400 });
+    await zahlungErneuern(p.w.u, p.w.z);
+    Object.assign(token(p.w), { laeuft_ab: p.w.zeit + 60 });
+    expect(await binden(p)).toMatchObject({ stand: 'bezahlen', weiter: 'aufladen' });
+    expect(await pfandAngebot(p.b, DECKUNG)).not.toBeNull();
+  });
+
+  test('Liegt das Pfand schon, holt auch das Zurueckholen keines mehr aus dem Tresor', async () => {
+    const p = await ohnePfand();
+    await zahlungZurueckholen(p.w.u);
+    const [plan, zweiter] = [await holen(p), await holen(p)];
+    await nachfuellen(p.b, plan);
+    p.w.stoeren = (_, url) => (url.endsWith('/s_waehlen') ? 'davor' : null) as never;
+    await binden(p).catch(() => undefined);
+    p.w.stoeren = () => null;
+    p.w.guthaben = 0;
+    expect([p.w.gebunden.length, p.w.gewaehlt.length, await freigegeben(p)]).toEqual([1, 0, 'zurueckholen']);
+    expect(await pfandAngebot(p.b, DECKUNG)).toBeNull();
+    await expect(nachfuellen(p.b, zweiter)).rejects.toBeInstanceOf(AngebotVeraltet);
+    expect(p.folge).toHaveLength(1);
   });
 
   test('Ist die Wallet nach der Bestaetigung eine andere, sendet es nichts', async () => {

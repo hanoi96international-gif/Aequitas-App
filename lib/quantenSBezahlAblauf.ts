@@ -17,7 +17,7 @@
 // es nichts; braucht es mehr als bestaetigt, wirft es AngebotVeraltet, und die
 // Seite legt ein neues vor.
 import { QuantenSFehler } from './quantenS';
-import { AusgabeVerloren } from './quantenSDienstAusgabe';
+import { AusgabeVerloren, vorbei } from './quantenSDienstAusgabe';
 import { deckungAbwarten, deckungPlanen, pfandFuer, pfandPlanen, type DeckungPlan, type DeckungWege } from './quantenSDeckung';
 import type { Umgebung } from './quantenSInhaberin';
 import { holeLaufzeitAb } from './quantenSPraeparator';
@@ -42,7 +42,7 @@ export interface Angebot extends Auftrag {
   /** Mikro-AEQ, die zusaetzlich gebunden und erst Tage spaeter wieder frei werden */
   pfand: number;
   plan: DeckungPlan;
-  /** Der neue Token hat eine Laufzeit: Loest ihn niemand ein, kommt sein Wert danach zurueck. false auch, wenn der Knoten es nicht sagt: lieber zu viel gewarnt als zu wenig. */
+  /** Der neue Token hat eine Laufzeit: Loest ihn niemand ein, kommt sein Wert danach zurueck. Das gilt ab einem Stichtag, den der Knoten nennt; vorbei ist er erst, wenn beide Uhren es sagen. Sagt der Knoten es nicht, ist es false: lieber zu viel gewarnt als zu wenig. */
   laeuftAb: boolean;
 }
 
@@ -81,7 +81,7 @@ export async function angebotHolen(b: BezahlWege, { an, deckung }: Auftrag): Pro
   an = { ...an }; // Eingefroren wird die Kopie, nicht das Objekt des Aufrufers.
   await zahlungVorpruefen(b.u, b.w, { an, deckung, ausgeber: b.wallet });
   const ab = await holeLaufzeitAb(b.u.fetchFn, b.u.apiBasis);
-  return vorlegen({ an, deckung, pfand: pfandFuer(deckung), plan: await deckungPlanen(b.d, b.wallet, deckung), laeuftAb: ab !== null && b.u.jetzt() / 1000 >= ab });
+  return vorlegen({ an, deckung, pfand: pfandFuer(deckung), plan: await deckungPlanen(b.d, b.wallet, deckung), laeuftAb: ab !== null && ab > 0 && (await vorbei(b.u, ab)) });
 }
 
 /** Der Plan fuer das Pfand allein: Der Token der laufenden Zahlung ist schon ausgegeben. null: Ihr fehlt kein Pfand (mehr), oder es gibt sie nicht. */

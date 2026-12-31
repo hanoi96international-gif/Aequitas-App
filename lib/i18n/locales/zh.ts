@@ -1376,6 +1376,7 @@ const zh: Translations = {
     untauglich: "无法收回这笔钱：它没有通过链上的检查。",
     untauglichKnopf: "放弃这笔金额",
     untauglichFrage: "永久放弃 {betrag}？这笔金额将进入基本收入。押金会退回。",
+    wartenKommt: "如果你什么都不做，这笔钱将从 {datum} 起自动退回你的钱包。",
     beschaedigt: "上一笔付款保存的数据已损坏。",
     aufgeben: "放弃付款",
     nichtAufgeben: "不放弃",
@@ -1395,7 +1396,7 @@ const zh: Translations = {
     hBelegt: "这部手机上已有一个不属于任何进行中付款的代币或订单。请先完成或删除它。",
     zumToken: "前往代币",
     hPfaender: "仍有太多押金被锁定。请等其中一笔退回。",
-    hLaeuftAb: "已经太晚了：这笔钱的有效期即将结束，之后会自动退回你的钱包。",
+    hLaeuftAb: "这笔钱剩余的有效期已不足以这样做。它会自动退回你的钱包。",
     wartetAufDich: "你的付款需要你处理。点按此处。",
   },
 };

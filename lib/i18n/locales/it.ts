@@ -1376,6 +1376,7 @@ const it: Translations = {
     untauglich: "Il denaro non si può riprendere: non supera il controllo della catena.",
     untauglichKnopf: "Rinuncia all’importo",
     untauglichFrage: "Rinunciare definitivamente a {betrag}? L’importo va al reddito di base. La cauzione torna.",
+    wartenKommt: "Se non fai nulla, il denaro torna da solo sul tuo wallet a partire dal {datum}.",
     beschaedigt: "I dati salvati dell’ultimo pagamento sono danneggiati.",
     aufgeben: "Abbandona il pagamento",
     nichtAufgeben: "Non abbandonare",
@@ -1395,7 +1396,7 @@ const it: Translations = {
     hBelegt: "Su questo telefono c’è già un token o un ordine che non appartiene a nessun pagamento in corso. Prima completalo o eliminalo.",
     zumToken: "Vai al token",
     hPfaender: "Troppe cauzioni sono ancora bloccate. Aspetta che ne torni una.",
-    hLaeuftAb: "È troppo tardi: il denaro scade presto. Allora torna da solo sul tuo wallet.",
+    hLaeuftAb: "La validità del denaro non basta più per questo. Torna da solo sul tuo wallet.",
     wartetAufDich: "Il tuo pagamento ti aspetta. Tocca qui.",
   },
 };

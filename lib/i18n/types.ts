@@ -1452,6 +1452,7 @@ export interface Translations {
     untauglich: string;
     untauglichKnopf: string;
     untauglichFrage: string;
+    wartenKommt: string;
     beschaedigt: string;
     aufgeben: string;
     /** Das Nein zu jeder Rueckfrage ueber das Aufgeben. */

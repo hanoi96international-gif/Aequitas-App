@@ -1376,6 +1376,7 @@ const de: Translations = {
     untauglich: "Das Geld lässt sich nicht zurückholen: Es besteht die Prüfung der Kette nicht.",
     untauglichKnopf: "Betrag aufgeben",
     untauglichFrage: "{betrag} endgültig aufgeben? Der Betrag geht an das Grundeinkommen. Das Pfand kommt zurück.",
+    wartenKommt: "Tust du nichts, kommt das Geld ab dem {datum} von allein auf deine Wallet zurück.",
     beschaedigt: "Die gespeicherten Daten der letzten Zahlung sind beschädigt.",
     aufgeben: "Zahlung aufgeben",
     nichtAufgeben: "Nicht aufgeben",
@@ -1395,7 +1396,7 @@ const de: Translations = {
     hBelegt: "Auf diesem Telefon liegt schon ein Token oder eine Bestellung, die zu keiner laufenden Zahlung gehört. Erledige oder lösche sie zuerst.",
     zumToken: "Zum Token",
     hPfaender: "Zu viele Pfänder sind noch gebunden. Warte, bis eines zurück ist.",
-    hLaeuftAb: "Dafür ist es zu spät: Die Laufzeit des Geldes endet bald. Dann kommt es von allein auf deine Wallet zurück.",
+    hLaeuftAb: "Dafür reicht die Laufzeit des Geldes nicht mehr. Es kommt von allein auf deine Wallet zurück.",
     wartetAufDich: "Deine Zahlung wartet auf dich. Tippe hier.",
   },
 };

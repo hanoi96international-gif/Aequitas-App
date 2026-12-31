@@ -1376,6 +1376,7 @@ const tr: Translations = {
     untauglich: "Para geri alınamıyor: zincirin kontrolünden geçmiyor.",
     untauglichKnopf: "Tutardan vazgeç",
     untauglichFrage: "{betrag} tutarından kesin olarak vazgeçilsin mi? Tutar temel gelire gider. Depozito geri gelir.",
+    wartenKommt: "Hiçbir şey yapmazsan para, {datum} tarihinden itibaren kendiliğinden cüzdanına geri gelir.",
     beschaedigt: "Son ödemenin kayıtlı verileri bozuk.",
     aufgeben: "Ödemeden vazgeç",
     nichtAufgeben: "Hayır, geri dön",
@@ -1395,7 +1396,7 @@ const tr: Translations = {
     hBelegt: "Bu telefonda süren hiçbir ödemeye ait olmayan bir token ya da sipariş zaten var. Önce onu bitir ya da sil.",
     zumToken: "Tokena git",
     hPfaender: "Hâlâ çok fazla depozito bağlı. Biri geri gelene kadar bekle.",
-    hLaeuftAb: "Bunun için artık çok geç: Paranın süresi yakında doluyor. O zaman kendiliğinden cüzdanına geri gelir.",
+    hLaeuftAb: "Paranın süresi bunun için artık yetmiyor. Kendiliğinden cüzdanına geri gelir.",
     wartetAufDich: "Ödemen seni bekliyor. Buraya dokun.",
   },
 };

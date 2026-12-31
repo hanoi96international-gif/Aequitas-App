@@ -1376,6 +1376,7 @@ const en: Translations = {
     untauglich: "The money cannot be taken back: it does not pass the check of the chain.",
     untauglichKnopf: "Give up the amount",
     untauglichFrage: "Give up {betrag} for good? The amount goes to the basic income. The deposit comes back.",
+    wartenKommt: "If you do nothing, the money comes back to your wallet by itself from {datum}.",
     beschaedigt: "The stored data of the last payment is damaged.",
     aufgeben: "Give up the payment",
     nichtAufgeben: "Do not give up",
@@ -1395,7 +1396,7 @@ const en: Translations = {
     hBelegt: "There is already a token or an order on this phone that does not belong to a running payment. Finish or delete it first.",
     zumToken: "Go to the token",
     hPfaender: "Too many deposits are still locked. Wait until one is back.",
-    hLaeuftAb: "It is too late for that: the money expires soon. It then comes back to your wallet by itself.",
+    hLaeuftAb: "The money is not valid long enough for that any more. It comes back to your wallet by itself.",
     wartetAufDich: "Your payment is waiting for you. Tap here.",
   },
 };

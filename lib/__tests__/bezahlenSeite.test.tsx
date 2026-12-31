@@ -488,6 +488,24 @@ describe('Die laufende Zahlung', () => {
     expect(mockZahlung.zahlungZurueckholen.mock.calls).toEqual(wie === 'ja' ? [[mockGeld.u, { trotzdem: K }]] : []);
   });
 
+  test('M1 der Pruefung von #268: Kommt das Geld auch ohne Zutun zurueck, steht das mit Datum dabei, auf der Karte und in der Rueckfrage', async () => {
+    const laeuftAb = Date.UTC(2027, 2, 15, 12) / 1000;
+    const warten = ` geld.wartenKommt ${JSON.stringify({ datum: '15.03.2027' })}`;
+    for (const ab of [laeuftAb, undefined]) {
+      const dazu = ab === undefined ? '' : warten;
+      alert.mockClear();
+      await mitZahlung({ stand: 'zurueckholen', untauglich: 'offen', laeuftAb: ab });
+      expect(texte()).toContain(`geld.untauglich${dazu}`);
+      await druecken('zahlung-untauglich');
+      expect(alert.mock.calls[0][1]).toBe(`geld.untauglichFrage ${JSON.stringify({ betrag: '5 AEQ' })}${dazu}`);
+      await antworten('nein');
+      for (const [zurueck, satz] of [[true, 'geld.zuSpaet'], [undefined, 'geld.bestaetigenNeu']] as const) {
+        await mitZahlung({ stand: 'bezahlen', zurueck }, { zahlung: { stand: 'bezahlen', weiter: 'bestaetigen', k: K, laeuftAb: ab } });
+        expect(texte()).toContain(`${satz}${dazu}`);
+      }
+    }
+  });
+
   /** Was die Rueckfrage der Person zu r sagt. Weggetippt heisst Nein. */
   const gefragt = async (r1: object) => {
     mockAblauf.zahlungAufgeben.mockImplementation(async (_u: unknown, fragen: (f: unknown) => Promise<boolean>) => ((await fragen(r1)) ? 'erledigt' : 'nein'));
