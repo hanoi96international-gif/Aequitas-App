@@ -138,6 +138,8 @@ export const NICHT_MEHR = AUFTRAG_ALT + AUFTRAG_VORAUS + BUCH_SPIEL + 3600;
 /** So viele lebende Token traegt das Netz (quantenWTokenHoechstens), solange der Knoten keine andere Zahl nennt (token_max). */
 const TOKEN_IM_NETZ = 16;
 const REGISTER_MAX = 64 * 1024;
+/** /api/health/combined: rund 35.000 Zeichen */
+const BERICHT_MAX = 1024 * 1024;
 
 const HEX64 = /^[0-9a-f]{64}$/;
 const ADRESSE = /^0x[0-9a-f]{40}$/;
@@ -337,7 +339,7 @@ interface RegisterStand {
 }
 
 /** Stand des Registers auf der Kette (/quanten-w/stand). */
-async function registerStand(u: Umgebung): Promise<RegisterStand> {
+export async function registerStand(u: Umgebung): Promise<RegisterStand> {
   const { json } = await holeJson(u, `${u.apiBasis}/quanten-w/stand`, REGISTER_MAX);
   const o = json as { token_s?: unknown; token_max?: unknown; stand?: unknown } | null;
   const max = o?.token_max ?? TOKEN_IM_NETZ;
@@ -671,9 +673,37 @@ async function aufKette(u: Umgebung, z: AusgabeZustand): Promise<boolean> {
 /** Die Uhr des Knotens in Sekunden. */
 export const knotenZeit = async (u: Umgebung): Promise<number> => (await registerStand(u)).zeit;
 
-/** Ist die Zeit `bis` (Sekunden) vorbei? Nur wenn die Uhr des Geraets und die des Knotens es sagen: Eine verstellte Uhr allein gibt nichts frei. */
+/** Zeit des neuesten Blocks, den der Knoten hat (Sekunden, 0 = keiner). Fehlen ihm noch Bloecke, etwa nach einem Neustart, ist sie alt, auch wenn seine Uhr stimmt. */
+async function blockZeit(u: Umgebung): Promise<number> {
+  const { json } = await holeJson(u, `${u.apiBasis}/health/combined`, BERICHT_MAX);
+  const zeit = (json as { chain?: { neuester_block_zeit?: unknown } } | null)?.chain?.neuester_block_zeit;
+  return Number.isSafeInteger(zeit) ? (zeit as number) : fehler('Zeit des neuesten Blocks nicht lesbar', 'antwort');
+}
+
+/**
+ * Ist die Zeit `bis` (Sekunden) vorbei? Nur wenn die Uhr des Geraets es sagt und der Knoten
+ * schon einen Block danach hat: Eine verstellte Uhr allein gibt nichts frei, und ein
+ * Knoten, dem noch Bloecke fehlen, auch nicht.
+ */
 export async function vorbei(u: Umgebung, bis: number): Promise<boolean> {
-  return Math.floor(u.jetzt() / 1000) > bis && (await knotenZeit(u)) > bis;
+  return Math.floor(u.jetzt() / 1000) > bis && (await blockZeit(u)) > bis;
+}
+
+/**
+ * vorbei, gefragt VOR der Frage nach einem Token: Holt der Knoten dazwischen Bloecke nach,
+ * kennt er ihn dann; umgekehrt gaelte ein Token als weg, der in einem davon steht. Die
+ * Antwort holt erst ab, wer sie braucht, weil der Token fehlt. Bis dahin stoert es nicht,
+ * wenn die Blockzeit nicht lesbar ist; dann wirft das Abholen.
+ */
+export async function vorbeiVorab(u: Umgebung, bis: number): Promise<() => boolean> {
+  try {
+    const ja = await vorbei(u, bis);
+    return () => ja;
+  } catch (e) {
+    return () => {
+      throw e;
+    };
+  }
 }
 
 /** Kann die Ausgabe nicht mehr in einen Block kommen (NICHT_MEHR)? */
@@ -692,9 +722,10 @@ async function fertig(u: Umgebung, z: AusgabeZustand): Promise<SchrittErgebnis> 
 async function einreichen(u: Umgebung, w: AusgabeWege, z: AusgabeZustand, nichtSenden = false): Promise<SchrittErgebnis> {
   const { r, a } = rahmenAus(z);
   if (await schonAbgeholt(u, z)) return fertig(u, z);
+  const zuSpaet = await vorbeiVorab(u, z.zeit! + NICHT_MEHR);
   if (!(await aufKette(u, z))) {
     const alter = Math.floor(u.jetzt() / 1000) - z.zeit!;
-    if (await nichtMehr(u, z)) throw new AusgabeGescheitert('die Kette hat die Ausgabe nicht angenommen, es ist nichts gebunden', 'kette');
+    if (zuSpaet()) throw new AusgabeGescheitert('die Kette hat die Ausgabe nicht angenommen, es ist nichts gebunden', 'kette');
     if (nichtSenden || alter > AUFTRAG_ALT - SENDEN_RESERVE) return { stand: 'eingereicht', weiter: 'warten', k: z.k };
     // Vor jedem Senden: Liegen Bestellung und Basen noch da? Sonst wuerde ein
     // Token bezahlt, an den niemand kommt. Kein AusgabeGescheitert, denn ein

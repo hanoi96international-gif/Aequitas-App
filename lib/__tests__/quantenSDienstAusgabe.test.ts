@@ -934,7 +934,49 @@ describe('Pruefung von #245', () => {
     expect(await art(abbrechen(w.u))).toBe('reihenfolge');
     w.zeit = zeit + NICHT_MEHR + 1;
     w.knotenUhr = 0;
+    // Beide Uhren stimmen, aber dem Knoten fehlen noch Bloecke: Vielleicht steht der Token in einem davon.
+    w.rueckstand = 1;
+    expect(await art(abbrechen(w.u))).toBe('reihenfolge');
+    expect((await ausgabeSchritt(w.u, w.w)).weiter).toBe('warten');
+    w.rueckstand = 0;
     await nichtsGebunden(w);
+  });
+
+  test('Missbrauch: Der Knoten holt genau bei der Frage nach der Blockzeit auf: Der Token geht nicht verloren', async () => {
+    const w = welt();
+    await bis(w, 'beantwortet');
+    w.stoeren = (_, url) => (url.endsWith('s_ausgeben') ? 'danach' : null);
+    expect(await art(ausgabeSchritt(w.u, w.w))).toBe('netz');
+    const { k, zeit } = (await ausgabeLesen(w.u))!;
+    const token = w.kette.get(k!)!;
+    w.kette.delete(k!);
+    w.zeit = zeit! + NICHT_MEHR + 1;
+    let nr = 0;
+    w.stoeren = (_, url) => {
+      if (url.endsWith('/health/combined') && ++nr === 1) w.kette.set(k!, token);
+      return null;
+    };
+    expect(await ausgabeSchritt(w.u, w.w)).toMatchObject({ stand: 'ausgegeben', weiter: 'sofort' });
+    expect(nr).toBe(1);
+    w.stoeren = () => null;
+    await durch(w);
+    await genauEiner(w);
+  });
+
+  test('Blockzeit nicht lesbar: Ein Token, der auf der Kette steht, geht trotzdem weiter; fehlt er, wartet die Ausgabe', async () => {
+    const w = welt();
+    await bis(w, 'beantwortet');
+    w.stoeren = (_, url) => (url.endsWith('s_ausgeben') ? 'danach' : null);
+    expect(await art(ausgabeSchritt(w.u, w.w))).toBe('netz');
+    const { k, zeit } = (await ausgabeLesen(w.u))!;
+    const token = w.kette.get(k!)!;
+    w.kette.delete(k!);
+    w.zeit = zeit! + NICHT_MEHR + 1;
+    w.stoeren = (_, url) => (url.endsWith('/health/combined') ? 'davor' : null);
+    expect([await art(ausgabeSchritt(w.u, w.w)), (await ausgabeLesen(w.u))!.stand]).toEqual(['netz', 'eingereicht']);
+    w.kette.set(k!, token);
+    await durch(w);
+    await genauEiner(w);
   });
 
   test('H3: Eine vorhandene Bestellung, die an andere Validatoren verschluesselt ist, wird nicht verwendet', async () => {

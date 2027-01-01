@@ -42,7 +42,7 @@ export interface Angebot extends Auftrag {
   /** Mikro-AEQ, die zusaetzlich gebunden und erst Tage spaeter wieder frei werden */
   pfand: number;
   plan: DeckungPlan;
-  /** Der neue Token hat eine Laufzeit: Loest ihn niemand ein, kommt sein Wert danach zurueck. Das gilt ab einem Stichtag, den der Knoten nennt; vorbei ist er erst, wenn beide Uhren es sagen. Sagt der Knoten es nicht, ist es false: lieber zu viel gewarnt als zu wenig. */
+  /** Der neue Token hat eine Laufzeit: Loest ihn niemand ein, kommt sein Wert danach zurueck. Das gilt ab einem Stichtag, den der Knoten nennt; vorbei ist er erst, wenn die Uhr des Geraets es sagt und der Knoten einen Block danach hat. Sagt der Knoten es nicht, ist es false: lieber zu viel gewarnt als zu wenig. */
   laeuftAb: boolean;
 }
 

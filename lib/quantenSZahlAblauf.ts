@@ -69,7 +69,7 @@ export type ZahlLage = 'bezahlt' | 'zurueck' | 'abgelaufen' | 'unbekannt' | 'ohn
 const URTEILE: Record<string, ZahlLage> = { eingeloest: 'bezahlt', zurueck: 'zurueck', abgelaufen: 'abgelaufen' };
 
 /** Eine Schnittstelle in einer Schreibweise. Die URL-Klasse der App laesst Grossbuchstaben im Namen stehen. */
-function einheitlich(api: string): string {
+export function einheitlich(api: string): string {
   const u = new URL(api);
   return `${u.protocol}//${u.host.toLowerCase()}${u.pathname}`;
 }
