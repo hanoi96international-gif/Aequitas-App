@@ -15,7 +15,7 @@
 // Token einer anderen Wallet bleiben liegen, bis sie wieder die der App ist. Ihre
 // laufenden Zahlungen gehen weiter, soweit es ohne ihren Schluessel geht.
 import { WalletGesperrt } from './quantenSAutomatik';
-import { QuantenSFehler } from './quantenS';
+import { QuantenSFehler, fehlerMeldung } from './quantenS';
 import type { Umgebung } from './quantenSInhaberin';
 import { vorratNachfuellen, type VorratWege } from './quantenSVorrat';
 import { TokenGescheitert, bestandAufraeumen, bestandLesen, offene, tokenAufgeben, tokenSchritt, zahlungOffen } from './quantenSZahlBestand';
@@ -84,7 +84,7 @@ export async function vorratRunde(u: Umgebung, w: VorratWege, wallet: string, me
       } catch (e) {
         if (!(e instanceof TokenGescheitert)) throw e;
         await tokenAufgeben(u, k);
-        lauf.gescheitert.push({ k, grund: e.message });
+        lauf.gescheitert.push({ k, grund: fehlerMeldung(e) });
       }
     });
   }
