@@ -88,7 +88,7 @@ export function QuantengeldProvider({ children }: { children: React.ReactNode })
     setStand(HINTERGRUND_LEER);
     gedaechtnis.current = hintergrundGedaechtnis();
     const starten = () => {
-      if (wallet) lauf.current ??= hintergrundStarten({ ...wege, still: m.still, leeren: m.leeren, melden: setStand, gedaechtnis: gedaechtnis.current });
+      if (wallet) lauf.current ??= hintergrundStarten({ ...wege, adresse: wallet, still: m.still, leeren: m.leeren, melden: setStand, gedaechtnis: gedaechtnis.current });
     };
     if (imVordergrund()) starten();
     const sub = AppState.addEventListener('change', (s) => {

@@ -76,7 +76,7 @@ function geraet(w: ZWelt, schluessel: string, speicher = w.u.speicher, ablage = 
     g.weiter();
   };
   g.weiter = () => {
-    g.lauf = hintergrundStarten({ ...g.wege, still: g.m.still, leeren: g.m.leeren, melden: (s) => (g.stand = s), gedaechtnis: g.gedaechtnis });
+    g.lauf = hintergrundStarten({ ...g.wege, adresse: adresseVon(schluessel), still: g.m.still, leeren: g.m.leeren, melden: (s) => (g.stand = s), gedaechtnis: g.gedaechtnis });
     laeufe.push(g.lauf);
   };
   g.stop = async () => {
